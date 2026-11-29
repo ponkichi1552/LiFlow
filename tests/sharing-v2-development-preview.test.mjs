@@ -157,8 +157,12 @@ for (const platform of ['ios', 'android']) {
       let model = await f.preview.readModel(); const today = model.plan.range.asOfDate;
       const round = model.plan.occurrences.find((entry) => entry.anchorDate === today && entry.configuration.policy.completion === 'one');
       assert.deepEqual(round.assigneeIds, [f.preview.userId]);
-      const checkbox = f.screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '部屋の清掃を完了');
-      await checkbox.props.onPress(); await f.screen.flush(); model = await f.preview.readModel();
+      const checkbox = () => f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '部屋の清掃を完了');
+      // Claim commits before the refreshed screen releases its completion controls.
+      for (let i = 0; i < 30 && typeof checkbox()?.props.onPress !== 'function'; i++) await f.screen.flush();
+      const claimed = checkbox();
+      assert.equal(typeof claimed?.props.onPress, 'function', 'the claimed chore must be actionable after its refresh');
+      await claimed.props.onPress(); await f.screen.flush(); model = await f.preview.readModel();
       assert.equal(model.plan.history.length, 1); assert.equal(model.plan.history[0].active, true);
       assert.equal(model.plan.occurrences.find((entry) => entry.id === round.id).completed, true);
       assert.equal(f.screen.button('期限を過ぎた家事（1件）を閉じる').props.accessibilityState.expanded, true);
