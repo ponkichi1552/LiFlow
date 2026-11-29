@@ -83,7 +83,7 @@ test('returning to the personal appliance tab can retry a failing analysis read 
   });
   t.after(() => screen.unmount());
   assert.doesNotMatch(screen.text(), /取扱説明書PDFから家電を追加できます/u);
-  await screen.press('解析状況を読み込めませんでした。再読み込み');
+  await screen.press('解析状況を確認');
   failed = true; await screen.flush();
   await screen.press('manual.pdf、解析結果を確認');
   assert.deepEqual(routes, [['push', { pathname: '/manual/appliance-care', params: {

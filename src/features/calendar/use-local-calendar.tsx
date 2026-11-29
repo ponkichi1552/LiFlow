@@ -1,3 +1,4 @@
+import { plannerReadRetryDelays } from '../../platform/storage/planner-read-retry';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -113,13 +114,27 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
   }, [database, ownerScope, source, readAccount, account, appliedUndo]);
   const observed = useRef<{ database: SQLiteDatabase; snapshot: LocalCalendarSnapshot; historyLimited: boolean; generation: number } | null>(null);
   const generation = useRef(0);
+  const retryRead = useRef<{ count: number; timer?: ReturnType<typeof setTimeout> }>({ count: 0 });
   const pending = useRef<{ source: typeof source; promise: Promise<void>; again: boolean; full: boolean } | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const reload = useCallback(async (draftsOnly = false) => {
+  const reload = useCallback(async function readCalendar(draftsOnly = false, retrying = false) {
     if (!database || current.current !== source) return;
     const full = !draftsOnly || observed.current?.database !== database;
     if (pending.current?.source === source) { pending.current.again = true; pending.current.full ||= full; return pending.current.promise; }
+    const recovery = retryRead.current;
+    clearTimeout(recovery.timer);
+    recovery.timer = undefined;
+    if (!retrying) recovery.count = 0;
     if (full) setLoading(true);
+    const reportReadFailure = (fullRead: boolean) => {
+      if (!alive.current || current.current !== source) return;
+      const delay = plannerReadRetryDelays[recovery.count++];
+      if (delay === undefined) { setError('予定を読み込めませんでした。'); return; }
+      recovery.timer = setTimeout(() => {
+        recovery.timer = undefined;
+        if (AppState.currentState !== 'inactive' && AppState.currentState !== 'background') void readCalendar(!fullRead, true);
+      }, delay);
+    };
     const attempt = { source, promise: Promise.resolve(), again: false, full }; pending.current = attempt;
     const readOwner = () => current.current === source && account === readAccount() ? source.ownerScope : null;
     const work = (async () => {
@@ -144,13 +159,11 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
           } else { value = { ...value, ...await readLocalCalendarDrafts(database, readOwner) }; }
           failures = 0;
         }
-        catch (cause) {
-          // Only an already queued newer request can retry a failed read. Keep
-          // full reads stronger than draft refreshes, and bound persistent errors.
+        catch {
+          // A newer viewport request wins over retrying an obsolete read.
           attempt.full ||= full;
           if (boundedRange && boundedRange !== requestedRange.current) { attempt.again = true; continue; }
-          if (alive.current && current.current === source) setError(cause instanceof Error ? cause.message : '予定を読み込めません。');
-          if (++failures >= 2 || !attempt.again) break;
+          if (++failures >= 2 || !attempt.again) { reportReadFailure(attempt.full); break; }
           continue;
         }
         // The first bounded read can finish after the viewport changes, before
@@ -167,8 +180,11 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
           observed.current = { database, snapshot: retained, historyLimited, generation: nextGeneration };
           setObservedState({ database, snapshot: retained, historyLimited, generation: nextGeneration }); setError(null); }
       } while (attempt.again && alive.current && current.current === source);
-    })().catch(cause => { if (alive.current && current.current === source) setError(cause instanceof Error ? cause.message : '予定を読み込めません。'); })
-      .finally(() => { if (alive.current && current.current === source) setLoading(false); if (pending.current === attempt) pending.current = null; });
+    })().catch(() => reportReadFailure(full))
+      .finally(() => {
+        if (alive.current && current.current === source) setLoading(Boolean(recovery.timer && full));
+        if (pending.current === attempt) pending.current = null;
+      });
     attempt.promise = work; return work;
   }, [database, source, account, readAccount]);
   const refresh = useCallback(() => reload(false), [reload]);
@@ -219,7 +235,12 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
       if (state === 'background' || state === 'inactive') away = true;
       else if (state === 'active' && away) { away = false; if (!started) begin(); else void refresh(); }
     });
-    return () => { live = false; initialRead.current = undefined; unsubscribe(); appState.remove(); };
+    const recovery = retryRead.current;
+    return () => {
+      live = false; initialRead.current = undefined;
+      clearTimeout(recovery.timer); recovery.timer = undefined;
+      unsubscribe(); appState.remove();
+    };
   }, [database, source, refresh, reload, cachedAtMount]);
   const currentSnapshot = observedState && observedState.database === database ? observedState.snapshot : EMPTY_LOCAL_CALENDAR;
   const historyLimited = Boolean(observedState && observedState.database === database && observedState.historyLimited);
@@ -228,13 +249,14 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
     const drafts = (currentSnapshot.drafts ?? (currentSnapshot.draft ? [currentSnapshot.draft] : [])).filter(draft => canReadCalendarDraft(draft, groupId, ownerScope));
     return { ...currentSnapshot, drafts, draft: drafts[0] ?? null };
   }, [currentSnapshot, groupId, ownerScope]);
-  return { database, snapshot: visible, draftOwnerScope: ownerScope ?? null, assertDraftAccess, error, loading: loading || Boolean(database && observedState?.database !== database), refresh, refreshDrafts, ensureRead,
+  return { database, snapshot: visible, draftOwnerScope: ownerScope ?? null, assertDraftAccess, error, loading: loading || Boolean(database && observedState?.database !== database && !error), refresh, refreshDrafts, ensureRead,
     historyLimited, historyGeneration, loadRange, readHistoryPage,
     canEditEvent: (id, anchorDate) => canEditPrivateCalendarEvent(currentSnapshot, id, anchorDate) };
 }
 export interface LocalCalendarBinding {
   database?: SQLiteDatabase; snapshot: LocalCalendarSnapshot; loading: boolean; error: string | null; refresh: () => Promise<void>;
   refreshDrafts?: () => Promise<void>;
+  displayUpdateError?: string;
   ensureRead?: () => void;
   shared?: { groupId: string; name: string; enabled: boolean; notificationScope?: string };
   prepareDraft?: (draft: CalendarEditorDraft) => CalendarEditorDraft;

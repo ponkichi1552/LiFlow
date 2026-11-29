@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { retryPlannerDisplayRead } from '../../../platform/storage/planner-read-retry';
+import { useEffect, useRef, useState } from 'react';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
@@ -34,9 +35,9 @@ const warning = { ...typography.caption, color: palette.warning };
 type ManualSelection = { input: UploadedManualInput; filename?: string };
 
 /** Review is explicit. No API completion, navigation or refresh can silently replace shared chores. */
-export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToLibrary = false, actions, busy, perform, onBack, onOpen, onReview, onConfiguration, onDetails, header, personalDatabase }: {
+export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToLibrary = false, actions, busy, perform, refreshDisplay, onBack, onOpen, onReview, onConfiguration, onDetails, header, personalDatabase }: {
   model: V2GroupScreenModel; mode: V2ApplianceMode; applianceId?: string; workId?: string; returnsToLibrary?: boolean; actions: V2GroupController['actions']; busy: boolean;
-  perform: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; onBack: () => void; onOpen?: (id: string) => void;
+  perform: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; refreshDisplay?: () => Promise<boolean>; onBack: () => void; onOpen?: (id: string) => void;
   onReview?: (id?: string) => void; onConfiguration: (id: string) => void; onDetails?: (id: string) => void; header?: ReactNode;
   personalDatabase?: SQLiteDatabase;
 }) {
@@ -67,7 +68,18 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const reviewedRef = useRef<string | undefined>(undefined);
   const [candidateId, setCandidateId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null); const [pendingRead, setPendingRead] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingRead, setPendingRead] = useState(false);
+  const [displayFailed, setDisplayFailed] = useState(false);
+  const refresh = useRef(() => perform(async () => {}).then(result => result.refreshed));
+  useEffect(() => { refresh.current = refreshDisplay ?? (() => perform(async () => {}).then(result => result.refreshed)); }, [perform, refreshDisplay]);
+  useEffect(() => {
+    if (!pendingRead) return;
+    return retryPlannerDisplayRead(() => refresh.current(), recovered => {
+      setDisplayFailed(!recovered);
+      if (recovered) setPendingRead(false);
+    });
+  }, [pendingRead]);
   const [saved, setSaved] = useState<V2ApplianceReviewResult | null>(null);
   const savedRef = useRef<V2ApplianceReviewResult | null>(null);
   const [startingWork, setStartingWork] = useState(false);
@@ -117,7 +129,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     try {
       const outcome = await perform(work);
       if (!outcome.committed) throw outcome.error instanceof Error ? outcome.error : new Error('家電の変更を保存できませんでした。');
-      setPendingRead(!outcome.refreshed); setDeleting(false); setCandidateId(null); check(false);
+      setDisplayFailed(false); setPendingRead(!outcome.refreshed); setDeleting(false); setCandidateId(null); check(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : '家電の変更を保存できませんでした。'); }
     finally { working.current = false; }
   };
@@ -137,18 +149,18 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   });
   const executeRead = async () => {
     if (working.current || busy) return; working.current = true;
-    try { const result = await perform(async () => {}); setPendingRead(!result.refreshed); }
+    try { if (await refresh.current()) setPendingRead(false); } catch { /* Keep the saved result available. */ }
     finally { working.current = false; }
   };
-  const pending = pendingRead ? <Card><Text style={body}>端末に保存済みです。再送せず、現在の家電を読み直してください。</Text>
-    <AppButton title="保存済みの家電を再読込" disabled={busy} onPress={() => void executeRead()} /></Card> : null;
-  const analysisError = failure && !invalidManual ? failure.status === 'ambiguous' ? '製品を特定できませんでした。別の取扱説明書PDFを選んでください。' : failure.message : null;
+  const pending = pendingRead && displayFailed ? <Card><Text style={body}>共有家電は保存済みです。</Text>
+    <AppButton title="表示を更新" disabled={busy} onPress={() => void executeRead()} /></Card> : null;
+  const analysisError = failure && !invalidManual ? failure.status === 'ambiguous' ? '製品を特定できませんでした。' : failure.message : null;
   const intro = <View style={{ gap: 14 }}>{header}
     {error || analysisError ? <Text accessibilityRole="alert" style={warning}>{error ?? analysisError}</Text> : null}{pending}
-    {saved ? <Card><Text style={body}>家電の確認内容を端末に保存しました。新しい家事{saved.createdChoreIds.length}件は無効で追加しています。既存の家事は保持しています。</Text>
-      {saved.personalRetentionPending ? <Text accessibilityRole="alert" style={warning}>共有先には保存済みです。個人側への保存は次回同期時に再試行します。</Text> : null}
-      <Text style={caption}>他メンバーへの反映は同期後です。周期・負荷・有効状態は管理者が設定します。</Text>
-      {onOpen ? <AppButton title="保存した共有家電を開く" disabled={locked} onPress={() => onOpen(saved.applianceId)} /> : null}
+    {saved ? <Card>
+      {onOpen ? <AppButton title="保存した共有家電を開く" disabled={busy} onPress={() => onOpen(saved.applianceId)} /> : null}
+      {saved.createdChoreIds.length ? <Text style={body}>共有家事{saved.createdChoreIds.length}件を無効の状態で追加しました。</Text> : null}
+      {saved.personalRetentionPending ? <Text style={caption}>個人の家電への反映待ち</Text> : null}
       {saved.createdChoreIds.map(id => <AppButton key={id} title={`「${model.plan.chores.find(chore => chore.id === id)?.name ?? '追加した家事'}」の共通設定`} disabled={locked} variant="quiet" onPress={() => onConfiguration(id)} />)}</Card> : null}
   </View>;
   const currentCandidate = detail?.candidates.find(candidate => candidate.operationId === candidateId);
@@ -196,7 +208,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
             setManual(manualRef.current); setIgnoredWork(analysisWork?.id); setError(null); check(false);
           }} onAnalyze={() => void analyze()} /> : null}
       </> : !detail ? <Text style={warning}>対象の共有家電を表示できません。一覧から開き直してください。</Text> : <>
-        {detail.row.needsReview ? <Card><Text style={warning}>{detail.row.deleted ? 'この家電は削除されています。' : detail.alive.kind === 'conflict' ? '削除と編集が重なっています。' : '解析内容の確認が必要です。'}署名付きの履歴は保持しています。</Text>
+        {detail.row.needsReview ? <Card><Text style={warning}>{detail.row.deleted ? 'この家電は削除されています。' : detail.alive.kind === 'conflict' ? '削除と編集が重なっています。' : '解析内容の確認が必要です。'}</Text>
           {detail.candidates.map((candidate, index) => <AppButton key={candidate.operationId} title={`家電の候補${index + 1}を確認`} variant="quiet" disabled={locked}
             onPress={() => { setCandidateId(candidate.operationId); check(false); setDeleting(false); }} />)}
           {currentCandidate ? <Text style={caption}>候補の作成者：{currentCandidate.authorUserId} · {currentCandidate.recordedAt ?? '受付前'}{!currentCandidate.appliance ? '\nこの候補は再解析が必要です。' : ''}</Text> : null}
@@ -207,7 +219,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
       {mode === 'appliance' ? identity : null}
     </View>;
   const renderTask = (task: ApplianceCareTaskDraft) => <MaintenanceTaskCard task={task} manual={manualPages} schedule={<View style={{ gap: 8 }}>
-      {instructionsDiffer(task.name, task.steps) ? <Text style={warning}>この解析と、登録済み家事の手順には違いがあります。登録済みの手順は保持しています。「登録した共有家事」から確認してください。</Text> : null}
+      {instructionsDiffer(task.name, task.steps) ? <Text style={warning}>登録した共有家事の手順とは異なります。</Text> : null}
       {mode === 'applianceReview' ? <SettingsCheckbox label="共有家事に追加" accessibilityLabel={`「${task.name}」を無効の共有家事として追加`} value={chosen.includes(task.name)} disabled={locked}
           onValueChange={() => {
             if (!reviewKey) return;
@@ -244,7 +256,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
       <Text accessibilityRole={workReadFailed || !personalDatabase || analysisWork === null ? 'alert' : undefined} style={body}>
         {workReadFailed ? '保存した解析を読み込めませんでした。' : !personalDatabase || analysisWork === null ? 'この解析は見つかりませんでした。' : '保存した解析を読み込んでいます。'}
       </Text>
-      {workReadFailed ? <AppButton title="再読み込み" onPress={retryWorkRead} /> : null}
+      {workReadFailed ? <AppButton title="解析状況を確認" onPress={retryWorkRead} /> : null}
     </View>
   </>;
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>

@@ -105,7 +105,7 @@ for (const platform of ['ios', 'android']) {
       await f.a.actions.assign(ref, ['owner', 'member'], 'this', true);
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await screen.button('担当変更を保存').props.onPress(); await screen.flush(); await update();
-      assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before); assert.ok(screen.text().includes('入力は保持しています'));
+      assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before); assert.ok(screen.text().includes('家事の担当設定が変わりました'));
       assert.equal(screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：owner').props.accessibilityState.checked, true);
       assert.equal(screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：member').props.accessibilityState.checked, false);
       assert.equal(screen.button('担当変更を保存').props.disabled, true);

@@ -37,7 +37,7 @@ for (const platform of ['ios', 'android']) {
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await approve.props.onPress(); await screen.flush(); await update();
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
-      assert.ok(screen.text().includes('最新の内容を確認')); assert.equal(screen.button('担当変更を承認').props.disabled, true);
+      assert.ok(screen.text().includes('現在の状態：')); assert.equal(screen.button('担当変更を承認').props.disabled, true);
     } finally { f.close(); }
   });
   test(`${platform} v2 assignment answer conflicts route into an explicit formal resolution without discarding the old answers`, async () => {
@@ -55,7 +55,7 @@ for (const platform of ['ios', 'android']) {
       const check = form.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '元の担当・競合と履歴への影響を確認した');
       check.props.onPress(); await form.flush(); await form.press('担当変更を保存');
       await requests.update(); await requests.screen.press('最新の担当申請を表示');
-      assert.ok(requests.screen.text().includes('管理者による担当指定で確認済み'));
+      assert.ok(requests.screen.text().includes('管理者が担当を確定済み'));
       assert.throws(() => requests.screen.button('家事回で担当の競合を解決'), /missing button/);
       const state = await f.owner.repository.readState(); assert.equal(state.assessment.view.ofType('assignmentDecision').length, 2);
       assert.equal(state.assessment.assignmentRequests[0].kind, 'conflict');

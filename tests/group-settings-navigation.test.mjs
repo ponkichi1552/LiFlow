@@ -120,21 +120,25 @@ for (const platform of ['ios', 'android']) {
     }
   });
 
-  test(`${platform} group settings keep actionable failures reachable and allow a safe read retry`, async () => {
-    const ui = await openGroup(platform, { recordFailures: 1, requestFailures: 1, lastErrorCode: 'sharing/test-failure', heldChanges: 3 }); const { screen } = ui;
+  test(`${platform} group settings keep actionable failures reachable and allow a safe read retry`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ui = await openGroup(platform, { recordFailures: 4, requestFailures: 4, lastErrorCode: 'sharing/test-failure', heldChanges: 3 }); const { screen } = ui;
     try {
-      assert.match(screen.text(), /端末の設定を読み込めません/u);
+      assert.doesNotMatch(screen.text(), /グループ設定を読み込めません/u);
+      for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await screen.flush(); }
+      assert.match(screen.text(), /グループ設定を読み込めません/u);
       await screen.press('もう一度読み込む'); await screen.flush();
-      assert.match(screen.text(), /家事ごとの設定/u); assert.ok(!screen.text().includes('端末の設定を読み込めません'));
+      assert.match(screen.text(), /家事ごとの設定/u); assert.ok(!screen.text().includes('グループ設定を読み込めません'));
       assert.equal(screen.button('同期・復旧').props.accessibilityValue.text, '同期に失敗');
       await ui.showSection('sync');
       assert.match(screen.text(), /共有の同期に失敗しました/u); assert.match(screen.text(), /確認待ちの変更が3件/u);
       assert.equal(ui.syncs(), 0); assert.deepEqual(ui.commands, []);
       assert.ok(screen.nodes().filter(node => node.props.accessibilityRole === 'alert').length >= 2);
       await ui.showSection('members');
-      assert.match(screen.text(), /参加申請を取得できません/u); assert.ok(!screen.text().includes('申請はありません'));
+      for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await screen.flush(); }
+      assert.match(screen.text(), /参加申請を読み込めません/u); assert.ok(!screen.text().includes('申請はありません'));
       await screen.press('参加申請を再試行'); await screen.flush();
-      assert.match(screen.text(), /申請はありません/u); assert.equal(ui.invitationReads(), 2);
+      assert.match(screen.text(), /申請はありません/u); assert.equal(ui.invitationReads(), 5);
       assert.equal(ui.refreshes(), 0); assert.deepEqual(ui.commands, []);
     } finally { screen.unmount(); }
   });

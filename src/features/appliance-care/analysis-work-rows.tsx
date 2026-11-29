@@ -18,10 +18,10 @@ export function AnalysisWorkRows({ items, showScope = false, onOpen, onRetry }: 
       <Chevron />
     </Pressable>;
   })}
-    {onRetry ? <Pressable accessibilityRole="button" accessibilityLabel="解析状況を読み込めませんでした。再読み込み"
+    {onRetry ? <Pressable accessibilityRole="button" accessibilityLabel="解析状況を確認"
       onPress={onRetry} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      <Text style={styles.retryMessage}>解析状況を読み込めませんでした</Text>
-      <Text style={styles.retryAction}>再読み込み</Text>
+      <Text style={styles.retryAction}>解析状況を確認</Text>
+      <Chevron />
     </Pressable> : null}
   </View> : null;
 }
@@ -32,7 +32,6 @@ const styles = StyleSheet.create({
   labels: { flex: 1, minWidth: 0, gap: 2 },
   title: { ...typography.control, color: palette.ink, fontWeight: '600' },
   status: { ...typography.caption, color: palette.muted },
-  retryMessage: { ...typography.caption, color: palette.muted, flex: 1 },
-  retryAction: { ...typography.caption, color: palette.accent },
+  retryAction: { ...typography.caption, color: palette.accent, flex: 1 },
   pressed: { backgroundColor: palette.accentSoft },
 });

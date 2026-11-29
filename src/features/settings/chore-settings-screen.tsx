@@ -179,7 +179,7 @@ function ChoreSettingsContent({
         ) : null}
 
         <V2AdvancedSettings choreId={chore.id} onOpen={() => void autosave.navigateAfterSave(() => router.push({ pathname: '/settings/chore-options', params: { choreId: chore.id } }))} />
-        {choreScheduleDefaults(chore) ? <ScheduleResetAction onReset={async () => { if (!await autosave.resetSchedule()) throw new Error('初期値を保存できませんでした。再試行してください。'); }} /> : null}
+        {choreScheduleDefaults(chore) ? <ScheduleResetAction onReset={async () => { await autosave.resetSchedule(); }} /> : null}
 
         {autosave.status.phase === 'error' ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{autosave.status.error ?? '設定を保存できませんでした。'}</Text> : null}
         {autosave.status.phase === 'error' ? <AppButton title="保存を再試行" onPress={() => void autosave.flush()} variant="secondary" /> : null}

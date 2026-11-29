@@ -11,6 +11,9 @@ import { SettingsHeader } from '@/features/settings/settings-navigation';
 
 const isInvitationURL = (value: string | null): value is string => Boolean(value?.startsWith('houseworkplanner://sharing/join'));
 type SignInMethod = 'google' | 'apple';
+function validInvitation(link: string) {
+  try { parseSharedInvitation(link, Date.now()); return true; } catch { return false; }
+}
 
 /** Fragment secrets are consumed locally and never copied into Router query parameters. */
 export default function SharingJoinScreen() {
@@ -19,7 +22,7 @@ export default function SharingJoinScreen() {
   const [invitationURL, setInvitationURL] = useState(() => isInvitationURL(url) ? url : null);
   const [openedAt] = useState(() => Date.now());
   if (isInvitationURL(url) && url !== invitationURL) setInvitationURL(url);
-  const [failure, setFailure] = useState<{ url: string; message: string } | null>(null);
+  const [failure, setFailure] = useState<{ url: string; message: string; retry: boolean } | null>(null);
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [busy, setBusy] = useState(false); const inFlight = useRef<{ url: string } | null>(null);
   const attempted = useRef<string | null>(null); const context = useRef(workspace); const target = useRef(invitationURL);
@@ -86,31 +89,39 @@ export default function SharingJoinScreen() {
       await context.current.refreshSharing();
       if (!await current(owner)) return;
       router.replace({ pathname: '/sharing/group/[groupId]', params: { groupId: group.groupId } });
-    } catch (cause) { if (ownsScreen()) setFailure({ url: link, message: cause instanceof Error && /[ぁ-んァ-ヶ一-龯]/u.test(cause.message) ? cause.message : sharingFailureMessage(cause) }); }
+    } catch (cause) {
+      if (!ownsScreen()) return;
+      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+      if (code === 'ERR_REQUEST_CANCELED' || cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError') return;
+      const invalid = !validInvitation(link) || ['sharing/invitation-rejected', 'sharing/invitation-ended'].includes(code);
+      setFailure({ url: link, message: invalid ? '新しい招待リンクが必要です。'
+        : code ? sharingFailureMessage(cause) : '参加を申請できませんでした。', retry: !invalid });
+    }
     finally { if (inFlight.current === operation) inFlight.current = null; if (alive.current) setBusy(false); }
   }, []);
   useEffect(() => {
     if (!workspace.ready || !workspace.userId || !invitationURL || !groupId || blocked || busy || attempted.current === invitationURL) return;
     void join(invitationURL);
   }, [workspace.ready, workspace.userId, invitationURL, groupId, blocked, busy, join]);
-  const message = failure?.url === invitationURL ? failure.message : null;
+  const currentFailure = failure?.url === invitationURL ? failure : null;
+  const message = currentFailure?.message;
   return <Page header={<SettingsHeader title="グループに参加" onBack={() => router.canGoBack() ? router.back() : router.replace('/')} />}>
     {blocked ? copyEligible && invitationURL ? <>
       {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.warning }]}>{message}</Text> : null}
       <Text style={typography.body}>元のグループを残して、新しいグループへ参加します。</Text>
-      <AppButton title="引き継ぎ先に参加" disabled={busy} onPress={() => void join(invitationURL, undefined, true)} />
+      {currentFailure?.retry !== false ? <AppButton title="引き継ぎ先に参加" disabled={busy} onPress={() => void join(invitationURL, undefined, true)} /> : null}
     </> : lookup && copy?.lookup !== lookup ? <ActivityIndicator accessibilityLabel="招待を確認中" color={palette.accent} />
       : <Text style={typography.body}>参加できるグループは一つです。現在のグループから退出するか、申請を取り消してから参加してください。</Text>
-      : !groupId ? <Text accessibilityRole="alert" style={typography.body}>招待リンクが無効、または期限が切れています。管理者から新しいリンクを受け取ってください。</Text>
+      : !groupId ? <Text accessibilityRole="alert" style={typography.body}>管理者から新しい招待リンクを受け取ってください。</Text>
       : !workspace.ready || busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><ActivityIndicator color={palette.accent} />
         <Text style={typography.body}>{!workspace.ready ? 'ログイン状態を確認しています…' : '参加を申請しています…'}</Text></View>
       : <>
         {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.warning }]}>{message}</Text> : null}
-        {needsSignIn && invitationURL ? <>
+        {needsSignIn && invitationURL && currentFailure?.retry !== false ? <>
           <Text style={typography.body}>参加に使うアカウントでログインしてください。</Text>
           <AppButton title="Googleで続ける" onPress={() => void join(invitationURL, 'google')} />
           {appleAvailable ? <AppButton title="Appleで続ける" variant="secondary" onPress={() => void join(invitationURL, 'apple')} /> : null}
-        </> : message ? <AppButton title="再試行" onPress={() => { if (invitationURL) void join(invitationURL); }} /> : null}
+        </> : currentFailure?.retry ? <AppButton title="再試行" onPress={() => { if (invitationURL) void join(invitationURL); }} /> : null}
       </>}
     {!busy ? <AppButton title={blockingGroup ? '現在のグループを開く' : 'グループ画面へ'} compact variant="quiet"
       onPress={() => router.replace(blockingGroup

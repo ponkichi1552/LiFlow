@@ -38,7 +38,7 @@ export function SelectedGroupChoreSettings({ userId, groupId, choreId, selection
   }, [userId, groupId, retry]);
   if (!workspace) return <PlannerLoadState title="グループの家事設定" message="設定を読み込んでいます。" error={error} retry={async () => setRetry(value => value + 1)} onBack={back} />;
   if (workspace.protocol === 2) return <V2GroupChoreSettings workspace={workspace} choreId={choreId} selection={selection} initialView={initialView} onExit={back} />;
-  return <PlannerLoadState title="グループの家事設定" message="履歴と設定を保持しています。" error="共有グループでv2への移行を完了してください。" onBack={back} retryTitle="共有グループを開く" retry={async () => router.replace('/sharing')} />;
+  return <PlannerLoadState title="グループの家事設定" message="家事設定を読み込んでいます。" error="共有グループの引き継ぎが必要です。" onBack={back} retryTitle="共有グループを開く" retry={async () => router.replace('/sharing')} />;
 }
 /** A detached editor always targets the named group, including when another workspace is open. */
 function V2GroupChoreSettings({ workspace, choreId, selection, initialView, onExit }: { workspace: Extract<SharedWorkspace, { protocol: 2 }>; choreId: string; selection?: ChoreAudienceSelection; initialView: 'details' | 'history'; onExit(): void }) {

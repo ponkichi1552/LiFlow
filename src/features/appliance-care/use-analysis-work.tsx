@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { deviceAnalysisWork, subscribeAnalysisWork } from '../../platform/storage/analysis-work';
 
+import { readWithDisplayRetry } from '../../platform/storage/planner-read-retry';
+
 type WorkStore = ReturnType<typeof deviceAnalysisWork>;
 
 function useAnalysisQuery<T>(database: SQLiteDatabase | undefined, owner: string | null, key: string,
@@ -13,23 +15,23 @@ function useAnalysisQuery<T>(database: SQLiteDatabase | undefined, owner: string
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!database || !owner || !focused) return;
-    let revision = 0;
+    let cancel: (() => void) | undefined;
     const load = () => {
-      const current = ++revision;
-      void read(deviceAnalysisWork(database), owner).then(value => {
-        if (current === revision) setSnapshot({ database, owner, key, value });
-      }).catch(() => {
-        if (current !== revision) return;
-        setSnapshot(before => ({
+      if (AppState.currentState === 'inactive' || AppState.currentState === 'background') return;
+      cancel?.();
+      cancel = readWithDisplayRetry(
+        () => read(deviceAnalysisWork(database), owner),
+        value => setSnapshot({ database, owner, key, value }),
+        () => setSnapshot(before => ({
           database, owner, key, failed: true,
           value: before?.database === database && before.owner === owner && before.key === key ? before.value : undefined,
-        }));
-      });
+        })),
+      );
     };
     const unsubscribe = subscribeAnalysisWork(load);
-    const lifecycle = AppState.addEventListener('change', state => { if (state === 'active') load(); });
+    const lifecycle = AppState.addEventListener('change', state => { if (state === 'active') load(); else cancel?.(); });
     load();
-    return () => { revision++; lifecycle.remove(); unsubscribe(); };
+    return () => { cancel?.(); lifecycle.remove(); unsubscribe(); };
   }, [database, owner, key, focused, read, attempt]);
   const current = snapshot && snapshot.database === database && snapshot.owner === owner && snapshot.key === key ? snapshot : undefined;
   return { focused, value: current?.value, failed: current?.failed, retry: () => setAttempt(before => before + 1) };

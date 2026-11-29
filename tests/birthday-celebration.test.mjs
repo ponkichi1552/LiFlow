@@ -45,6 +45,7 @@ test('home birthday observes the startup cache without reading storage or reques
     './reminder-preferences': { calendarReminderScope: forbidden }, './use-calendar-draft-access': {},
     '../../platform/storage/calendar-reminders': { recoverCalendarReminderUndos: forbidden },
     '../../platform/storage/calendar-event-rows': { CalendarHistoryLimitError: Error },
+    '../../platform/storage/planner-read-retry': { plannerReadRetryDelays: [] },
     '../../domain/scheduling/local-date': { localDateFromDate: forbidden, addDays: forbidden }, './events': { calendarMonth: forbidden },
   });
   assert.equal(useOwnBirthday(date), false);

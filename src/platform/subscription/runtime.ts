@@ -68,7 +68,7 @@ export async function startSubscriptions(): Promise<void> {
     unsubscribe?.();
     if (attempt !== initializationGeneration) return;
     initializationGeneration++; generation++; selecting = undefined; started = undefined;
-    publish({ phase: 'locked', userId: null, entitlement: null, account: null, error: '契約の接続先を確認できません。' });
+    publish({ phase: 'locked', userId: null, entitlement: null, account: null, error: '契約状態を確認できませんでした。' });
   });
   started = work; return work;
 }
@@ -93,7 +93,7 @@ async function selectAccountImpl(userId: string | null) {
         lastRevision: known?.revision, lastCheckedAt: known?.checkedAt });
       apply(signed);
     } else publish({ ...snapshot, phase: 'locked' });
-  } catch { if (current === generation) publish({ ...snapshot, phase: 'locked', error: '保存した契約情報を確認できません。通信して確認してください。' }); }
+  } catch { if (current === generation) publish({ ...snapshot, phase: 'locked', error: '契約状態を確認できませんでした。' }); }
   if (current === generation) void refreshSubscription().catch(() => undefined);
 }
 function apply(entitlement: SignedSubscriptionEntitlement) {
@@ -132,7 +132,7 @@ export function acceptSubscription(input: unknown): Promise<void> {
         // Removing a stale grant is a second, independently retryable safeguard.
         // A total storage outage cannot be made durable by a memory-only lock.
         try { await vault!.removeItem(key(userId!)); } catch { /* Keep the verified denial in memory and report the failed save. */ }
-        if (current === generation) publish({ ...snapshot, error: '契約の失効は確認済みです。端末への保存を再試行してください。' });
+        if (current === generation) publish({ ...snapshot, error: '契約状態を確認してください。' });
       }
       throw error;
     }
@@ -178,7 +178,7 @@ export function refreshSubscription(options: { force?: boolean } = {}): Promise<
     if (current !== generation) return;
     return subscriptionRequest('status', undefined, options.force === true);
   }).then(() => undefined).catch(() => {
-    if (current === generation) publish({ ...snapshot, error: '契約状態を更新できませんでした。通信を確認して再試行してください。' });
+    if (current === generation) publish({ ...snapshot, error: '契約状態を確認できませんでした。' });
   });
   refreshPending = work; forcedRefresh = options.force === true;
   void work.finally(() => { if (refreshPending === work) { refreshPending = undefined; forcedRefresh = false; } }); return work;

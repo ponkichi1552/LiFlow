@@ -447,8 +447,9 @@ for (const platform of ['ios', 'android']) {
       };
       await editor.binding.saveEvent(input, false);
       assert.equal((await f.records()).length, 1);
-      assert.match(editor.binding.error, /予定は保存済み/);
-      await editor.binding.refresh(); assert.match(editor.binding.error, /予定は保存済み/);
+      assert.equal(editor.binding.displayUpdateError, undefined, 'the first failed cleanup is retried silently');
+      await editor.binding.refresh();
+      assert.equal((await f.records()).length, 1);
       const restored = (await f.readDrafts()).draft; assert.ok(restored.submission);
       const restarted = await f.open(); failCleanup = false;
       await restarted.binding.saveEvent(restored, false);

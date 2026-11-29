@@ -56,7 +56,7 @@ for (const platform of ['ios', 'android']) {
     const initial = control(); initial.props.onPress(); initial.props.onPress(); await screen.flush();
     assert.deepEqual(saved, [true]); assert.equal(control().props.accessibilityState.disabled, true);
     release.reject(new Error('保存に失敗')); await screen.flush();
-    assert.equal(control().props.accessibilityState.checked, false); assert.equal(control().props.accessibilityState.disabled, false); assert.ok(screen.text().includes('保存に失敗'));
+    assert.equal(control().props.accessibilityState.checked, false); assert.equal(control().props.accessibilityState.disabled, false); assert.ok(screen.text().includes('予定の設定を保存できませんでした'));
     control().props.onPress(); await screen.flush(); props.enabled = true; release.resolve(); await screen.flush();
     assert.deepEqual(saved, [true, true]); assert.equal(control().props.accessibilityState.checked, true); assert.equal(control().props.accessibilityState.disabled, false);
   });

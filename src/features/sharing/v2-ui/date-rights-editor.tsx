@@ -62,7 +62,7 @@ function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPo
   return <Container {...(embedded ? { style: { gap: 14 } } : { contentContainerStyle: { padding: 16, gap: 16, paddingBottom: 40 }, header: <BackButton disabled={autosave.leaving} onPress={() => void autosave.navigateAfterSave(onBack)} /> })}>{header}
     {!embedded ? <><ScreenHeading title="日時変更の権限" />
     <Text style={styles.body}>{chore?.name}</Text><Text style={styles.caption}>この家事だけに適用します。日時厳守・固定・本人承認などの条件は引き続き適用されます。</Text></> : null}
-    {blocked ? <Text accessibilityRole="alert" style={styles.error}>家事またはグループのルールの確認が必要です。入力は保持しています。</Text> : null}
+    {blocked ? <Text accessibilityRole="alert" style={styles.error}>日時変更の権限を確定できません。</Text> : null}
     {!delegation && targets.length > 0 ? <Text style={styles.caption}>グループの委譲機能はOFFです。保存済みの権限は適用されません。個別の権限を解除することはできます。</Text> : null}
     {targets.length === 0 ? embedded ? <Text style={styles.caption}>設定できるメンバーがいません。</Text> : <Card><Text style={styles.body}>権限を設定するメンバーはいません。</Text></Card> : null}
     {targets.map(key => {
@@ -74,7 +74,7 @@ function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPo
       const value = autosave.raw[key] as unknown as V2DateRightsValue;
       return <RightsMemberSection key={key} unfolded={unfolded} title={`${nameOf(userId)}の権限${active ? '' : '（以前の参加）'}`} expanded={expanded[key] === true}
         onToggle={() => setExpanded(current => ({ ...current, [key]: !current[key] }))}>
-        {!active ? <Text style={styles.error}>参加状態が変わったため保存できません。入力は保持しています。</Text> : null}
+        {!active ? <Text style={styles.error}>参加状況が変わったため保存できません。</Text> : null}
         {field.kind === 'conflict' ? <View style={styles.group}><Text style={styles.error}>付与と取消の候補を確認してください。候補同士を自動で組み合わせません。</Text>
           {field.candidates.map((candidate, index) => {
             const choice = candidate.value as unknown as V2DateRightsValue;

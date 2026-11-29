@@ -104,7 +104,7 @@ for (const platform of ['ios', 'android']) {
         onBack: () => { returned++; }, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; } });
     const leave = focus();
     try {
-      await ready(screen, '最新の家事を表示できませんでした。');
+      await ready(screen, '家事を読み込めませんでした。');
       await screen.press('前の画面に戻る');
       assert.equal(returned, 1);
     } finally { leave(); screen.unmount(); }
@@ -145,7 +145,7 @@ for (const platform of ['ios', 'android']) {
       });
       await checkbox(screen, name).props.onPress(); await screen.flush();
       assert.ok(screen.text().includes(f.personal.chore.name), 'a retryable read race must not publish a shared-only home');
-      assert.doesNotMatch(screen.text(), /個人家事を取得できません/u);
+      assert.doesNotMatch(screen.text(), /個人の家事を一部表示できません/u);
       assert.equal(checkbox(screen, name, true).props.accessibilityState.checked, true);
       assert.equal(reads, 2, 'the second read captures fresh owner inputs instead of reusing the rejected scope');
     } finally { leave?.(); screen?.unmount(); unbind?.(); f.close(); }
@@ -219,7 +219,7 @@ for (const platform of ['ios', 'android']) {
         && node.props.accessibilityValue?.text?.includes('完了済み')));
       assert.equal(sharedActions, 0); assert.deepEqual(await listSharingOutbox(f.d.database, groupId), before);
       props.privateOverlay = { status: 'unavailable', message: '個人家事を取得できませんでした。' }; screen.render();
-      assert.equal(screen.text().includes(f.personal.chore.name), false); assert.match(screen.text(), /個人家事を取得できません/u);
+      assert.equal(screen.text().includes(f.personal.chore.name), false); assert.match(screen.text(), /個人の家事を一部表示できません/u);
       assert.ok(screen.nodes().some((node) => /、個人家事は未取得(?:、|$)/u.test(node.props.accessibilityLabel ?? '')));
     } finally { f.close(); }
   });
@@ -355,7 +355,7 @@ for (const platform of ['ios', 'android']) test(`${platform} shared workspace co
         }) },
         '@/platform/sharing/workspaces': { subscribeSharingChanges: () => () => {}, sharingFailureMessage: () => '同期を確認してください。' },
       } });
-    leave = focus(); await ready(screen, '最新の家事を表示できませんでした。');
+    leave = focus(); await ready(screen, '家事を読み込めませんでした。');
     assert.equal(overlayCalls, 3, 'the composite budget owns the three fresh passes');
     assert.equal(ownerReads, 3, 'a private repository must not multiply those passes into nine');
     assert.equal(f.personal.connection.prepare("SELECT COUNT(*) AS n FROM chore_completions WHERE schedule_entry_id LIKE 'shared-home:%'").get().n, 0);

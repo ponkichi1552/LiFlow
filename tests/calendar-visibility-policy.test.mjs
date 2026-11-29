@@ -146,7 +146,7 @@ test('the final housework month accepts its clipped range without planning spill
 });
 for (const platform of ['ios', 'android']) {
   test(`${platform} calendar projection failures are visible only on affected dates across a month boundary`, async () => {
-    const failure = 'この日の予定を読み込めませんでした。';
+    const failure = '予定を表示できませんでした。';
     const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
       props: { today: '2027-06-30', timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null },
       mocks: { './private-event-projection': {
@@ -162,7 +162,7 @@ for (const platform of ['ios', 'android']) {
       assert.ok(screen.nodes().some(node => node.props.accessibilityRole === 'alert' && node.props.accessibilityLabel?.startsWith('2027年7月1日')));
       assert.ok(!screen.nodes().some(node => node.props.accessibilityRole === 'alert' && node.props.accessibilityLabel?.startsWith('2027年6月30日')));
       await selectCalendarView(screen, 'リスト表示');
-      assert.match(screen.text(), /この日の予定を読み込めませんでした/);
+      assert.match(screen.text(), /予定を表示できませんでした/);
       const list = screen.nodes().find(node => node.props.testID === 'calendar-agenda');
       const [june30, july1] = list.children;
       assert.ok(contains(june30, '予定なし'));

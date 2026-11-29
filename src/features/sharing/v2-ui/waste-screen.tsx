@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { retryPlannerDisplayRead } from '../../../platform/storage/planner-read-retry';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { AppButton, Card, NavigationHeader, palette, typography } from '../../../components/planner-ui';
@@ -38,16 +39,27 @@ function initialForm(row: V2WasteRow): WasteScheduleInput {
   return row.schedule ?? { label, collectionWeekdays: [], ...(rule ?? {}) } as WasteScheduleInput;
 }
 
-export function V2WasteScreen({ model, actions, busy, perform, onBack, header, embedded = false }: {
+export function V2WasteScreen({ model, actions, busy, perform, refreshDisplay, onBack, header, embedded = false }: {
   model: V2GroupScreenModel; actions: V2GroupController['actions']; busy: boolean; onBack: () => void; header?: ReactNode;
   embedded?: boolean;
   perform: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>;
+  refreshDisplay?: () => Promise<boolean>;
 }) {
   const wasteTypeColor = useWasteTypeColor();
 
   const [form, setForm] = useState<{ row?: V2WasteRow; key: number }>({ key: 0 });
   const nextKey = useRef(0); const working = useRef(false);
   const [pendingRead, setPendingRead] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [displayFailed, setDisplayFailed] = useState(false);
+  const refresh = useRef(() => perform(async () => {}).then(result => result.refreshed));
+  useEffect(() => { refresh.current = refreshDisplay ?? (() => perform(async () => {}).then(result => result.refreshed)); }, [perform, refreshDisplay]);
+  useEffect(() => {
+    if (!pendingRead) return;
+    return retryPlannerDisplayRead(() => refresh.current(), recovered => {
+      setDisplayFailed(!recovered);
+      if (recovered) setPendingRead(false);
+    });
+  }, [pendingRead]);
   const [deleting, setDeleting] = useState<V2WasteRow | null>(null);
   const [candidate, setCandidate] = useState<{ id: string; field: 'label' | 'rule'; index: number } | null>(null);
   const [visibleCount, setVisibleCount] = useState(8);
@@ -57,8 +69,9 @@ export function V2WasteScreen({ model, actions, busy, perform, onBack, header, e
     working.current = true; setError(null);
     try {
       const outcome = await perform(work);
-      if (!outcome.committed) throw outcome.error instanceof Error ? outcome.error : new Error('収集日を保存できませんでした。');
-      setPendingRead(!outcome.refreshed); setForm({ key: ++nextKey.current }); setDeleting(null); setCandidate(null);
+      if (!outcome.committed) throw new Error(outcome.error instanceof Error && outcome.error.message.startsWith('別の変更が届いています。')
+        ? '別の変更が届いています。収集日を開き直してください。' : '収集日を更新できませんでした。');
+      setDisplayFailed(false); setPendingRead(!outcome.refreshed); setForm({ key: ++nextKey.current }); setDeleting(null); setCandidate(null);
     } finally { working.current = false; }
   };
   const run = async (work: () => Promise<unknown>) => { try { await execute(work); } catch (cause) { setError(cause instanceof Error ? cause.message : '操作を完了できませんでした。'); } };
@@ -69,10 +82,11 @@ export function V2WasteScreen({ model, actions, busy, perform, onBack, header, e
   const headerContent = <View style={{ gap: 12, paddingBottom: 8 }}>{header}
         <Text style={styles.caption}>グループ全員に共有されます。</Text>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        {pendingRead ? <Card><Text style={styles.body}>端末に保存済みです。再送せず、現在の収集日を読み直してください。</Text>
-          <AppButton title="保存済みの収集日を再読込" disabled={busy} onPress={() => {
+        {pendingRead && displayFailed ? <Card><Text style={styles.body}>収集日は保存済みです。</Text>
+          <AppButton title="表示を更新" disabled={busy} onPress={() => {
             if (working.current) return; working.current = true;
-            void perform(async () => {}).then(result => { setPendingRead(!result.refreshed); }).finally(() => { working.current = false; });
+            void refresh.current().then(ok => { if (ok) setPendingRead(false); }, () => {})
+              .finally(() => { working.current = false; });
           }} /></Card> : null}
         {!waste ? <Card><Text style={styles.body}>共有の収集日を取得できませんでした。</Text>
           <AppButton title="収集日を再読込" disabled={busy} onPress={() => void perform(async () => {})} /></Card> : null}
@@ -83,7 +97,7 @@ export function V2WasteScreen({ model, actions, busy, perform, onBack, header, e
             onCancel={form.row ? () => setForm({ key: ++nextKey.current }) : undefined} onSubmit={input => execute(() => form.row ? form.row.fields.presence.kind === 'conflict'
               ? actions.resolveWastePresence(form.row.id, form.row.revision, true, input) : actions.editWasteSchedule(form.row.id, formEdits(form.row, input)) : actions.addWasteSchedule(input))} />
         </View> : null}
-        {waste ? <WasteRegistrationHeading count={rows.length} /> : null}
+        {waste && (!pendingRead || rows.length > 0) ? <WasteRegistrationHeading count={rows.length} /> : null}
       </View>;
   const renderItem = ({ item: row }: { item: V2WasteRow }) => <WasteSettingsItem key={row.id}><View style={styles.scheduleRow}><View style={styles.copy}>
         <View style={styles.nameRow}><WasteTypeIcon label={row.label} size={20} /><Text style={[styles.name, { color: wasteTypeColor(row.label) }]}>{row.label}</Text></View>

@@ -370,12 +370,12 @@ for (const platform of ['ios', 'android']) test(`${platform} ordinary settings w
           } },
         } });
       const cleanup = effects.splice(0).map(effect => effect()); await screen.flush();
-      assert.equal(reads, 0); assert.equal(screen.text().includes('本人の生活リズムを読み込めませんでした'), false);
+      assert.equal(reads, 0); assert.equal(screen.text().includes('生活リズムを読み込めませんでした'), false);
       assert.ok(screen.button('前の画面に戻る'), 'loading must retain a way back');
       finish({ uid }); for (let n = 0; n < 8; n++) await screen.flush();
       assert.equal(reads, uid === 'owner' ? 1 : 0);
       assert.equal(screen.text().includes('頻度'), uid === 'owner');
-      assert.equal(screen.text().includes('本人の生活リズムを読み込めませんでした'), uid !== 'owner');
+      assert.equal(screen.text().includes('生活リズムを読み込めませんでした'), uid !== 'owner');
       assert.ok(screen.button('前の画面に戻る'), 'failed authentication must retain a way back');
       cleanup.forEach(dispose => dispose?.()); screen.unmount();
     }

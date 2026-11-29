@@ -13,6 +13,7 @@ import type { LocalDate, Weekday } from '../../domain/shared/types';
 import type { DayType } from '../planner/day-type-capacity';
 import { defaultDayTypeBands } from '../planner/day-type-capacity';
 import { HolidayCalendar } from './holiday-calendar';
+import { readWithDisplayRetry } from '../../platform/storage/planner-read-retry';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 
 type CapacityProps = { load(): Promise<PersonalCapacitySource>; today: LocalDate; restDays?: readonly Weekday[];
@@ -22,13 +23,11 @@ export function PersonalCapacitySettings({ load, today, restDays = [], limits, o
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let live = true;
-    void load().then(value => { if (live) { setSource(value); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
+    return readWithDisplayRetry(load, value => { setSource(value); setFailed(false); }, () => setFailed(true));
   }, [load, attempt]);
   if (source) return <CapacityForm source={source} today={today} restDays={restDays} limits={limits} onDraftChange={onDraftChange} onBlocked={onBlocked} render={children} />;
   return children(failed ? <View><Text accessibilityRole="alert" style={styles.error}>日別設定を読み込めませんでした。</Text>
-    <SettingsAction title="再読込" placement="page" onPress={() => setAttempt(value => value + 1)} /></View> : <Text style={typography.caption}>日別設定を読み込み中…</Text>);
+    <SettingsAction title="再読込" placement="page" onPress={() => { setFailed(false); setAttempt(value => value + 1); }} /></View> : <Text style={typography.caption}>日別設定を読み込み中…</Text>);
 }
 
 const kinds: readonly { id: DayType; label: string }[] = [{ id: 'workday', label: '休日以外' }, { id: 'holiday', label: '休日' }];

@@ -145,17 +145,17 @@ export async function currentSharingWorkspace(expectedUserId?: string): Promise<
 export function sharingFailureMessage(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
   const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : '';
-  if (name === 'GoogleAuthorizationCancelledError') return 'Googleログインを完了してから、もう一度お試しください。';
-  if (code === 'auth/network-request-failed' || code === 'unavailable') return '通信できません。接続を確認して、もう一度お試しください。端末内の変更は保持しています。';
-  if (code === 'permission-denied' || code === 'sharing/access-denied') return '参加状態またはログインを確認してください。端末内の変更は保持しています。';
-  if (code === 'resource-exhausted') return '共有先の利用上限に達しました。時間をおいて再送します。';
+  if (name === 'GoogleAuthorizationCancelledError') return 'Googleにログインしてください。';
+  if (code === 'auth/network-request-failed' || code === 'unavailable') return '通信できませんでした。';
+  if (code === 'permission-denied' || code === 'sharing/access-denied') return 'グループの参加状況を確認してください。';
+  if (code === 'resource-exhausted') return '同期待ち';
   if (code === 'unauthenticated' || code.startsWith('auth/')) return '共有アカウントでログインし直してください。';
-  if (code === 'sharing/key-version-changed') return '共有鍵の更新を待っています。管理者の端末で同期してください。';
-  if (code === 'sharing/recovery-in-progress') return '管理者が共有の復旧を進めています。変更はこの端末に保存され、復旧後に送信されます。';
-  if (code === 'sharing/scheduler-version-mismatch') return 'この共有グループの計算ルールに対応するLiFlowへ更新してください。';
+  if (code === 'sharing/key-version-changed') return '共有の更新待ちです。';
+  if (code === 'sharing/recovery-in-progress') return 'グループの復旧待ちです。';
+  if (code === 'sharing/scheduler-version-mismatch') return 'LiFlowを更新してください。';
   if (code === 'sharing/invitation-rejected') return '参加が承認されませんでした。新しい招待リンクで参加してください。';
   if (code === 'sharing/invitation-ended') return 'この招待は終了しました。新しい招待リンクで参加してください。';
-  return '同期を完了できませんでした。端末内の変更は保持し、再送します。';
+  return '同期できませんでした。';
 }
 
 const workspacePromises = new Map<string, Promise<SharedWorkspace>>();

@@ -1,3 +1,4 @@
+import { readWithDisplayRetry, retryPlannerDisplayRead } from '@/platform/storage/planner-read-retry';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
@@ -30,13 +31,13 @@ export function V2PersonalCopyScreen({ load, onBack, notice }: { load(): Promise
 function CopyLoader({ load, onBack, notice, retry }: { load(): Promise<V2PersonalCopyRuntime>; onBack(): void; notice?: ReactNode; retry(): void }) {
   const [loaded, setLoaded] = useState<{ runtime: V2PersonalCopyRuntime; initial: V2PersonalCopyScreenState } | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => { let alive = true;
-    void load().then(async runtime => { if (!alive) return; const initial = await runtime.load(); if (alive) setLoaded({ runtime, initial }); })
-      .catch(() => { if (alive) setFailed(true); }); return () => { alive = false; };
+  useEffect(() => {
+    return readWithDisplayRetry(async isCurrent => { const runtime = await load(); return isCurrent() ? { runtime, initial: await runtime.load() } : null; },
+      setLoaded, () => setFailed(true));
   }, [load]);
   if (loaded) return <CopyForm {...loaded} onBack={onBack} notice={notice} />;
   return <Page header={<BackButton onPress={onBack} />}>{notice}<ScreenHeading title="個人設定から共有家事を追加" />
-    {failed ? <Card><Text accessibilityRole="alert" style={typography.body}>コピー内容を読み込めませんでした。元の家事と確認内容は保持しています。</Text>
+    {failed ? <Card><Text accessibilityRole="alert" style={typography.body}>コピー内容を読み込めませんでした。</Text>
       <AppButton title="コピー内容を再読込" onPress={retry} /></Card> : <ActivityIndicator />}</Page>;
 }
 function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCopyRuntime; initial: V2PersonalCopyScreenState; onBack(): void; notice?: ReactNode }) {
@@ -47,13 +48,35 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
   const running = useRef(false);
   const alive = useRef(true);
   const [error, setError] = useState(false);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  async function perform(work: () => Promise<unknown>) {
-    if (running.current) return; running.current = true; setBusy(true); setError(false);
-    try { await work(); const next = await runtime.load(); if (alive.current) { setState(next); setSelected([]); } }
+  const [refreshFailure, setRefreshFailure] = useState(false);
+  const [waitingForRead, setWaitingForRead] = useState(false);
+  const pendingRead = useRef(false);
+  const cancelRead = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; cancelRead.current?.(); }; }, []);
+  const readSaved = async () => {
+    if (!alive.current) return true;
+    const next = await runtime.load();
+    if (alive.current) { setState(next); setSelected([]); pendingRead.current = false; setWaitingForRead(false); setRefreshFailure(false); setError(false); }
+    return true;
+  };
+  const refreshSaved = async () => {
+    try { await readSaved(); }
+    catch {
+      if (!alive.current) return;
+      pendingRead.current = true;
+      setWaitingForRead(true);
+      cancelRead.current?.();
+      cancelRead.current = retryPlannerDisplayRead(readSaved, recovered => { if (alive.current && !recovered) setRefreshFailure(true); });
+    }
+  };
+  async function perform(work?: () => Promise<unknown>) {
+    if (!alive.current || running.current || work && pendingRead.current) return;
+    running.current = true; setBusy(true); setError(false); setRefreshFailure(false);
+    try { await work?.(); await refreshSaved(); }
     catch { if (alive.current) setError(true); }
     finally { running.current = false; if (alive.current) setBusy(false); }
   }
+  const editingBlocked = busy || waitingForRead;
   const control = state.control;
   const review = control.review;
   const administrator = state.context?.administratorUserId === state.context?.userId && state.context !== null;
@@ -67,7 +90,7 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
         <Text style={typography.caption}>基準日：{review.anchorDate}。ここから共有予定を作ります。過去の実施日をコピーするものではありません。</Text>
         {control.status === 'committed' ? <Text accessibilityRole="alert" style={typography.body}>
           {control.synchronization === 'sent' ? '保管先への送信を確認しました。他メンバーの取得は各端末の同期後です。'
-            : control.synchronization === 'needsReview' ? '端末に保存済みですが、権限の変更などにより共有前の確認が必要です。記録は保持しています。'
+            : control.synchronization === 'needsReview' ? '共有前に確認が必要です。'
               : '端末に保存済み・送信待ちです。接続後のグループ同期で共有します。'}</Text> : null}
       </Card>
       {review.records.map(record => <Card key={record.sharedChoreId}><SectionHeading title={String(record.fields.name)} />
@@ -78,23 +101,23 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
       </Card>)}
       {control.status === 'review' ? <Card><Text style={typography.body}>上の内容を、このグループ全員に共有します。追加後の削除・変更も共有操作になります。</Text>
         {!administrator ? <Text style={typography.caption}>有効状態と周期を含むコピーには、現在の管理者による確認が必要です。</Text> : null}
-        <AppButton title="確認した設定を共有へ追加" disabled={busy || !administrator} onPress={() => { const reference = { id: review.id, digest: review.digest }; void perform(() => runtime.confirm(reference)); }} />
-        <AppButton title="選び直す" variant="secondary" disabled={busy} onPress={() => { void perform(() => runtime.clear(control.revision)); }} />
+        <AppButton title="確認した設定を共有へ追加" disabled={editingBlocked || !administrator} onPress={() => { const reference = { id: review.id, digest: review.digest }; void perform(() => runtime.confirm(reference)); }} />
+        <AppButton title="選び直す" variant="secondary" disabled={editingBlocked} onPress={() => { void perform(() => runtime.clear(control.revision)); }} />
       </Card> : <Card><Text style={typography.caption}>別の家事を選んでも、追加済みの共有家事と個人の家事は残ります。</Text>
-        <AppButton title="別の家事を選ぶ" variant="secondary" disabled={busy} onPress={() => { void perform(() => runtime.clear(control.revision)); }} /></Card>}
+        <AppButton title="別の家事を選ぶ" variant="secondary" disabled={editingBlocked} onPress={() => { void perform(() => runtime.clear(control.revision)); }} /></Card>}
     </> : administrator ? <>
       <Card><SectionHeading title="追加する家事を選択" /><Text style={typography.caption}>1〜20件選んでください。初めから選択されている家事はありません。</Text>
         {state.choices.map(choice => <V2Flag key={choice.id} label={choice.name} value={selected.includes(choice.id)}
-          disabled={busy || selected.length >= 20 && !selected.includes(choice.id)} onChange={checked => setSelected(previous => checked ? [...new Set([...previous, choice.id])] : previous.filter(id => id !== choice.id))} />)}
+          disabled={editingBlocked || selected.length >= 20 && !selected.includes(choice.id)} onChange={checked => setSelected(previous => checked ? [...new Set([...previous, choice.id])] : previous.filter(id => id !== choice.id))} />)}
         {!state.choices.length ? <Text style={typography.body}>追加できる個人家事がありません。</Text> : null}
       </Card>
-      <Card><V2Choices label="実施する人" value={preset} onChange={setPreset} disabled={busy}
+      <Card><V2Choices label="実施する人" value={preset} onChange={setPreset} disabled={editingBlocked}
         choices={[{ value: 'common', label: '全員共通' }, { value: 'eachMember', label: '各人別' }]} />
         <Text style={typography.caption}>有効状態と、現在の個人設定に応じた周期・実施期間を引き継ぎます。説明や道具に私的な情報がないか、次の画面で確認してください。</Text>
-        <AppButton title={`選んだ${selected.length}件を確認`} disabled={busy || selected.length === 0} onPress={() => { const ids = [...selected]; void perform(() => runtime.prepare(control.revision, ids, preset)); }} />
+        <AppButton title={`選んだ${selected.length}件を確認`} disabled={editingBlocked || selected.length === 0} onPress={() => { const ids = [...selected]; void perform(() => runtime.prepare(control.revision, ids, preset)); }} />
       </Card>
     </> : <Card><Text style={typography.body}>有効状態と周期を含む個人設定のコピーは、共有グループの管理者が行います。</Text></Card>}
-    {error ? <Card><Text accessibilityRole="alert" style={typography.body}>操作を完了できませんでした。元の設定や参加者・権限が変わった可能性があります。保存内容を読み直し、必要なら選び直してください。</Text>
-      <AppButton title="保存した内容を読み直す" variant="secondary" disabled={busy} onPress={() => { void perform(async () => {}); }} /></Card> : null}
+    {error || refreshFailure ? <Card><Text accessibilityRole="alert" style={typography.body}>{error ? 'コピーの設定を更新できませんでした。' : 'コピーの内容を読み込めませんでした。'}</Text>
+      <AppButton title="保存した内容を読み直す" variant="secondary" disabled={busy} onPress={() => void perform()} /></Card> : null}
   </Page>;
 }

@@ -1,3 +1,4 @@
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { FormTextInput as TextInput } from '../../../components/form-text-input';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View, useColorScheme } from 'react-native';
@@ -36,14 +37,17 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
   useEffect(() => {
     alive.current = true; session.current = null;
     let current = true; let unsubscribe: (() => void) | undefined, stopConnections: (() => void) | undefined;
-    void loadSession().then(async next => { if (!current) return; const state = await next.read(); if (current) {
-      session.current = next; setView(state); setMessage(null);
+    const stopRead = readWithDisplayRetry(async isCurrent => {
+      const next = await loadSession();
+      return isCurrent() ? { next, state: await next.read() } : null;
+    }, result => {
+      if (!result) return;
+      const { next, state } = result;
+      session.current = next; setView(state); setMessage(null); setBusy(false);
       unsubscribe = next.subscribe?.(() => { const version = ++viewRead.current; void next.read().then(value => { if (current && version === viewRead.current) setView(value); }).catch(() => {}); });
       stopConnections = next.observeConnections?.();
-    } })
-      .catch(() => { if (current) setMessage('本人端末の設定を読み込めませんでした。アカウントを確認して再読込してください。'); })
-      .finally(() => { if (current) setBusy(false); });
-    return () => { current = false; alive.current = false; session.current = null; unsubscribe?.(); stopConnections?.(); };
+    }, () => { setMessage('同期する端末を読み込めませんでした。'); setBusy(false); });
+    return () => { current = false; alive.current = false; session.current = null; stopRead(); unsubscribe?.(); stopConnections?.(); };
   }, [loadSession]);
   async function run(work: (active: PrivateCalendarDeviceSession) => Promise<PrivateCalendarDeviceView>, syncAction = false) {
     if (!alive.current || running.current || operation && !operation.acquire()) return;
@@ -61,7 +65,7 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
           : !state.keyReady ? '本人端末を確認しました。鍵の受信待ちです。' : '本人端末の設定を確認しました。');
       }
     } catch {
-      if (alive.current) setMessage('接続を完了できませんでした。コードと通信状態を確認して、再試行してください。');
+      if (alive.current) setMessage('端末を接続できませんでした。');
     } finally { operation?.release(); running.current = false; if (alive.current) setBusy(false); }
   }
   const confirm = () => run(async active => {
@@ -125,7 +129,6 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
       {review?.kind === 'main' || review?.kind === 'revoke' ? reviewPanel : null}
     </> : null}
     {view?.pendingChange ? <SettingsPanel><View style={styles.review}><SectionHeading title={view.pendingChange.reviewRequired ? '別の端末の変更を確認' : '端末変更の受付待ち'} />
-      <Text style={styles.body}>この端末で準備した変更を保持しています。端末設定の同期で受付を確認できます。</Text>
       {view.pendingChange.reviewRequired ? <><Text style={styles.body}>別の変更が先に反映されています。元の案を取り下げるときは、現在の設定を確認してください。</Text>
         <SettingsAction placement={embedded ? 'panel' : 'page'} title="確認済みの現在設定を採用し元の案を取り下げる" disabled={disabled} onPress={() => run(active => active.dismissReviewed(view.pendingChange!.digest, view.pendingChange!.observedCurrentDigest))} /></> : null}
     </View></SettingsPanel> : null}

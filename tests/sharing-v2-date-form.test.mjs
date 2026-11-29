@@ -184,7 +184,7 @@ test('v2 date form refuses changed assignments and date sources and keeps an edi
       const before = (await listSharingOutbox(d.database, groupId)).length;
       await assert.rejects(screen.press('日時を指定・申請する'), { code: 'sharing/v2-stale-settings' }); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
       await update(); screen.render(); assert.equal(screen.button('日時を指定・申請する').props.disabled, true);
-      if (change === 'zone') { assert.ok(screen.text().includes('日時の地域：Asia/Tokyo')); assert.ok(screen.text().includes('入力は保持'));
+      if (change === 'zone') { assert.ok(screen.text().includes('日時の地域：Asia/Tokyo')); assert.ok(screen.text().includes('家事を開き直してください'));
         assert.equal(screen.nodes().find((n) => n.props.accessibilityLabel === '実施日').props.value, '2026-10-28'); assert.equal(screen.button('日時を指定・申請する').props.disabled, true);
         props.model.plan.initialized = false; screen.render(); assert.equal(screen.nodes().some((n) => n.type === 'TextInput'), false); }
     } finally { d.connection.close(); }

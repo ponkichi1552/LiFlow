@@ -78,7 +78,7 @@ for (const platform of ['ios', 'android']) {
     try {
       const { screen, update } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('実施日', '2026-11-01');
       await f.a.actions.decide(f.request.operationId, 'counteroffer', { precision: 'date', date: '2026-11-02' }); await update();
-      assert.ok(screen.text().includes('入力は保持しています'));
+      assert.ok(screen.text().includes('現在の状態：'));
       assert.equal(screen.nodes().find((node) => node.props.accessibilityLabel === '実施日').props.value, '2026-11-01');
       assert.equal(screen.button('この日時を代替案として送る').props.disabled, true);
       await screen.press('最新の申請内容を表示'); assert.ok(screen.text().includes('回答を端末に保存しています'));
@@ -233,7 +233,7 @@ for (const platform of ['ios', 'android']) {
       await f.a.actions.complete({ ...ref, choreId: 'mop' }); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await previous.props.onPress(); await screen.flush(); await update();
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
-      assert.ok(screen.text().includes('入力は保持しています')); assert.equal(screen.button('日時変更を承認').props.disabled, true);
+      assert.ok(screen.text().includes('現在の状態：')); assert.equal(screen.button('日時変更を承認').props.disabled, true);
       assert.throws(() => screen.button('確認して回答を保存'), /missing button/);
     } finally { f.close(); }
   });

@@ -8,7 +8,7 @@ for (const platform of ['ios', 'android']) test(`${platform} an in-flight calend
   let release; let entered; let opened = 0; let closed = 0; let saved = 0;
   const gate = new Promise(resolve => { release = resolve; }); const started = new Promise(resolve => { entered = resolve; });
   const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: {
-    initial: { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft('2026-11-07', 'Asia/Tokyo'), title: '床掃除' } },
+    initial: { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, reminderMinutes: null, scope: 'series', value: { ...newEventDraft('2026-11-07', 'Asia/Tokyo'), title: '床掃除' } },
     local: { database: {}, snapshot: { events: [], exceptions: [], categories: [], drafts: [] }, refresh: async () => {},
       saveEvent: async () => { entered(); await gate; } },
     chores: [{ id: 'floor', name: '床掃除', onOpen: () => { opened++; } }], onClose: () => { closed++; }, onSaved: () => { saved++; },

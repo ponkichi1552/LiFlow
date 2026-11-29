@@ -11,6 +11,8 @@ import type { GoogleSyncRunResult } from '../../google-sync/coordinator';
 import { SettingsCheckbox } from '../../../components/settings-checkbox';
 import { useGoogleConnection } from '../../settings/google-connection';
 
+import { readWithDisplayRetry } from '../../../platform/storage/planner-read-retry';
+
 export type V2GoogleTaskUiRuntime = Pick<V2GoogleTaskRuntime, 'readControl' | 'reviewConnection' | 'connect' | 'pause' | 'synchronize'>;
 export function V2GoogleTasksScreen({ load, onBack, notice, embedded = false }: { load(): Promise<V2GoogleTaskUiRuntime>; onBack(): void; notice?: ReactNode; embedded?: boolean }) {
   const [attempt, setAttempt] = useState(0);
@@ -20,24 +22,23 @@ function Loader({ load, onBack, notice, retry, embedded }: { load(): Promise<V2G
   const [value, setValue] = useState<{ runtime: V2GoogleTaskUiRuntime; control: V2GoogleControl } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let active = true;
-    void load().then(async runtime => { if (!active) return; const control = await runtime.readControl(); if (active) setValue({ runtime, control }); })
-      .catch(() => { if (active) setFailed(true); }); return () => { active = false; };
+    return readWithDisplayRetry(async isCurrent => { const runtime = await load(); return isCurrent() ? { runtime, control: await runtime.readControl() } : null; },
+      setValue, () => setFailed(true));
   }, [load]);
   if (value) return <Connection {...value} onBack={onBack} notice={notice} embedded={embedded} />;
   if (embedded) return <View style={{ gap: 8 }}>{failed ? <><Text accessibilityRole="alert" style={typography.caption}>共有家事の接続状態を読み込めませんでした。</Text>
     <SettingsAction placement={embedded ? 'panel' : 'page'} title="Google連携を再読込" compact onPress={retry} /></> : <ActivityIndicator accessibilityLabel="共有家事の接続状態を確認中" />}</View>;
   return <Page header={<BackButton onPress={onBack} />}>{notice}<ScreenHeading title="共有家事とGoogle Tasks" />
-    {failed ? <Card><Text accessibilityRole="alert" style={typography.body}>接続状態を読み込めませんでした。保存内容は保持しています。</Text>
+    {failed ? <Card><Text accessibilityRole="alert" style={typography.body}>接続設定を読み込めませんでした。</Text>
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="Google連携を再読込" onPress={retry} /></Card> : <ActivityIndicator />}</Page>;
 }
 function resultMessage(result: GoogleSyncRunResult) {
   if (result.kind === 'success' && result.foregroundRequired) return 'Googleの予定一覧の再取得が必要です。アプリを表示したまま、今すぐ同期を押してください。';
   if (result.kind === 'success') return result.skipped ? '今回は同期を見送りました。接続状態と再試行時刻を確認してください。'
     : `同期しました。追加${result.created ?? 0}件・更新${result.updated ?? 0}件・完了と取消の取込${result.imported ?? 0}件。`;
-  if (result.kind === 'retry') return '今回は反映が完了していません。送信待ちは保持し、次の同期で再試行します。';
-  if (result.kind === 'authRequired') return '接続したGoogleアカウントと権限を確認してください。送信待ちは保持しています。';
-  return '同期を完了できませんでした。保存内容を保持しています。接続を確認して再試行してください。';
+  if (result.kind === 'retry') return '同期待ち';
+  if (result.kind === 'authRequired') return 'Googleの再認証が必要です。';
+  return '同期できませんでした。';
 }
 function Connection({ runtime, control: initial, onBack, notice, embedded }: { runtime: V2GoogleTaskUiRuntime; control: V2GoogleControl; onBack(): void; notice?: ReactNode; embedded: boolean }) {
   const accountOperation = useAccountOperation(), colors = plannerColorsForScheme(useColorScheme());
@@ -59,8 +60,8 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
     working.current = kind; setBusy(kind); setMessage(null);
     try {
       const result = await work(); const current = await runtime.readControl();
-      if (alive.current && generation.current === version) { setControl(current); setMessage(result); }
-    } catch { if (alive.current && generation.current === version) setMessage('操作を完了できませんでした。アカウント・接続状態を再確認してください。端末の保存内容は保持しています。'); }
+      if (alive.current && generation.current === version) { setControl(current); setMessage(result === '同期待ち' && current.state?.status === 'retryPending' ? null : result); }
+    } catch { if (alive.current && generation.current === version) setMessage('Google連携を更新できませんでした。'); }
     finally {
       // An unmounted panel still owns its pending operation; release only when that operation settles.
       if (accountLease.current?.version === version) { accountLease.current.release(); accountLease.current = null; }
@@ -79,7 +80,7 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
       if (!alive.current || generation.current !== version) return;
       const next = await runtime.readControl();
       if (alive.current && generation.current === version) setControl(next);
-    }).catch(() => { if (alive.current && generation.current === version) setMessage('同期は未完了です。保存した変更は次の機会に再試行します。'); });
+    }).catch(() => { if (alive.current && generation.current === version) setMessage('同期待ち'); });
   };
   const Container = embedded ? View : Card;
   const content = <>{notice}
@@ -98,8 +99,8 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
       <Text style={typography.caption}>{embedded ? '共有家事を自分のGoogle Tasksへ同期します。' : '本人の家事名・推奨日・完了状態を、確認したGoogleアカウントの専用リストへ送ります。グループへGoogleの識別子やトークンは共有しません。'}</Text>
       {!embedded ? <Text style={typography.caption}>新しい家事は14日先まで、通信は100件以下ずつです。連携済みの家事は、予定日が先へ移動しても同じGoogleタスクを更新します。時刻の指定はLiFlowで確認してください。</Text> : null}
       {!embedded || connected ? <Text style={typography.caption}>完了と取消は双方向に反映します。取消対象は本人が記録した完了だけです。別のメンバーの実施をGoogleから取り消すことはありません。</Text> : null}
-      {state ? <Text style={typography.caption}>最終同期：{when(state.lastSuccessfulSyncAt)}{state.status === 'retryPending' ? `／再試行：${when(state.nextRetryAt)}` : state.status === 'error' ? '／同期エラー' : ''}</Text> : null}
-      {needsAuth ? <Text accessibilityRole="alert" style={[typography.caption, { color: colors.warning }]}>{connection ? 'Googleの再認証が必要です。' : ''}送信待ちは保持しています。</Text> : null}
+      {state ? <Text style={typography.caption}>最終同期：{when(state.lastSuccessfulSyncAt)}{state.status === 'retryPending' ? ' · 同期待ち' : state.status === 'error' ? ' · 同期エラー' : ''}</Text> : null}
+      {needsAuth && connection ? <Text accessibilityRole="alert" style={[typography.caption, { color: colors.warning }]}>Googleの再認証が必要です。</Text> : null}
       {!connection || (needsAuth && connection.ready) ? <SettingsAction intent={needsAuth && !review ? 'primary' : 'normal'} placement={embedded ? 'panel' : 'page'} title="Googleアカウントを確認" compact={embedded} disabled={disabled} onPress={() => { void perform('review', async () => {
         const selected = await runtime.reviewConnection();
         if (connection && selected.subject !== connection.account?.subject) throw new Error('Googleアカウントが変わりました。');

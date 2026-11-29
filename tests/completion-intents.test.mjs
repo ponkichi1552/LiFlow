@@ -61,11 +61,14 @@ test('completion intents recover queued and committed requests after restart wit
   assert.deepEqual(h.applied.map(item => item.id), ['saved-a']); assert.ok(h.reads() > 0); assert.deepEqual(h.saved(), []);
 });
 
-test('completion intents keep a successful write when the presentation refresh fails and retry only that read', async () => {
+test('completion intents keep a successful write when the presentation refresh fails and retry only that read', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let fail = true; const h = fixture({ refresh: async () => { if (fail) throw new Error('read failed'); } });
   await h.queue.activate(); h.queue.request('bath', { chore: 'bath' }, true); await tick(); await h.queue.settled();
   assert.equal(h.applied.length, 1); assert.equal(h.queue.getSnapshot().values.get('bath'), true);
-  assert.equal(h.saved()[0].status, 'committed'); assert.match(h.queue.getSnapshot().error, /保存済み/);
+  assert.equal(h.saved()[0].status, 'committed'); assert.equal(h.queue.getSnapshot().error, null);
+  for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await tick(); await h.queue.settled(); }
+  assert.match(h.queue.getSnapshot().error, /保存済み/);
   fail = false; h.queue.retryRead(); await tick(); await h.queue.settled();
   assert.equal(h.applied.length, 1); assert.equal(h.queue.getSnapshot().pending.size, 0);
 });

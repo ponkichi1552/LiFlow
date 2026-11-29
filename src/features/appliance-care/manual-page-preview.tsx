@@ -3,10 +3,11 @@ import { Image, Modal, ScrollView, StyleSheet, Text, View, useColorScheme } from
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SafeAreaView } from '../../components/screen-safe-area';
 import { NavigationHeader, typography } from '../../components/planner-ui';
+import { SettingsAction } from '../../components/settings-controls';
 import { SettingsHeader } from '../../components/settings-header';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 
-export function ManualPagePreview({ uri, page, onClose }: { uri: string; page: number; onClose(): void }) {
+export function ManualPagePreview({ uri, page, onClose, onOpenPdf }: { uri: string; page: number; onClose(): void; onOpenPdf?(): void }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const [aspect, setAspect] = useState(0.707);
   const [enlarged, setEnlarged] = useState(false);
@@ -31,7 +32,10 @@ export function ManualPagePreview({ uri, page, onClose }: { uri: string; page: n
           action={failed ? undefined : { title: enlarged ? '全体' : '拡大', accessibilityLabel: enlarged ? 'ページ全体を表示' : 'ページを拡大',
             onPress: toggleZoom }} /></NavigationHeader>
         <View style={styles.screen} onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })}>
-          {failed ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.warning }]}>説明書のページを表示できませんでした。</Text>
+          {failed ? <View style={styles.error}>
+            <Text accessibilityRole="alert" style={[typography.body, { color: colors.warning }]}>ページを表示できませんでした。</Text>
+            {onOpenPdf ? <SettingsAction title="説明書を開く" placement="page" onPress={onOpenPdf} /> : null}
+          </View>
             : width > 0 ? <ScrollView ref={horizontal} horizontal scrollEnabled={enlarged} nestedScrollEnabled>
               <ScrollView ref={vertical} nestedScrollEnabled style={{ width: Math.max(width, viewport.width), height: viewport.height }}
                 contentContainerStyle={styles.paper}>
@@ -51,5 +55,5 @@ export function ManualPagePreview({ uri, page, onClose }: { uri: string; page: n
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   paper: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
-  error: { ...typography.body, padding: 20 },
+  error: { padding: 20, gap: 8 },
 });

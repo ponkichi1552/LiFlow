@@ -176,7 +176,8 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     clearTimeout(recovery.current.timer);
     if (!retry) recovery.current.count = 0;
     const revision = ++generation.current;
-    const home = readBinding.current.view === 'home';
+    const currentView = readBinding.current.view;
+    const home = currentView === 'home';
     const recover = () => {
       const delay = plannerReadRetryDelays[recovery.current.count];
       if (delay === undefined) return false;
@@ -205,7 +206,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
             && saved?.status === 'ready' && saved.ownerUserId === value.viewerUserId
             ? { ...value, privateOverlay: saved } : value;
         });
-        setError(privateRetry && !recovering ? '最新の個人家事を表示できませんでした。' : null);
+        setError(home && unavailable && !recovering ? '個人の家事を読み込めませんでした。' : null);
         setCompletionValues(values => values.size ? new Map() : values);
         return true;
       } return false;
@@ -213,9 +214,9 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       // A detail screen can open while the workspace is still settling after its immediate retries.
       // Home retains the workspace's existing owner-input read budget.
       const ownerInputsChanged = cause instanceof AdaptiveOwnerInputsChangedError;
-      const retryable = ownerInputsChanged ? !home && !running.current : home && isTransientPlannerRead(cause);
+      const retryable = ownerInputsChanged ? !home && !running.current : isTransientPlannerRead(cause);
       if (alive.current && generation.current === revision && !(retryable && recover())) {
-        setError(home ? '最新の家事を表示できませんでした。' : cause instanceof Error ? cause.message : '共有データを読み込めませんでした。');
+        if (!(mutationRead.current && ['waste', 'appliance', 'applianceReview'].includes(currentView))) setError(home ? '家事を読み込めませんでした。' : '共有データを読み込めませんでした。');
       }
       return false;
     } })();
@@ -276,9 +277,9 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     let loaded = false;
     try {
       mutationRead.current = true; loaded = await refresh();
-      if (alive.current) {
+      if (alive.current && !['waste', 'appliance', 'applianceReview'].includes(view)) {
         if (failed) setError(failure instanceof Error ? failure.message : '操作を完了できませんでした。');
-        else if (!loaded && view !== 'home') setError('表示を更新できませんでした。画面を開き直して現在の状態を確認してください。');
+        else if (!loaded && view !== 'home') setError('表示を更新できませんでした。');
       }
     } finally {
       mutationRead.current = false; running.current = false; if (alive.current) setBusy(false);
@@ -316,7 +317,9 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const groupName = typeof screenModel?.plan.commonSettings.name === 'string' ? screenModel.plan.commonSettings.name : workspaceName ?? '共有グループ';
   const actionError = (screenModel && session ? error : null) ?? sharedIntents.error ?? personalIntents.error;
   const retryCompletion = sharedIntents.failed.size || personalIntents.failed.size ? <AppButton title="保存を再試行" variant="quiet" compact
-    onPress={() => { sharedCompletion?.queue.retryFailed(); personalCompletion?.queue.retryFailed(); }} /> : null;
+    onPress={() => { sharedCompletion?.queue.retryFailed(); personalCompletion?.queue.retryFailed(); }} />
+    : sharedIntents.error || personalIntents.error ? <AppButton title="表示を再読込" variant="quiet" compact
+      onPress={() => { sharedCompletion?.queue.retryRead(); personalCompletion?.queue.retryRead(); }} /> : null;
   const notice = purpose === 'development' || workspaceError || actionError ? <View style={styles.notice}>
     {purpose === 'development' ? <Text style={styles.caption}>検査用の独立したデータです。既存データやログイン中のアカウントを使わず、共有操作をクラウドへ送信しません。</Text> : null}
     {workspaceError ? <Text accessibilityRole="alert" style={styles.error}>{workspaceError}</Text> : null}
@@ -353,11 +356,11 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       onOpen={onAppliance} onReview={onApplianceReview} onPersonal={onPersonalAppliance} onPersonalReview={onPersonalApplianceReview} />
   </V2ScreenFrame>;
   if (view === 'appliance' || view === 'applianceReview') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <V2ApplianceScreen key={JSON.stringify([view, applianceId, analysisWorkId])} model={model} mode={view} applianceId={applianceId} workId={analysisWorkId} returnsToLibrary={purpose === 'workspace'} actions={controller.actions} busy={busy} perform={perform}
+    <V2ApplianceScreen key={JSON.stringify([view, applianceId, analysisWorkId])} model={model} mode={view} applianceId={applianceId} workId={analysisWorkId} returnsToLibrary={purpose === 'workspace'} actions={controller.actions} busy={busy} perform={perform} refreshDisplay={refresh}
       header={notice} personalDatabase={analysisDatabase ?? personalGuide?.database} onBack={onBack} onOpen={onAppliance} onReview={onApplianceReview} onConfiguration={onConfiguration} onDetails={onDetails} />
   </V2ScreenFrame>;
   if (view === 'waste') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <V2WasteScreen model={model} actions={controller.actions} busy={busy} perform={perform} header={notice} onBack={onBack} />
+    <V2WasteScreen model={model} actions={controller.actions} busy={busy} perform={perform} refreshDisplay={refresh} header={notice} onBack={onBack} />
   </V2ScreenFrame>;
   if (view === 'dateRights') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <V2DateRightsEditor model={model} choreId={choreId ?? ''} controller={controller} onBack={onBack} onGroupPolicy={onGroupPolicy} header={notice}
@@ -489,7 +492,8 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       ListHeaderComponent={<>
         {forecast.week ? <HomeWeeklyForecast {...forecast.week} /> : null}
         <HomeProgress summary={summary} total={total} done={done} />
-        {workspaceError || actionError || display.error ? <Text accessibilityRole="alert" style={styles.error}>{actionError ?? workspaceError ?? display.error}</Text> : null}
+        {actionError || workspaceError || display.error ? <Text accessibilityRole="alert" style={styles.error}>{actionError ?? workspaceError ?? display.error}</Text> : null}
+        {privateOverlay?.status === 'unavailable' && !actionError ? <Text style={styles.caption}>個人の家事を読み込み中…</Text> : null}
         {purpose === 'workspace' ? retryCompletion : null}
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
 </>}

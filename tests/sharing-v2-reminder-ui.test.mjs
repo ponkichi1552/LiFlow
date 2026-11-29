@@ -136,7 +136,7 @@ for (const platform of ['ios', 'android']) {
       await flush(ui.screen);
       assert.equal(h.writes.length, 1);
       assert.equal(h.syncs(), 1);
-      assert.match(ui.screen.text(), /自動で再試行/u);
+      assert.doesNotMatch(ui.screen.text(), /自動で再試行|通知を予約できません/u);
       t.mock.timers.tick(800);
       await flush(ui.screen);
       assert.equal(h.syncs(), 2);
@@ -150,9 +150,11 @@ for (const platform of ['ios', 'android']) {
     ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.onPress(); await flush(ui.screen);
     assert.equal(h.state.preferences.enabled, false); assert.equal(h.writes.length, 0); assert.match(ui.screen.text(), /通知が許可されていません/u); ui.close?.();
   });
-  test(`${platform} v2 reminder read failure keeps Back and retry available without permission or saves`, async () => {
+  test(`${platform} v2 reminder read failure keeps Back and retry available without permission or saves`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = fixture(); const ui = await open(h, platform, async () => { throw new Error('storage unavailable'); });
-    assert.match(ui.screen.text(), /保存内容は保持/u); ui.screen.button('通知設定を再読込'); await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1);
+    for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await ui.screen.flush(); }
+    assert.match(ui.screen.text(), /通知設定を読み込めませんでした/u); ui.screen.button('通知設定を再読込'); await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1);
     assert.equal(h.writes.length, 0); assert.equal(h.permissions(), 0); ui.close?.();
   });
 }

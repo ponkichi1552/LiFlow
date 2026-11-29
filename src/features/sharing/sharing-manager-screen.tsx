@@ -1,3 +1,4 @@
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { GroupManagementLinks } from './group-management-links';
 import { GroupRequestSections } from './group-request-sections';
 import { GroupJoinWaiting, GroupSettingsStatusRows, GroupSignInActions, GroupSyncStatus } from './group-settings-status';
@@ -171,11 +172,14 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   }, [workspace]);
   const refresh = useCallback(async () => { const next = await load(); if (currentWorkspace.current === workspace) { setDetail(next); setLoadError(null); } }, [load, workspace]);
   useFocusEffect(useCallback(() => {
-    let current = true; let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () => { void load().then((next) => { if (current) { setDetail(next); setLoadError(null); } })
-      .catch((cause) => { if (current) setLoadError(userMessage(cause)); }); };
+    let cancel: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      cancel?.();
+      cancel = readWithDisplayRetry(load, next => { setDetail(next); setLoadError(null); }, () => setLoadError('グループ設定を読み込めませんでした。'));
+    };
     read(); const unsubscribe = subscribeSharingChanges((scope) => { if (scope?.userId === workspace.userId && scope.groupId === workspace.groupId) { clearTimeout(timer); timer = setTimeout(read, 80); } });
-    return () => { current = false; clearTimeout(timer); unsubscribe(); };
+    return () => { cancel?.(); clearTimeout(timer); unsubscribe(); };
   }, [load, workspace]));
   useEffect(() => {
     const latestExpiry = invite?.invitation.body.expiresAt ?? 0;
@@ -212,34 +216,37 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   }, [isOwner, workspace]);
   useEffect(() => {
     if (!membersOpen || !isOwner || detail?.record.status !== 'active') return;
-    let current = true;
-    const read = async () => {
+    return readWithDisplayRetry(async isCurrent => {
       const entries = await workspace.cloud.listInvitations(workspace.groupId, { activeAtMs: Date.now() });
+      if (!isCurrent()) return null;
       const now = Date.now();
       const active = entries.filter(entry => entry.status === 'open' && entry.invitation.body.expiresAt > now);
-      if (!current) return;
+      return { now, active, ...await readRequests(active) };
+    }, result => {
+      if (!result) return;
+      const { now, active, next, invalid, cursors } = result;
       setOpenInvitations(active);
       setClock(now);
-      const { next, invalid, cursors } = await readRequests(active);
-      if (current) { setRequests(next); setInvalidRequests(invalid); setRequestCursors(cursors); setRequestRead('loaded'); }
-    };
-    void read()
-      .catch(cause => { if (current) { setRequestError(userMessage(cause)); setRequestRead('error'); } });
-    return () => { current = false; };
+      setRequests(next); setInvalidRequests(invalid); setRequestCursors(cursors); setRequestError(null); setRequestRead('loaded');
+    }, () => { setRequestError('参加申請を読み込めませんでした。'); setRequestRead('error'); });
   }, [membersOpen, isOwner, detail?.record.status, readRequests, requestAttempt, workspace]);
   const reloadRequests = () => { setRequestRead('loading'); setRequestError(null); setRequestAttempt(value => value + 1); };
   if (workspace.protocol === 'migration') return <LegacyMigrationPanel workspace={workspace} run={run} busy={busy} />;
   if (!detail) return loadError ? <Card><Text accessibilityRole="alert" style={styles.error}>{loadError}</Text>
-    <SettingsAction title="もう一度読み込む" placement="page" onPress={() => { setLoadError(null); void refresh().catch(cause => { if (currentWorkspace.current === workspace) setLoadError(userMessage(cause)); }); }} />
+    <SettingsAction title="もう一度読み込む" placement="page" onPress={() => { setLoadError(null); void refresh().catch(() => { if (currentWorkspace.current === workspace) setLoadError('グループ設定を読み込めませんでした。'); }); }} />
   </Card> : <Card><ActivityIndicator color={palette.accent} /></Card>;
   const { record, snapshot } = detail;
+  const mayShowSyncError = section === 'sync' || !snapshot && !section;
+  const syncError = mayShowSyncError && record.lastErrorCode
+    ? record.lastErrorCode === 'sharing/key-version-changed'
+      ? isOwner ? '共有の更新には管理者端末の同期が必要です。' : '管理者に更新を依頼してください。'
+      : sharingFailureMessage({ code: record.lastErrorCode }) : null;
+  const displayErrors = new Set([loadError, detail.openError, syncError].filter((value): value is string => Boolean(value)));
   const joinEnded = record.status === 'joining' && (record.lastErrorCode === 'sharing/invitation-rejected' || record.lastErrorCode === 'sharing/invitation-ended');
   const memberName = v2MemberLabels(snapshot?.members.map(member => ({ userId: member.id, displayName: member.displayName })) ?? []);
   const deviceName = (id: string) => `端末 ${id.slice(-8)}`;
   return <>
-    {loadError ? <Text accessibilityRole="alert" style={styles.error}>{loadError}</Text> : null}
-    {record.lastErrorCode && (section === 'sync' || !snapshot && !section) ? <Text accessibilityRole="alert" style={styles.error}>{sharingFailureMessage({ code: record.lastErrorCode })}</Text> : null}
-    {detail.openError ? <Text accessibilityRole="alert" style={styles.error}>{detail.openError}</Text> : null}
+    {[...displayErrors].map(message => <Text key={message} accessibilityRole="alert" style={styles.error}>{message}</Text>)}
     {record.status === 'joining' && record.join && !joinEnded ? <GroupJoinWaiting code={sharedJoinVerificationCode(record.join.request)} /> : null}
     {!section ? <SettingsList>
       {snapshot ? <SettingsRow title={groupSettingsTitles.chores} disabled={busy} onPress={() => router.push(groupSettingsDestination(workspace.groupId, 'chores'))} /> : null}
@@ -337,7 +344,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       {invite ? <>
         {activeInvite ? qr && failedQr !== qr.uri
           ? <Image source={{ uri: qr.uri }} style={styles.qr} contentFit="contain" cachePolicy="none" onError={() => setFailedQr(qr.uri)} accessibilityLabel="共有グループの招待QRコード" />
-          : <Text style={styles.error}>QRコードを表示できません。招待リンクを共有できます。</Text>
+          : null
           : <Text style={styles.error}>この招待は期限が切れています。</Text>}
         {activeInvite ? <Text style={styles.caption}>信頼する相手にだけ渡してください。</Text> : null}
         {activeInvite ? <SettingsAction placement="page" title="招待リンクを共有" disabled={busy} onPress={() => {
@@ -345,7 +352,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
           setShareError(false);
           void Share.share({ message: activeInvite.url }).catch(() => { if (currentWorkspace.current === workspace) setShareError(true); });
         }} /> : null}
-        {shareError && activeInvite ? <Text accessibilityRole="alert" style={styles.error}>共有画面を開けませんでした。もう一度お試しください。</Text> : null}
+        {shareError && activeInvite ? <Text accessibilityRole="alert" style={styles.error}>招待リンクを共有できませんでした。</Text> : null}
       </> : null}
       {openInvitations.filter(entry => entry.invitation.body.expiresAt > clock).map(({ invitation, createdAtMs }) => {
         const { inviteId, expiresAt } = invitation.body;

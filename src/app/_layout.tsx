@@ -71,7 +71,7 @@ function PersonalPlannerDatabase({ children }: PropsWithChildren) {
   return <>
     <SQLiteProvider key={key} databaseName="housework.db" onInit={initialize} onError={onError}>{children}</SQLiteProvider>
     {opening.error ? <PlannerLoadState title="今日の家事" message="家事を読み込んでいます。" startupReady
-      error={opening.pending || delay !== undefined ? null : '端末に保存した家事を表示できませんでした。'} /> : null}
+      error={opening.pending || delay !== undefined ? null : '家事を読み込めませんでした。'} /> : null}
   </>;
 }
 

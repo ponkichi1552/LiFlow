@@ -320,7 +320,7 @@ for (const platform of ['ios', 'android']) test(`${platform} a local Tasks datab
         '@/features/google-sync/coordinator': { syncGoogleTasks: async () => ({ kind: 'error', code: 'err_internal_sqlite_error' }) },
       } });
     await screen.flush(); await screen.press('今すぐ同期');
-    assert.match(screen.text(), /端末内の同期情報を処理できませんでした/);
+    assert.match(screen.text(), /同期を確認できませんでした/);
     assert.doesNotMatch(screen.text(), /OAuth設定を見直|Googleとの再接続をお試し/);
     screen.unmount();
   } finally { h.connection.close(); }

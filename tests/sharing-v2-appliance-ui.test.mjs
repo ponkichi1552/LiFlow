@@ -66,7 +66,7 @@ for (const platform of ['ios', 'android']) {
       await checkbox(screen, '「フィルター清掃」を無効の共有家事として追加').props.onPress(); await screen.flush();
       await checkbox(screen, reviewLabel).props.onPress(); await screen.flush();
       const save = screen.button('確認した解析結果を共有する'); save.props.onPress(); save.props.onPress();
-      await settle(screen, () => screen.text().includes('新しい家事1件は無効'));
+      await settle(screen, () => screen.text().includes('共有家事1件を無効の状態で追加'));
       const model = await f.read(); assert.equal(model.appliances.rows.length, 1); assert.equal(model.plan.chores.filter(chore => chore.name.includes('フィルター')).length, 1);
       assert.equal(f.preferences(), 0); assert.equal(screen.text().includes('予定周期：30日'), false);
       await screen.press('保存した共有家電を開く'); assert.deepEqual(navigation.at(-1), ['appliance', model.appliances.rows[0].id]);
@@ -102,10 +102,12 @@ for (const platform of ['ios', 'android']) {
     const f = await setup();
     try {
       const { screen } = await f.mount(platform); await analyze(screen); await checkbox(screen, reviewLabel).props.onPress(); await screen.flush();
-      f.failAfterNextSave(); await screen.press('確認した解析結果を共有する'); await settle(screen, () => screen.text().includes('端末に保存済みです'));
+      f.failAfterNextSave(); await screen.press('確認した解析結果を共有する'); await settle(screen, () => screen.text().includes('保存した共有家電を開く'));
       const before = await listSharingOutbox(f.device.database, groupId); assert.equal((await f.read()).appliances.rows.length, 1);
       assert.equal(screen.nodes().some(node => node.children?.join('') === 'PDFを解析'), false);
-      await screen.press('保存済みの家電を再読込'); await settle(screen, () => !screen.text().includes('端末に保存済みです'));
+      assert.doesNotMatch(screen.text(), /表示を更新/u);
+      await new Promise(resolve => setTimeout(resolve, 450)); await screen.flush();
+      assert.doesNotMatch(screen.text(), /表示を更新/u);
       assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before); assert.equal(screen.nodes().some(node => node.children?.join('') === '確認した解析結果を共有する'), false);
     } finally { f.close(); }
   });
@@ -115,7 +117,7 @@ for (const platform of ['ios', 'android']) {
     try {
       const { screen } = await f.mount(platform); await analyze(screen); await checkbox(screen, reviewLabel).props.onPress(); await screen.flush();
       f.failPersonalRetention(); await screen.press('確認した解析結果を共有する');
-      await settle(screen, () => screen.text().includes('個人側への保存は次回同期時に再試行'));
+      await settle(screen, () => screen.text().includes('個人の家電への反映待ち'));
       assert.equal(f.requests().length, 1);
       assert.equal(screen.nodes().some(node => node.children?.join('') === 'PDFを解析'), false);
       assert.equal(screen.nodes().some(node => node.children?.join('') === '確認した解析結果を共有する'), false);
@@ -161,7 +163,7 @@ for (const platform of ['ios', 'android']) {
       const { screen } = await f.mount(platform, 'appliance', saved.applianceId); assert.equal(checkbox(screen, reviewLabel), undefined); assert.equal(screen.text().includes('先行候補の手順'), false);
       await screen.press('家電の候補1を確認'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
       const candidate = (await f.read(saved.applianceId)).appliances.detail.candidates[0]; assert.match(screen.text(), new RegExp(candidate.appliance.analysis.tasks[0].steps[0]));
-      await checkbox(screen, reviewLabel).props.onPress(); await screen.flush(); await screen.press('この候補で競合を解決'); await settle(screen, () => screen.text().includes('端末に保存しました'));
+      await checkbox(screen, reviewLabel).props.onPress(); await screen.flush(); await screen.press('この候補で競合を解決'); await settle(screen, () => screen.text().includes('保存した共有家電を開く'));
       assert.equal((await f.read(saved.applianceId)).appliances.detail.source.kind, 'value');
     } finally { member.connection.close(); f.close(); }
   });
@@ -210,7 +212,7 @@ for (const platform of ['ios', 'android']) {
       const current = (await f.read(saved.applianceId)).appliances.detail; const result = applianceResult(); result.officialSources.productUrl = 'https://www.dyson.co.jp/v12';
       await f.c.actions.reviewAppliance({ reviewed: true, result, selection: current.row.selection, addTaskNames: [] });
       const { screen, navigation } = await f.mount(platform, 'appliance', saved.applianceId);
-      assert.match(screen.text(), /登録済み家事の手順には違いがあります/u); assert.doesNotMatch(screen.text(), /公式製品情報を見る|出典を見る/u);
+      assert.match(screen.text(), /登録した共有家事の手順とは異なります/u); assert.doesNotMatch(screen.text(), /公式製品情報を見る|出典を見る/u);
       const name = (await f.read()).plan.chores.find(row => row.id === choreId).name;
       await screen.press(`「${name}」の手順・設定`); assert.deepEqual(navigation.at(-1), ['configuration', choreId]);
       assert.deepEqual((await f.read()).plan.chores.find(row => row.id === choreId).instructions, ['自分たちで変更した手順']);

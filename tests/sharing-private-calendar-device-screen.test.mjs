@@ -16,12 +16,14 @@ function settings(t, h) {
     assertOwner: () => assert.equal(f.state.currentUser, userId, 'owner changed'), secrets: f.secrets, roots: f.roots, intents: f.changes,
     candidates: f.pairing, outbox: f.keyOutbox, cache: f.cache, cloud: h.cloud, connections: { store: f.connections, cloud: h.connectionCloud, crypto: f.gateway } }); return { ...f, session };
 }
-async function open(session, platform, embedded = false, operation = null) {
+async function open(session, platform, embedded = false, operation = null, beforeReady) {
   let mount; const shared = []; let backs = 0;
   const screen = screenHarness('src/features/sharing/private-calendar/device-screen.tsx', { exportName: 'PrivateCalendarDeviceScreen', platform,
     effect: callback => { mount ??= callback; }, props: { embedded, loadSession: async () => session, onBack: () => { backs++; }, onShare: async value => { shared.push(structuredClone(value)); } },
     mocks: operation ? { '../../settings/account-operation': { useAccountOperation: () => operation } } : {} });
   const cleanup = mount();
+  for (let n = 0; n < 4; n++) await screen.flush();
+  await beforeReady?.(screen);
   for (let n = 0; n < 30 && screen.nodes().some(node => node.type === 'ActivityIndicator'); n++) await screen.flush();
   assert.equal(screen.nodes().some(node => node.type === 'ActivityIndicator'), false);
   return { screen, shared, backs: () => backs, close: cleanup };
@@ -84,7 +86,7 @@ for (const platform of ['ios','android']) {
     const identity = await createDeviceIdentity(sharingTestCrypto); const foreign = await createConnectionCode(sharingTestCrypto, await createPrivateCalendarRoot(sharingTestCrypto, 'foreign-owner', identity), identity, Date.now());
     for (const value of ['{bad',foreign,'x'.repeat(8001)]) {
       await ui.screen.change('端末の接続コード',value); await ui.screen.press('同期する');
-      assert.match(ui.screen.text(),/接続を完了できませんでした/u); assert.equal(f.state.generations,0); assert.equal(h.history.length,0);
+      assert.match(ui.screen.text(),/同期する端末を接続できませんでした/u); assert.equal(f.state.generations,0); assert.equal(h.history.length,0);
       assert.ok(!ui.screen.nodes().some(node=>node.props.accessibilityRole==='button'&&node.children?.includes('照合した情報で依頼を作成')));
     }
   });
@@ -108,9 +110,12 @@ for (const platform of ['ios','android']) {
   });
 
   test(`${platform} private device setup retains a retry after failed initial read without creating trust`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = privateCalendarMemoryCloud(); const f = settings(t, h); let fail = true;
     const session = { ...f.session, read: async () => { if (fail) throw new Error('synthetic initial read failure'); return f.session.read(); } };
-    const ui = await open(session, platform, true); t.after(ui.close);
+    const ui = await open(session, platform, true, null, async screen => {
+      for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await screen.flush(); }
+    }); t.after(ui.close);
     assert.match(ui.screen.text(), /読み込めませんでした/u); assert.equal(f.state.generations, 0);
     fail = false; await ui.screen.press('端末内の設定を再読込'); ui.screen.button('同期を設定する');
     assert.equal(f.state.generations, 0); assert.equal(h.history.length, 0); assert.equal(f.values.size, 0);

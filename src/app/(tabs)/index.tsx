@@ -105,7 +105,7 @@ function PersonalHomeScreen() {
 
   if (!snapshot) {
     return <><Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} /><PlannerLoadState title="今日の家事" message="家事を読み込んでいます。"
-      error={error && !retrying ? '端末に保存した家事を表示できませんでした。' : null} startupReady={Boolean(error)} /></>;
+      error={error && !retrying ? '家事を読み込めませんでした。' : null} startupReady={Boolean(error)} /></>;
   }
 
   if (!snapshot.settings.setupCompleted) {
@@ -161,13 +161,13 @@ function PersonalHomeScreen() {
       <Page header={<HomeHeader today={today} workspaceName={snapshot.sharing ? groupName : undefined}
         forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={today} /> : null} />} headerStyle={homeHeaderContainerStyle(snapshot.sharing ? groupName : undefined)} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
         {actionError ? <Card><Text accessibilityRole="alert" style={styles.error}>{actionError}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact
-          disabled={completion.pending.size > 0 || completion.reading} onPress={() => void completion.retryRead()} /></Card> : null}
+          disabled={completion.reading} onPress={() => void completion.retryRead()} /></Card> : null}
         {error && !retrying && !actionError ? <Text accessibilityRole="alert" style={styles.error}>最新の家事を表示できませんでした。</Text> : null}
 
       {forecast.week ? <HomeWeeklyForecast {...forecast.week} /> : null}
       <HomeProgress summary={summary} total={todayTotal} done={todayDone} />
       {combined && (personal.error && !personal.retrying || !personal.snapshot && !personal.error) ?
-        <Text accessibilityRole={personal.error ? 'alert' : undefined} style={styles.noticeBody}>{personal.error ? '最新の個人家事を表示できませんでした。' : '個人の家事を読み込んでいます。'}</Text> : null}
+        <Text accessibilityRole={personal.error ? 'alert' : undefined} style={styles.noticeBody}>{personal.error ? '個人の家事を読み込めませんでした。' : '個人の家事を読み込み中…'}</Text> : null}
       {display.error ? <Text accessibilityRole="alert" style={styles.error}>{display.error}</Text> : null}
       {commonHistory.error ? <Card><Text accessibilityRole="alert" style={styles.error}>{commonHistory.error}</Text><AppButton title="個人側への反映を再試行" variant="quiet" compact onPress={() => void commonHistory.sync().catch(() => {})} /></Card> : null}
 
@@ -176,8 +176,8 @@ function PersonalHomeScreen() {
       {todayTotal || expiredRows.length ? <SectionHeading title={onlyExpired ? '期限を過ぎた家事' : '今日の家事'} trailing={todayTotal > 1 || expiredRows.length > 1
         ? <LoadSortButton order={display.order} onPress={display.toggle} /> : undefined} /> : null}
       {todayTotal > 0 ? <View style={taskListStyle}>{orderedDueToday.map((row, index) => renderTask(row, index, index === orderedDueToday.length - 1))}</View> : null}
-      {todayTotal === 0 && expiredRows.length === 0 ? (
-        <HomeEmptyChores message={!upcomingKnown ? '表示できる今日の家事はありません。' : needsChoreSetup ? '家事が未設定' : '今日の家事はありません。'}
+      {todayTotal === 0 && expiredRows.length === 0 && upcomingKnown ? (
+        <HomeEmptyChores message={needsChoreSetup ? '家事が未設定' : '今日の家事はありません。'}
           action={needsChoreSetup && upcomingKnown ? { title: '家事を選ぶ', onPress: () => router.push('/chores') } : undefined} />
       ) : null}
 

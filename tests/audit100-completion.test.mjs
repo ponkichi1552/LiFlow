@@ -11,7 +11,8 @@ const { appendCompletionUndoInside, seedCompletionJournalInside } = await import
 
 const tick = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); };
 
-test('audit100 completion cleanup can retry a failed protected acknowledgement without repeating the saved work', async () => {
+test('audit100 completion cleanup can retry a failed protected acknowledgement without repeating the saved work', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let saved = [], failCleanup = true, applies = 0;
   const q = createCompletionIntents({
     store: { load: async () => saved, save: async rows => {
@@ -21,8 +22,8 @@ test('audit100 completion cleanup can retry a failed protected acknowledgement w
     isCurrent: () => true, apply: async () => { applies++; }, refresh: async () => {},
   });
   await q.activate(); q.request('bath', { chore: 'bath' }, true); await tick(); await q.settled();
-  assert.equal(applies, 1); assert.match(q.getSnapshot().error, /保存済み/u);
-  failCleanup = false; q.retryRead(); await tick(); await q.settled();
+  assert.equal(applies, 1); assert.equal(q.getSnapshot().error, null);
+  failCleanup = false; t.mock.timers.tick(400); await tick(); await q.settled();
   assert.equal(applies, 1); assert.deepEqual(saved, []); assert.equal(q.getSnapshot().error, null);
 });
 

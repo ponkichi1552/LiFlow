@@ -97,7 +97,7 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
         if (!admin) await actions.requestAssignment(source.ref, { memberIds: current.memberIds, start: current.validity === 'fromNext' ? 'next' : 'this', scope, fixed, ...editGuard });
         else if (chosenMappings.length) {
           const changes = await actions.remapAssignments([...new Set(chosenMappings.map((fact) => fact!.sourceRequestId ?? fact!.operationId))], targetRef, current.memberIds, scope, fixed, editGuard);
-          if (!changes.length) throw new Error('以前の担当指定が変更されています。入力を保持したまま、最新の家事回を確認してください。');
+          if (!changes.length) throw new Error('以前の担当指定が変わりました。');
         }
         else if (target.conflictIds.length) await actions.resolveAssignment(targetRef, current.memberIds, scope, fixed, editGuard);
         else if (target.claimantUserIds.length > 1 && current.validity === 'once') await actions.resolveClaims(targetRef, current.memberIds, fixed, target.claimIds);
@@ -105,13 +105,13 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
         if (alive.current) setSaved(admin ? '担当変更を端末に保存しました。実施済みの履歴・実施者・本来担当は保持されています。'
           : '担当変更の申請を端末に保存しました。サーバー受付と管理者の承認までは元の担当を維持します。');
       } catch (cause) { if (alive.current) setError(cause instanceof Error && 'code' in cause && cause.code === 'sharing/v2-authority-denied'
-        ? '担当・メンバーまたは権限が変わっています。現在の家事回を確認してください。' : cause instanceof Error ? cause.message : '担当変更を保存できませんでした。'); }
+        ? '担当を変更できません。最新の家事を確認してください。' : cause instanceof Error ? cause.message : '担当変更を保存できませんでした。'); }
     }); } finally { inFlight.current = false; if (alive.current) setSaving(false); }
   };
   if (saved) return <Card><Text accessibilityLiveRegion="polite" style={styles.body}>{saved}</Text></Card>;
   return <Card><SectionHeading title={admin ? '担当を変更する' : '担当変更を申請する'} />
     <Text style={styles.caption}>実施履歴は変更しません。選択だけでは保存されません。</Text>
-    {stale ? <Text accessibilityRole="alert" style={styles.error}>担当・周期・メンバーまたは権限が変わりました。入力は保持しています。現在の家事回を開き直してください。</Text> : null}
+    {stale ? <Text accessibilityRole="alert" style={styles.error}>家事の担当設定が変わりました。家事を開き直してください。</Text> : null}
     <V2Choices label="担当変更の適用範囲" value={draft.validity} disabled={disabled} onChange={selectValidity}
       choices={[{ value: 'once', label: '今回だけ' }, { value: 'fromThis', label: '今回から' }, { value: 'fromNext', label: '次回から' }]} />
     {loading ? <Text style={styles.caption}>実際の次回と担当を確認しています…</Text> : target ? <View style={{ gap: 6 }}>

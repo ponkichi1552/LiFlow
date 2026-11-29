@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CalendarCategory } from '../../../domain/calendar/events';
 import { UNCATEGORIZED_CALENDAR_CATEGORY } from '../../calendar/events.ts';
 import type { CalendarDraftCleanup, CalendarEditorDraft, CalendarFutureSave } from '../../../platform/storage/calendar-events';
@@ -16,6 +16,8 @@ import { captureV2Input } from '../v2/input-capture';
 import { canReadCalendarDraft, useCalendarDraftAccess } from '../../calendar/use-calendar-draft-access';
 import { calendarReminderUndoProof } from '../../calendar/shared-recovery';
 
+import { retryPlannerDisplayRead } from '../../../platform/storage/planner-read-retry';
+
 const noCategories: CalendarCategory[] = [];
 const proof = (record: SharedCalendarRecord) => JSON.stringify({ series: record.heads.map(op => op.operationId).sort(),
   exceptions: Object.fromEntries(record.exceptions.map(row => [row.anchorDate, row.heads.map(op => op.operationId).sort()])) });
@@ -28,7 +30,24 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
   const assertScope = useCalendarDraftAccess(groupId, ownerScope);
   const submissions = useRef(new WeakMap<CalendarEditorDraft, { id: string; digest: string }>());
   const cleanupPending = useRef(new Map<string, { database: NonNullable<LocalCalendarBinding['database']>; ownerScope: string; snapshots: CalendarDraftCleanup['snapshots'] }>());
-  const [cleanupError, setCleanupError] = useState<{ ownerScope: string; message: string } | null>(null);
+  const [cleanupRetry, setCleanupRetry] = useState<{ ownerScope: string; exhausted: boolean } | null>(null);
+  const draftAccess = local?.assertDraftAccess;
+  const refreshDrafts = local?.refreshDrafts;
+  const clearSavedDrafts = useCallback(async () => {
+    let failed = false;
+    for (const [id, item] of cleanupPending.current) if (item.ownerScope === ownerScope) {
+      try {
+        await clearSubmittedCalendarDrafts(item.database, { snapshots: item.snapshots, assertAccess: draft => { assertScope(draft); draftAccess?.(draft); } });
+        cleanupPending.current.delete(id);
+      } catch { failed = true; }
+    }
+    if (!failed) await refreshDrafts?.();
+    return !failed;
+  }, [ownerScope, draftAccess, assertScope, refreshDrafts]);
+  useEffect(() => {
+    if (cleanupRetry?.ownerScope !== ownerScope || cleanupRetry.exhausted) return;
+    return retryPlannerDisplayRead(clearSavedDrafts, recovered => setCleanupRetry(recovered ? null : { ownerScope, exhausted: true }));
+  }, [ownerScope, cleanupRetry, clearSavedDrafts]);
   const [temporary, setTemporary] = useState<{ ownerScope: string; rows: CalendarCategory[] }>({ ownerScope, rows: [] });
   const accountMatches = local?.draftOwnerScope === undefined || local.draftOwnerScope === ownerScope;
   const categories = accountMatches && temporary.ownerScope === ownerScope ? temporary.rows : noCategories;
@@ -134,23 +153,22 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
     try {
       await clearSubmittedCalendarDrafts(pending.database, { snapshots, assertAccess: assertDraftAccess });
       cleanupPending.current.delete(submission.id);
-      if (![...cleanupPending.current.values()].some(row => row.ownerScope === ownerScope)) setCleanupError(null);
+      if (![...cleanupPending.current.values()].some(row => row.ownerScope === ownerScope)) setCleanupRetry(null);
     } catch {
       // The business save is committed. Report cleanup separately, never offer
       // another business write as the cure for a local DELETE failure.
-      setCleanupError({ ownerScope, message: '予定は保存済みです。下書きの整理を完了できませんでした。再読込で再試行できます。' });
+      setCleanupRetry({ ownerScope, exhausted: false });
     }
     return futureReceipt;
   };
   return { ...local, shared: { groupId, name: groupName, notificationScope: ownerScope, enabled: accountMatches && model.calendarSupported === true },
-    snapshot, assertDraftAccess, error: cleanupError?.ownerScope === ownerScope ? cleanupError.message : local.error,
+    snapshot, assertDraftAccess, displayUpdateError: cleanupRetry?.ownerScope === ownerScope && cleanupRetry.exhausted
+      ? '予定は保存済みです。下書きが残っています。' : undefined,
     async refresh() {
-      let failed = false;
-      for (const [id, pending] of cleanupPending.current) if (pending.ownerScope === ownerScope) {
-        try { await clearSubmittedCalendarDrafts(pending.database, { snapshots: pending.snapshots, assertAccess: assertDraftAccess }); cleanupPending.current.delete(id); }
-        catch { failed = true; }
+      if (cleanupRetry?.ownerScope === ownerScope) {
+        const recovered = await clearSavedDrafts();
+        setCleanupRetry(recovered ? null : { ownerScope, exhausted: true });
       }
-      setCleanupError(failed ? { ownerScope, message: '予定は保存済みです。下書きの整理を完了できませんでした。再読込で再試行できます。' } : null);
       await local.refresh();
     },
     categoriesFor: audience => audience === 'personal' ? personalSnapshot!.categories : allCategories,

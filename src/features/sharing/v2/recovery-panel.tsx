@@ -25,7 +25,7 @@ export function V2RecoveryPanel({ groupId, recovery, isOwner, devices, busy, run
   useEffect(() => {
     if (!(expanded || embedded) || !recovery.enabled || !isOwner) return;
     let current = true;
-    void refresh().catch(() => { if (current) setError('保存済みの復旧確認を読み込めません。変更と証拠は保持しています。'); })
+    void refresh().catch(() => { if (current) setError('復旧内容を読み込めませんでした。'); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [expanded, embedded, recovery.enabled, isOwner, refresh]);

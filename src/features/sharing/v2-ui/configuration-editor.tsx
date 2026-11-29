@@ -89,7 +89,7 @@ function Editor({ configuration, earliestFrom, today, members, choreId, controll
   return <View style={styles.container}>
     {onBack ? <BackButton disabled={autosave.leaving} onPress={() => void autosave.navigateAfterSave(onBack)} /> : null}
     <SettingsPanel>
-    {blocked ? <Text accessibilityRole="alert" style={styles.error}>設定が競合しています。入力は保持しています。候補を確認して解決するか、入力を戻してください。</Text> : null}
+    {blocked ? <Text accessibilityRole="alert" style={styles.error}>確定する設定を選んでください。</Text> : null}
     <View style={rowStyle}><Text style={styles.label}>予定に追加</Text><SettingsCheckbox accessibilityLabel="共有家事を有効にする" value={autosave.draft.active}
       disabled={blocked || Boolean(fromError)} onValueChange={autosave.changeActive} /></View>
     <V2ResponsibilityChoices members={members} preset={preset} memberIds={policy.assignment.memberIds} disabled={blocked || Boolean(fromError)}

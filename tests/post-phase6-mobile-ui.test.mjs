@@ -79,7 +79,7 @@ test('private calendar completion feedback adjusts only the original recommended
 test('completion rolls back failed writes but keeps saved checks after read failure and retries only the read', async () => {
   let writes = 0; let failWrite = true; let failRead = true; const task = pending();
   const controller = createTaskMutations({ isCurrent: () => true, write: async () => { writes++; if (failWrite) throw new Error('保存失敗'); }, refresh: async () => { if (failRead) throw new Error('読込失敗'); } });
-  await controller.toggle(task); assert.equal(controller.project([task])[0].completed, false); assert.equal(controller.getSnapshot().error, '保存失敗');
+  await controller.toggle(task); assert.equal(controller.project([task])[0].completed, false); assert.equal(controller.getSnapshot().error, '完了を保存できませんでした。');
   failWrite = false; await controller.toggle(task); assert.equal(controller.project([task])[0].completed, true); assert.match(controller.getSnapshot().error, /保存済み/u);
   failRead = false; await controller.retryRead(); assert.equal(writes, 2); assert.equal(controller.getSnapshot().error, null); assert.equal(controller.getSnapshot().overrides.size, 0);
 });

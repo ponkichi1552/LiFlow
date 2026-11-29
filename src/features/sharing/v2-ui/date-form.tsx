@@ -263,7 +263,7 @@ function DateEditor(props: Props) {
       onCancel={() => setConfirmation(null)} /> : !props.renderCalendarForm ? <SettingsAction title={admin ? 'この日に変更' : '変更を申請'} intent="primary" disabled={disabled} onPress={() => void submit()} /> : null}
   </View></DatePresentation>;
   return <DatePresentation {...presentation}><Card><SectionHeading title="日時の指定・変更" />
-    {stale ? <Text accessibilityRole="alert" style={styles.error}>地域・担当・日時指定または共通設定が変更されています。入力は保持しています。現在の内容を確認して開き直してください。</Text> : null}
+    {stale ? <Text accessibilityRole="alert" style={styles.error}>家事の日時を確認できません。家事を開き直してください。</Text> : null}
     <Text style={styles.caption}>日時の地域：{displayed.timeZone}。基本周期と完了済みの履歴は変更しません。</Text>
     {displayed.originalTimeZone !== displayed.timeZone ? <Text style={styles.caption}>現在の指定：{v2TargetLabel(displayed.target, displayed.originalTimeZone)} · {displayed.originalTimeZone}。既存の指定は元の地域を維持します。この画面で新しく指定する日時には{displayed.timeZone}を使います。</Text> : null}
     {displayed.needsReview ? <View style={{ gap: 8 }}><Text style={styles.error}>元の指定が未確定か、回答が競合しています。内容を確認して申請してください。</Text>

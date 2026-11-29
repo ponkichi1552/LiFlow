@@ -59,7 +59,7 @@ test('group creation keeps the same inputs across false results and thrown failu
   assert.equal(input(ui).props.value, '家族'); assert.equal(ui.button('グループを作成').props.disabled, false);
   assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '家族').props.accessibilityState.checked, true);
   mode = 'throw'; await ui.press('グループを作成');
-  assert.match(ui.text(), /入力内容は保持/u); assert.equal(input(ui).props.value, '家族'); assert.equal(calls.length, 2);
+  assert.match(ui.text(), /グループを作成できませんでした/u); assert.equal(input(ui).props.value, '家族'); assert.equal(calls.length, 2);
 });
 
 test('unmounting a pending creation form prevents its late success from clearing the preserved form', async () => {

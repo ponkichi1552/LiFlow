@@ -271,11 +271,16 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 unloaded calendar months show a retry state rather than falsely claiming an empty day`, async () => {
     const f = await setup(platform);
     try {
+      let reloaded;
+      f.props.onSelectDate = date => { f.props.selectedDate = date; f.props.month = v2CalendarMonth(date).month; };
+      f.props.onReloadMonth = month => { reloaded = month; };
+      f.screen.render();
       await openCalendarDay(f.screen, '2026-12-01');
-      assert.ok(f.screen.text().includes('この月の共有予定を取得できていません'));
+      assert.ok(f.screen.text().includes('共有予定を一部表示できません'));
       assert.equal(f.screen.text().includes('この日の共有家事はありません'), false);
       assert.ok(f.screen.nodes().some((node) => node.props.accessibilityLabel === '2026年12月1日、予定は未取得'));
       assert.equal(f.screen.button('この月を再読込').props.disabled, false);
+      await f.screen.press('この月を再読込'); assert.equal(reloaded, '2026-12-01');
     } finally { f.close(); }
   });
 }

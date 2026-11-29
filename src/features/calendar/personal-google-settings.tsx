@@ -59,7 +59,7 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
       }
     } catch (cause) {
       if (!isCurrent()) return;
-      if (reportLoadError) setStatusError('Googleの接続設定を読み込めません。');
+      if (reportLoadError) setStatusError('Googleの接続設定を読み込めませんでした。');
       else throw cause;
     }
   };
@@ -71,7 +71,7 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
       const value = nativePersonalGoogleCalendar(database);
       setConnection({ database, value });
       await refresh(value, current, true);
-    }).catch(() => { if (isCurrent()) setStatusError('Googleの接続設定を読み込めません。'); });
+    }).catch(() => { if (isCurrent()) setStatusError('Googleの接続設定を読み込めませんでした。'); });
     return () => { active = false; };
   }, [database]);
   useEffect(() => {
@@ -107,7 +107,7 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
   };
   const backgroundSync = (value: PersonalGoogleCalendarSync) => {
     const current = scope.current;
-    void value.sync({ force: true }).then(() => refresh(value, current)).catch(() => { if (current.active && current === scope.current) setError('変更は保存済みです。次の同期で再試行します。'); });
+    void value.sync({ force: true }).then(() => refresh(value, current)).catch(() => { if (current.active && current === scope.current) setError('同期待ち'); });
   };
   const connectAndSync = async (value: PersonalGoogleCalendarSync, isCurrent: () => boolean) => {
     const prepared = await value.prepareConnection(); if (!isCurrent()) return;

@@ -90,6 +90,7 @@ for (const platform of ['ios', 'android']) {
     assert.ok(ui.button('保存済みの予定を編集'));
   });
   test(`${platform} a read-only event can retry loading reminders and save only its own notification`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = await setup(t);
     const date = '2026-11-14';
     const value = { ...newEventDraft(date, 'Asia/Tokyo'), title: '閲覧のみの予定' };
@@ -99,7 +100,7 @@ for (const platform of ['ios', 'android']) {
     const read = h.database.getAllAsync;
     let reads = 0;
     h.database.getAllAsync = async (sql, ...params) => {
-      if (sql === 'SELECT * FROM calendar_notification_rules' && ++reads === 1) throw new Error('temporary SQLite read failure');
+      if (sql === 'SELECT * FROM calendar_notification_rules' && ++reads <= 4) throw new Error('temporary SQLite read failure');
       return read(sql, ...params);
     };
     let saved = 0;
@@ -109,12 +110,14 @@ for (const platform of ['ios', 'android']) {
         onClose() {}, onSaved() { saved++; } } });
     t.after(() => ui.unmount());
     await flush(ui);
+    assert.doesNotMatch(ui.text(), /通知設定を読み込めませんでした/u);
+    for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await flush(ui); }
     assert.match(ui.text(), /予定の詳細.*通知設定を読み込めませんでした/su);
     assert.equal(ui.button('予定の通知を保存').props.disabled, true);
     assert.equal(saved, 0);
     await ui.press('通知設定を再読み込み'); await flush(ui);
+    assert.equal(reads, 5);
     assert.doesNotMatch(ui.text(), /通知設定を読み込めませんでした/u);
-    assert.equal(reads, 2);
     await ui.press('予定の通知を選択');
     if (platform === 'ios') {
       ui.nodes().find(node => node.props.testID === 'calendar-option-wheel').props.onValueChange('10');

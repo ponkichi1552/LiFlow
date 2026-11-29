@@ -16,7 +16,8 @@ interface Projection {
 }
 
 function failedProjection(cause: unknown): Projection {
-  return { byDate: new Map(), error: cause instanceof Error ? cause.message : '予定を表示できません。' };
+  return { byDate: new Map(), error: cause instanceof CalendarProjectionLimitError
+    ? '予定が多く、すべて表示できません。' : '予定を表示できませんでした。' };
 }
 
 /**

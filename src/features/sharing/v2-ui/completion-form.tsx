@@ -50,7 +50,7 @@ function CompletionEditor({ model, round, subject, actions, busy, run, now = () 
   if (!model.plan.initialized) return <Card><Text style={styles.body}>グループの地域と基本設定が未確定です。先に設定を確認してください。</Text></Card>;
   if (subject.completed || subject.pendingCompletionIds.length) return <Card><Text style={styles.body}>{subject.completed ? 'この家事回は実施済みです。' : '実施記録の確認・承認を待っています。'}</Text></Card>;
   return <Card><SectionHeading title="実施を記録" />
-    {zoneChanged ? <Text accessibilityRole="alert" style={styles.error}>グループの地域が変更されています。入力は保存せず保持しています。現在の地域を確認して開き直してください。</Text> : null}
+    {zoneChanged ? <Text accessibilityRole="alert" style={styles.error}>地域が変わりました。最新の実施日を確認してください。</Text> : null}
     <V2Choices label="実施した時期" value={when} onChange={(value) => edit({ when: value })} disabled={disabled}
       choices={[{ value: 'now', label: '今実施した' }, { value: 'past', label: '以前実施した' }]} />
     {when === 'past' ? <><V2TextField label="実施日" placeholder="YYYY-MM-DD" value={day} onChangeText={(value) => edit({ day: value, clockChoice: '' })} editable={!disabled} />

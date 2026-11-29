@@ -138,11 +138,10 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
       onChangeText={value => { setQuery(value); setVisibleCount(60); setSelectionError(null); }}
       autoFocus={!initialQuery} style={{ marginHorizontal: 12 }} />
     {history.loading ? <Text accessibilityLiveRegion="polite" style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>保存済みの予定を検索中</Text> : null}
-    {history.error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>
+    {history.error || local.error && !local.loading ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>
       一部の予定を検索できませんでした。
     </Text> : null}
     {choresIncomplete ? <Text style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>家事は取得済みの期間から検索します</Text> : null}
-    {local.error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>{local.error}</Text> : null}
     {selectionError ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>{selectionError}</Text> : null}
     <FlatList key={query.trim()} testID="calendar-search-results" data={rows} keyExtractor={item => item.key} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" initialNumToRender={10}
       onEndReached={more ? showMore : undefined} onEndReachedThreshold={0.25}
@@ -169,7 +168,7 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
           try {
             pending.current = resolveSelection(item.draft, searchData.events, searchData.exceptions);
             close();
-          } catch (cause) { setSelectionError(cause instanceof Error ? cause.message : '予定を表示できませんでした。'); }
+          } catch { setSelectionError('予定を開けませんでした。'); }
         }}
           style={{ padding: 14, minHeight: 64, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View aria-hidden style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: appearance.foregroundColor }} />

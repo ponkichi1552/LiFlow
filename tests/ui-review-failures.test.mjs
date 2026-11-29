@@ -94,15 +94,22 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} review Google sync retries its read and requires a dummy account confirmation to recover authorization`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const { ui, changeScenario } = openReview(t, 'sync-read', platform);
+    const advance = async ms => { t.mock.timers.tick(ms); await ui.flush(); };
     await ui.flush();
+    assert.doesNotMatch(ui.text(), /読み込めませんでした/);
+    await advance(400);
+    assert.match(ui.text(), /連携中/);
+    changeScenario('sync-read-persistent'); await ui.flush();
+    for (const delay of [400, 1_200, 3_000]) await advance(delay);
     assert.match(ui.text(), /共有家事の接続状態を読み込めませんでした/);
     await ui.press('Google連携を再読込'); await ui.flush();
     assert.match(ui.text(), /連携中/);
     changeScenario('sync-auth'); await ui.flush();
     assert.match(ui.text(), /再認証が必要/);
     assert.doesNotMatch(ui.text(), /連携中|共有家事を今すぐ同期/);
-    assert.match(ui.text(), /送信待ちは保持/);
+    assert.doesNotMatch(ui.text(), /送信待ちは保持/);
     await ui.press('Googleアカウントを確認'); await ui.press('このアカウントで連携');
     assert.match(ui.text(), /更新1件/);
     assert.doesNotMatch(ui.text(), /再認証が必要/);

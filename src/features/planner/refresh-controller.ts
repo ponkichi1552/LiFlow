@@ -77,8 +77,8 @@ export function createPlannerRefreshController<Snapshot>(dependencies: {
         if (current !== revision) continue;
         const weather = dependencies.weather(result.snapshot, () => current === revision).then((snapshot) => {
           if (snapshot && current === revision) publish(snapshot, result.canPublishWidget, current);
-        }).catch((error: unknown) => {
-          if (current === revision) update({ ...state, error: error instanceof Error ? error.message : '天気に合わせて予定を保存できませんでした' });
+        }).catch(() => {
+          // The saved plan is already visible. Weather will be checked on the next refresh.
         });
         if (request.waitForWeather) await weather;
       } catch (error) {

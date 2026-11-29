@@ -38,7 +38,7 @@ for (const platform of ['ios', 'android']) {
       assert.equal(screen.nodes().some(node => node.props.accessibilityRole === 'button' && node.children?.includes('今すぐ同期')), false);
       status = { configured: true, kind: 'pending' }; changed(); for (let n = 0; n < 5; n++) await screen.flush();
       assert.match(screen.text(), /同期待ち/u); await screen.press('今すぐ同期'); for (let n = 0; n < 5; n++) await screen.flush();
-      assert.equal(syncs, 1); assert.match(screen.text(), /保存済みの設定と送信待ちは保持/u); screen.button('今すぐ同期');
+      assert.equal(syncs, 1); assert.match(screen.text(), /同期を確認できませんでした/u); screen.button('今すぐ同期');
     } finally { screen.unmount(); }
   });
 
@@ -81,10 +81,12 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} invalid initial private preferences show a recoverable read error instead of crashing the editor or saving defaults`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     let writes = 0;
     const ui = await open(t, platform, { load: async () => ({ defaults: { ...defaults, timeZone: 'Invalid/Zone' },
       store: { read: async () => null, save: async () => writes++ } }) });
-    assert.match(ui.screen.text(), /保存済み設定を読み込めません/u); assert.equal(writes, 0); assert.equal(ui.screen.nodes().some(n => n.type === 'TextInput'), false);
+    for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await ui.screen.flush(); }
+    assert.match(ui.screen.text(), /本人の設定を読み込めません/u); assert.equal(writes, 0); assert.equal(ui.screen.nodes().some(n => n.type === 'TextInput'), false);
   });
 }
 

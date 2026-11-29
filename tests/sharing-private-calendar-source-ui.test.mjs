@@ -29,7 +29,7 @@ for (const platform of ['ios', 'android']) {
     await action(); assert.equal(f.state.checks, 0); assert.equal(releases, 0);
     busy = false; ui.screen.render(); await action(); assert.equal(f.state.checks, 1); assert.equal(releases, 1);
     runtime.checkGoogleAccount = async () => { throw new Error('synthetic account failure'); };
-    await action(); await ui.screen.flush(); assert.equal(busy, false); assert.equal(releases, 2); assert.match(ui.screen.text(), /保存済みの内容は保持/u);
+    await action(); await ui.screen.flush(); assert.equal(busy, false); assert.equal(releases, 2); assert.match(ui.screen.text(), /接続設定を確認できませんでした/u);
     assert.equal(f.state.googleReads, 0); assert.deepEqual(f.state.consents, []);
   });
   test(`${platform} private Calendar source screen previews the Google identity before explicit consent and confirms stopping without revoking Tasks`, async t => {
@@ -57,7 +57,7 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} private Calendar source screen retains an unacknowledged source switch and resumes it without repeated consent or a new revision`, async t => {
     const f = privateCalendarRuntimeFixture(t); await f.devices.initializeFirstDevice(); const runtime = f.open(); const ui = await open(runtime, platform); t.after(ui.close);
     await ui.screen.press('Googleアカウントを確認'); f.transport.flags.controlReplyLost = true; await ui.screen.press('このアカウントで接続');
-    assert.match(ui.screen.text(), /受付の確認待ち/u); assert.equal(f.state.googleReads, 0); assert.equal(f.transport.history.length, 2);
+    assert.match(ui.screen.text(), /接続変更の確認待ち/u); assert.equal(f.state.googleReads, 0); assert.equal(f.transport.history.length, 2);
     await ui.screen.press('保存した変更の受付を確認・再開'); assert.equal((await runtime.readSettings()).pendingTargetDigest, null);
     assert.equal(f.transport.history.length, 2); assert.equal(f.state.consents.length, 1); assert.equal(f.state.googleReads, 0);
     await ui.screen.press('最新の時間帯を取得・同期'); assert.equal(f.state.googleReads, 1); assert.match(ui.screen.text(), /空き時間を更新しました/u);

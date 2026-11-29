@@ -18,11 +18,11 @@ export function LegacyMigrationPanel({ workspace, run, busy }: {
     let current = true;
     if (isOwner) void workspace.migration.resumeReview().then(value => {
       if (current && value) { setReview(value); setKind(value.kind); }
-    }).catch(() => { if (current) setError('保存済みの移行確認を読み込めませんでした。元のデータは保持しています。'); });
+    }).catch(() => { if (current) setError('引き継ぎ内容を読み込めませんでした。'); });
     return () => { current = false; };
   }, [workspace, isOwner]);
   return <Card>
-    <SectionHeading title="共有グループをv2へ移行" />
+    <SectionHeading title="共有グループを引き継ぐ" />
     <Text style={typography.body}>これまでの家事・設定・完了と取り消しの履歴を引き継ぎます。個人データは変更しません。</Text>
     <Text style={typography.caption}>参加端末を最新のLiFlowに更新し、各端末の未送信変更を同期してください。移行前のデータも端末に保持します。</Text>
     <AppButton title="移行前の変更を同期" variant="secondary" disabled={busy} onPress={() => void run(async () => { await workspace.sync({ force: true, budgetMs: 120_000 }); })} />
@@ -39,9 +39,9 @@ export function LegacyMigrationPanel({ workspace, run, busy }: {
         {review.chores.map(chore => <Text key={chore.id} style={typography.body}>{chore.name}{'\n'}
           {chore.enabled ? `${chore.intervalDays}日ごと・${chore.assignees ? `現在の担当${chore.assignees}人` : '共通の家事'}` : '無効を維持'}</Text>)}
         <Text style={typography.caption}>有効な家事は、確認した周期・実施期間と現在の担当を引き継ぎます。過去の実施者や履歴を新しい完了記録に書き換えません。</Text>
-        <AppButton title="この内容でv2へ移行" disabled={busy} onPress={() => void run(async () => { await workspace.migration.commit(review.id); })} />
+        <AppButton title="この内容で引き継ぐ" disabled={busy} onPress={() => void run(async () => { await workspace.migration.commit(review.id); })} />
       </View> : null}
-    </> : <Text style={typography.body}>管理者の端末で移行内容を確認すると、この端末にもv2の履歴と設定が届きます。</Text>}
+    </> : <Text style={typography.body}>管理者の端末で移行内容を確認すると、この端末にも履歴と設定が届きます。</Text>}
     {error ? <Text accessibilityRole="alert" style={v2FormStyles.error}>{error}</Text> : null}
   </Card>;
 }

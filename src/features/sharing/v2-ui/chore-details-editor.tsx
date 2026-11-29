@@ -59,7 +59,7 @@ function Details({ model, choreId, controller, source, onSaved, onBack, onConfig
       onToggle={() => setExpanded(value => ({ ...value, [key]: !value[key] }))}>{children}</AccordionSection>;
   };
   const editorFields = <>
-    {blocked ? <Text accessibilityRole="alert" style={styles.error}>家事の削除・復元の確認が必要です。入力は保持しています。</Text> : null}
+    {blocked ? <Text accessibilityRole="alert" style={styles.error}>この家事の削除・復元を確認してください。</Text> : null}
     {unfolded ? field('name', '共有家事の名前', false, '家事名') : <Card>{field('name', '共有家事の名前')}</Card>}
     {model.plan.chores.find(chore => chore.id === choreId)?.category === '追加した家事' ? <View style={styles.group}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <Text style={styles.label}>目安時間</Text><NumberInputField suffix="分" accessibilityLabel="共有家事の目安時間" value={textValue('estimatedMinutes')} editable={!disabled && model.viewerUserId === model.adminUserId}

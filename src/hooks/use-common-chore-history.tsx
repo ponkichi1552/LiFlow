@@ -31,7 +31,7 @@ export function useCommonChoreHistory({ workspace, userId, shared, personal }: {
   const sync = useCallback(async () => {
     try { await bridge.sync(); if (bridge.matches()) setError(null); }
     catch (cause) {
-      if (bridge.matches()) setError('グループの状態は保存済みです。個人側への反映を再試行してください。');
+      if (bridge.matches()) setError('個人の実施履歴に反映できませんでした。');
       throw cause;
     }
   }, [bridge]);
@@ -39,7 +39,7 @@ export function useCommonChoreHistory({ workspace, userId, shared, personal }: {
   useEffect(() => {
     if (workspace && shared.snapshot) void bridge.sync().then(
       () => { if (bridge.matches()) setError(null); },
-      () => { if (bridge.matches()) setError('グループの状態は保存済みです。個人側への反映を再試行してください。'); },
+      () => { if (bridge.matches()) setError('個人の実施履歴に反映できませんでした。'); },
     );
   }, [workspace, shared.snapshot, definitions, bridge]);
   return { sync, error, isCurrent: bridge.matches, assertAccess: bridge.authorize };

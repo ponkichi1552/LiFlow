@@ -10,6 +10,8 @@ import type { CalendarCategory } from '@/features/calendar/events';
 import { SettingsList, SettingsRow } from '@/features/settings/settings-navigation';
 import { readPersonalCalendarCategories, saveCalendarCategory, subscribeLocalCalendar } from '@/platform/storage/calendar-events';
 
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
+
 export function CalendarCategorySettings({ database }: { database: SQLiteDatabase }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const [expanded, setExpanded] = useState(false);
@@ -23,19 +25,15 @@ export function CalendarCategorySettings({ database }: { database: SQLiteDatabas
   useFocusEffect(useCallback(() => {
     if (!expanded) return;
     if (attempt > 0) setLoadError(false);
-    let live = true; let version = 0;
-    const refresh = async () => {
-      const ticket = ++version;
-      try {
-        const rows = await readPersonalCalendarCategories(database);
-        if (live && ticket === version) { setCategories(rows); setLoadError(false); }
-      } catch {
-        if (live && ticket === version) setLoadError(true);
-      }
+    let cancel: (() => void) | undefined;
+    const refresh = () => {
+      cancel?.();
+      cancel = readWithDisplayRetry(() => readPersonalCalendarCategories(database),
+        rows => { setCategories(rows); setLoadError(false); }, () => setLoadError(true));
     };
-    const unsubscribe = subscribeLocalCalendar(database, change => { if (change === 'categories') void refresh(); });
-    void refresh();
-    return () => { live = false; unsubscribe(); };
+    const unsubscribe = subscribeLocalCalendar(database, change => { if (change === 'categories') refresh(); });
+    refresh();
+    return () => { cancel?.(); unsubscribe(); };
   }, [database, attempt, expanded]));
 
   const closeEdit = () => { if (!pending.current) { setSaveError(null); setSelected(undefined); } };
@@ -47,8 +45,8 @@ export function CalendarCategorySettings({ database }: { database: SQLiteDatabas
       setCategories(previous => previous?.map(row => row.id === selected.id && row.revision <= selected.revision
         ? { ...row, name: input.name.trim(), color: input.color.toUpperCase(), revision: selected.revision + 1 } : row));
       setSelected(undefined);
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : '分類を保存できませんでした。');
+    } catch {
+      setSaveError('分類を保存できませんでした。');
     } finally { pending.current = false; setSaving(false); }
   };
 

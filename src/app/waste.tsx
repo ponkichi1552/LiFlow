@@ -68,12 +68,12 @@ export default function WasteScreen() {
   const snapshot = (needsLocalRead ? local?.value : undefined) ?? planner;
   const refresh = async () => {
     if (!needsLocalRead) { await refreshPlanner(); return; }
-    if (await readLocal() === false) throw new Error('端末の収集日データを開けませんでした。');
+    if (await readLocal() === false) throw new Error('収集日を読み込めませんでした。');
     void refreshPlanner().catch(() => {});
   };
   const header = <SettingsHeader title="ゴミ収集日" onBack={() => router.back()} />;
   if (!snapshot) return <PlannerLoadState header={header} message="曜日設定を読み込んでいます。"
-    error={localDatabase ? local?.failed ? '端末の収集日データを開けませんでした。' : null : plannerError}
+    error={localDatabase ? local?.failed ? '収集日を読み込めませんでした。' : null : plannerError}
     retry={localDatabase ? undefined : refreshPlanner} />;
 
   return <WasteSettingsContent snapshot={snapshot} header={header} refresh={refresh}

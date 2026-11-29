@@ -61,22 +61,39 @@ for (const platform of ['ios', 'android']) {
     const h = fixture(); await h.runtime.prepare(0, [h.state.choices[0].id], 'eachMember'); h.calls.length = 0; h.fail();
     const ui = await open(h, platform); assert.equal(ui.screen.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 0);
     assert.match(ui.screen.text(), /各人別/u); await ui.screen.press('確認した設定を共有へ追加'); await flush(ui.screen);
-    assert.match(ui.screen.text(), /操作を完了できません/u); assert.equal(h.state.control.status, 'review');
+    assert.match(ui.screen.text(), /コピーの設定を更新できませんでした/u); assert.equal(h.state.control.status, 'review');
     h.state.context.administratorUserId = 'new-owner'; await ui.screen.press('保存した内容を読み直す'); await flush(ui.screen);
     assert.equal(ui.screen.button('確認した設定を共有へ追加').props.disabled, true);
     await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1);
+  });
+  test(`${platform} a confirmed personal copy recovers its display without adding the chores again`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const h = fixture(); await h.runtime.prepare(0, [h.state.choices[0].id], 'eachMember'); h.calls.length = 0;
+    const load = h.runtime.load;
+    let reads = 0;
+    h.runtime.load = async () => { if (++reads === 2) throw new Error('display unavailable'); return load(); };
+    const { screen } = await open(h, platform);
+    t.after(() => screen.unmount());
+    await screen.press('確認した設定を共有へ追加'); await flush(screen);
+    assert.equal(screen.button('確認した設定を共有へ追加').props.disabled, true);
+    assert.doesNotMatch(screen.text(), /読み込めませんでした/u);
+    t.mock.timers.tick(400); await flush(screen);
+    assert.match(screen.text(), /端末に追加済み/u);
+    assert.deepEqual(h.calls.map(([operation]) => operation), ['confirm']);
   });
   test(`${platform} personal copy distinguishes an accepted send from a revoked unpublished copy without adding again`, async () => {
     for (const synchronization of ['sent', 'needsReview']) {
       const h = fixture(); await h.runtime.prepare(0, [h.state.choices[0].id], 'common'); await h.runtime.confirm(h.state.control.review);
       h.state.control.synchronization = synchronization; h.calls.length = 0; const ui = await open(h, platform);
-      assert.match(ui.screen.text(), synchronization === 'sent' ? /取得は各端末の同期後/u : /共有前の確認が必要/u);
+      assert.match(ui.screen.text(), synchronization === 'sent' ? /取得は各端末の同期後/u : /共有前に確認が必要/u);
       assert.equal(ui.screen.nodes().some(node => node.props.accessibilityLabel === '確認した設定を共有へ追加'), false); assert.deepEqual(h.calls, []);
     }
   });
-  test(`${platform} personal copy load failure retains retry and Back without preparing any copy`, async () => {
+  test(`${platform} personal copy load failure retains retry and Back without preparing any copy`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = fixture(); const ui = await open(h, platform, async () => { throw new Error('offline disk'); });
-    assert.match(ui.screen.text(), /元の家事と確認内容は保持/u); ui.screen.button('コピー内容を再読込');
+    for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await ui.screen.flush(); }
+    assert.match(ui.screen.text(), /コピー内容を読み込めません/u); ui.screen.button('コピー内容を再読込');
     await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1); assert.deepEqual(h.calls, []);
   });
   test(`${platform} personal copy route blocks v1 and foreign accounts before opening the personal reader`, () => {

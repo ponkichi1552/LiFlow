@@ -224,7 +224,7 @@ for (const [platform, timedDragTest] of [
       await screen.press('繰り返し全体'); await screen.flush(); await screen.flush();
       local.snapshot = { ...local.snapshot, events: [{ ...local.snapshot.events[0], title: '別の端末の編集', revision: 99 }] }; screen.render();
       await screen.press('移動を元に戻す'); await screen.flush();
-      assert.equal(writes.length, 3); assert.match(screen.text(), /上書きせず/u);
+      assert.equal(writes.length, 3); assert.match(screen.text(), /予定が更新されたため、元に戻せません/u);
     } finally { screen.unmount(); }
   });
   test(`${platform} undoing a single repeating drag removes only the newly created exception and scope cancellation never saves`, async () => {
@@ -309,7 +309,7 @@ for (const [platform, timedDragTest] of [
     const writes = []; let allowed = true; let proof = 'old-proof'; let fail = false;
     const local = binding({ shared: { groupId: 'group', enabled: true, name: '共有' }, canEditEvent: () => allowed,
       prepareDraft: draft => ({ ...draft, audience: 'group', groupId: 'group', basisRevision: proof }),
-      saveEvent: async draft => { writes.push(draft); if (fail) throw new Error('競合を確認してください'); } });
+      saveEvent: async draft => { writes.push(draft); if (fail) throw Object.assign(new Error('stale revision'), { name: 'CalendarEventConflictError' }); } });
     const screen = make(local);
     const card = () => screen.nodes().find(node => node.props.testID?.startsWith('calendar-movable-'));
     const hold = async () => { screen.button('会議を編集').props.onLongPress(); await screen.flush(); card().props.onPanResponderGrant(); };
@@ -319,7 +319,7 @@ for (const [platform, timedDragTest] of [
       assert.equal(screen.nodes().find(node => node.props.testID === 'calendar-timeline').props.scrollEnabled, false);
       proof = 'new-proof'; fail = true; screen.render(); await drop();
       assert.equal(writes.length, 1); assert.equal(writes[0].basisRevision, 'old-proof'); assert.equal(writes[0].value.startDate, '2026-11-15');
-      assert.ok(screen.text().includes('競合を確認してください'));
+      assert.ok(screen.text().includes('予定が競合しています'));
       assert.equal(screen.nodes().find(node => node.props.testID === 'calendar-timeline').props.scrollEnabled, true);
       await hold(); allowed = false; screen.render(); await drop();
       assert.equal(writes.length, 1); assert.ok(screen.text().includes('権限がありません'));

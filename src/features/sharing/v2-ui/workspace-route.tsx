@@ -44,7 +44,8 @@ export function V2WorkspaceRoute({ view }: { view: V2GroupScreenProps['view'] })
   const Screen = view === 'calendar' ? CalendarWorkspaceScreen : V2GroupScreen;
   return <Screen key={`${selected.userId}:${selected.groupId}:${context.group?.localGeneration ?? 'initial'}`} database={personalDatabase} purpose="workspace" view={view} loadSession={loadSession} subscribe={subscribe} sharedCompletion={sharedCompletion} personalCompletion={personalCompletion} invalidateCompletionDisplay={invalidate} lifecycleManaged initialDisplay={peek(readOptionsForView(view, focus, text(params.choreId), text(params.applianceId)))}
     onCalendarNavigate={tab => router.navigate(({ home: '/(tabs)', calendar: '/(tabs)/explore', chores: '/(tabs)/guide', appliances: '/(tabs)/manual' } as const)[tab])}
-    workspaceName={record?.displayName} workspaceError={context.error ?? (record?.lastErrorCode ? sharingFailureMessage({ code: record.lastErrorCode }) : undefined)}
+    workspaceName={record?.displayName} workspaceError={context.error ?? (view !== 'home' && view !== 'calendar' && record?.lastErrorCode
+      ? sharingFailureMessage({ code: record.lastErrorCode }) : undefined)}
     anchorDate={focus} targetDate={text(params.targetDate)} calendarAdd={view === 'addChore' && params.returnTo === 'calendar'} choreId={text(params.choreId)} occurrenceId={text(params.occurrenceId)} subjectId={text(params.subjectId)} applianceId={text(params.applianceId)}
     analysisDatabase={personalDatabase} analysisWorkId={text(params.workId)}
     personalGuide={personalSnapshot ? { snapshot: personalSnapshot, database: personalDatabase, refresh: refreshPersonal, readError: readPersonalError } : undefined} guideSource={text(params.source) === 'personal' ? 'personal' : 'shared'}

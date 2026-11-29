@@ -39,7 +39,7 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 Tasks screen distinguishes a retry or skipped run from successful synchronization`, async () => {
     const h = fixture(); h.control.state = { enabled: true, disconnected: false, status: 'retryPending', nextRetryAt: '2026-10-29T02:00:00Z' };
     const ui = await open(h, platform); h.outcome({ kind: 'retry', code: 'timeout' });
-    await ui.screen.press('共有家事を今すぐ同期'); await flush(ui.screen); assert.match(ui.screen.text(), /反映が完了していません/u); assert.doesNotMatch(ui.screen.text(), /同期しました/u);
+    await ui.screen.press('共有家事を今すぐ同期'); await flush(ui.screen); assert.match(ui.screen.text(), /同期待ち/u); assert.doesNotMatch(ui.screen.text(), /同期しました/u);
     h.outcome({ kind: 'success', skipped: true }); await ui.screen.press('共有家事を今すぐ同期'); await flush(ui.screen); assert.match(ui.screen.text(), /同期を見送りました/u);
     await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1);
   });
@@ -52,9 +52,12 @@ for (const platform of ['ios', 'android']) {
     release({ kind: 'success', created: 100 }); await sync; await flush(ui.screen);
     assert.match(ui.screen.text(), /一時停止しました/u); assert.doesNotMatch(ui.screen.text(), /追加100件/u);
   });
-  test(`${platform} v2 Tasks read failure retains Back and retry without any connection changes`, async () => {
+  test(`${platform} v2 Tasks read failure retains Back and retry without any connection changes`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = fixture(); const ui = await open(h, platform, async () => { throw new Error('disk read failed'); });
-    assert.match(ui.screen.text(), /保存内容は保持/u); ui.screen.button('Google連携を再読込'); await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1); assert.deepEqual(h.calls, []);
+    assert.doesNotMatch(ui.screen.text(), /読み込めませんでした/u);
+    for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await flush(ui.screen); }
+    assert.match(ui.screen.text(), /接続設定を読み込めませんでした/u); ui.screen.button('Google連携を再読込'); await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1); assert.deepEqual(h.calls, []);
   });
   test(`${platform} v2 Tasks normal route refuses personal v1 and foreign-account workspaces`, () => {
     for (const active of [null, { protocol: 1 }, { protocol: 2, userId: 'foreign', identity: { deviceId: 'foreign-device' } }]) {

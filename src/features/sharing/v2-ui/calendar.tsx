@@ -17,7 +17,7 @@ import { v2CalendarMonth, v2CalendarProjection } from './calendar-projection';
 import { V2RoundCard } from './round-card';
 import { privateOverlayForViewer, privateOverlayCalendarRows } from './private-overlay';
 import type { V2PrivateOverlayState, V2PrivateTaskSource } from './private-overlay';
-import { V2PrivateTaskCard, V2PrivateTaskNotice } from './private-task-card';
+import { V2PrivateTaskCard } from './private-task-card';
 import { CalendarCollectionLabels } from '../../../components/waste-type-icon';
 import { createV2WasteCalendarProjector } from '../v2/calendar-waste-policy.ts';
 import type { V2WasteOccurrence as V2WasteEntry } from '../v2/waste-state';
@@ -29,7 +29,7 @@ import { timedCalendarChoreSearchTarget } from '../../calendar/timed-chores';
 import { V2CalendarChoreRegistration } from './calendar-chore-registration';
 import type { V2DateFormProps } from './date-form';
 
-export function V2Calendar({ model, personal, privateOverlay: privateValue, privateSource, selectedDate, busy, actions, run, onMonth, onReloadMonth = onMonth, onSelectDate, onRound, onDate, header, feedback, local: personalLocal, onNavigate, perform, workspaceName, onGuide, readOwnCalendar }: {
+export function V2Calendar({ model, personal, privateOverlay: privateValue, privateSource, month, selectedDate, busy, actions, run, onMonth, onReloadMonth = onMonth, onSelectDate, onRound, onDate, header, feedback, local: personalLocal, onNavigate, perform, workspaceName, onGuide, readOwnCalendar }: {
   perform?: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; onGuide?: (choreId: string, source: 'shared' | 'personal') => void; feedback?: CompletionFeedback; local?: LocalCalendarBinding; onNavigate?: PlannerCalendarProps['onNavigate']; workspaceName?: string;
   model: V2GroupScreenModel; personal?: V2PersonalPlan; month: LocalDate; selectedDate: LocalDate; busy: boolean;
   actions: V2GroupController['actions']; run: (work: () => Promise<unknown>) => Promise<void>;
@@ -157,6 +157,12 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
       id: `personal:${row.entryId ?? row.key}`, name: row.chore.name, ...row.calendarTime!, onOpen: () => row.entryId && !row.completed && !row.provisional ? router.navigate({ pathname: '/calendar-chore-date', params: { choreId: row.chore.id, entryId: row.entryId } }) : onGuide?.(row.chore.id, 'personal'),
     })),
   ];
+  const range = v2CalendarMonth(month);
+  const rangeEnd = range.through < choreThrough ? range.through : choreThrough;
+  const sharedUnavailable = !loaded(range.from) || !loaded(rangeEnd);
+  const personalUnavailable = Boolean(privateValue && range.from <= rangeEnd
+    && (!privateReady(range.from) || !privateReady(rangeEnd)));
+  const missing = sharedUnavailable ? personalUnavailable ? '個人の家事・共有予定' : '共有予定' : personalUnavailable ? '個人の家事' : null;
   return <PlannerCalendar today={model.plan.range.asOfDate} timeZone={model.plan.timeZone} selectedDate={selectedDate} local={local} busy={busy} workspaceName={workspaceName}
     timedChores={timedChores}
     loadSearchChores={() => {
@@ -172,7 +178,12 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
       return loaded(grid.from) && loaded(through) && Boolean(wasteLoaded(grid.from) && wasteLoaded(through))
         && (privateOverlay?.status !== 'ready' || Boolean(privateReady(grid.from) && privateReady(through))); }}
     onNavigate={onNavigate} renderChoreRegistration={sheet => <V2CalendarChoreRegistration {...sheet} local={local} model={model} actions={actions} busy={busy} run={run} readOwnCalendar={readOwnCalendar} />}
-    notice={<View>{header}<SharedCalendarConflicts model={model} actions={actions} busy={busy} run={run} /></View>}
+    notice={<View>{header}<SharedCalendarConflicts model={model} actions={actions} busy={busy} run={run} />
+      {missing && !busy ? <View style={{ paddingHorizontal: 12 }}>
+        <Text accessibilityRole="alert" style={caption}>{missing}を一部表示できません。</Text>
+        <AppButton title="この月を再読込" variant="quiet" compact onPress={() => onReloadMonth(range.month)} />
+      </View> : null}
+    </View>}
     wasteSchedules={wasteSchedules} hiddenWasteKeys={hiddenWasteKeys}
     wasteLoaded={date => Boolean(wasteLoaded(date))}
     dayInfo={dayInfo}
@@ -185,14 +196,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
       const mixedSources = entries.some(item => item.source === 'personal') && entries.some(item => item.source === 'shared');
       const narrowCalendar = view === 'three' || view === 'week' ? view : undefined;
       return <View testID="calendar-chore-list">
-        <View style={{ gap: 6 }}>
-          <V2PrivateTaskNotice overlay={privateOverlay} sharedTimeZone={model.plan.timeZone} date={date} />
-          {date <= choreThrough && privateValue && !privateReady(date) && privateOverlay?.status !== 'unavailable' ? <Text style={caption}>この月の個人家事は未取得です。</Text> : null}
-          {!loaded(date) ? <Text style={caption}>{busy ? '共有予定を読み込んでいます…' : 'この月の共有予定を取得できていません。'}</Text> : null}
-          {!loaded(date) || date <= choreThrough && privateValue && !privateReady(date) ?
-            <AppButton title="この月を再読込" variant="quiet" compact disabled={busy} onPress={() => onReloadMonth(v2CalendarMonth(date).month)} /> : null}
-        </View>
-        {!entries.length && loaded(date) && !busy ? <Card><Text style={caption}>この日の共有家事はありません。</Text></Card> : null}
+        {!entries.length && loaded(date) && (!privateValue || date > choreThrough || privateReady(date)) && !busy ? <Card><Text style={caption}>この日の共有家事はありません。</Text></Card> : null}
         {entries.map(item =>
           item.source === 'personal' ? <V2PrivateTaskCard key={item.key} compact narrowCalendar={narrowCalendar} row={item.row} today={privateOverlay?.status === 'ready' ? privateOverlay.today : undefined} source={privateSource} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'} timeZone={privateOverlay?.status === 'ready' ? privateOverlay.timeZone : model.plan.timeZone}
             onOpen={onGuide ? () => onGuide(item.row.chore.id, 'personal') : undefined} />

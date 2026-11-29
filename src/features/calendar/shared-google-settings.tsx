@@ -50,7 +50,7 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
     void runtime.synchronize({ force: true, interactive: true }).then(async () => {
       if (!isCurrent()) return;
       const next = await runtime.readControl(); if (isCurrent()) setControl(next);
-    }).catch(() => { if (isCurrent()) setError('設定は保存済みです。次の同期で再試行します。'); });
+    }).catch(() => { if (isCurrent()) setError('同期待ち'); });
   };
   const enable = () => void run(async isCurrent => {
     const next = await runtime.prepareConnection(); if (!isCurrent()) return;

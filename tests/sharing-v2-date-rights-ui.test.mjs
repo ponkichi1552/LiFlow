@@ -91,7 +91,7 @@ for (const platform of ['ios', 'android']) {
       control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onPress(); ui.flushPending(); await entered.promise;
       f.f.archive.push(removeSharedMembers(f.f.archive.at(-1), f.f.owner, ['member']));
       ui.props.model = await source(f.c); ui.screen.render(); await ui.settle(); release.resolve();
-      await ui.settle(() => ui.screen.text().includes('別の変更が届いています')); assert.match(ui.screen.text(), /参加状態が変わった/u);
+      await ui.settle(() => ui.screen.text().includes('別の変更が届いています')); assert.match(ui.screen.text(), /参加状況が変わった/u);
       assert.deepEqual(await listSharingOutbox(f.d.database, groupId), before); assert.equal(ui.backs(), 0);
       await ui.screen.press('入力を最新の権限に戻す'); await ui.settle(); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
       assert.equal((await f.d.repository.readState()).assessment.view.ofType('datePermission').length, 0);

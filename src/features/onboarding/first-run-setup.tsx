@@ -188,8 +188,8 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
       setCommitted(true);
       try { await onComplete(); }
       catch { setOpeningHome(true); }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '初回設定を保存できませんでした');
+    } catch {
+      setError('初回設定を保存できませんでした。');
     } finally {
       savingRef.current = false;
       setSaving(false);

@@ -31,7 +31,7 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
     try { await onSave(days); onClose(); }
     catch (cause) {
       setConflict(cause instanceof ApplianceTaskCycleConflict);
-      setError(cause instanceof Error ? cause.message : '周期を保存できませんでした。');
+      setError(cause instanceof ApplianceTaskCycleConflict ? '周期が更新されています。' : '周期を保存できませんでした。');
     } finally { lock.current = false; setBusy(false); }
   };
   const validation = text.trim() && days === undefined ? '1〜3650日で入力してください。' : null;

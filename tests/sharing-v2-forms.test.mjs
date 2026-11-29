@@ -81,7 +81,7 @@ test('v2 a changed group timezone keeps the unsent work input in its original ti
     await d.repository.commit(seeds()); const { screen, props, update } = await form(d, 'ios');
     await select(screen, '以前実施した'); await screen.change('実施日', '2026-10-27'); await screen.change('実施時刻', '08:00');
     await d.repository.commit([draft('changed-zone', 'settings', 'settings', { timeZone: 'America/New_York' })]); await update(); screen.render();
-    assert.ok(screen.text().includes('グループの地域が変更')); assert.ok(screen.text().includes('日時の地域：Asia/Tokyo'));
+    assert.ok(screen.text().includes('地域が変わりました')); assert.ok(screen.text().includes('日時の地域：Asia/Tokyo'));
     assert.equal(screen.nodes().find((node) => node.props.accessibilityLabel === '実施時刻').props.value, '08:00');
     assert.equal(screen.button('実施を記録する').props.disabled, true); assert.equal(props.model.plan.history.length, 0);
     props.model = { ...props.model, plan: { ...props.model.plan, initialized: false } }; screen.render();

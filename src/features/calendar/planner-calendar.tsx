@@ -339,7 +339,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const dateLabel = (day: LocalDate, dateWaste: ReturnType<typeof wasteForDate>, events: readonly CalendarOccurrence[], eventError: string | null, info: CalendarDayInfo | undefined, holiday: ReturnType<typeof japanesePublicHoliday>) => {
     const labels = dateWaste?.byDate.get(day) ?? []; const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
     const appointments = events.reduce((total, event) => total + Number(!event.holiday), 0);
-    return `${formatJapaneseDate(day, { year: true })}${holiday ? `、祝日：${holiday}` : ''}${info ? `、${info.accessibilityCountLabel ?? `家事${info.loaded ? `${info.total ?? info.pending ?? 0}件、未完了${info.pending ?? 0}件${info.partial ? '、一部は未取得' : ''}` : busy ? '家事は読み込み中' : '家事は未取得'}`}` : ''}${labels.length ? `、${labels.join('・')}` : ''}${hidden.length ? `、非表示の収集：${hidden.join('・')}` : ''}${eventError ? `、予定を表示できません。${eventError}` : appointments ? `、予定${appointments}件` : ''}`;
+    return `${formatJapaneseDate(day, { year: true })}${holiday ? `、祝日：${holiday}` : ''}${info ? `、${info.accessibilityCountLabel ?? `家事${info.loaded ? `${info.total ?? info.pending ?? 0}件、未完了${info.pending ?? 0}件${info.partial ? '、一部は未取得' : ''}` : busy ? '家事は読み込み中' : '家事は未取得'}`}` : ''}${labels.length ? `、${labels.join('・')}` : ''}${hidden.length ? `、非表示の収集：${hidden.join('・')}` : ''}${eventError ? `、${eventError}` : appointments ? `、予定${appointments}件` : ''}`;
   };
   const headerWaste = wasteForDate(month)?.weeklyByColumn ?? Array.from({ length: 7 }, () => [] as string[]);
   const positionYear = useCallback(() => {
@@ -545,8 +545,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         draft = selected;
       }
       const currentLocal = currentContext.current.local;
-      if (!currentLocal?.database || capture.database !== currentLocal.database || capture.groupId !== currentLocal.shared?.groupId || capture.timeZone !== currentContext.current.timeZone) throw new Error('表示先が変わりました。予定を選び直してください。');
-      if (currentLocal.canEditEvent?.(capture.event.eventId, capture.event.anchorDate) === false) throw new Error('この予定を変更する権限がありません。');
+      if (!currentLocal?.database || capture.database !== currentLocal.database || capture.groupId !== currentLocal.shared?.groupId || capture.timeZone !== currentContext.current.timeZone) { setMoveError('表示先が変わりました。'); return; }
+      if (currentLocal.canEditEvent?.(capture.event.eventId, capture.event.anchorDate) === false) { setMoveError('この予定を変更する権限がありません。'); return; }
       const row = { ...capture.event, ...moveCalendarStart(calendarEventValue(capture.event), { startDate: target.day, startMinute: target.minute }) };
       setPendingMove({ capture: { ...capture, draft }, row, settled: false });
       let result: void | import('../../platform/storage/calendar-events').CalendarFutureSave = undefined;
@@ -565,7 +565,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       undoTimer.current = setTimeout(() => setUndoMove(null), 8000);
     } catch (cause) {
       if (!committed) setPendingMove(previous => previous?.capture.event === capture.event ? null : previous);
-      setMoveError(committed ? '移動は保存済みです。表示を更新できませんでした。' : cause instanceof Error ? cause.message : '予定を移動できませんでした。もう一度お試しください。');
+      const conflict = cause instanceof Error && cause.name === 'CalendarEventConflictError';
+      setMoveError(committed ? '移動は保存済みです。' : conflict ? '予定が競合しています。' : '予定を移動できませんでした。');
     } finally { moveLock.current = false; }
   };
   const undoLastMove = async () => {
@@ -581,7 +582,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       const exception = source.exceptions.find(row => row.eventId === saved.eventId && row.anchorDate === saved.anchorDate);
       const current = saved.scope === 'one' ? exception?.override : series;
       const same = (a: CalendarEvent | import('./events').EventDraft | undefined | null, b: import('./events').EventDraft) => Boolean(a && JSON.stringify(calendarEventValue(a)) === JSON.stringify(calendarEventValue(b)));
-      if (!series || !same(current, saved.value) || saved.scope === 'one' && !same(series, capture.series)) throw new Error('予定が更新されています。上書きせずに停止しました。');
+      if (!series || !same(current, saved.value) || saved.scope === 'one' && !same(series, capture.series)) { setMoveError('予定が更新されたため、元に戻せません。'); return; }
       const value = saved.scope === 'one' ? capture.draft.value : calendarEventValue(capture.series);
       const base: CalendarEditorDraft = { eventId: saved.eventId, scope: saved.scope, anchorDate: saved.anchorDate, revision: series.revision, exceptionRevision: exception?.revision ?? 0, value };
       const draft = local.prepareDraft?.(base) ?? base;
@@ -595,7 +596,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       } else if (local.saveEvent) await local.saveEvent(draft, false);
       else await saveCalendarEvent(local.database, { id: draft.eventId!, expectedRevision: draft.revision, scope: draft.scope, anchorDate: draft.anchorDate ?? undefined, expectedExceptionRevision: draft.exceptionRevision, value: draft.value });
       clearTimeout(undoTimer.current); setUndoMove(null); setPendingMove(null); await local.refresh();
-    } catch (cause) { setMoveError(cause instanceof Error ? cause.message : '移動を元に戻せませんでした。'); }
+    } catch { setMoveError('移動を元に戻せませんでした。'); }
     finally { moveLock.current = false; }
   };
   const monthDrag = useMonthDrag<CalendarMoveCapture>({ enabled: view === 'month',
@@ -661,7 +662,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const holiday = japanesePublicHoliday(day);
     const info = showChores(day) ? props.dayInfo(day) : undefined;
     const announcement = dateLabel(day, dateWaste, events, eventError, info, holiday);
-    const eventNotice = eventError ? <Text accessibilityRole="alert" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の予定を表示できません。${eventError}`} style={[weekly ? styles.weekMeta : styles.caption, { color: palette.warning }]}>{weekly ? '予定表示不可' : eventError}</Text> : null;
+    const eventNotice = eventError ? <Text accessibilityRole="alert" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}、${eventError}`} style={[weekly ? styles.weekMeta : styles.caption, { color: palette.warning }]}>{weekly ? '予定表示不可' : eventError}</Text> : null;
     const partial = info?.loaded && info.partial && (info.total ?? info.pending ?? 0) > 0;
     const ownBirthday = events.find(event => event.birthday && event.eventId === OWN_BIRTHDAY_EVENT_ID);
     const birthdays = events.filter(event => event.birthday && event !== ownBirthday);
@@ -1090,7 +1091,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       ? <CalendarDateStrip date={date} rangeStart={visibleStart} today={today} days={detailDays} onSelect={focusDetailDate}
         isOwnBirthday={day => monthEventIndex.forDate(day).some(event => event.birthday && event.eventId === OWN_BIRTHDAY_EVENT_ID)} /> : null}
     {display.error ? <Text accessibilityRole="alert" style={styles.error}>{display.error}</Text> : null}
-    {moveError || local?.error || source.draftError ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.error}>{moveError ?? local?.error ?? source.draftError}</Text>{moveError ? <AppButton title="閉じる" variant="quiet" compact onPress={() => setMoveError(null)} /> : local?.error ? <AppButton title="予定を再読込" variant="quiet" compact onPress={() => void local.refresh()} /> : null}</View> : null}
+    {moveError || local?.displayUpdateError || local?.error && !local.loading || source.draftError ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.error}>{moveError ?? local?.displayUpdateError ?? (local?.error ? '予定を読み込めませんでした。' : '下書きを読み込めませんでした。')}</Text>{moveError ? <AppButton title="閉じる" variant="quiet" compact onPress={() => setMoveError(null)} /> : local?.error || local?.displayUpdateError ? <AppButton title={local.displayUpdateError ? '表示を更新' : '予定を再読込'} variant="quiet" compact onPress={() => void local.refresh()} /> : null}</View> : null}
     {view === 'list' && local?.loading && !local.error ? <Text accessibilityRole="progressbar" accessibilityLiveRegion="polite" style={styles.loadingAgenda}>予定を読み込み中…</Text> : null}
     {saveNotice ? <View style={styles.errorRow}><Text accessibilityLiveRegion="polite" style={styles.caption}>{saveNotice}</Text></View> : null}
     {source.draft && !activeEditor ? <Pressable accessibilityRole="button" accessibilityLabel="入力中の予定を再開" onPress={() => { if (drafts.length > 1) setDraftsOpen(true); else setEditor(source.draft); }} style={styles.resume}><Text style={styles.caption}>下書きを再開{drafts.length > 1 ? `（${drafts.length}件）` : ''}</Text><Chevron /></Pressable> : null}
@@ -1134,7 +1135,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
           ) : (
             <View style={styles.agendaDay}>{dayHeading(day, true, false, dateWaste, events, projectionError)}{summary(day, info)}
               {events.filter(event => !event.birthday && !event.holiday).map(event => eventRow(event, day))}
-              {!events.length && (info?.total ?? info?.pending ?? 0) === 0 && local?.error && !projectionError ? <Text style={styles.empty}>予定を取得できていません</Text> : null}</View>
+            </View>
           );
         }} />
         : view === 'week' ? <CalendarWeek date={date} height={height} currentMinute={weekStart(date) === weekStart(today) ? currentMinute : null}

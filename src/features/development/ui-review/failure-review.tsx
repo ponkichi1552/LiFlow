@@ -25,11 +25,13 @@ export const failureReviewScenarios = [
   { id: 'home-loading', label: 'ホームの読み込み中', screenTitle: 'ホーム' },
   { id: 'search-history', label: '予定検索の追加読み込みに失敗', screenTitle: '予定の検索' },
   { id: 'search-partial', label: '予定検索で一部だけ取得', screenTitle: '予定の検索' },
+  { id: 'search-exhausted', label: '予定検索の一部を取得できない', screenTitle: '予定の検索' },
   { id: 'search-empty', label: '予定検索の一致が0件', screenTitle: '予定の検索' },
   { id: 'notification-denied', label: '端末で通知を拒否', screenTitle: '通知設定' },
   { id: 'notification-off', label: '通知は許可済み・アプリ側はオフ', screenTitle: '通知設定' },
   { id: 'notification-on', label: 'カレンダー通知がオン', screenTitle: '通知設定' },
   { id: 'sync-read', label: 'Google連携の読み込み失敗', screenTitle: 'Google連携' },
+  { id: 'sync-read-persistent', label: 'Google連携を再読込で復旧', screenTitle: 'Google連携' },
   { id: 'sync-auth', label: 'Googleの再認証が必要', screenTitle: 'Google連携' },
   { id: 'sync-unlinked', label: 'Google Tasksを未接続', screenTitle: 'Google連携' },
   { id: 'sync-paused', label: 'Google Tasksを一時停止', screenTitle: 'Google連携' },
@@ -49,6 +51,7 @@ export function FailureReview({ scenario, onExit }: { scenario: string; onExit?(
       return <GoogleConflictReview />;
     case 'search-history':
     case 'search-partial':
+    case 'search-exhausted':
     case 'search-empty':
       return <SearchReview key={scenario} scenario={scenario} onExit={onExit} />;
     case 'notification-denied':
@@ -58,6 +61,7 @@ export function FailureReview({ scenario, onExit }: { scenario: string; onExit?(
     case 'notification-on':
       return <PermissionReview key={scenario} initiallyAllowed />;
     case 'sync-read':
+    case 'sync-read-persistent':
     case 'sync-auth':
     case 'sync-unlinked':
     case 'sync-paused':
@@ -107,17 +111,14 @@ const storedEvents: CalendarEvent[] = [
 ];
 
 function createSearchBinding(scenario: SearchScenario): LocalCalendarBinding {
-  let failed = false;
+  let failures = scenario === 'search-exhausted' ? 3 : 1;
   return {
     snapshot: { events: scenario === 'search-empty' ? storedEvents : [], categories: [...INITIAL_CATEGORIES], exceptions: [], draft: null },
     loading: false, error: null, refresh: async () => {},
     historyLimited: scenario !== 'search-empty',
     async readHistoryPage(cursor) {
-      if (scenario === 'search-partial' && !cursor) return { events: [storedEvents[0]], exceptions: [], nextAfterId: storedEvents[0].id };
-      if (!failed) {
-        failed = true;
-        throw new Error('保存済みの予定を読み込めませんでした。');
-      }
+      if ((scenario === 'search-partial' || scenario === 'search-exhausted') && !cursor) return { events: [storedEvents[0]], exceptions: [], nextAfterId: storedEvents[0].id };
+      if (failures-- > 0) throw new Error('保存済みの予定を読み込めませんでした。');
       return { events: [storedEvents[1]], exceptions: [] };
     },
   };
@@ -174,7 +175,7 @@ function createSyncRuntime(scenario: SyncScenario): V2GoogleTaskUiRuntime {
   const label = '確認用アカウント';
   const lastSync = '2026-11-19T00:00:00Z';
   const now = '2026-11-20T00:00:00Z';
-  let readFailure = scenario === 'sync-read';
+  let readFailures = scenario === 'sync-read-persistent' ? 4 : scenario === 'sync-read' ? 1 : 0;
   let needsAuth = scenario === 'sync-auth';
   let state: NonNullable<V2GoogleControl['state']> = { householdId: 'review-group', accountSubject: subject, enabled: !['sync-paused', 'sync-unlinked'].includes(scenario),
     status: needsAuth ? 'authRequired' : 'idle', retryCount: 0, lastSuccessfulSyncAt: lastSync, updatedAt: lastSync };
@@ -183,7 +184,7 @@ function createSyncRuntime(scenario: SyncScenario): V2GoogleTaskUiRuntime {
   const control = (): V2GoogleControl => unlinked ? { state: null, label: null, revision } : { state, label, revision };
   return {
     async readControl() {
-      if (readFailure) { readFailure = false; throw new Error('共有家事の接続状態を読み込めませんでした。'); }
+      if (readFailures-- > 0) throw new Error('共有家事の接続状態を読み込めませんでした。');
       return control();
     },
     async reviewConnection() { return { subject, label, connectionRevision: revision }; },

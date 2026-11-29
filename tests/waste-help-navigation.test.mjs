@@ -157,7 +157,8 @@ test('appliance details virtualize long instructions and return by popping to th
   }
 });
 
-test('appliance focus reads ignore stale results and retain mounted content on refresh failure', async () => {
+test('appliance focus reads ignore stale results and retain mounted content on refresh failure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let focused;
   const pending = [];
   const context = { appliance: { id: 'saved', manufacturer: 'Dyson', displayName: 'V12', modelNumber: 'SV20', officialManualUrl: 'https://www.dyson.co.jp/support', analysis: { tasks: [], analyzedAt: '2026-10-26T00:00:00Z' } }, chores: [] };
@@ -169,8 +170,11 @@ test('appliance focus reads ignore stale results and retain mounted content on r
   assert.ok(screen.text().includes('読み込んでいます'), 'leaving must cancel state application');
   const stop = focused(); pending[1].resolve(context); await screen.flush();
   assert.ok(screen.text().includes('お手入れ方法')); stop();
-  focused(); screen.render();
+  const cancel = focused(); screen.render();
   assert.ok(screen.nodes().some((node) => node.type === 'FlatList'), 'refocus must not unmount the existing list');
   pending[2].reject(new Error('read failed')); await screen.flush();
-  assert.ok(screen.text().includes('読み込めませんでした') && screen.text().includes('お手入れ方法'));
+  assert.doesNotMatch(screen.text(), /読み込めませんでした/u);
+  t.mock.timers.tick(400); await screen.flush();
+  assert.equal(pending.length, 4); pending[3].resolve(context); await screen.flush();
+  assert.ok(screen.text().includes('お手入れ方法')); cancel(); screen.unmount();
 });

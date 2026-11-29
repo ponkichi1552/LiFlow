@@ -12,6 +12,8 @@ import type { ReactNode } from 'react';
 import { SettingsCheckbox } from '../../../components/settings-checkbox';
 import { NotificationPermissionRecovery, useDeviceNotificationPermission } from '../../notifications/notification-permission-recovery';
 
+import { readWithDisplayRetry } from '../../../platform/storage/planner-read-retry';
+
 export function V2ReminderScreen({ load, onBack, notice, embedded = false, devicePermissionNoticeShown = false }: {
   load: () => Promise<V2ReminderRuntime>; onBack: () => void; notice?: ReactNode; embedded?: boolean; devicePermissionNoticeShown?: boolean;
 }) {
@@ -25,16 +27,14 @@ function ReminderLoader({ load, onBack, reload, notice, embedded, devicePermissi
   const [value, setValue] = useState<{ runtime: V2ReminderRuntime; saved: V2ReminderControl } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let active = true;
-    void load().then(async runtime => { if (!active) return; const saved = await runtime.store.read(); if (active) setValue({ runtime, saved }); })
-      .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    return readWithDisplayRetry(async isCurrent => { const runtime = await load(); return isCurrent() ? { runtime, saved: await runtime.store.read() } : null; },
+      setValue, () => setFailed(true));
   }, [load]);
   if (value) return <ReminderEditor {...value} onBack={onBack} notice={notice} embedded={embedded} devicePermissionNoticeShown={devicePermissionNoticeShown} />;
   if (embedded) return <View>{failed ? <><Text accessibilityRole="alert" style={typography.caption}>共有家事の通知設定を読み込めませんでした。</Text>
     <SettingsAction title="通知設定を再読込" onPress={reload} /></> : <ActivityIndicator accessibilityLabel="共有家事の通知設定を確認中" />}</View>;
   return <Page header={<BackButton onPress={onBack} />}>{notice}<ScreenHeading title="このグループの通知" />
-    {failed ? <Card><Text accessibilityRole="alert" style={typography.body}>通知設定を読み込めませんでした。保存内容は保持しています。</Text>
+    {failed ? <Card><Text accessibilityRole="alert" style={typography.body}>通知設定を読み込めませんでした。</Text>
       <AppButton title="通知設定を再読込" onPress={reload} /></Card> : <ActivityIndicator />}</Page>;
 }
 function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermissionNoticeShown }: {
@@ -60,12 +60,12 @@ function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermis
         const permitted = await runtime.permissionStatus(); const result = await runtime.synchronize();
         if (result.reservations?.failed) throw new Error('通知を予約できませんでした。');
         if (current()) { state.retry = false; setPermissionDenied(!permitted); setMessage(!permitted
-          ? '端末に設定は保存済みですが、OSの通知許可がありません。通知を使う場合は端末の設定を確認してください。' : result.skippedDates.length
+          ? '端末の通知がオフです。' : result.skippedDates.length
           ? '地域の時刻が存在しない日は通知を省略します。' : null); }
       } catch {
         if (!current()) return;
         state.retry = true;
-        setMessage('設定は保存済みです。通知の予約は自動で再試行します。');
+        setMessage(allowRetry ? null : '通知を予約できませんでした。');
         if (allowRetry) state.timer = setTimeout(() => {
           if (current() && AppState.currentState === 'active') void reconcile(false);
         }, 800);

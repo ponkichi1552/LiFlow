@@ -164,7 +164,7 @@ for (const platform of ['ios', 'android']) {
       const own = await f.sessionInputs.at(-1).readPreferences(); assert.deepEqual(own.settings.restDays, [1]); assert.deepEqual(own.settings.loadLimits, f.preferences.loadLimits);
       assert.equal((await f.preview.readModel()).plan.planHash, before.plan.planHash); assert.deepEqual(await listSharingOutbox(f.database, f.context.active.groupId), outbox); ui.leave?.();
       f.preferences = { ...f.preferences, ownerUserId: 'foreign-owner' };
-      const denied = await route(f, platform, 'index', {}, '最新の家事を表示できませんでした。');
+      const denied = await route(f, platform, 'index', {}, '家事を読み込めませんでした。');
       assert.equal(denied.screen.nodes().filter(node => node.props.accessibilityRole === 'alert').length, 1);
       assert.doesNotMatch(denied.screen.text(), /本人の予定設定を確認してください|フローリングを掃除する/u);
       assert.deepEqual(await listSharingOutbox(f.database, f.context.active.groupId), outbox);

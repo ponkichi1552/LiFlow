@@ -1,3 +1,4 @@
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { SettingsAction } from '../../../components/settings-controls';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
@@ -28,20 +29,19 @@ function PrivatePreferenceLoader({ load, onBack, onReload, notice, footer, syncO
   const [value, setValue] = useState<{ session: Session; saved: SavedPrivatePlannerPreferences | null } | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
-    let current = true;
-    void load().then(async session => {
-      if (!current) return; const saved = await session.store.read();
+    return readWithDisplayRetry(async isCurrent => {
+      const session = await load();
+      if (!isCurrent()) return null;
+      const saved = await session.store.read();
       const defaults = saved ? session.defaults : snapshotPrivatePlannerPreferences(session.defaults);
-      if (current) setValue({ session: { ...session, defaults }, saved });
-    })
-      .catch(() => { if (current) setError(true); });
-    return () => { current = false; };
+      return { session: { ...session, defaults }, saved };
+    }, setValue, () => setError(true));
   }, [load]);
   if (value) return <PrivatePreferenceEditor {...value} onBack={onBack} onReload={onReload} notice={notice} footer={footer} syncOnly={syncOnly} embedded={embedded} />;
   if (embedded) return <View style={{ gap: 8 }}>{error ? <><Text accessibilityRole="alert" style={styles.error}>端末間同期の設定を読み込めませんでした。</Text>
     <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人の設定を再読込" compact onPress={onReload} /></> : <ActivityIndicator accessibilityLabel="端末間同期の設定を確認中" color={palette.accent} />}</View>;
   return <Page header={<BackButton onPress={onBack} />}>{notice}<ScreenHeading title="本人の生活リズム" />
-    {error ? <Card><Text accessibilityRole="alert" style={typography.body}>本人の保存済み設定を読み込めませんでした。データは保持しています。</Text>
+    {error ? <Card><Text accessibilityRole="alert" style={typography.body}>本人の設定を読み込めませんでした。</Text>
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人の設定を再読込" onPress={onReload} /></Card> : <ActivityIndicator color={palette.accent} />}</Page>;
 }
 
@@ -90,15 +90,15 @@ function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, foo
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="保存を再試行" onPress={() => { void store.flush(); }} /></Card> : null}
 
     {session.sync && !quietSync ? <Container style={{ gap: 10 }}>{!embedded ? <SectionHeading title="本人端末との同期" /> : null}
-      <Text accessibilityLiveRegion="polite" style={typography.body}>{embedded ? !syncStatus ? '確認中…' : !syncStatus.configured ? '端末未設定' : syncStatus.kind === 'conflict' ? '設定が競合しています。両方を保持しています。'
+      <Text accessibilityLiveRegion="polite" style={typography.body}>{embedded ? !syncStatus ? '確認中…' : !syncStatus.configured ? '端末未設定' : syncStatus.kind === 'conflict' ? '別の端末と設定が異なります。'
         : syncStatus.kind === 'synchronized' ? '同期済み' : syncStatus.kind === 'pending' ? '同期待ち' : '同期する変更はありません。'
-        : !syncStatus ? '同期状態を確認しています。' : syncStatus.kind === 'conflict' ? '別の本人端末と設定が異なります。両方を保持しています。'
+        : !syncStatus ? '同期状態を確認しています。' : syncStatus.kind === 'conflict' ? '別の端末と設定が異なります。'
         : syncStatus.kind === 'synchronized' ? '本人端末へ反映できる状態です。各端末の受信には通信が必要です。'
           : syncStatus.kind === 'pending' ? 'この端末に保存済み・本人端末への反映待ちです。' : '本人端末へ反映する設定はまだありません。'}</Text>
       {syncStatus && !syncStatus.configured && !embedded ? <><Text style={typography.caption}>別の端末へ暗号化した設定を送るには、その端末の確認が必要です。通常の家事管理には不要です。</Text>
         {!embedded && configure ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人端末を確認する" disabled={disabled} onPress={() => { void navigateAfterSave(configure); }} /> : null}</> : null}
-      {syncError ? <Text accessibilityRole="alert" style={styles.error}>同期を確認できませんでした。保存済みの設定と送信待ちは保持しています。</Text> : null}
-      {syncStatus?.nextRetryAt ? <Text accessibilityRole="alert" style={styles.error}>前回の同期を確認できませんでした。保存済みの設定を保ち、再試行します。</Text> : null}
+      {syncError ? <Text accessibilityRole="alert" style={styles.error}>同期を確認できませんでした。</Text> : null}
+      {syncStatus?.nextRetryAt && !syncError && syncStatus.kind !== 'pending' ? <Text style={typography.caption}>同期待ち</Text> : null}
       {syncStatus?.review && syncStatus.local ? <>
         <PreferenceComparison local={syncStatus.local} remote={syncStatus.review.preferences} />
         <SettingsAction placement={embedded ? 'panel' : 'page'} title="この端末の設定を使う" compact={embedded} disabled={disabled} onPress={() => { void syncAction(() => session.sync!.engine.resolve(syncStatus.local!.revision, syncStatus.review!.cursor, 'local')); }} />

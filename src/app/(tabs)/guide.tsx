@@ -5,12 +5,12 @@ import { setChoresEnabled } from '@/platform/storage/repository';
 import { WorkspaceTab } from '@/components/workspace-tab';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ChoreBook } from '@/components/chore-book';
 import { ChoreGuide } from '@/features/chores/chore-guide';
 import { groupChores } from '@/domain/chores/chore-groups';
-import { AppButton, ScreenHeading, palette, typography } from '@/components/planner-ui';
+import {  AppButton, ScreenHeading, palette } from '@/components/planner-ui';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { SettingsHeader } from '@/components/settings-header';
 import { usePlannerData } from '@/hooks/use-planner-data';
@@ -33,7 +33,7 @@ function PersonalChoreGuideScreen() {
     addListener(event: 'tabPress', callback: () => void): () => void;
     setParams(params: { choreId?: string | undefined; returnTo?: 'home' | 'calendar' | undefined; source?: string | undefined }): void;
   };
-  const { snapshot, loading, error, refresh, database, readError } = usePlannerData({ personal: personalSource });
+  const { snapshot, retrying, error, refresh, database, readError } = usePlannerData({ personal: personalSource });
   const triviaState = useTriviaLibraryState();
   const { reset: resetTrivia } = triviaState;
   const [isTriviaCollectionOpen, setIsTriviaCollectionOpen] = useState(false);
@@ -57,25 +57,23 @@ function PersonalChoreGuideScreen() {
     (chore.trivia ?? []).map((trivia, index) => ({ id: `${chore.id}:${trivia.id || index}`, chore, trivia })),
   ), [chores]);
 
-  if (loading || !snapshot) {
+  if (!snapshot) {
     const header = selectedChoreId ? <SettingsHeader title="家事の説明" onBack={returnFromDetail} />
       : isTriviaCollectionOpen ? <SettingsHeader title="豆知識" onBack={returnFromTrivia} backAccessibilityLabel="家事一覧に戻る" /> : undefined;
-    return <PlannerLoadState header={header} title={header ? undefined : '家事の説明'} message="家事を読み込んでいます。" error={error} retry={refresh} />;
+    return <PlannerLoadState header={header} title={header ? undefined : '家事の説明'} message="家事を読み込んでいます。" error={error && !retrying ? '家事を読み込めませんでした。' : null} retry={refresh} />;
   }
 
   const trivia = <SafeAreaView style={styles.safeArea} edges={['top']}>
     <TriviaLibrary items={triviaItems} onOpen={id => router.push({ pathname: '/trivia', params: { id, householdId: snapshot.household.id,
-      source: personalSource ? 'personal' : 'current', groupId: snapshot.sharing?.groupId ?? '', userId: snapshot.sharing ? workspace?.userId ?? '' : '' } })} onBack={returnFromTrivia} state={triviaState}
-      notice={error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : undefined} />
+      source: personalSource ? 'personal' : 'current', groupId: snapshot.sharing?.groupId ?? '', userId: snapshot.sharing ? workspace?.userId ?? '' : '' } })} onBack={returnFromTrivia} state={triviaState} />
   </SafeAreaView>;
 
   const library = <SafeAreaView style={styles.safeArea} edges={['top']}><ChoreLibrary chores={chores} onOpen={selectChoreFromList} state={libraryState}
     footer={<AppButton title="家事を追加" accessibilityLabel="新しい個人家事を追加" onPress={() => router.push('/settings/add-chore')} />}
-    header={<><ScreenHeading title="家事一覧" />{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}</>}
+    header={<ScreenHeading title="家事一覧" />}
     triviaCount={triviaItems.length} onTrivia={() => { resetTrivia(); setIsTriviaCollectionOpen(true); }} /></SafeAreaView>;
 
   const guide = selectedChoreId ? <ChoreBook chores={chores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} hasTabBar
-    header={error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : undefined}
     renderChore={chore => <View style={{ gap: 12 }}>
       <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={snapshot.personalCadences?.[chore.id]?.label} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}
@@ -86,5 +84,4 @@ function PersonalChoreGuideScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: palette.background },
-  error: { ...typography.label, color: palette.warning },
 });

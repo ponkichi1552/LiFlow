@@ -162,7 +162,7 @@ for (const platform of ['ios', 'android']) test(`${platform} manual selection re
   assert.deepEqual(events, []);
 
   cancelled = false;
-  for (const [count, message] of [[101, /100ページ/], [0, /開けません/], [null, /もう一度/]]) {
+  for (const [count, message] of [[101, /100ページ/], [0, /パスワードなし/], [null, /確認できませんでした/]]) {
     pages = count;
     await assert.rejects(api.pickApplianceManual(), message);
     assert.deepEqual(events.splice(0), ['close', 'inspect', ['delete', uri]], 'a failed inspection never reads the upload body');
@@ -173,7 +173,7 @@ for (const platform of ['ios', 'android']) test(`${platform} manual selection re
     assert.deepEqual(events.splice(0), ['close', ['delete', uri]]);
   }
   bytes = Buffer.alloc(MAX_MANUAL_BYTES + 1);
-  await assert.rejects(api.pickApplianceManual(), /6MiB/);
+  await assert.rejects(api.pickApplianceManual(), /6 MiB/);
   assert.deepEqual(events.splice(0), [['delete', uri]]);
 
   hasNativeInspection = false;
@@ -200,10 +200,10 @@ test('the PDF selection screen keeps retry available and only displays app-defin
     } });
   t.after(() => screen.unmount());
   await screen.press(input);
-  assert.match(screen.text(), /PDFを読み込めませんでした。もう一度選んでください。/u);
+  assert.match(screen.text(), /PDFを読み込めませんでした。/u);
   assert.doesNotMatch(screen.text(), /file:\/\/\/private/u);
   await screen.press(input);
-  assert.match(screen.text(), /PDFは6MiB以内で選んでください。/u);
+  assert.match(screen.text(), /PDFは6 MiBまでです。/u);
   await screen.press(input);
   assert.doesNotMatch(screen.text(), /以内で選んでください。/u);
   assert.equal(picks, 3);

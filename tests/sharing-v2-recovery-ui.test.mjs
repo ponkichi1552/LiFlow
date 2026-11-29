@@ -65,7 +65,7 @@ for (const platform of ['ios', 'android']) {
     }
     const foreign = await fixture(platform, { status: 'review', foreign: true });
     assert.equal(foreign.screen.nodes().some(node => node.props.accessibilityLabel === 'この内容で復旧'), false);
-    assert.ok(foreign.screen.text().includes('保存済みの復旧確認を読み込めません'));
+    assert.ok(foreign.screen.text().includes('復旧内容を読み込めませんでした'));
   });
 }
 test('owner recovery is wired to the explicitly selected v2 group while retained-history notices remain readable to members', () => {

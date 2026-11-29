@@ -31,8 +31,9 @@ async function setup() {
   const session = { ...source, readModel: async options => { if (failRead) { failRead = false; throw new Error('injected view failure'); } return source.readModel(options); } };
   async function mount(platform, view = 'waste') {
     let focus; const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
-      props: { purpose: 'workspace', view, loadSession: async () => session, onBack() {}, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; } });
-    const leave = focus(); mounted.push(leave);
+      props: { purpose: 'workspace', view, lifecycleManaged: true, loadSession: async () => session, onBack() {}, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; },
+      effectDependencies: true, effect: callback => callback() });
+    const leave = focus(); mounted.push(() => { leave(); screen.unmount(); });
     await settle(screen, () => view === 'calendar' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(view === 'waste' ? '収集日を追加' : '今日の家事'));
     return screen;
   }
@@ -162,16 +163,19 @@ for (const platform of ['ios', 'android']) {
     } finally { f.close(); }
   });
 
-  test(`${platform} a durable shared waste addition survives a failed refresh and retries only its read without creating another schedule`, async () => {
+  test(`${platform} a durable shared waste addition survives a failed refresh and retries only its read without creating another schedule`, async t => {
     const f = await setup();
     try {
       const screen = await f.mount(platform); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await selectType(screen, 'かねん', '可燃ごみ'); await screen.press('火曜');
+      t.mock.timers.enable({ apis: ['setTimeout'] });
       f.failAfterNextAdd(); const save = screen.button('収集日を追加'); save.props.onPress(); save.props.onPress();
-      await settle(screen, () => screen.text().includes('端末に保存済みです'));
+      await settle(screen, () => typeInput(screen).props.editable === false && !screen.text().includes('保存中') && !screen.text().includes('未登録'));
       assert.equal((await f.read()).waste.schedules.length, 1); assert.equal(screen.button('収集日を追加').props.disabled, true);
       assert.equal(typeInput(screen).props.editable, false);
-      await screen.press('保存済みの収集日を再読込'); await settle(screen, () => !screen.text().includes('端末に保存済みです'));
+      assert.doesNotMatch(screen.text(), /収集日は保存済みです|表示を更新/u);
+      t.mock.timers.tick(400);
+      await settle(screen, () => screen.text().includes('登録済み1種類'));
       assert.equal((await f.read()).waste.schedules.length, 1); assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before + 1);
     } finally { f.close(); }
   });

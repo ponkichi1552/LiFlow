@@ -29,7 +29,7 @@ export function WasteReview({ scenario, onExit }: { scenario: string; onExit(): 
   const [hidden, setHidden] = useState(() => new Set(scenario === 'waste-hidden' ? [`biweekly:${hiddenDate}`] : []));
   const [newId, setNewId] = useState(1);
   const header = <SettingsHeader title="ゴミ収集日" onBack={onExit} backAccessibilityLabel="UI確認用データ一覧へ戻る" />;
-  if (scenario === 'waste-read-error') return <PlannerLoadState header={header} message="収集日を読み込んでいます。" error="端末の収集日データを開けませんでした。" />;
+  if (scenario === 'waste-read-error') return <PlannerLoadState header={header} message="収集日を読み込んでいます。" error="収集日を読み込めませんでした。" />;
   const occurrences = rows.flatMap(schedule => generateWasteCollectionDates(schedule, today, through));
   return <WasteSettingsContent snapshot={{ today, wasteSchedules: rows,
     upcomingWasteDates: occurrences.filter(row => !hidden.has(`${row.scheduleId}:${row.date}`)),

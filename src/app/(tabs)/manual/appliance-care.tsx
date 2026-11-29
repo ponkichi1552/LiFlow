@@ -1,10 +1,11 @@
+import { readWithDisplayRetry, retryPlannerDisplayRead } from '@/platform/storage/planner-read-retry';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionLabel, AppButton, Card, Page, SectionHeading, palette, typography } from '@/components/planner-ui';
 import { NumberInputField } from '@/components/number-input-field';
-import type { UploadedManualInput, ApplianceCareApiResponse, ProductAnalysisErrorResponse, ProductVerifiedResponse } from '@/features/appliance-care/api-contracts';
+import type { UploadedManualInput, ApplianceCareApiResponse, ProductVerifiedResponse } from '@/features/appliance-care/api-contracts';
 import { ManualAnalysisForm } from '@/features/appliance-care/manual-analysis-form';
 import { MaintenanceTaskCard } from '@/features/appliance-care/appliance-detail-content';
 import { useLocalManualPages, type ApplianceManualAccess } from '@/features/appliance-care/appliance-manual-action';
@@ -62,6 +63,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   const [targetRead, setTargetRead] = useState<{ database: typeof database; found: boolean } | null>(null);
   const [targetRetry, setTargetRetry] = useState(0);
   const [displayError, setDisplayError] = useState(false);
+  const [displayRetry, setDisplayRetry] = useState(false);
   const currentTarget = targetRead?.database === database ? targetRead : null;
   const targetError = Boolean(applianceId && currentTarget?.found === false);
   const loadingAppliance = Boolean(applianceId) && !currentTarget;
@@ -72,17 +74,11 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
 
   useEffect(() => {
     if (!applianceId) return;
-    let cancelled = false;
-    void loadApplianceCareReviewContext(database, applianceId).then(context => {
-      if (cancelled) return;
+    return readWithDisplayRetry(() => loadApplianceCareReviewContext(database, applianceId), context => {
       setSavedContext(context);
       setTargetRead({ database, found: Boolean(context) });
-      if (!context) return;
-      setCategory(context.appliance.category ?? '');
-    }).catch(() => {
-      if (!cancelled) { setSavedContext(null); setTargetRead({ database, found: false }); }
-    });
-    return () => { cancelled = true; };
+      if (context) setCategory(context.appliance.category ?? '');
+    }, () => setTargetRead(current => current && current.database === database && current.found ? current : { database, found: false }));
   }, [applianceId, database, targetRetry]);
 
   const verified = result?.status === 'verified' ? result : undefined;
@@ -124,8 +120,8 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
           request: { identifyFromManual: true, manual: submitted, ...reanalysis.request } });
       });
       setSelectedWorkId(id);
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : '解析に失敗しました。');
+    } catch {
+      setMessage('解析を開始できませんでした。');
     } finally {
       savingRef.current = false;
       setWorking(false);
@@ -146,13 +142,23 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       if (readError?.()) throw new Error('家電一覧を読み直せませんでした。');
       setSavedContext(context);
       setCycleValues(defaultApplianceCycles(verifiedResult.analysis, context.chores));
-      setDisplayError(false);
-    } catch { setDisplayError(true); }
+      setDisplayError(false); setDisplayRetry(false);
+      return true;
+    } catch { return false; }
   }, [database, refresh, readError]);
+  useEffect(() => {
+    if (!displayRetry || !focused || !verified || !owner) return;
+    return retryPlannerDisplayRead(async () => await refreshSavedAppliance(verified) ?? false, recovered => {
+      setDisplayRetry(false); setDisplayError(!recovered);
+    });
+  }, [displayRetry, focused, owner, verified, refreshSavedAppliance]);
+  const recoverSavedDisplay = useCallback(async (output: ProductVerifiedResponse) => {
+    if (!await refreshSavedAppliance(output)) setDisplayRetry(true);
+  }, [refreshSavedAppliance]);
   const retryDisplay = async () => {
     if (!verified || savingRef.current || pickingRef.current) return;
     savingRef.current = true; setWorking(true);
-    try { await refreshSavedAppliance(verified); }
+    try { setDisplayError(!await refreshSavedAppliance(verified)); }
     finally { savingRef.current = false; setWorking(false); }
   };
   const persistAnalysis = useCallback(async (verifiedResult: ProductVerifiedResponse, values?: Record<number, string>) => {
@@ -170,8 +176,8 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
     savedApplianceId.current = saved.applianceId;
     setAnalysisSaved(true);
     setSavedNotice(`解析結果を保存しました${saved.scheduledTaskCount ? `・定期予定${saved.scheduledTaskCount}件` : ''}${saved.duplicateTaskCount ? `・同名の登録済み${saved.duplicateTaskCount}件` : ''}`);
-    await refreshSavedAppliance(verifiedResult);
-  }, [database, category, refreshSavedAppliance]);
+    await recoverSavedDisplay(verifiedResult);
+  }, [database, category, recoverSavedDisplay]);
 
   useEffect(() => {
     if (!focused || !owner || !applianceAvailable || !analysis?.result || appliedWork.current === analysis.id || savingRef.current || working) return;
@@ -194,7 +200,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       if (context?.appliance.analysis?.analyzedAt === output.analysis.analyzedAt
         && context.appliance.analysis?.manualSource?.sha256 === analysis.manualDigest) {
         setAnalysisSaved(true);
-        await refreshSavedAppliance(output);
+        await recoverSavedDisplay(output);
       } else {
         if (applianceId && context && !analysis.basis?.personalUpdatedAt && Date.parse(context.appliance.updatedAt) > analysis.createdAt) {
           expectedAnalysisUpdate.current = null;
@@ -203,13 +209,13 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
         await persistAnalysis(output);
       }
       await deviceAnalysisWork(database).remove(owner, analysis.id);
-    }).catch(cause => {
-      setMessage(cause instanceof Error ? `解析結果を保存できませんでした：${cause.message}` : '解析結果を保存できませんでした。');
+    }).catch(() => {
+      setMessage('解析結果を保存できませんでした。');
     }).finally(() => { savingRef.current = false; setWorking(false); });
-  }, [analysis, applianceAvailable, applianceId, database, focused, owner, persistAnalysis, refreshSavedAppliance, working]);
+  }, [analysis, applianceAvailable, applianceId, database, focused, owner, persistAnalysis, recoverSavedDisplay, working]);
 
   const saveChanges = async () => {
-    if (!verified || displayError || savingRef.current || pickingRef.current) return;
+    if (!verified || displayError || displayRetry || savingRef.current || pickingRef.current) return;
     savingRef.current = true;
     setWorking(true);
     setMessage(null);
@@ -223,12 +229,12 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
           return [{ taskName: task.name, expectedCadence: applianceTaskCadenceKey(chore), days: userIntervalDays }];
         });
         await saveReviewedApplianceCycles(database, savedContext.appliance.id, savedContext.appliance.updatedAt, edits);
-        await refreshSavedAppliance(verified);
+        await recoverSavedDisplay(verified);
         setSavedNotice('周期の変更を保存しました');
       } else await persistAnalysis(verified, cycleValues);
       if (owner && analysis?.id === appliedWork.current) await deviceAnalysisWork(database).remove(owner, analysis.id);
     }
-    catch (cause) { setMessage(cause instanceof Error ? cause.message : '家電情報を保存できませんでした。'); }
+    catch { setMessage(analysisSaved ? '周期を保存できませんでした。' : '解析結果を保存できませんでした。'); }
     finally { savingRef.current = false; setWorking(false); }
   };
 
@@ -265,7 +271,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
     <Text accessibilityRole={workReadFailed || analysis === null || !owner ? 'alert' : undefined} style={styles.body}>
       {workReadFailed ? '保存した解析を読み込めませんでした。' : !owner || analysis === null ? 'この解析は見つかりませんでした。' : '保存した解析を読み込んでいます。'}
     </Text>
-    {workReadFailed ? <AppButton title="再読み込み" onPress={retryWorkRead} /> : null}
+    {workReadFailed ? <AppButton title="解析状況を確認" onPress={retryWorkRead} /> : null}
   </Page>;
   return (
     <Page keyboardAware header={header}>
@@ -273,15 +279,15 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
         <AppButton title="家電を再読込" variant="secondary" onPress={() => { setTargetRead(null); setTargetRetry(before => before + 1); }} /></Card> : null}
       {loadingAppliance ? <Text style={styles.note}>家電を読み込んでいます。</Text> : null}
       {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
-      {displayError ? <Card><Text accessibilityRole="alert" style={styles.message}>保存済みです。表示を更新できませんでした。</Text>
+      {displayError ? <Card><Text accessibilityRole="alert" style={styles.message}>家電は保存済みです。</Text>
         <AppButton title="表示を再読込" variant="secondary" disabled={working || picking} onPress={() => void retryDisplay()} /></Card> : null}
       {result?.status === 'not_found' ? (
-        <Card><Text style={styles.resultTitle}>製品不明</Text><Text style={styles.body}>{result.message}</Text></Card>
+        <Card><Text accessibilityRole="alert" style={styles.body}>製品を特定できませんでした。</Text></Card>
       ) : null}
       {result?.status === 'error' && !invalidManual ? (
-        <Card><Text style={styles.resultTitle}>{errorTitle(result)}</Text><Text accessibilityRole="alert" style={styles.body}>{result.message}</Text></Card>
+        <Card><Text accessibilityRole="alert" style={styles.body}>{result.message}</Text></Card>
       ) : null}
-      {result?.status === 'ambiguous' ? <Card><Text style={styles.body}>PDFから製品を特定できませんでした。別の取扱説明書PDFを選んでください。</Text></Card> : null}
+      {result?.status === 'ambiguous' ? <Card><Text style={styles.body}>製品を特定できませんでした。</Text></Card> : null}
 
       {verified ? (
         <>
@@ -295,7 +301,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
               <Text accessibilityLiveRegion="polite" style={styles.note}>{savedNotice ?? '保存済み'}</Text>
               <ActionLabel label="お手入れ詳細を開く" style={styles.link} />
             </>
-              : <Text accessibilityLiveRegion="polite" style={styles.note}>{working ? '解析結果を保存中…' : '解析結果は未保存です。'}</Text>}
+              : <Text accessibilityLiveRegion="polite" style={styles.note}>{working ? '解析結果を保存中…' : message ? '' : '解析結果は未保存です。'}</Text>}
           </Pressable>
           {!analysisSaved && !working ? <AppButton title="解析結果の保存を再試行" variant="secondary" onPress={() => void saveChanges()} disabled={picking} /> : null}
           {modelPage ? <Text style={styles.note}>{modelPage}</Text> : null}
@@ -311,12 +317,12 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
               key={`${index}-${task.name}`}
               task={task}
               manual={manualAccess}
-              working={working || displayError}
+              working={working || displayError || displayRetry}
               cycleValue={cycleValues[index] ?? ''}
               onChangeCycle={(value) => setCycleValues((current) => ({ ...current, [index]: value }))}
             />
           ))}
-          {analysisSaved && cyclesChanged ? <AppButton title={working ? '保存中…' : '周期の変更を保存'} onPress={() => void saveChanges()} disabled={working || picking || displayError} /> : null}
+          {analysisSaved && cyclesChanged ? <AppButton title={working ? '保存中…' : '周期の変更を保存'} onPress={() => void saveChanges()} disabled={working || picking || displayError || displayRetry} /> : null}
           {manualForm}
         </>
       ) : null}
@@ -340,21 +346,6 @@ function TaskReviewCard({ task, manual, working, cycleValue, onChangeCycle }: {
       </View>
       <Text style={styles.note}>{task.recommendedIntervalDays === undefined ? '空欄なら定期予定なし' : `空欄なら推奨の${task.recommendedIntervalDays}日`}</Text>
     </View>} />;
-}
-
-function errorTitle(error: ProductAnalysisErrorResponse): string {
-  if (error.code === 'AI_SERVICE_NO_RESULT') return 'AIサービスの応答を取得できませんでした';
-  if (error.code === 'REINSTALL_ACCOUNT_LOCKED') return '当月のアカウント制限';
-  if (error.code === 'DEVICE_VERIFICATION_REQUIRED' || error.code === 'DEVICE_VERIFICATION_UNAVAILABLE') return '安全な端末確認が必要です';
-  if (error.code === 'MONTHLY_LIMIT_REACHED') return '今月の利用上限';
-  if (error.code === 'SERVICE_LIMIT_REACHED') return '本日の受付上限';
-  if (error.code === 'AUTHENTICATION_REQUIRED' || error.code === 'ACCESS_DENIED') return '利用者認証を確認してください';
-  if (error.code === 'ANALYSIS_INTERRUPTED') return '解析が中断されました';
-  if (error.code === 'JOB_NOT_FOUND' || error.code === 'REQUEST_CONFLICT') return '解析の受付を確認してください';
-  if (error.code === 'MANUAL_NOT_FOUND') return '説明書なし';
-  if (error.code === 'ANALYSIS_FAILED' || error.code === 'AI_ANALYSIS_FAILED' || error.code === 'INVALID_AI_OUTPUT') return '解析失敗';
-  if (error.code === 'PRODUCT_NOT_FOUND') return '製品不明';
-  return '解析できませんでした';
 }
 
 const styles = StyleSheet.create({

@@ -45,7 +45,7 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
     if (isCurrent()) publish({ busy: false, pending: result === 'pending', message: result === 'pending' ? 'ストアでの支払い確認を待っています。' : null });
   };
   const updated = IAP.purchaseUpdatedListener(purchase => { void receive(purchase).catch(() => { if (isCurrent()) publish({ busy: false, pending: true, message: '購入確認が終わっていません。購入時のアカウントで復元してください。' }); }); });
-  const errors = IAP.purchaseErrorListener(error => { if (isCurrent()) publish({ busy: false, pending: false, message: error.code === IAP.ErrorCode.UserCancelled ? null : '購入を確認できませんでした。もう一度お試しください。' }); });
+  const errors = IAP.purchaseErrorListener(error => { if (isCurrent()) publish({ busy: false, pending: false, message: error.code === IAP.ErrorCode.UserCancelled ? null : '購入結果を確認できませんでした。' }); });
   let cataloguePending: Promise<void> | undefined;
   const catalogue = () => {
     if (cataloguePending) return cataloguePending;
@@ -86,7 +86,7 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
       for (const purchase of pending.filter(item => item.productId === sku).slice(0, 32)) try { await receive(purchase); } catch {
         if (current === session && subscriptionSnapshot().phase !== 'active') publish({ message: '未確認の購入があります。購入時のアカウントで復元してください。' });
       }
-    })().catch(() => { if (current === session) publish({ message: '購入情報を確認できませんでした。復元から再試行してください。' }); })]);
+    })().catch(() => { if (current === session) publish({ message: '購入情報を確認できませんでした。' }); })]);
   })().catch(error => {
     if (current === session) { session.stop(); current = undefined; publish({ busy: false, message: 'ストアでの購入・復元はまだ確認できません。' }); }
     throw error;
@@ -140,7 +140,7 @@ export async function purchaseSubscription() {
     // accepted the request without ever reporting a result.
     if (isCurrent() && state.busy) publish({ busy: false, pending: true, message: '購入結果を確認できない場合は、購入を復元してください。' });
   } catch {
-    if (isCurrent() && state.busy) publish({ busy: false, pending: handoffTimedOut, message: '購入を確認できませんでした。再試行または復元してください。' });
+    if (isCurrent() && state.busy) publish({ busy: false, pending: handoffTimedOut, message: '購入済みの場合は「購入を復元」を選んでください。' });
   }
   finally { clearTimeout(timeout); }
 }

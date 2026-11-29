@@ -13,7 +13,7 @@ import { usePlannerData } from '@/hooks/use-planner-data';
 import { setChoreEnabled } from '@/platform/storage/repository';
 
 export default function ChoresScreen() {
-  const { snapshot, loading, error, refresh, database } = usePlannerData();
+  const { snapshot, retrying, error, refresh, database } = usePlannerData();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('すべて');
   const [workingId, setWorkingId] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export default function ChoresScreen() {
   }, [snapshot, chores, query, category]);
 
   const header = <BackButton onPress={() => router.back()} />;
-  if (loading || !snapshot) return <PlannerLoadState header={header} title="家事一覧" message="家事を読み込んでいます。" error={error} retry={refresh} />;
+  if (!snapshot) return <PlannerLoadState header={header} title="家事一覧" message="家事を読み込んでいます。" error={error && !retrying ? '家事を読み込めませんでした。' : null} retry={refresh} />;
 
   const statusByChore = new Map<string, string>();
   for (const entry of snapshot.scheduleEntries) {
@@ -45,8 +45,8 @@ export default function ChoresScreen() {
     try {
       await setChoreEnabled(database, chore.id, enabled);
       await refresh();
-    } catch (cause) {
-      setToggleError(cause instanceof Error ? cause.message : '家事の設定を変更できませんでした。');
+    } catch {
+      setToggleError('家事の設定を保存できませんでした。');
     } finally {
       setWorkingId(null);
     }
@@ -56,7 +56,6 @@ export default function ChoresScreen() {
     <Page header={header}>
 
       <ScreenHeading eyebrow="CHORES" title="家事一覧" description={`${chores.filter((chore) => chore.enabled).length}件の家事を有効にしています。検索や設定変更ができます。`} />
-      {error ? <Card><Text style={styles.error}>{error}</Text></Card> : null}
       {toggleError ? <Card><Text style={styles.error}>{toggleError}</Text></Card> : null}
       <Card style={styles.applianceCard}>
         <Text style={styles.applianceTitle}>家電のお手入れを追加</Text>

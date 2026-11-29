@@ -242,7 +242,8 @@ test('weather drafts remain available in inline general settings without searchi
   } finally { h.connection.close(); }
 });
 
-test('Google settings distinguish pending hydration and failures from a disconnected account after opening their page', async () => {
+test('Google settings distinguish pending hydration and failures from a disconnected account after opening their page', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = await fixture();
   try {
     for (const [status, session] of [['authRequired', true], ['error', true], ['retryPending', true], ['idle', false], ['idle', true], ['read-failed', true]]) {
@@ -254,6 +255,7 @@ test('Google settings distinguish pending hydration and failures from a disconne
       } });
       assert.ok(screen.button('接続状況を確認中…').props.disabled);
       const cleanups = effects.splice(0).map(effect => effect()); await screen.flush();
+      if (status === 'read-failed') for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await screen.flush(); }
       assert.ok(screen.text().includes(status === 'read-failed' ? '連携設定を読み込めませんでした' : status === 'idle' ? session ? '接続済み' : '再認証が必要' : status === 'authRequired' ? '再認証が必要' : status === 'retryPending' ? '再試行待ち' : 'エラー'));
       assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === 'Google連携を開く'), false);
       assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === 'Google Tasksの自動同期'), status !== 'read-failed');
@@ -281,7 +283,7 @@ test('onboarding finish cannot initialize twice and a failed save keeps selectio
     await screen.press('選択をすべて外す'); await screen.press('次へ');
     const finish = screen.button('設定して始める'); finish.props.onPress(); finish.props.onPress(); await screen.flush();
     assert.equal(calls.length, 1); assert.equal(completed, 0);
-    pending.reject(new Error('初期設定の保存失敗')); await screen.flush(); assert.ok(screen.text().includes('初期設定の保存失敗'));
+    pending.reject(new Error('初期設定の保存失敗')); await screen.flush(); assert.ok(screen.text().includes('初回設定を保存できませんでした'));
     await screen.press('設定して始める'); assert.equal(calls.length, 2); assert.equal(completed, 1); assert.deepEqual(calls[0], calls[1]);
   } finally { h.connection.close(); }
 });
@@ -346,22 +348,25 @@ test('a rejected appliance PDF must be replaced before another analysis can star
 });
 
 test('personal reanalysis keeps the appliance read failure visible until a read retry succeeds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let reads = 0;
   const screen = screenHarness('src/app/(tabs)/manual/appliance-care.tsx', { params: { applianceId: 'saved-appliance' }, effectDependencies: true,
     effect: callback => callback(), mocks: {
       ...applianceAnalysisScreenWork(() => assert.fail('a read retry must not start an analysis')).mocks,
       '@/platform/storage/repository': { ...repository, loadApplianceCareReviewContext: async () => {
-        if (++reads === 1) throw new Error('temporary read failure');
+        if (++reads <= 4) throw new Error('temporary read failure');
         return { appliance: { category: '掃除機', analysis: null }, chores: [] };
       } },
     } });
   t.after(() => screen.unmount());
   await screen.flush();
+  assert.doesNotMatch(screen.text(), /登録した家電を読み込めませんでした/u);
+  for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await screen.flush(); }
   assert.match(screen.text(), /登録した家電を読み込めませんでした/u);
   assert.equal(screen.button('取扱説明書PDFを選ぶ').props.accessibilityState.disabled, true);
   await screen.press('家電を再読込');
   await screen.flush();
-  assert.equal(reads, 2);
+  assert.equal(reads, 5);
   assert.doesNotMatch(screen.text(), /登録した家電を読み込めませんでした/u);
   assert.equal(screen.button('取扱説明書PDFを選ぶ').props.accessibilityState.disabled, false);
 });
@@ -381,15 +386,15 @@ test('an appliance display failure after saving can retry the read without repea
   } });
   t.after(() => screen.unmount());
   await screen.press('取扱説明書PDFを選ぶ'); await screen.press('PDFを解析');
-  for (let n = 0; n < 20 && !screen.text().includes('保存済みです。表示を更新できませんでした。'); n++) await screen.flush();
-  assert.match(screen.text(), /保存済みです。表示を更新できませんでした。/u);
+  for (let n = 0; n < 20 && reads < 2; n++) await screen.flush();
+  assert.equal(reads, 2);
+  assert.doesNotMatch(screen.text(), /家電は保存済みです。|表示を再読込/u);
   const cycleInput = () => screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel?.endsWith('の周期'));
   assert.equal(cycleInput()?.props.editable, false);
   assert.doesNotMatch(screen.text(), /周期の変更を保存/u);
   assert.doesNotMatch(screen.text(), /解析結果を保存できませんでした/u);
-  await screen.press('表示を再読込');
-  for (let n = 0; n < 20 && screen.text().includes('表示を更新できませんでした'); n++) await screen.flush();
-  assert.doesNotMatch(screen.text(), /表示を更新できませんでした/u);
+  await new Promise(resolve => setTimeout(resolve, 450)); await screen.flush();
+  assert.doesNotMatch(screen.text(), /家電は保存済みです。|表示を再読込/u);
   assert.equal(cycleInput()?.props.editable, true);
   assert.deepEqual([requests, saves, reads], [1, 1, 3]);
 });

@@ -64,7 +64,7 @@ export function ApplianceManualAction({ database, digest, label, accessKey, disa
     return () => { current.current = null; pending.current = null; closePreview(); };
   }, [database, digest, accessKey, page, closePreview]);
   useLayoutEffect(() => { allowed.current = !disabled; }, [disabled]);
-  const open = async () => {
+  const open = async (wholePdf = false) => {
     const capture = current.current;
     if (!capture || !allowed.current || !focused.current || pending.current || image.current) return;
     const token = Symbol(); pending.current = token; setStatus({ ...capture, busy: true, error: null });
@@ -74,22 +74,25 @@ export function ApplianceManualAction({ database, digest, label, accessKey, disa
     try {
       await openSavedManual({ digest: capture.digest, read: key => readApplianceManual(capture.database, key), isCurrent,
         present: async (bytes, key, guard) => {
-          if (capture.page === undefined) { await showManualPdf(bytes, key, `${label}の説明書`, guard); return; }
+          if (wholePdf || capture.page === undefined) { await showManualPdf(bytes, key, `${label}の説明書`, guard); return; }
           const file = await prepareManualPage(bytes, key, capture.page, guard);
           if (!file) return;
           if (!guard()) { file.close(); return; }
           image.current = file;
           setPreview({ file, scope: capture });
         } });
-    } catch (cause) { if (isCurrent()) setStatus({ ...capture, busy: false, error: cause instanceof Error ? cause.message : '説明書を開けませんでした。もう一度お試しください。' }); }
+    } catch { if (isCurrent()) setStatus({ ...capture, busy: false, error: wholePdf || capture.page === undefined ? '説明書を開けませんでした。' : 'ページを開けませんでした。' }); }
     finally { if (pending.current === token) { pending.current = null; setStatus(before => before && { ...before, busy: false }); } }
   };
   return <View style={{ gap: 6, alignItems: 'flex-start' }}>
     {page === undefined ? <SettingsAction title="説明書を開く" intent="auxiliary" placement="page" compact disabled={disabled || busy} onPress={() => void open()} />
       : <AppButton title={`${shortPageLabel ? '' : '説明書 '}${page}ページ ›`} accessibilityLabel={`説明書の${page}ページを開く`}
         variant="quiet" compact disabled={disabled || busy} onPress={() => void open()} />}
-    {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>{error}</Text> : null}
+    {error ? <>
+      <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>{error}</Text>
+      {page !== undefined && error === 'ページを開けませんでした。' ? <SettingsAction title="説明書を開く" intent="auxiliary" placement="page" compact onPress={() => void open(true)} /> : null}
+    </> : null}
     {page !== undefined && preview?.scope.database === database && preview.scope.digest === digest && preview.scope.accessKey === accessKey
-      && preview.scope.page === page ? <ManualPagePreview uri={preview.file.uri} page={page} onClose={closePreview} /> : null}
+      && preview.scope.page === page ? <ManualPagePreview uri={preview.file.uri} page={page} onClose={closePreview} onOpenPdf={() => { closePreview(); void open(true); }} /> : null}
   </View>;
 }

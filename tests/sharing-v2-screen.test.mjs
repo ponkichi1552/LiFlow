@@ -145,7 +145,7 @@ test('v2 a remote unresolved setting keeps the mounted input draft and prevents 
     props.model = { ...props.model, configurations: props.model.configurations.map((entry) => ({ ...entry, configuration: null })) }; screen.render();
     effects.splice(0).forEach(effect => effect()); // React commits every changed effect; their ordinal is not part of the feature.
     const numeric = () => screen.nodes().find((node) => node.props.accessibilityLabel === '共有家事の周期');
-    assert.equal(numeric().props.value, '17'); assert.equal(numeric().props.editable, false); assert.ok(screen.text().includes('入力は保持しています'));
+    assert.equal(numeric().props.value, '17'); assert.equal(numeric().props.editable, false); assert.ok(screen.text().includes('確定する設定を選んでください'));
     await screen.endEditing('共有家事の周期'); assert.equal((await controller.readModel(range)).configurations[0].configuration.intervalDays, 7);
     assert.equal(numeric().props.value, '17'); await screen.press('入力を最新の設定に戻す'); assert.equal(numeric().props.value, '7');
   } finally { d.connection.close(); }

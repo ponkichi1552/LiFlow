@@ -42,7 +42,7 @@ export function ApplianceDetailContent({ context, returnTo, error, database, onS
   if (!isRenderableApplianceAnalysis(appliance.analysis)) return <SafeAreaView style={styles.safeArea} edges={['top']}>
     <NavigationHeader><SettingsHeader title="お手入れ方法" backAccessibilityLabel="一覧へ戻る" onBack={goBack} /></NavigationHeader><View style={styles.listContent}>
       {error ? <Text style={styles.invalidLink}>{error}</Text> : null}
-      <Card><Text accessibilityRole="alert" style={styles.body}>解析結果に確認が必要な項目があります。保存された内容は保持しています。再解析して内容を確認してください。</Text>
+      <Card><Text accessibilityRole="alert" style={styles.body}>お手入れ内容の確認が必要です。</Text>
         {manual ? <ApplianceManualAction {...manual} /> : null}
         <AppButton title="この家電を再解析" variant="secondary" onPress={reanalyze} /></Card>
     </View>

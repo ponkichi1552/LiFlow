@@ -18,7 +18,7 @@ export function GroupCreationForm({ busy, onCreate }: {
     try {
       const created = await onCreate(name.trim(), kind || undefined);
       if (created && alive.current) { setName(''); setKind(''); }
-    } catch { if (alive.current) setError('作成するアカウントと接続を確認してください。入力内容は保持しています。'); }
+    } catch { if (alive.current) setError('グループを作成できませんでした。'); }
     finally { inFlight.current = false; if (alive.current) setSubmitting(false); }
   };
   return <View style={{ gap: 12 }}>

@@ -1,3 +1,4 @@
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { useCallback, useState } from 'react';
@@ -18,21 +19,14 @@ export default function ApplianceDetailScreen() {
   const [saved, setSaved] = useState<{ id: string; context: ApplianceCareReviewContext | null; error?: string } | null>(null);
   const [retry, setRetry] = useState(0);
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    // Keep the existing list mounted on refocus, and ignore reads that finish after leaving.
-    void loadApplianceCareReviewContext(database, applianceId).then((context) => {
-      if (active) setSaved({ id: applianceId, context });
-    }).catch(() => {
-      if (active) setSaved((previous) => ({ id: applianceId,
-        context: previous && previous.id === applianceId ? previous.context : null,
-        error: '家電の情報を読み込めませんでした。',
-      }));
-    });
-    return () => { active = false; };
-  // The retry counter intentionally restarts the focused read after a failed request.
+  useFocusEffect(useCallback(() => readWithDisplayRetry(
+    () => loadApplianceCareReviewContext(database, applianceId),
+    context => setSaved({ id: applianceId, context }),
+    () => setSaved(previous => ({ id: applianceId, context: previous && previous.id === applianceId ? previous.context : null,
+      error: '家電を読み込めませんでした。' })),
+  // The retry counter restarts the focused read.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applianceId, database, retry]));
+  ), [applianceId, database, retry]));
 
   const goBack = () => returnTo ? router.dismissTo(returnTo) : router.back();
   const header = <SettingsHeader title="お手入れ方法" backAccessibilityLabel="一覧へ戻る" onBack={goBack} />;

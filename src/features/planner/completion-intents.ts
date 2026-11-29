@@ -1,3 +1,5 @@
+import { retryPlannerDisplayRead } from '../../platform/storage/planner-read-retry.ts';
+
 export interface CompletionIntent<T> {
   id: string;
   key: string;
@@ -43,11 +45,13 @@ export function createCompletionIntents<T>(options: {
   let worker: Promise<void> | undefined;
   let reading: Promise<void> | undefined;
   let readAgain = false;
+  let cancelReadRetry: (() => void) | undefined;
+  let readRecovery = false;
   let revision = 0, savedRevision = -1;
   let state: CompletionIntentState = { values: new Map(), pending: new Set(), failed: new Set(), restored: false, error: null };
   const current = () => active && options.isCurrent();
   function emit(error = state.error) {
-    if (error === null && [...requests.values()].some(item => item.status === 'failed')) error = '一部の家事を保存できませんでした。再試行できます。';
+    if (error === null && [...requests.values()].some(item => item.status === 'failed')) error = '一部の家事を保存できませんでした。';
     const visible = [...requests.values()].filter(item => item.status !== 'failed');
     const values = new Map(visible.map(item => [item.key, item.completed]));
     const pending = new Set(visible.map(item => item.key));
@@ -129,8 +133,7 @@ export function createCompletionIntents<T>(options: {
         emit(null); drain();
       } catch {
         refreshed = false;
-        // Successful history is never undone or repeated because a read failed.
-        emit('保存済みです。表示の更新を再試行してください。');
+        // Successful history stays visible while the read is retried.
       }
     })();
     reading = pending;
@@ -138,8 +141,24 @@ export function createCompletionIntents<T>(options: {
       if (reading === pending) reading = undefined;
       const retryRequested = readAgain; readAgain = false;
       // A newer completion can commit while the previous presentation is read.
-      // Confirm it with another read; a failed read still requires explicit retry.
-      if ((refreshed || retryRequested) && [...requests.values()].some(item => item.status === 'committed')) refreshCommitted();
+      // Confirm it with another read; temporary failures use the same committed requests.
+      const unresolved = [...requests.values()].some(item => item.status === 'committed');
+      if (!unresolved) { cancelReadRetry?.(); cancelReadRetry = undefined; return; }
+      if (refreshed || retryRequested) refreshCommitted();
+      else if (current() && !readRecovery && !cancelReadRetry) {
+        cancelReadRetry = retryPlannerDisplayRead(async () => {
+          if (!current()) return true;
+          readRecovery = true;
+          try {
+            refreshCommitted();
+            await reading;
+            return ![...requests.values()].some(item => item.status === 'committed');
+          } finally { readRecovery = false; }
+        }, recovered => {
+          cancelReadRetry = undefined;
+          if (current() && !recovered) emit('変更は保存済みです。');
+        });
+      }
     }).catch(() => undefined);
   }
   function drain() {
@@ -154,12 +173,12 @@ export function createCompletionIntents<T>(options: {
           applied = true;
           if (requests.get(item.key)?.id === item.id) { requests.set(item.key, { ...item, status: 'committed' }); revision++; }
           await persist(); emit();
-        } catch (error) {
+        } catch {
           if (requests.get(item.key)?.id === item.id) { requests.set(item.key, { ...item, status: applied ? 'committed' : 'failed' }); revision++; }
           // Keep the failed request for inspection/retry; never pretend it was stored as history.
           try { await persist(); } catch { /* The previous protected request remains recoverable. */ }
-          emit(applied ? '保存済みです。表示の更新を再試行してください。'
-            : error instanceof Error ? error.message : '保存できませんでした。もう一度お試しください。');
+          emit(applied ? '変更は保存済みです。'
+            : item.completed ? '完了を保存できませんでした。' : '取り消しを保存できませんでした。');
         }
       }
     })();
@@ -178,13 +197,13 @@ export function createCompletionIntents<T>(options: {
     async activate() {
       active = true;
       try { await initialize(); if (current()) drain(); }
-      catch { emit('保存待ちの家事を読み込めませんでした。再試行してください。'); }
+      catch { emit('保存待ちの家事を読み込めませんでした。'); }
     },
-    deactivate() { active = false; },
+    deactivate() { active = false; cancelReadRetry?.(); cancelReadRetry = undefined; },
     request(key: string, target: T, completed: boolean) {
       if (!current() || typeof completed !== 'boolean') return false;
       if (!key || key.length > 2000 || !requests.has(key) && requests.size >= 128) {
-        emit(state.failed.size ? '保存できなかった家事があります。保存を再試行してください。' : '保存待ちの家事が多いため、少し待ってから操作してください。'); return false;
+        emit(state.failed.size ? '保存できなかった家事があります。' : '保存待ちの家事が多いため、少し待ってから操作してください。'); return false;
       }
       let item: CompletionIntent<T>;
       try {
@@ -223,7 +242,7 @@ export function createCompletionIntents<T>(options: {
     retryRead() {
       if (!state.restored && current()) {
         void initialize().then(() => { if (current()) { emit(null); drain(); refreshCommitted(); } })
-          .catch(() => emit('保存待ちの家事を読み込めませんでした。再試行してください。'));
+          .catch(() => emit('保存待ちの家事を読み込めませんでした。'));
         return;
       }
       // A display can mount while the previous read is still discovering that

@@ -20,6 +20,7 @@ import type { Weekday } from '@/domain/shared/types';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { usePersonalSettingsData } from '@/hooks/use-personal-settings-data';
 import { useHomeWeatherDisplay } from '@/hooks/use-home-display';
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { FirstRunSetupForm } from '@/features/onboarding/first-run-setup';
 import { WorkspaceContext } from '@/contexts/workspace-context';
@@ -146,24 +147,27 @@ function AccountSettings(props: { section: SettingsCategory; userId: string; sna
   const onDraftChange = useCallback((value: boolean) => { unsettled.current = value; }, []);
   useLayoutEffect(() => { initial.current = props.snapshot; }, [props.snapshot]);
   useFocusEffect(useCallback(() => { if (focused.current && !unsettled.current) setAttempt(value => value + 1); else focused.current = true; }, []));
-  useEffect(() => { let current = true;
-    void (async () => {
+  useEffect(() => {
+    return readWithDisplayRetry(async isCurrent => {
       const user = await sharingSessionUser();
-      if (!current) return;
-      if (user?.uid !== userId) { setSource(null); throw new Error('設定を開くアカウントが変わりました。'); }
+      if (!isCurrent()) return;
+      if (user?.uid !== userId) { setSource(null); setError('生活リズムを読み込めませんでした。'); return; }
       const { nativePrivatePlannerPreferences } = await import('@/platform/sharing/private-calendar-secrets');
+      if (!isCurrent()) return;
       const store = nativePrivatePlannerPreferences(userId); const saved = await store.read();
+      if (!isCurrent()) return;
       const value = createOwnerRhythmSettings({ store, saved, local: initial.current.settings, timeZone: getDeviceTimeZone(),
         saveLocal: (next, expected) => updatePlannerSettings(database, next, expected) });
       let pendingError: string | null = null;
-      try { await value.resume(); } catch { pendingError = '本人設定は保存済みですが、端末の予定には未反映です。最新の設定を確認して再試行してください。'; }
-      if (current) {
-        const visible = (settings: typeof value) => JSON.stringify([settings.settings(), settings.placement(), settings.timeZone()]);
-        setSource(previous => ({ value, formVersion: previous ? previous.formVersion + Number(visible(previous.value) !== visible(value)) : 0 }));
-        setError(pendingError);
-      }
-    })().catch(() => { if (current) setError('本人の生活リズムを読み込めませんでした。保存済みの内容は保持しています。'); });
-    return () => { current = false; };
+      try { await value.resume(); } catch { pendingError = '生活リズムは保存済みです。家事予定への反映待ちです。'; }
+      return { value, pendingError };
+    }, result => {
+      if (!result) return;
+      const { value, pendingError } = result;
+      const visible = (settings: typeof value) => JSON.stringify([settings.settings(), settings.placement(), settings.timeZone()]);
+      setSource(previous => ({ value, formVersion: previous ? previous.formVersion + Number(visible(previous.value) !== visible(value)) : 0 }));
+      setError(pendingError);
+    }, () => setError('生活リズムを読み込めませんでした。'));
   }, [database, userId, attempt]);
   if (!source) return <PlannerLoadState header={<SettingsHeader title={settingsTitles[props.section]} onBack={() => returnFromSettings(props.section)} />} message="設定を読み込んでいます。" error={error} retry={async () => setAttempt(value => value + 1)} />;
   const timeZone = source.value.timeZone();
@@ -263,17 +267,14 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
   useEffect(() => {
     if (section !== 'tasks' && !(section === 'account' && accountTasksOpened)) return;
     // SQLite state is external persisted state; hydrate the screen after mount.
+    let cancel: (() => void) | undefined;
     const read = () => {
-      const pending = refreshGoogleState(); const generation = googleReadGeneration.current;
-      return pending.catch(() => {
-        if (generation !== googleReadGeneration.current) return;
-        setGoogleLoadStatus('error');
-        setGoogleMessage({ text: 'Google同期の設定を読み込めませんでした。', kind: 'error' });
-      });
+      cancel?.();
+      cancel = readWithDisplayRetry(refreshGoogleState, () => {}, () => setGoogleLoadStatus('error'));
     };
-    const stop = subscribeToGoogleAccountChanges(database, () => { setGoogleMessage(null); void read(); });
-    void read();
-    return () => { stop(); cancelGoogleReads(); };
+    const stop = subscribeToGoogleAccountChanges(database, () => { setGoogleMessage(null); read(); });
+    read();
+    return () => { cancel?.(); stop(); cancelGoogleReads(); };
   }, [section, accountTasksOpened, database, refreshGoogleState, cancelGoogleReads]);
 
   const connectGoogle = async () => {
@@ -547,7 +548,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
             {section !== 'account' || calendarAvailabilityState?.enabled || calendarAvailabilityState?.status === 'permissionRequired' || calendarAvailabilityState?.status === 'error' ? <FeatureStatus title="カレンダー連携"
               status={calendarAvailabilityState?.status === 'permissionRequired' ? '追加の許可が必要'
                 : !calendarAvailabilityState?.enabled ? '無効'
-                  : calendarAvailabilityState.status === 'retryPending' ? '取得失敗・再試行待ち'
+                  : calendarAvailabilityState.status === 'retryPending' ? '同期待ち'
                     : calendarAvailabilityState.status === 'syncing' ? '取得中'
                       : calendarAvailabilityState.status === 'error' ? '取得エラー' : '有効'}
               detail={`最終取得：${formatSyncTimestamp(calendarAvailabilityState?.lastSuccessfulSyncAt)}。36時間を超えた情報は使いません。`} /> : null}
@@ -555,7 +556,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
               <AppButton title="カレンダーの許可を確認" onPress={() => void toggleCalendarAvailability(true)} disabled={googleBusy || !googleSyncState?.enabled} />
             ) : null}
             {calendarAvailabilityState?.lastErrorCode === 'calendar_api_not_enabled' ? (
-              <Text style={styles.error}>Google Calendar APIが無効です。Google Cloudのプロジェクト設定で有効にしてください。</Text>
+              <Text style={styles.error}>空き時間を取得できません。</Text>
             ) : null}
             {calendarAvailabilityMessage ? <Text style={styles.hint}>{calendarAvailabilityMessage}</Text> : null}
 
@@ -563,28 +564,27 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
   const googleTasksForm = section === 'account' ? <AccountPersonalGoogleTasks state={googleSyncState} shared={v2} loaded={googleLoadStatus === 'ready'} busy={googleBusy}
     error={googleLoadStatus === 'error' ? '連携設定を読み込めませんでした。' : googleMessage?.kind === 'error' ? googleMessage.text : null}
     onToggle={(value, subject) => void toggleGoogleSync(value, subject)} onSync={() => void syncGoogleNow()} /> : <View style={{ gap: 12 }}>
-        {googleLoadStatus === 'error' ? <Text accessibilityRole="alert" style={styles.error}>連携設定を読み込めませんでした。</Text> : null}
         <FeatureStatus
           title="Google Tasks"
-          status={googleLoadStatus === 'loading' ? '確認中…' : googleLoadStatus === 'error' ? '確認できません' : googleConnected ? '接続済み' : googleSyncState?.enabled ? '再認証が必要' : googleOAuthConfigured ? '未接続' : 'OAuth設定待ち'}
+          status={googleLoadStatus === 'loading' ? '確認中…' : googleLoadStatus === 'error' ? '連携設定を読み込めませんでした' : googleConnected ? '接続済み' : googleSyncState?.enabled ? '再認証が必要' : googleOAuthConfigured ? '未接続' : 'OAuth設定待ち'}
           detail="家事Plannerの名前と予定日をGoogle Tasksへ反映し、完了・完了の取り消しを双方へ同期します。取り消した家事は未完了に戻り、次回予定も再計算します。"
         />
         {!googleOAuthConfigured ? (
-          <Text style={styles.hint}>OAuth client IDが未設定です。docs/google-sync-setup.mdの手順後、ネイティブ開発ビルドを作り直してください。</Text>
+          <Text style={styles.hint}>現在はGoogle Tasksと連携できません。</Text>
         ) : null}
         {googleConnected || googleSyncState?.enabled ? (
           <>
             <View style={styles.notificationRow}>
               <View style={styles.limitCopy}>
                 <Text style={styles.featureTitle}>自動同期</Text>
-                <Text style={styles.hint}>{googleSyncState?.enabled ? '通常は1日経過後、失敗時は約1時間経過後に再試行できます。アプリ復帰時やOSが許可したバックグラウンド実行で確認します。' : '自動同期は一時停止中です。'}</Text>
+                <Text style={styles.hint}>{googleSyncState?.enabled ? '設定した家事を自動同期します。' : '自動同期は一時停止中です。'}</Text>
               </View>
               <SettingsCheckbox accessibilityLabel="Google Tasksの自動同期" value={Boolean(googleSyncState?.enabled)} disabled={googleBusy} onValueChange={(value) => void toggleGoogleSync(value)} />
             </View>
             <FeatureStatus
               title="同期状態"
               status={googleSyncState?.enabled ? googleSyncStatusLabel(googleSyncState.status) : '一時停止'}
-              detail={`最終同期：${formatSyncTimestamp(googleSyncState?.lastSuccessfulSyncAt)}。iOS・Androidのバックグラウンド実行はOSの判断で遅れることがあります。`}
+              detail={`最終同期：${formatSyncTimestamp(googleSyncState?.lastSuccessfulSyncAt)}`}
             />
             {calendarAvailabilityForm}
             <View style={styles.googleActions}>
@@ -712,7 +712,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
           </View>
         ) : null}
         {weatherSuggestions.status === 'empty' && !weatherResultsDismissed
-          ? <Text style={styles.hint}>市区町村が見つかりませんでした。市区町村名を変えてください。</Text>
+          ? <Text style={styles.hint}>市区町村名を変えてください。</Text>
           : null}
         {weatherMessage ? (
           <Text style={weatherMessage.kind === 'success' ? styles.success : styles.error}>{weatherMessage.text}</Text>
@@ -786,13 +786,13 @@ function formatSyncTimestamp(value: string | undefined): string {
 }
 
 function syncFailureMessage(kind: 'retry' | 'authRequired' | 'error', code?: string): string {
-  if (code === 'google_account_mismatch') return '以前連携したGoogleアカウントを選んで再接続してください。保存済みの家事との紐付けは保持しています。';
-  if (code === 'err_internal_sqlite_error') return '端末内の同期情報を処理できませんでした。もう一度同期してください。';
-  if (code === 'task_create_result_pending') return '同期結果を確認できていません。もう一度同期してください。';
-  if (kind === 'retry') return '一時的な通信エラーです。約1時間後に再試行します。';
+  if (code === 'google_account_mismatch') return '以前のGoogleアカウントで再接続してください。';
+  if (code === 'err_internal_sqlite_error') return '同期を確認できませんでした。';
+  if (code === 'task_create_result_pending') return '同期結果を確認できませんでした。';
+  if (kind === 'retry') return '同期待ち';
   if (kind === 'authRequired') return 'Googleへの再認証が必要です。Googleと再接続してください。';
   if (code === 'oauth_not_configured') return 'Google連携の準備ができていません。';
-  return '同期できませんでした。もう一度お試しください。';
+  return '同期できませんでした。';
 }
 
 

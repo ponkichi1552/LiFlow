@@ -227,7 +227,7 @@ function SampleManual({ appliance, failed = false, reanalysis = false, onBack, b
     <NavigationHeader><SettingsHeader title={reanalysis ? 'PDFを再解析' : '家電を追加'} onBack={onBack} backAccessibilityLabel={backLabel} /></NavigationHeader>
     <ScrollView contentContainerStyle={styles.form}>
       <ManualAnalysisControls hasManual={Boolean(filename)} filename={filename} disabled={false} canAnalyze picking={choosing}
-        invalidManual={invalid ? '文字を読み取れませんでした。別の取扱説明書PDFを選んでください。' : undefined}
+        invalidManual={invalid ? '文字を読み取れませんでした。' : undefined}
         shared={appliance.source === 'shared'} reanalysis={reanalysis} onAnalyze={analyze} onPickingChange={starting => {
           if (starting) setChoosing(value => !value);
           return false; // Intercept before the system file picker opens.

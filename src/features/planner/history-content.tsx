@@ -15,9 +15,10 @@ import { selectPersonalHistory } from './personal-history-selection';
 import { PersonalHistoryRecord } from './personal-history-record';
 
 export function PlannerHistoryContent({ data, requestedChoreId }: {
-  data: Pick<ReturnType<typeof usePlannerData>, 'snapshot' | 'loading' | 'error' | 'refresh'>; requestedChoreId?: string;
+  data: Pick<ReturnType<typeof usePlannerData>, 'snapshot' | 'loading' | 'error' | 'refresh' | 'retrying'>; requestedChoreId?: string;
 }) {
   const { snapshot, error, refresh } = data;
+  const readFailed = Boolean(error && !data.retrying);
   const [retrying, setRetrying] = useState(false);
   const back = () => router.back();
   const reload = () => refresh({ force: true });
@@ -26,7 +27,7 @@ export function PlannerHistoryContent({ data, requestedChoreId }: {
     setRetrying(true);
     try { await reload(); } finally { setRetrying(false); }
   };
-  if (!snapshot) return <PlannerLoadState title="実施履歴" message="履歴を読み込んでいます。" error={error} retry={reload} onBack={back} />;
+  if (!snapshot) return <PlannerLoadState title="実施履歴" message="履歴を読み込んでいます。" error={readFailed ? '実施履歴を読み込めませんでした。' : null} retry={reload} onBack={back} />;
   const choresById = new Map(snapshot.chores.map(chore => [chore.id, chore]));
   const selectedChore = requestedChoreId ? choresById.get(requestedChoreId) : undefined;
   const completions = snapshot.completions.filter(item => item.outcome === 'completed' && (!requestedChoreId || item.choreId === requestedChoreId));
@@ -36,10 +37,10 @@ export function PlannerHistoryContent({ data, requestedChoreId }: {
   const groups = groupHistoryByDay(recent, item => ({ id: item.id, timestamp: item.completedAt, date: completionHistoryDay(item, snapshot.timeZone) }));
   return <Page header={<SettingsHeader title="実施履歴" onBack={back} />} contentStyle={styles.page}>
     {selectedChore ? <Text style={styles.chore}>{selectedChore.name}</Text> : null}
-    {error ? <View style={styles.recovery}><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+    {readFailed ? <View style={styles.recovery}><Text accessibilityRole="alert" style={styles.error}>最新の実施履歴を読み込めませんでした。</Text>
       <SettingsAction title={retrying ? '再読み込み中…' : 'もう一度読み込む'} intent="auxiliary" disabled={retrying} onPress={() => void retry()} />
     </View> : null}
-    {completions.length ? <HistoryOverview completedThisMonth={completedThisMonth} /> : <Text style={styles.empty}>実施履歴はありません。</Text>}
+    {completions.length ? <HistoryOverview completedThisMonth={completedThisMonth} /> : error ? null : <Text style={styles.empty}>実施履歴はありません。</Text>}
     {groups.map(group => <View key={group.date}>
       <HistoryDayHeading date={group.date} showMonth={group.showMonth} />
       {group.records.map(completion => <PersonalHistoryRecord key={completion.id} completion={completion}

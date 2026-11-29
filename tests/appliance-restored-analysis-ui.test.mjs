@@ -17,7 +17,7 @@ for (const platform of ['ios', 'android']) {
       const calls = []; let screen;
       assert.doesNotThrow(() => { screen = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', { exportName: 'ApplianceDetailContent', platform,
         props: { context: context(value), returnTo: '/manual' }, navigate: (...args) => calls.push(args) }); });
-      assert.match(screen.text(), /解析結果に確認が必要/u); assert.match(screen.text(), /保存された内容は保持/u);
+      assert.match(screen.text(), /お手入れ内容の確認が必要/u); assert.doesNotMatch(screen.text(), /保存された内容は保持/u);
       assert.equal(screen.nodes().some(node => node.type === 'FlatList'), false);
       await screen.press('一覧へ戻る'); assert.deepEqual(calls.at(-1), ['dismissTo', '/manual']);
       await screen.press('この家電を再解析'); assert.deepEqual(calls.at(-1), ['push', { pathname: '/manual/appliance-care', params: { applianceId: 'stored-appliance', returnTo: '/manual' } }]);
@@ -29,7 +29,7 @@ for (const platform of ['ios', 'android']) {
       deviceSequence: 1, logicalClock: 1, context: {}, keyVersion: 1, entityType: 'appliance', entityId: 'stored-appliance', operationType: 'patch', payload: { analysis: value, reviewed: true } });
     const original = JSON.stringify(operation); const screen = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', { exportName: 'ApplianceDetailContent', platform,
       props: { context: context(operation.payload.analysis) } });
-    assert.match(screen.text(), /解析結果に確認が必要/u); assert.equal(JSON.stringify(operation), original);
+    assert.match(screen.text(), /お手入れ内容の確認が必要/u); assert.equal(JSON.stringify(operation), original);
   });
   test(`${platform} existing readable appliance analyses keep condition-only tasks empty histories while omitting reference links`, () => {
     const value = { analyzedAt: analysis.analyzedAt, tasks: [{ ...task, steps: [], evidence: [{ url: 'https://example.test/untrusted', pageOrSection: '参考資料' }] }] };

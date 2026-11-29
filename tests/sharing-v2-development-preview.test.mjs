@@ -273,12 +273,13 @@ test('v2 preview discards a late read after navigation and a successful retry cl
     const props = { ...f.props, loadSession: async () => { if (++attempts === 1) throw new Error('Temporary read failure'); return f.preview; } };
     const screen = screenHarness(screenFile, { exportName: 'V2DevelopmentPreviewScreen', props, layoutEffect: callback => callback(), focusEffect: (callback) => { focus = callback; } });
     const leave = focus();
-    for (let i = 0; i < 15 && !screen.text().includes('Temporary read failure'); i++) await screen.flush();
-    assert.match(screen.text(), /Temporary read failure/u);
+    for (let i = 0; i < 15 && !screen.text().includes('共有データを読み込めませんでした'); i++) await screen.flush();
+    assert.match(screen.text(), /共有データを読み込めませんでした/u);
+    assert.doesNotMatch(screen.text(), /Temporary read failure/u);
     await screen.press('読み込みを再試行');
     for (let i = 0; i < 15 && !screen.text().includes('日時の変更申請'); i++) await screen.flush();
     assert.match(screen.text(), /日時の変更申請/u);
-    assert.doesNotMatch(screen.text(), /Temporary read failure/u);
+    assert.doesNotMatch(screen.text(), /共有データを読み込めませんでした/u);
     assert.equal(attempts, 2);
 
     props.loadSession = () => new Promise((_, reject) => { rejectLate = reject; });

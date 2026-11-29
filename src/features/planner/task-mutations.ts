@@ -63,18 +63,18 @@ export function createTaskMutations(dependencies: {
         undoReceipt = receipt as TaskUndoReceipt; state = { ...state, undoAvailable: true };
         undoTimer = setTimeout(() => { clearUndo(); if (current()) emit(); }, 6500);
       }
-    } catch (cause) {
+    } catch {
       const overrides = new Map(state.overrides);
       // A failed read must not undo a successful write on screen or repeat that write.
       if (!saved) { overrides.delete(key); targets.delete(key); }
       const requiresReload = state.requiresReload || saved;
       state = { ...state, overrides, requiresReload, error: requiresReload
-        ? '保存済みですが、表示を更新できませんでした。再読込してください。'
-        : cause instanceof Error ? cause.message : '保存できませんでした。もう一度お試しください。' };
+        ? '変更は保存済みです。'
+        : task.completed ? '取り消しを保存できませんでした。' : '完了を保存できませんでした。' };
     } finally {
       const pending = new Set(state.pending); pending.delete(key);
       state = { ...state, pending, ...(!current() && saved ? { requiresReload: true,
-        error: '保存済みですが、表示を更新できませんでした。再読込してください。' } : {}) };
+        error: '変更は保存済みです。' } : {}) };
       if (current()) emit();
     }
   }

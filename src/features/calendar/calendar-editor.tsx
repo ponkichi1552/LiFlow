@@ -126,11 +126,14 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const repeated = original && original.recurrence !== 'none'; const value = draft.value;
   const change = (fn: (before: CalendarEditorDraft) => CalendarEditorDraft) => { const next = fn(latest.current); latest.current = next; setDraft(next); setExitActions(false); choreForm?.entry?.onChange(next.value); };
   const patch = (patch: Partial<EventDraft>) => change(before => ({ ...before, value: { ...before.value, ...patch } }));
-  const work = async (task: () => Promise<void>) => {
+  const work = async (task: () => Promise<void>, failure = '予定を保存できませんでした。') => {
     if (lock.current) return false; lock.current = true; setBusy(true); setError(null);
     try { await task(); return true; } catch (cause) {
-      if (cause instanceof Error && cause.name === 'CalendarEventConflictError' && latest.current.eventId && latest.current.audience !== 'group') setCanReloadEvent(true);
-      setError(cause instanceof Error ? cause.message : '保存できませんでした。もう一度お試しください。'); return false;
+      const conflict = cause instanceof Error && cause.name === 'CalendarEventConflictError';
+      if (conflict && latest.current.eventId && latest.current.audience !== 'group') setCanReloadEvent(true);
+      const changedDraft = cause instanceof Error && cause.message.startsWith('別の画面で入力が更新されています。');
+      setError(conflict ? '予定が更新されています。' : changedDraft ? '別の画面で下書きが更新されています。' : failure);
+      return false;
     }
     finally { lock.current = false; setBusy(false); }
   };
@@ -151,11 +154,11 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     draftSession.remember(stored ?? current);
     setStoredDrafts(previous => new Set(previous).add(calendarDraftKey(stored ?? current)));
   };
-  const discardAndClose = () => void work(async () => { if (local.database) { await clearCalendarEditorDraft(local.database, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess); await draftSession.clear(local.database); } onClose(); });
+  const discardAndClose = () => void work(async () => { if (local.database) { await clearCalendarEditorDraft(local.database, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess); await draftSession.clear(local.database); } onClose(); }, '下書きを削除できませんでした。');
   const saveDraftAndClose = () => void work(async () => {
     if (!local.database) throw new Error('入力内容の保存先を確認してください。');
     await persistDraft(latest.current); await draftSession.clear(local.database, latest.current); onClose();
-  });
+  }, '下書きを保存できませんでした。');
   const close = (nativeDismissed = false, checkAudience = true) => {
     if (lock.current || choreLock.current) return;
     if (choreForm) { if (!choreForm.busy) onClose(); return; }
@@ -255,7 +258,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     const fresh = { series, exception };
     if (values.overlaps.length) { Keyboard.dismiss(); setReview({ basis: fresh, values }); }
     else applyRebase(fresh, values.keepInput);
-  });
+  }, '編集していた予定を開けませんでした。');
   const deleteLabel = draft.scope === 'one' ? 'この回を削除' : repeated ? '繰り返し全体を削除' : '予定を削除';
   const remove = () => Alert.alert(deleteLabel, draft.scope === 'one'
     ? `${formatJapaneseDate(value.startDate, { year: true })}の「${value.title}」を削除しますか？`
@@ -266,7 +269,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
       await deleteCalendarEvent(local.database, { id: initial.eventId, expectedRevision: d.revision,
         anchorDate: d.scope === 'one' ? d.anchorDate ?? undefined : undefined, expectedExceptionRevision: d.exceptionRevision });
       onClose(); void local.refresh();
-    }) },
+    }, '予定を削除できませんでした。') },
   ]);
   const pull = useMemo(() => createCalendarGesture(), []);
   useLayoutEffect(() => { pull.update({ canStart: gesture => !registeringChore && !lock.current && scrollTop.current <= 0 && gesture.dy > 18 && gesture.dy > Math.abs(gesture.dx) * 1.5,
@@ -300,7 +303,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const timeError = readOnly || choreForm ? null : calendarInputTimeError(value);
   const reminderField = reminderSettings.error ? <View style={styles.reminderFailure}>
     <Text accessibilityRole="alert" style={styles.error}>通知設定を読み込めませんでした。</Text>
-    <SettingsAction title="通知設定を再読み込み" placement="page" disabled={busy} onPress={reminderSettings.retry} />
+    <SettingsAction title="再読み込み" accessibilityLabel="通知設定を再読み込み" placement="page" disabled={busy} onPress={() => { setError(null); reminderSettings.retry(); }} />
   </View> : <CalendarReminderField minutes={reminderMinutes} enabled={reminderSettings.settings.enabled} disabled={busy || reminderUnavailable} onChange={reminderMinutes => change(before => ({ ...before, reminderMinutes }))} />;
   if (draft.audience === 'group' && local.draftOwnerScope !== undefined && local.draftOwnerScope !== draft.ownerScope) return null;
   const canSwipeDismiss = !busy && !choreBusy && !needsExitChoice && !(registeringChore && choreHasInput);

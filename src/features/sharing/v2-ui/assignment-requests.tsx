@@ -55,7 +55,7 @@ function AssignmentRequestCard({ model, actions, busy, run, requestId, onResolve
     try { await run(async () => {
       try { await actions.answerAssignment(requestId, decision, { expectedReviewRevision: review.revision }); setSaved(true); }
       catch (cause) { setError(cause instanceof Error && 'code' in cause && cause.code === 'sharing/v2-authority-denied'
-        ? '担当・メンバーまたは権限が変わっています。現在の家事回を確認してください。' : cause instanceof Error ? cause.message : '担当変更の回答を保存できませんでした。'); }
+        ? '担当変更の回答を保存できませんでした。' : cause instanceof Error ? cause.message : '担当変更の回答を保存できませんでした。'); }
     }); } finally { inFlight.current = false; setSaving(false); }
   };
   return <Card><SectionHeading title={model.plan.chores.find((chore) => chore.id === p.choreId)?.name ?? '担当変更の申請'} />
@@ -64,14 +64,14 @@ function AssignmentRequestCard({ model, actions, busy, run, requestId, onResolve
     <Text style={styles.body}>申請した担当：{p.memberIds.map(nameOf).join('・') || '担当未確定'}{p.fixed ? '（管理者による固定）' : ''}</Text>
     <Text style={styles.caption}>適用する基準日：{p.anchorDate}{p.scope === 'once' ? '（この回だけ）' : 'から'}</Text>
     <Text style={styles.caption}>申請時の正式日時：{label(p.reference)} · {p.timeZone}</Text>
-    <Text style={styles.body}>{request.cancelled ? 'この申請の担当指定は解除済みです。回答と実施履歴は保持しています。' : labels[request.kind]}</Text>
-    {resolved ? <Text style={styles.caption}>管理者による担当指定で確認済みです。元の回答は履歴に残しています。他のメンバーへの反映は同期状態で確認できます。</Text> : null}
+    <Text style={styles.body}>{request.cancelled ? '担当指定を解除済み' : labels[request.kind]}</Text>
+    {resolved ? <Text style={styles.caption}>管理者が担当を確定済み</Text> : null}
     {request.deadline.kind === 'open' ? <Text style={styles.caption}>回答期限：{label({ precision: 'instant', at: new Date(request.deadline.expiresAt).toISOString() })}</Text> : null}
     {review.answers.map((item) => <Text key={item.operationId} style={styles.caption}>{nameOf(item.authorUserId)}：{item.decision === 'approve' ? '承認' : '拒否'} ·
       {item.kind === 'pendingDelivery' ? '送信待ち' : item.kind === 'eligible' ? '受付確認済み' : item.kind === 'late' ? '期限後の回答' : item.kind === 'requestClosed' ? '締切後の回答' : '受付済み'}</Text>)}
     {liveReview.pendingAnswer ? <Text style={styles.caption}>回答の送信待ちです。回答を端末に保存しています。正式な担当は受付確認後に判定します。期限後に届いた承認で元の申請を自動確定しません。</Text> : null}
     {saved ? <Text accessibilityLiveRegion="polite" style={styles.body}>回答を端末に保存しました。受付確認までは元の担当を維持します。</Text> : null}
-    {stale ? <Text accessibilityRole="alert" style={styles.error}>回答・担当・日時・周期または権限が変わっています。現在の状態：{labels[liveRequest.kind]}。最新の内容を確認してください。</Text> : null}
+    {stale ? <Text accessibilityRole="alert" style={styles.error}>現在の状態：{labels[liveRequest.kind]}</Text> : null}
     {stale || saved ? <SettingsAction placement="page" title="最新の担当申請を表示" disabled={busy || saving} onPress={() => {
       if (inFlight.current) return;
       setDisplayed({ request: liveRequest, review: liveReview });
@@ -82,7 +82,7 @@ function AssignmentRequestCard({ model, actions, busy, run, requestId, onResolve
       <SettingsAction placement="page" title="担当変更を承認" intent="primary" disabled={disabled} onPress={() => answer('approve')} />
       <SettingsAction placement="page" title="担当変更を拒否" intent="destructive" disabled={disabled} onPress={() => answer('reject')} />
     </View> : null}
-    {review.canResolve && !resolved ? <><Text style={styles.error}>異なる回答を保持しています。管理者が対象の家事回で正式な担当を確認して解決します。</Text>
+    {review.canResolve && !resolved ? <><Text style={styles.error}>担当の回答が分かれています。</Text>
       {onResolve ? <SettingsAction placement="page" title="家事回で担当の競合を解決" disabled={disabled} onPress={() => onResolve(p.occurrenceId, p.anchorDate)} /> : null}</> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </Card>;

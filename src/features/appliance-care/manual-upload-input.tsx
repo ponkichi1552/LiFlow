@@ -19,7 +19,7 @@ export async function pickApplianceManual(): Promise<{ name: string; base64: str
   try {
     const size = file.size;
     if (!Number.isSafeInteger(size) || size < 32) throw new ManualSelectionError(invalidFormat);
-    if (size > maxManualBytes) throw new ManualSelectionError('PDFは6MiB以内で選んでください。');
+    if (size > maxManualBytes) throw new ManualSelectionError('PDFは6 MiBまでです。');
 
     const handle = file.open(FileMode.ReadOnly);
     try {
@@ -37,9 +37,9 @@ export async function pickApplianceManual(): Promise<{ name: string; base64: str
     const inspection = requireOptionalNativeModule<{ pageCount(uri: string): Promise<number | null> }>('LiFlowPdfInspection');
     if (inspection) {
       const pages = await inspection.pageCount(file.uri).catch(() => null);
-      if (pages === null) throw new ManualSelectionError('PDFを確認できませんでした。もう一度選んでください。');
-      if (!Number.isInteger(pages) || pages < 1) throw new ManualSelectionError('PDFを開けません。パスワードなしで開けるPDFを選んでください。');
-      if (pages > maxManualPages) throw new ManualSelectionError('PDFは100ページ以内で選んでください。');
+      if (pages === null) throw new ManualSelectionError('PDFを確認できませんでした。');
+      if (!Number.isInteger(pages) || pages < 1) throw new ManualSelectionError('パスワードなしで開けるPDFが必要です。');
+      if (pages > maxManualPages) throw new ManualSelectionError('PDFは100ページまでです。');
     }
 
     return { name: asset.name, base64: await file.base64() };
@@ -71,9 +71,9 @@ export function ManualUploadInput({ onChange, onPickingChange, disabled = false,
         if (picking.current || disabled || onPickingChange?.(true) === false) return;
         picking.current = true; setBusy(true); setError(null);
         void pickApplianceManual().then(value => { if (value) { setPickedName(value.name); onChange({ base64: value.base64, rightsConfirmed: true }, value.name); } })
-          .catch(cause => setError(cause instanceof ManualSelectionError ? cause.message : 'PDFを読み込めませんでした。もう一度選んでください。'))
+          .catch(cause => setError(cause instanceof ManualSelectionError ? cause.message : 'PDFを読み込めませんでした。'))
           .finally(() => { picking.current = false; onPickingChange?.(false); setBusy(false); });
       }} />
-    {!selectedName || failure ? <Text style={[typography.caption, { color: palette.muted }]}>6MiB・100ページ以内</Text> : null}
+    {!selectedName && !failure ? <Text style={[typography.caption, { color: palette.muted }]}>6MiB・100ページ以内</Text> : null}
   </View>;
 }

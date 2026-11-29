@@ -1,3 +1,4 @@
+import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { SettingsAction, SettingsStatus } from '../../../components/settings-controls';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View, useColorScheme } from 'react-native';
@@ -34,10 +35,15 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
       const version = ++readVersion.current; const next = await value.readSettings();
       if (current && version === readVersion.current) { runtime.current = value; setView(next); }
     };
-    void loadRuntime().then(async value => { if (!current) return; await read(value);
-      if (current) stop = value.subscribe?.(() => { void read(value).catch(() => {}); });
-    }).catch(() => { if (current) setError(true); }).finally(() => { if (current) setBusy(false); });
-    return () => { current = false; alive.current = false; runtime.current = null; stop?.(); };
+    const cancel = readWithDisplayRetry(async () => {
+      const value = await loadRuntime();
+      if (current) await read(value);
+      return value;
+    }, value => {
+      setError(false); setBusy(false);
+      stop = value.subscribe?.(() => { void read(value).catch(() => {}); });
+    }, () => { setError(true); setBusy(false); });
+    return () => { current = false; alive.current = false; runtime.current = null; cancel(); stop?.(); };
   }, [loadRuntime]);
   async function run(work: (value: PrivateCalendarRuntime) => Promise<void>) {
     if (!alive.current || running.current || operation && !operation.acquire()) return;
@@ -62,7 +68,7 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
   function showResult(result: { kind: string }) {
     if (!alive.current) return;
     setNotice(result.kind === 'published' || result.kind === 'received' ? '空き時間を更新しました。'
-      : result.kind === 'waiting' ? '保存済み・再送待ちです。通信後に再試行します。'
+      : result.kind === 'waiting' ? '同期待ち'
       : result.kind === 'missing' ? '同期できる空き時間はまだありません。'
       : result.kind === 'sourceReview' ? 'Googleアカウントを確認して接続し直してください。'
       : result.kind === 'disabled' ? '空き時間の同期はオフです。' : '接続状態を確認してください。');
@@ -71,7 +77,7 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     const version = actionVersion.current;
     const isCurrent = () => alive.current && runtime.current === value && version === actionVersion.current;
     void value.refreshData().then(result => { if (isCurrent()) showResult(result); })
-      .catch(() => { if (isCurrent()) setNotice('同期は未完了です。次の機会に再試行します。'); });
+      .catch(() => { if (isCurrent()) setNotice('同期待ち'); });
   }
   const approved = view?.device.phase === 'approved';
   const main = approved && view.device.mainDeviceId === view.device.deviceId;
@@ -127,7 +133,6 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
       </View>}</>}
     </> : null}
     {view?.pendingTargetDigest ? <View style={{ gap: 10 }}><SectionHeading title="接続変更の確認待ち" level="subsection" />
-      <Text style={typography.caption}>端末に保存済み・受付の確認待ちです。</Text>
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="再試行" accessibilityLabel="保存した変更の受付を確認・再開" compact disabled={disabled} onPress={() => run(async value => {
         const result = await value.resumeSource();
         if (alive.current) { setReview(result.kind === 'review' ? result : null); setNotice(result.kind === 'review' ? '別の端末の変更を確認してください。' : '接続設定を確認しました。'); }
@@ -144,7 +149,7 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
       })} /><SettingsAction placement={embedded ? 'panel' : 'page'} title="キャンセル" accessibilityLabel="取得を続ける" compact disabled={disabled} onPress={() => setStopReview(false)} />
     </View> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={typography.caption}>{notice}</Text> : null}
-    {error ? <><Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>接続を確認できませんでした。保存済みの内容は保持しています。</Text>
+    {error ? <><Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>接続設定を確認できませんでした。</Text>
       {!view ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="再試行" accessibilityLabel="取得元の設定を再読込" compact disabled={disabled} onPress={() => run(async () => {})} /> : null}</> : null}
     {!view && !error ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="再読込" accessibilityLabel="取得元の設定を再読込" compact disabled={disabled} onPress={() => run(async () => {})} /> : null}
     {footer}

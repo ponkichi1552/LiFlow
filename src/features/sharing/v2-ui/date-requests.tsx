@@ -142,7 +142,7 @@ function DateRequestCard({ model, actions, busy, run, requestId, readOwnCalendar
     {review.pendingAnswer ? <Text style={styles.caption}>回答を端末に保存しています。{['expired', 'tooLate', 'rejected', 'blocked'].includes(request.kind)
       ? '送信待ちの回答は履歴に残し、この申請を自動で承認済みに戻しません。' : '正式な承認はサーバーの受付後に判定します。'}</Text> : null}
     {saved ? <Text accessibilityLiveRegion="polite" style={styles.body}>回答を端末に保存しました。正式な確定は受付と必要な同意の確認後です。</Text> : null}
-    {stale ? <Text accessibilityRole="alert" style={styles.error}>別の回答・設定・権限の変更が届いています。入力は保持しています。最新の状態：{labels[liveRequest.kind]}。最新の内容を確認してから回答してください。</Text> : null}
+    {stale ? <Text accessibilityRole="alert" style={styles.error}>現在の状態：{labels[liveRequest.kind]}</Text> : null}
     {previousRegion ? <Text style={styles.caption}>この申請と回答は申請時の地域（{request.timeZone}）を維持します。現在のグループ地域は{model.plan.timeZone}です。</Text> : null}
     {!model.plan.initialized ? <Text style={styles.error}>地域・共通設定を確認してから回答してください。</Text> : null}
     {stale || saved ? <SettingsAction placement="page" title="最新の申請内容を表示" disabled={busy || saving} onPress={reload} /> : null}

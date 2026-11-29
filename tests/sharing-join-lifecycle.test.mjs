@@ -32,7 +32,7 @@ for (const [platform, method] of [['ios', 'apple'], ['ios', 'google'], ['android
   let canceled = true;
   const signIn = async provider => {
     calls.push(provider);
-    if (canceled) { canceled = false; throw new Error('ログインをキャンセルしました。'); }
+    if (canceled) { canceled = false; throw Object.assign(new Error('cancelled'), method === 'apple' ? { code: 'ERR_REQUEST_CANCELED' } : { name: 'GoogleAuthorizationCancelledError' }); }
     owner = 'member';
     return { uid: owner };
   };
@@ -54,7 +54,7 @@ for (const [platform, method] of [['ios', 'apple'], ['ios', 'google'], ['android
   const label = method === 'apple' ? 'Appleで続ける' : 'Googleで続ける';
   await screen.press(label);
   assert.deepEqual(calls, [method]);
-  assert.match(screen.text(), /ログインをキャンセル/u);
+  assert.doesNotMatch(screen.text(), /参加を申請できませんでした/u);
   await screen.press(label);
   await screen.flush();
   assert.deepEqual(calls, [method, method, 'enabled', 'submitted', 'navigated']);
