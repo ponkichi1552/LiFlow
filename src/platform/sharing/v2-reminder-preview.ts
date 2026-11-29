@@ -19,10 +19,12 @@ import { sharedLocalDate } from '../../features/sharing/group-clock';
 /** Persistent, local synthetic fixture. No Firebase registry, OAuth, Google, real group or personal DB. */
 export async function createV2ReminderPreview() {
   if (!__DEV__) throw new Error('通知の検査は開発ビルド専用です。');
-  const userId = `qa-reminders-owner-20261029.${V2_SCHEDULER_VERSION}`; const groupId = `qa-reminders-group-20261029.${V2_SCHEDULER_VERSION}`;
+  const userId = `qa-reminders-owner-20261029.${V2_SCHEDULER_VERSION}`;
+  const groupId = `qa-reminders-group-20261029.${V2_SCHEDULER_VERSION}`;
   const identity = await loadOrCreateSharingDeviceIdentity(userId, 'development-reminders-20261029');
   if (!__DEV__) throw new Error('通知の検査は開発ビルド専用です。');
-  const database = await openSharingV2Database(userId, groupId, 'development-reminders-20261029'); let closed = false;
+  const database = await openSharingV2Database(userId, groupId, 'development-reminders-20261029');
+  let closed = false;
   const guard = () => { if (!__DEV__ || closed) throw new Error('通知の検査用領域を閉じています。'); };
   const close = async () => { if (closed) return; closed = true; await drainSharingLedger(database); await database.closeAsync(); };
   try {
@@ -55,14 +57,16 @@ export async function createV2ReminderPreview() {
     }
     async function todayReference() {
       const model = await ui.readModel({ reminders: true }); guard();
-      const date = sharedLocalDate(new Date(), model.plan.timeZone); const round = model.plan.occurrences.find(row => row.choreId === choreId && row.anchorDate === date);
+      const date = sharedLocalDate(new Date(), model.plan.timeZone);
+      const round = model.plan.occurrences.find(row => row.choreId === choreId && row.anchorDate === date);
       if (!round) throw new Error('検査する当日の家事回を確認してください。');
       return { model, round, date, ref: { choreId, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: null } };
     }
     return { runtime, close,
       async inspect() {
         return verifyOther(async () => {
-          const saved = await store.read(); if (!saved.preferences.enabled || saved.preferences.hour !== 19 || saved.preferences.minute !== 17) throw new Error('検査時刻を19時17分・通知ONに設定してください。');
+          const saved = await store.read();
+          if (!saved.preferences.enabled || saved.preferences.hour !== 19 || saved.preferences.minute !== 17) throw new Error('検査時刻を19時17分・通知ONに設定してください。');
           await runtime.synchronize(); const all = await expoLocalNotificationGateway.getScheduledRequests();
           const count = all.filter(row => row.key.startsWith(prefix)).length;
           if (!count || expoLocalNotificationGateway.maximumScheduledRequests !== undefined && all.length > expoLocalNotificationGateway.maximumScheduledRequests) throw new Error('通知の予約・上限を確認できません。');
@@ -71,15 +75,21 @@ export async function createV2ReminderPreview() {
       },
       async complete() {
         return verifyOther(async () => {
-          const value = await todayReference(); await controller.actions.complete(value.ref); await runtime.synchronize();
-          const all = await expoLocalNotificationGateway.getScheduledRequests(); if (all.some(row => row.key === `${prefix}${value.date}`)) throw new Error('完了した当日の通知が残っています。');
+          const value = await todayReference();
+          await controller.actions.complete(value.ref);
+          await runtime.synchronize();
+          const all = await expoLocalNotificationGateway.getScheduledRequests();
+          if (all.some(row => row.key === `${prefix}${value.date}`)) throw new Error('完了した当日の通知が残っています。');
           return '通知完了検査 PASS：当日分取消・他領域保持';
         });
       },
       async undo() {
         return verifyOther(async () => {
-          const value = await todayReference(); await controller.actions.undoMany(value.round.subjects.flatMap(row => row.completionOperationIds)); await runtime.synchronize();
-          const all = await expoLocalNotificationGateway.getScheduledRequests(); if (!all.some(row => row.key === `${prefix}${value.date}`)) throw new Error('取消後の当日の通知を確認できません。');
+          const value = await todayReference();
+          await controller.actions.undoMany(value.round.subjects.flatMap(row => row.completionOperationIds));
+          await runtime.synchronize();
+          const all = await expoLocalNotificationGateway.getScheduledRequests();
+          if (!all.some(row => row.key === `${prefix}${value.date}`)) throw new Error('取消後の当日の通知を確認できません。');
           return '通知取消検査 PASS：当日分復元・他領域保持';
         });
       },

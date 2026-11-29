@@ -10,6 +10,7 @@ import type { UploadedManualInput, ProductVerifiedResponse } from '../../applian
 import { ManualAnalysisForm } from '../../appliance-care/manual-analysis-form';
 import { SettingsHeader } from '../../../components/settings-header';
 import { useTargetAnalysisWork } from '../../appliance-care/use-analysis-work';
+import { applianceReanalysisOptions } from '../../appliance-care/analysis-work';
 import { useAnalysisListOnTabReturn } from '../../appliance-care/use-analysis-list-on-tab-return';
 import { MaintenanceTaskCard } from '../../appliance-care/appliance-detail-content';
 import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } from '../../appliance-care/display-name';
@@ -20,7 +21,7 @@ import type { V2ApplianceReview, V2ApplianceReviewResult } from '../v2/appliance
 import type { V2MutationOutcome } from './mutation-outcome';
 import { readApplianceManual } from '../../../platform/storage/appliance-manuals';
 import { SettingsCheckbox } from '../../../components/settings-checkbox';
-import { ApplianceManualAction } from '../../appliance-care/appliance-manual-action';
+import { ApplianceManualAction, useLocalManualPages } from '../../appliance-care/appliance-manual-action';
 
 export type V2ApplianceMode = 'appliance' | 'applianceReview';
 const responseFor = (appliance: Appliance): ProductVerifiedResponse => ({ status: 'verified', product: { manufacturer: appliance.manufacturer,
@@ -56,15 +57,19 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const failure = currentWork?.result && currentWork.result.status !== 'verified' ? currentWork.result : null;
   const [canAnalyze, setCanAnalyze] = useState(false);
   const invalidManual = failure?.status === 'error' && failure.code === 'INVALID_MANUAL';
-  const [manual, setManual] = useState<ManualSelection>(); const manualRef = useRef<ManualSelection | undefined>(undefined);
+  const [manual, setManual] = useState<ManualSelection>();
+  const manualRef = useRef<ManualSelection | undefined>(undefined);
   const [picking, setPicking] = useState(false); const pickingRef = useRef(false);
   const retainedDigest = currentWork?.manualDigest ?? starting?.analysis.manualSource?.sha256;
   const [selection, setSelection] = useState<{ key: string; names: string[] }>();
   const selectionRef = useRef<typeof selection>(undefined);
-  const [reviewedKey, setReviewedKey] = useState<string>(); const reviewedRef = useRef<string | undefined>(undefined);
-  const [candidateId, setCandidateId] = useState<string | null>(null); const [deleting, setDeleting] = useState(false);
+  const [reviewedKey, setReviewedKey] = useState<string>();
+  const reviewedRef = useRef<string | undefined>(undefined);
+  const [candidateId, setCandidateId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null); const [pendingRead, setPendingRead] = useState(false);
-  const [saved, setSaved] = useState<V2ApplianceReviewResult | null>(null); const savedRef = useRef<V2ApplianceReviewResult | null>(null);
+  const [saved, setSaved] = useState<V2ApplianceReviewResult | null>(null);
+  const savedRef = useRef<V2ApplianceReviewResult | null>(null);
   const [startingWork, setStartingWork] = useState(false);
   const working = useRef(false);
   const analyzing = startingWork || analysisWork?.state === 'pending';
@@ -80,18 +85,23 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     if (!canAnalyze || !personalDatabase) { setError('ログインと正規端末の確認が済むまで家電AIは利用できません。'); return; }
     if (applianceId && !basis) { setError('再解析する家電を表示できません。'); return; }
     working.current = true;
-    setStartingWork(true); check(false); setError(null); setSaved(null); selectionRef.current = undefined; setSelection(undefined);
+    setStartingWork(true);
+    check(false);
+    setError(null);
+    setSaved(null);
+    selectionRef.current = undefined;
+    setSelection(undefined);
     try {
       const id = await trackSubmission(async () => {
         const stored = !manualRef.current && retainedDigest ? await readApplianceManual(personalDatabase, retainedDigest) : null;
         const submitted = manualRef.current ?? (stored && { input: { base64: stored, rightsConfirmed: true as const }, filename: currentWork?.filename ?? starting?.displayName });
         if (!submitted) throw new Error('取扱説明書PDFを選んでください。');
+        const reanalysis = applianceReanalysisOptions(starting);
         const { startAnalysisWork } = await import('../../../platform/appliance-care/analysis-work');
         return startAnalysisWork(personalDatabase, {
           owner: model.viewerUserId, target: { groupId: model.plan.groupId, applianceId }, filename: submitted.filename,
-          request: { identifyFromManual: true, manual: submitted.input,
-            ...(starting ? { manufacturer: starting.manufacturer, productName: starting.productName, modelNumber: starting.modelNumber,
-              category: starting.category, forceReanalysis: true } : {}) },
+          requiredManualDigest: reanalysis.requiredManualDigest,
+          request: { identifyFromManual: true, manual: submitted.input, ...reanalysis.request },
           ...(basis ? { basis: { selection: basis.row.selection,
             ...(basis.source.kind === 'conflict' ? { resolveOperationIds: basis.candidates.map(candidate => candidate.operationId) } : {}),
             ...(basis.row.deleted || basis.alive.kind === 'conflict' ? { restorePresence: true } : {}) } } : {}),
@@ -149,6 +159,10 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const primaryName = product ? appliancePrimaryName({ ...product, analysis }, productName) : 'お手入れ';
   const secondaryName = product ? applianceSecondaryLabel(primaryName, [productName, applianceDisplayName(product)]) : '';
   const modelPage = response?.analysis.manualSource && manualModelPageLabel(response.product.modelNumber, response.product.modelPages);
+  const manualAccess = personalDatabase && analysis?.manualSource && (mode === 'appliance' || currentWork?.manualDigest === analysis.manualSource.sha256)
+    ? { database: personalDatabase, digest: analysis.manualSource.sha256, label: primaryName,
+      accessKey: JSON.stringify([model.viewerUserId, model.plan.groupId, appliance?.id ?? currentWork?.id]), disabled: locked } : undefined;
+  const manualPages = useLocalManualPages(manualAccess);
   const instructionsDiffer = (name: string, steps: string[]) => model.plan.chores.some(chore => chore.applianceId === applianceId && chore.applianceTaskName === name
     && (chore.instructions.length !== steps.length || chore.instructions.some((step, index) => step !== steps[index])));
   const reviewLabel = product?.modelNumber === null ? '製品情報・手順・注意事項を確認した' : 'メーカー・型番・手順・注意事項を確認した';
@@ -161,8 +175,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     {mode === 'applianceReview' && !saved && analysis.tasks.length ? <Text style={caption}>選んだ項目は無効の共有家事として追加されます。</Text> : null}
   </View> : null;
   const bookHeader = <View style={{ gap: 14 }}>{intro}
-      {mode === 'appliance' && personalDatabase && appliance?.analysis.manualSource ? <ApplianceManualAction database={personalDatabase} digest={appliance.analysis.manualSource.sha256} label={primaryName}
-        accessKey={`${model.viewerUserId}:${model.plan.groupId}:${appliance.id}`} disabled={locked} /> : null}
+      {mode === 'appliance' && manualAccess ? <ApplianceManualAction {...manualAccess} /> : null}
       {mode === 'applianceReview' ? <>
         {model.manualStorageSupported === false ? <Text accessibilityRole="alert" style={warning}>PDFの共有には、管理者によるグループの更新が必要です。</Text> : null}
         {basis?.source.kind === 'conflict' ? <Text style={warning}>確認して共有すると、表示開始時にあった解析の競合を新しい内容で解決します。元の履歴は保持します。</Text> : null}
@@ -193,7 +206,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
       </>}
       {mode === 'appliance' ? identity : null}
     </View>;
-  const renderTask = (task: ApplianceCareTaskDraft) => <MaintenanceTaskCard task={task} schedule={<View style={{ gap: 8 }}>
+  const renderTask = (task: ApplianceCareTaskDraft) => <MaintenanceTaskCard task={task} manual={manualPages} schedule={<View style={{ gap: 8 }}>
       {instructionsDiffer(task.name, task.steps) ? <Text style={warning}>この解析と、登録済み家事の手順には違いがあります。登録済みの手順は保持しています。「登録した共有家事」から確認してください。</Text> : null}
       {mode === 'applianceReview' ? <SettingsCheckbox label="共有家事に追加" accessibilityLabel={`「${task.name}」を無効の共有家事として追加`} value={chosen.includes(task.name)} disabled={locked}
           onValueChange={() => {

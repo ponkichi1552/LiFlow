@@ -36,3 +36,15 @@ test('physical iOS builds accept an optional local signing team without changing
   assert.equal(result.extra.APPLE_TEAM_ID, undefined);
   assert.throws(() => configure({ APPLE_TEAM_ID: 'invalid' }), /APPLE_TEAM_ID/);
 });
+
+test('the iOS sign-in callback matches the client used by the native SDK', () => {
+  const env = { EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: 'web.apps.googleusercontent.com',
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: 'ios.apps.googleusercontent.com' };
+  const callback = 'com.googleusercontent.apps.ios';
+  for (const explicit of [undefined, callback]) {
+    const result = configure({ ...env, GOOGLE_IOS_REVERSED_CLIENT_ID: explicit });
+    assert.equal(result.plugins.find(plugin => plugin[0] === 'react-native-nitro-google-signin')[1].iosUrlScheme, callback);
+  }
+  assert.throws(() => configure({ ...env, GOOGLE_IOS_REVERSED_CLIENT_ID: 'com.googleusercontent.apps.wrong' }),
+    /must match the iOS Google OAuth client ID/);
+});

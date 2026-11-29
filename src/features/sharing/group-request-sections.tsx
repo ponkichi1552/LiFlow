@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { palette, typography } from '../../components/planner-ui';
-import { SettingsAction, SettingsGroup } from '../../components/settings-controls';
+import { SettingsAction } from '../../components/settings-controls';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { subscribeSharingChanges } from '@/platform/sharing/workspaces';
 import type { V2SharedWorkspace } from '../../platform/sharing/workspace-types';
@@ -10,8 +10,7 @@ import { addDays } from '../../domain/scheduling/local-date';
 import { sharedLocalDate } from './group-clock';
 import { useOptionalWorkspaceDisplay } from '@/features/sharing/v2-ui/workspace-data';
 import type { V2GroupUiSession } from './v2-ui/screen-session';
-import { V2DateRequests } from './v2-ui/date-requests';
-import { V2AssignmentRequests } from './v2-ui/assignment-requests';
+import { GroupRequestLists } from './group-request-lists';
 import { GroupAdminReview } from './group-admin-review';
 
 type Loaded = { workspace: V2SharedWorkspace; session: V2GroupUiSession; model: Awaited<ReturnType<V2GroupUiSession['readModel']>> };
@@ -79,20 +78,14 @@ export function GroupRequestSections({ workspace, busy, run, reviewOnly = false 
   const disabled = busy || Boolean(error) || context.userId !== workspace.userId;
   if (reviewOnly) return <>{status}{loaded ? <GroupAdminReview model={loaded.model} actions={loaded.session.controller.actions} busy={disabled} run={perform} />
     : !error ? <ActivityIndicator accessibilityLabel="要確認の項目を読み込み中" color={palette.accent} /> : null}</>;
-  const dateRequests = loaded ? <V2DateRequests embedded model={loaded.model} actions={loaded.session.controller.actions} busy={disabled} run={perform} readOwnCalendar={loaded.session.readOwnCalendar} /> : null;
-  const assignmentRequests = loaded ? <V2AssignmentRequests embedded model={loaded.model} actions={loaded.session.controller.actions} busy={disabled} run={perform} onResolve={id => {
-    const round = loaded.model.plan.occurrences.find(value => value.id === id);
-    if (!disabled && round?.subjects[0]) router.push({ pathname: '/group-v2/assignment', params: { occurrenceId: id, subjectId: round.subjects[0].id, anchorDate: round.anchorDate } });
-  }} /> : null;
   return <View>
     {status}
     {!loaded && !error ? <ActivityIndicator accessibilityLabel="変更の申請を確認中" color={palette.accent} /> : null}
-    <SettingsGroup title="日時変更">
-      {dateRequests}
-    </SettingsGroup>
-    <SettingsGroup title="担当変更">
-      {assignmentRequests}
-    </SettingsGroup>
+    {loaded ? <GroupRequestLists model={loaded.model} actions={loaded.session.controller.actions} busy={disabled} run={perform}
+      readOwnCalendar={loaded.session.readOwnCalendar} readFailed={Boolean(error)} onResolve={id => {
+        const round = loaded.model.plan.occurrences.find(value => value.id === id);
+        if (!disabled && round?.subjects[0]) router.push({ pathname: '/group-v2/assignment', params: { occurrenceId: id, subjectId: round.subjects[0].id, anchorDate: round.anchorDate } });
+      }} /> : null}
   </View>;
 }
 

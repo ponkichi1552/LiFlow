@@ -27,5 +27,5 @@ export function isTransientPlannerRead(error: unknown) {
   if (error instanceof PlannerInputsChangedError || error instanceof AdaptiveOwnerInputsChangedError) return true;
   if (!(error instanceof Error)) return false;
   const code = 'code' in error ? String(error.code) : '';
-  return /\bSQLITE_(?:BUSY|LOCKED|CANTOPEN|IOERR_BLOCKED)(?:_\w+)?\b|database (?:table )?is locked|unable to open database file/iu.test(`${code} ${error.message}`);
+  return /\b(?:ERR_)?SQLITE_(?:BUSY|LOCKED|CANTOPEN|IOERR|INTERRUPT)(?:_\w+)?\b|database (?:table )?is locked|unable to open database file|disk i\/o error/iu.test(`${code} ${error.message}`);
 }

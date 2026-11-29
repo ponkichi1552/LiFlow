@@ -15,8 +15,16 @@ try {
   }
   await runtime.store.ready();
   await runtime.entitlements.ready();
+  const reviewMode = process.env.APPLIANCE_CARE_REVIEW_ORIGINAL;
+  const reviewRegions = reviewMode === 'regions';
+  const parallelRows = reviewMode === 'parallel-rows';
+  const reviewRows = reviewMode === 'rows' || parallelRows;
+  const rereadOriginal = reviewMode === 'two-call';
   const result = await runAnalysisQueueBatch({ store: runtime.store, authorize: runtime.authorizeQueuedAnalysis,
-    createDependencies: createPublicAnalysisDependencies, signal: controller.signal });
+    createDependencies: (signal, deadline) => createPublicAnalysisDependencies(signal, {
+      ...deadline, reviewOriginal: reviewMode === 'true', reviewRegions, reviewRows, parallelRows, rereadOriginal,
+      rowReviewModel: process.env.APPLIANCE_CARE_ROW_REVIEW_MODEL?.trim(),
+    }), signal: controller.signal, collectReviewLayout: reviewRegions || reviewRows || rereadOriginal });
   await runtime.store.pruneIfDue();
   process.stdout.write(JSON.stringify({ event: 'analysis_worker_batch', ...result }) + '\n');
   if (result.failed) process.exitCode = 1;

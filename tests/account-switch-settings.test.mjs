@@ -7,16 +7,18 @@ const repository = await import('../src/platform/storage/repository.ts');
 const { notifyGoogleAccountChanged } = await import('../src/features/google-sync/account-change-events.ts');
 
 function fixture(platform, extraProps = {}) {
-  const events = []; let saved = true; let cancel = false; let blocked;
+  const events = []; let saved = true; let selectionError; let blocked;
   const group = { groupId: 'group-test', userId: 'owner' };
   const workspace = { userId: 'owner', group, active: { drain: async () => events.push('drain') }, refreshSharing: async () => events.push('refresh') };
   const screen = screenHarness('src/features/settings/google-account-switch.tsx', { exportName: 'GoogleAccountSwitch', platform,
     effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(), props: { database: {}, prepare: async () => { events.push('save'); if (blocked) await blocked; return saved; }, ...extraProps }, mocks: {
       '../../contexts/workspace-context': { WorkspaceContext: { _currentValue: workspace } },
-      '../google-sync/account-switch': { changeGoogleAccount: async () => { events.push('select'); if (cancel) throw new Error('synthetic cancellation'); } },
+      '../google-sync/account-switch': { changeGoogleAccount: async () => { events.push('select'); if (selectionError) throw selectionError; } },
       '../../platform/google-tasks/google-sign-in-gateway': { getCurrentGoogleSubject: async () => 'native-subject' },
     } });
-  return { screen, workspace, group, events, saved: value => { saved = value; }, cancel: value => { cancel = value; }, block: value => { blocked = value; } };
+  return { screen, workspace, group, events, saved: value => { saved = value; },
+    cancel: value => { selectionError = value ? Object.assign(new Error('picker dismissed'), { name: 'GoogleAuthorizationCancelledError' }) : undefined; },
+    fail: () => { selectionError = new Error('selection failed'); }, block: value => { blocked = value; } };
 }
 
 for (const platform of ['ios', 'android']) {
@@ -96,6 +98,9 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} cancellation preserves the old account and lets account selection retry`, async () => {
     const h = fixture(platform); h.cancel(true); await h.screen.press('Googleアカウントを変更');
     assert.deepEqual(h.events, ['save', 'drain', 'select']); assert.equal(h.workspace.userId, 'owner'); assert.equal(h.workspace.group, h.group);
+    assert.doesNotMatch(h.screen.text(), /変更を完了できません/);
+    assert.equal(h.screen.button('Googleアカウントを変更').props.disabled, false);
+    h.fail(); await h.screen.press('Googleアカウントを変更');
     assert.match(h.screen.text(), /変更を完了できません/);
     h.cancel(false); await h.screen.press('Googleアカウントを変更');
     assert.deepEqual(h.events.slice(-4), ['save', 'drain', 'select', 'refresh']);

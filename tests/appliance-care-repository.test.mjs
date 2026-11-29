@@ -68,6 +68,39 @@ test('reanalysis keeps a shared PDF until the last saved appliance replaces it',
   assert.equal(connection.prepare('SELECT content_base64 FROM appliance_manual_documents').get().content_base64, replacement.base64);
 });
 
+test('unprinted identity survives local save and same-PDF reanalysis without replacing a different manual', async t => {
+  const { database, connection } = createDatabase();
+  t.after(() => connection.close());
+  await repository.initializeLocalDatabase(database);
+  const original = syntheticManual();
+  const replacement = { ...original, base64: syntheticPdf(2).toString('base64') };
+  const identity = { manufacturer: null, productName: null, modelNumber: null, category: 'air_purifier' };
+  const draft = withUploadedManual({ analysis: {
+    manufacturer: null, model: null, tasks: [task('フィルターを掃除', 30, 'unused', '電源を切る。')],
+    analyzedAt: '2026-10-24T01:00:00.000Z', requiresUserReview: true,
+  } }, original);
+  const save = (product, result, manual, id) => repository.saveReviewedApplianceCare(database,
+    { ...product, ...(id ? { applianceId: id } : {}), manualUrl: result.officialSources.manualUrl },
+    result.analysis, result.analysis.tasks.map(item => ({ task: item })), manual);
+  const { applianceId } = await save(identity, draft, original);
+  const read = () => repository.loadApplianceCareReviewContext(database, applianceId);
+  const { appliance, chores } = await read();
+  assert.equal(appliance.displayName, '空気清浄機');
+  assert.equal(appliance.manufacturer, null);
+  assert.equal(appliance.productName, null);
+  assert.equal(appliance.modelNumber, null);
+  assert.equal(chores.length, 1);
+  const reanalysis = { ...draft, analysis: { ...draft.analysis, manufacturer: '別の読み取り', model: 'OTHER', modelPages: [1] } };
+  await save({ ...identity, manufacturer: '別の読み取り', modelNumber: 'OTHER' }, reanalysis, original, applianceId);
+  const saved = (await read()).appliance;
+  assert.equal(saved.manufacturer, null);
+  assert.equal(saved.modelNumber, null);
+  assert.equal(saved.analysis.modelPages, undefined);
+  const different = withUploadedManual(draft, replacement);
+  await assert.rejects(save(identity, different, replacement, applianceId), /新しい家電/u);
+  assert.equal((await read()).appliance.analysis.manualSource.sha256, draft.analysis.manualSource.sha256);
+});
+
 test('setting and changing a single saved appliance cycle preserves the analysis and other chore settings', async t => {
   const { database, connection } = createDatabase(); t.after(() => connection.close());
   await repository.initializeLocalDatabase(database);

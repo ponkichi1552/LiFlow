@@ -11,8 +11,12 @@ export default function PrivateCalendarSourcePreviewRoute() {
   return <Preview key={JSON.stringify([params.host, params.port, params.attempt])} host={params.host} port={params.port} />;
 }
 function Preview({ host, port }: { host: unknown; port: unknown }) {
-  const router = useRouter(); const pending = useRef<ReturnType<typeof createPrivateCalendarSourcePreview> | null>(null); const alive = useRef(true);
-  const [result, setResult] = useState<string | null>(null); const [busy, setBusy] = useState(false); const running = useRef(false);
+  const router = useRouter();
+  const pending = useRef<ReturnType<typeof createPrivateCalendarSourcePreview> | null>(null);
+  const alive = useRef(true);
+  const [result, setResult] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; void pending.current?.then(value => value.close()).catch(() => {}); }; }, []);
   const context = useCallback(async () => {
     if (!alive.current) throw new Error('検査画面を閉じています。');

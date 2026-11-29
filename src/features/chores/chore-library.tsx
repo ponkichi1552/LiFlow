@@ -39,7 +39,8 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   const local = useChoreLibraryState(); const { query, setQuery, expanded, setExpanded } = state ?? local;
   const groups = useMemo(() => groupChores(chores.filter(chore => !chore.archived && hasChoreGuide(chore))), [chores]);
   const index = useMemo(() => groups.flatMap(([, values]) => values).map((chore, index) => ({ chore, index, text: normalizeChoreName(chore.name) })), [groups]);
-  const search = normalizeChoreName(query.trim());
+  const canSearch = index.length > 0;
+  const search = canSearch ? normalizeChoreName(query.trim()) : '';
   const openFromList = (open: () => void) => {
     Keyboard.dismiss();
     open();
@@ -55,7 +56,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   }, [expanded, groups, index, onTrivia, search, triviaCount]);
   return <View style={styles.safe} onLayout={finishStartupDisplay}>
     <View style={styles.header}>{header}
-      <SearchField accessibilityLabel="家事名を検索" value={query} onChangeText={setQuery} placeholder="家事名で検索" />
+      {canSearch ? <SearchField accessibilityLabel="家事名を検索" value={query} onChangeText={setQuery} placeholder="家事名で検索" /> : null}
       {search && rows.length ? <SectionHeading title="検索結果" trailing={<Text style={styles.caption}>{rows.length}件</Text>} /> : null}
     </View>
     <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}

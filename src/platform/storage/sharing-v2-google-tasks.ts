@@ -53,7 +53,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
     initialized = true; return value;
   }
   async function check(transaction: SQLiteDatabase) {
-    await input.assertAccess(); const binding = await transaction.getFirstAsync<{ user_id: string; group_id: string; schema_version: number }>('SELECT user_id,group_id,schema_version FROM sharing_v2_binding WHERE singleton=1');
+    await input.assertAccess();
+    const binding = await transaction.getFirstAsync<{ user_id: string; group_id: string; schema_version: number }>('SELECT user_id,group_id,schema_version FROM sharing_v2_binding WHERE singleton=1');
     if (binding?.user_id !== userId || binding.group_id !== groupId || binding.schema_version !== 2) throw new Error('Google家事のアカウント・グループが変わりました。');
     await input.assertAccess();
   }
@@ -83,7 +84,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
     return snapshot(state);
   }
   async function controlInside(transaction: SQLiteDatabase): Promise<V2GoogleControl> {
-    await initialize(transaction); const row = await transaction.getFirstAsync<{ revision: number; label: string | null; state_json: string }>('SELECT * FROM sharing_v2_private_google_control WHERE singleton=1');
+    await initialize(transaction);
+    const row = await transaction.getFirstAsync<{ revision: number; label: string | null; state_json: string }>('SELECT * FROM sharing_v2_private_google_control WHERE singleton=1');
     if (!row) return { revision: 0, label: null, state: null };
     if (!Number.isSafeInteger(row.revision) || row.revision < 1 || row.label !== null && !boundedText(row.label, 320)) throw new Error('Google家事の接続版を確認してください。');
     return { revision: row.revision, label: row.label, state: validateState(JSON.parse(row.state_json)) };
@@ -99,7 +101,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
       const known = rowCache.get(row.schedule_entry_id);
       if (known && known.raw.link_json === row.link_json && known.raw.target_json === row.target_json
         && known.raw.baseline_revision === row.baseline_revision && known.raw.acknowledged_ids_json === row.acknowledged_ids_json) return copyRow(known.value);
-      const link = JSON.parse(row.link_json) as GoogleTaskLink; const target = validateV2GoogleTaskTarget(JSON.parse(row.target_json), userId, groupId);
+      const link = JSON.parse(row.link_json) as GoogleTaskLink;
+      const target = validateV2GoogleTaskTarget(JSON.parse(row.target_json), userId, groupId);
       fieldsOnly(link, linkFields);
       const ids: unknown = JSON.parse(row.acknowledged_ids_json);
       if (row.schedule_entry_id !== target.subjectOccurrenceId || link.scheduleEntryId !== row.schedule_entry_id || link.householdId !== namespace
@@ -150,7 +153,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
   }
   function retainedEntry(row: LinkRecord, plans: V2CommonPlan[]): GoogleSyncEntry | null {
     const plan = plans.find(plan => plan.occurrences.some(round => round.id === row.target.occurrenceId)) ?? plans[0];
-    const chore = plan.chores.find(chore => chore.id === row.target.choreId); const round = plan.occurrences.find(round => round.id === row.target.occurrenceId);
+    const chore = plan.chores.find(chore => chore.id === row.target.choreId);
+    const round = plan.occurrences.find(round => round.id === row.target.occurrenceId);
     const subject = round?.subjects.find(subject => subject.id === row.target.subjectOccurrenceId);
     const uncertain = plan.issues.some(issue => issue.choreId === null || issue.choreId === row.target.choreId || issue.occurrenceId === row.target.occurrenceId);
     const owns = subject && (subject.subjectUserId === userId || subject.subjectUserId === null && (!round!.assigneeIds.length || round!.assigneeIds.includes(userId)));
@@ -160,9 +164,11 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
         windowStart: row.target.anchorDate, windowEnd: row.target.anchorDate, suggestedDate: row.link.lastSyncedDueDate ?? row.target.anchorDate, status: 'scheduled', assignedMemberIds: [] } };
   }
   async function stageRows(state: State, transaction: SQLiteDatabase, entryId?: string) {
-    const rows = await rowsInside(transaction, entryId); const projected = await catalog(state, transaction, rows);
+    const rows = await rowsInside(transaction, entryId);
+    const projected = await catalog(state, transaction, rows);
     for (const row of rows) {
-      const item = projected.items.get(row.link.scheduleEntryId); if (!item || item.synchronizationBlocked) continue;
+      const item = projected.items.get(row.link.scheduleEntryId);
+      if (!item || item.synchronizationBlocked) continue;
       const link = { ...row.link, observedLocalRevision: item.localRevision };
       if (row.baselineRevision !== item.localRevision && (row.baselineRevision !== null || item.completedAt || item.locallyIncomplete)) {
         link.pendingStatus = status(item); link.pendingStatusRevision = item.localRevision;
@@ -208,11 +214,14 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
       for (const { link: sent, status: remoteStatus } of captured) {
         const row = byId.get(sent.scheduleEntryId);
         if (!row || row.link.googleTaskId !== sent.googleTaskId || row.link.googleTaskListId !== sent.googleTaskListId || !validRevision(sent.observedLocalRevision)) continue;
-        const current = projected.items.get(sent.scheduleEntryId); const observed = issuedItems.get(sent.scheduleEntryId);
+        const current = projected.items.get(sent.scheduleEntryId);
+        const observed = issuedItems.get(sent.scheduleEntryId);
         row.link.lastSyncedStatus = remoteStatus; row.baselineRevision = sent.observedLocalRevision;
         if (observed?.localRevision === sent.observedLocalRevision) row.acknowledgedCompletionIds = [...observed.undoCompletionIds];
         if (current?.localRevision === sent.observedLocalRevision && status(current) === remoteStatus) {
-          row.acknowledgedCompletionIds = [...current.undoCompletionIds]; row.link.pendingStatus = undefined; row.link.pendingStatusRevision = undefined;
+          row.acknowledgedCompletionIds = [...current.undoCompletionIds];
+          row.link.pendingStatus = undefined;
+          row.link.pendingStatusRevision = undefined;
         }
         await writeRow(transaction, row);
       }
@@ -221,7 +230,10 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
   const port: GoogleSyncRepositoryPort = {
     taskNamespace: namespace,
     taskReadCache: createGoogleTaskReadCache(work => privateStorage(async transaction => {
-      await initialize(transaction); const result = await work(transaction); await check(transaction); return result;
+      await initialize(transaction);
+      const result = await work(transaction);
+      await check(transaction);
+      return result;
     })),
     taskCreateJournal: {
       ...createGoogleTaskCreateJournal(work => privateStorage(async transaction => { await initialize(transaction); const result = await work(transaction); await check(transaction); return result; }), input.makeId, input.now),
@@ -229,10 +241,14 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
       reserveBatch: reserveCreates,
       reject: intent => rejectCreates([intent]), rejectBatch: rejectCreates,
       linked: (identity, taskId, intent) => privateStorage(async transaction => {
-        await initialize(transaction); await linkGoogleTaskCreateInside(transaction, identity, taskId, intent); await check(transaction);
+        await initialize(transaction);
+        await linkGoogleTaskCreateInside(transaction, identity, taskId, intent);
+        await check(transaction);
       }),
       deleted: (identity, taskId) => privateStorage(async transaction => {
-        await initialize(transaction); await deleteGoogleTaskCreateInside(transaction, identity, taskId); await check(transaction);
+        await initialize(transaction);
+        await deleteGoogleTaskCreateInside(transaction, identity, taskId);
+        await check(transaction);
       }),
     },
     async listEntriesForGoogleSync(_today, householdId) {
@@ -269,7 +285,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
       });
     },
     deleteGoogleTaskLink: id => privateStorage(async transaction => {
-      const row = (await rowsInside(transaction, id))[0]; if (row) { await check(transaction); await transaction.runAsync('DELETE FROM sharing_v2_private_google_links WHERE schedule_entry_id=?', id); await check(transaction); }
+      const row = (await rowsInside(transaction, id))[0];
+      if (row) { await check(transaction); await transaction.runAsync('DELETE FROM sharing_v2_private_google_links WHERE schedule_entry_id=?', id); await check(transaction); }
     }),
     acknowledgeGoogleTaskStatus: (sent, remoteStatus) => acknowledgeStatuses([{ link: sent, status: remoteStatus }]),
     acknowledgeGoogleTaskStatuses: acknowledgeStatuses,
@@ -286,10 +303,12 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
         const actions = createV2PlannerActions({ ...repository, commitCurrent: build => repository.commitCurrent(async (state, transaction) => {
           const { rows, projected } = await stageRows(state, transaction, change.scheduleEntryId);
           const row = rows.find(row => row.link.scheduleEntryId === change.scheduleEntryId && row.link.googleTaskId === change.googleTaskId && row.link.googleTaskListId === change.googleTaskListId);
-          const item = projected.items.get(change.scheduleEntryId); if (!row || !item || item.synchronizationBlocked) return [];
+          const item = projected.items.get(change.scheduleEntryId);
+          if (!row || !item || item.synchronizationBlocked) return [];
           const action = googleTaskImportAction(row.link, item.completedAt ? 'completed' : item.locallyIncomplete ? 'incomplete' : undefined, change.status);
           if (action === 'ignore') return [];
-          Object.assign(ref, item.target); targets.push(...row.acknowledgedCompletionIds.filter(id => item.undoCompletionIds.includes(id)));
+          Object.assign(ref, item.target);
+          targets.push(...row.acknowledgedCompletionIds.filter(id => item.undoCompletionIds.includes(id)));
           if (action === 'undo' && !targets.length && !retained) return [];
           if (action === 'undo' && retained && (item.retainedCompletion?.checkpointId !== retained.checkpointId
             || !item.retainedCompletion.recorderUserIds.includes(userId) || row.baselineRevision !== item.localRevision)) return [];
@@ -329,7 +348,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
         const before = await controlInside(transaction);
         if (!before.state || before.revision !== expectedRevision || before.state.accountSubject !== state.accountSubject
           || before.state.enabled !== state.enabled || before.state.disconnected !== state.disconnected) throw new Error('Google家事の接続が変わりました。古い同期結果は保存しません。');
-        await transaction.runAsync('UPDATE sharing_v2_private_google_control SET state_json=? WHERE singleton=1 AND revision=?', JSON.stringify(state), expectedRevision); await check(transaction);
+        await transaction.runAsync('UPDATE sharing_v2_private_google_control SET state_json=? WHERE singleton=1 AND revision=?', JSON.stringify(state), expectedRevision);
+        await check(transaction);
       });
     },
     hasPendingLocalChanges: () => repository.readCurrent(async (state, transaction) => {

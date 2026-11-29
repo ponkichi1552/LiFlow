@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { createHomeDisplayStore, HOME_LOAD_ORDER_KEY } from '../src/features/planner/home-display-store.ts';
+import { createHomeDisplayStore, HOME_LOAD_ORDER_KEY, HOME_WEATHER_KEY } from '../src/features/planner/home-display-store.ts';
 import { homeUpcomingTasks } from '../src/features/planner/home-presentation.ts';
 import { createTaskMutations } from '../src/features/planner/task-mutations.ts';
 import { dateTaskRevision, sameOccurrenceAfterCompletion } from '../src/domain/scheduling/date-task-reference.ts';
@@ -62,6 +62,21 @@ test('home load preference survives a cold store and never writes a household se
   saved.set(HOME_LOAD_ORDER_KEY, 'invalid'); assert.equal(createHomeDisplayStore(storage).getSnapshot().order, 'heavy');
   const failing = createHomeDisplayStore({ getItemSync: () => null, setItemSync: () => { throw new Error('disk'); } });
   failing.toggle(); assert.equal(failing.getSnapshot().order, 'heavy'); assert.match(failing.getSnapshot().error, /保存/u);
+});
+
+test('home weather display is opt-in and persists locally without affecting sort order', () => {
+  const saved = new Map([[HOME_LOAD_ORDER_KEY, 'light']]);
+  const storage = { getItemSync: key => saved.get(key) ?? null, setItemSync: (key, value) => saved.set(key, value) };
+  const first = createHomeDisplayStore(storage);
+  assert.equal(first.weatherSnapshot().mode, 'off');
+  saved.set(HOME_WEATHER_KEY, '1');
+  const restarted = createHomeDisplayStore(storage);
+  assert.equal(restarted.weatherSnapshot().mode, 'today', 'the previous on value remains enabled');
+  assert.equal(restarted.setWeather('week'), true);
+  assert.equal(createHomeDisplayStore(storage).weatherSnapshot().mode, 'week');
+  assert.equal(restarted.setWeather('off'), true);
+  assert.equal(restarted.getSnapshot().order, 'light');
+  assert.deepEqual([...saved], [[HOME_LOAD_ORDER_KEY, 'light'], [HOME_WEATHER_KEY, '0']]);
 });
 
 test('upcoming home shows each occurrence once on its recommendation and preserves distinct cycles and recorded completion', async () => {

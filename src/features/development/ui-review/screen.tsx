@@ -62,7 +62,7 @@ export default function UiReviewScreen({ initialArea, initialScenario }: { initi
             <SettingsSegments<ReviewArea> key={row[0].id} value={area} options={row} onValueChange={setArea} tone="quiet" fullWidth />)}</View>
           <ScrollView key={area} contentContainerStyle={styles.cases}>
             {section.groups.map(entries => {
-              const rows = <SettingsList>{entries.cases.map(item => <SettingsRow key={item.id} title={item.label} onPress={() => setScenario(item.id)} />)}</SettingsList>;
+              const rows = <SettingsList key={entries.cases[0]?.id}>{entries.cases.map(item => <SettingsRow key={item.id} title={item.label} onPress={() => setScenario(item.id)} />)}</SettingsList>;
               return 'title' in entries ? <View key={entries.title} style={styles.caseGroup}>
                 <Text accessibilityRole="header" style={styles.caseHeading}>{entries.title}</Text>{rows}
               </View> : rows;

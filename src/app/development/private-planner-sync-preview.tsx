@@ -13,19 +13,26 @@ export default function PrivatePlannerSyncPreviewRoute() {
   return <Preview key={JSON.stringify(params)} host={params.host} port={params.port} expected={params.expected} />;
 }
 function Preview({ host, port, expected }: { host: unknown; port: unknown; expected: unknown }) {
-  const router = useRouter(); const pending = useRef<ReturnType<typeof createPrivatePlannerPreview> | null>(null); const alive = useRef(true);
+  const router = useRouter();
+  const pending = useRef<ReturnType<typeof createPrivatePlannerPreview> | null>(null);
+  const alive = useRef(true);
   const generation = useRef(0);
-  const [proof, setProof] = useState<string | null>(null); const [attempt, setAttempt] = useState(0); const [busy, setBusy] = useState(false); const [offline, setOffline] = useState(false);
+  const [proof, setProof] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
   useEffect(() => { const epoch = generation; alive.current = true; return () => {
     alive.current = false; epoch.current++; const previous = pending.current; pending.current = null;
     void previous?.then(value => value.close()).catch(() => {});
   }; }, []);
   const context = useCallback(async () => {
-    if (!alive.current) throw new Error('検査画面を閉じています。'); pending.current ??= createPrivatePlannerPreview(Platform.OS, host, port);
+    if (!alive.current) throw new Error('検査画面を閉じています。');
+    pending.current ??= createPrivatePlannerPreview(Platform.OS, host, port);
     const current = pending.current; const version = generation.current;
     try {
       const value = await current;
-      if (!alive.current || generation.current !== version || pending.current !== current) throw new Error('検査画面を再読込しています。'); return value;
+      if (!alive.current || generation.current !== version || pending.current !== current) throw new Error('検査画面を再読込しています。');
+      return value;
     } catch (error) { if (pending.current === current) pending.current = null; throw error; }
   }, [host, port]);
   const load = useCallback(async () => { const value = await context(); return { store: value.store, defaults,
@@ -49,7 +56,9 @@ function Preview({ host, port, expected }: { host: unknown; port: unknown; expec
       <AppButton title="現在の合成本人設定を照合" variant="secondary" disabled={busy} onPress={async () => {
         setProof(null); try {
           if (!['1', '2', '3', '4'].includes(String(expected))) throw new Error('検査する合成版を指定してください。');
-          const value = await context(); const state = await value.engine.readStatus(); const want = values(Number(expected));
+          const value = await context();
+          const state = await value.engine.readStatus();
+          const want = values(Number(expected));
           if (state.kind !== 'synchronized' || !state.local || JSON.stringify(preferenceValues(state.local)) !== JSON.stringify(want)) throw new Error('合成値または同期位置が一致しません。');
           setProof(`本人設定同期検査 PASS：合成${expected}・保護保存・受付一致`);
         } catch { setProof('本人設定同期検査は未完了です。保存内容は保持しています。'); }

@@ -30,7 +30,8 @@ export function createSharedCalendarExportStore(repository: ReturnType<typeof cr
       CREATE TABLE IF NOT EXISTS sharing_v2_calendar_export_links(subject TEXT NOT NULL, calendar_id TEXT NOT NULL, source_id TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY(subject,calendar_id,source_id));`);
   }
   async function control(tx: SQLiteDatabase): Promise<SharedCalendarExportControl> {
-    await initialize(tx); const row = await tx.getFirstAsync<{ value_json: string }>('SELECT value_json FROM sharing_v2_calendar_export_control WHERE singleton=1');
+    await initialize(tx);
+    const row = await tx.getFirstAsync<{ value_json: string }>('SELECT value_json FROM sharing_v2_calendar_export_control WHERE singleton=1');
     if (!row) return { ...initial };
     const value = JSON.parse(row.value_json) as SharedCalendarExportControl;
     if (typeof value.enabled !== 'boolean' || !Number.isSafeInteger(value.revision) || value.revision < 1
@@ -55,7 +56,8 @@ export function createSharedCalendarExportStore(repository: ReturnType<typeof cr
       const old = await control(tx); if (old.revision === revision) await write(tx, { ...old, ...patch });
     }),
     readLinks: (subject: string, calendarId: string) => repository.withPrivateStorage(async tx => {
-      await initialize(tx); const rows = await tx.getAllAsync<{ value_json: string }>('SELECT value_json FROM sharing_v2_calendar_export_links WHERE subject=? AND calendar_id=?', subject, calendarId);
+      await initialize(tx);
+      const rows = await tx.getAllAsync<{ value_json: string }>('SELECT value_json FROM sharing_v2_calendar_export_links WHERE subject=? AND calendar_id=?', subject, calendarId);
       return rows.map(row => JSON.parse(row.value_json) as SharedCalendarExportLink);
     }),
     knownSeriesRevision: (sourceId: string, revision: string) => repository.readCurrent(async state => {
@@ -96,14 +98,17 @@ export function createSharedCalendarExportStore(repository: ReturnType<typeof cr
           || pending.method !== 'insert' && !pending.etag || (pending.method === 'delete' ? pending.payload !== null
             : !pending.payload || typeof pending.payload !== 'object' || Array.isArray(pending.payload) || JSON.stringify(pending.payload).length > 500_000)) throw new Error('Google予定の送信記録が無効です。');
       }
-      await initialize(tx); await tx.runAsync('INSERT INTO sharing_v2_calendar_export_links VALUES(?,?,?,?) ON CONFLICT(subject,calendar_id,source_id) DO UPDATE SET value_json=excluded.value_json', subject, calendarId, link.sourceId, JSON.stringify(link));
+      await initialize(tx);
+      await tx.runAsync('INSERT INTO sharing_v2_calendar_export_links VALUES(?,?,?,?) ON CONFLICT(subject,calendar_id,source_id) DO UPDATE SET value_json=excluded.value_json', subject, calendarId, link.sourceId, JSON.stringify(link));
     }),
     readItems: () => repository.readCurrent(async state => {
-      const at = v2ReadPoint(state.assessment.view, state.archive.at(-1)!); const result: SharedCalendarExportItem[] = [];
+      const at = v2ReadPoint(state.assessment.view, state.archive.at(-1)!);
+      const result: SharedCalendarExportItem[] = [];
       const resetByEvent = new Map<string, Set<string>>();
       for (const operation of state.assessment.view.observed(state.assessment.view.ofType('calendarEvent'), at)) {
         if (!state.receipts.has(operation.operationId)) continue;
-        const data = sharedCalendarPayload(operation); const ids = resetByEvent.get(data.eventId) ?? new Set<string>();
+        const data = sharedCalendarPayload(operation);
+        const ids = resetByEvent.get(data.eventId) ?? new Set<string>();
         data.resetExceptionIds.forEach(id => ids.add(id)); resetByEvent.set(data.eventId, ids);
       }
       for (const record of readSharedCalendar(state.assessment.view, at)) {

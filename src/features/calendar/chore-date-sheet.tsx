@@ -20,9 +20,12 @@ export default function CalendarChoreDateSheet() {
   return <ChoreDateEditor key={`${params.choreId}:${params.entryId}`} params={params} />;
 }
 function ChoreDateEditor({ params }: { params: { choreId: string; entryId: string } }) {
-  const data = usePlannerData({ personal: true }); const scheme = useColorScheme(); const colors = plannerColorsForScheme(scheme);
+  const data = usePlannerData({ personal: true });
+  const scheme = useColorScheme();
+  const colors = plannerColorsForScheme(scheme);
   const [captured, setCaptured] = useState<Awaited<ReturnType<typeof readPersonalChoreDate>> | null>(null);
-  const [date, setDate] = useState<LocalDate | null>(null); const [error, setError] = useState<string | null>(null);
+  const [date, setDate] = useState<LocalDate | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [timed, setTimed] = useState<EventDraft | null>(null); const capturedDatabase = useRef(data.database);
   const [busy, setBusy] = useState(false); const lock = useRef(false);
   const [readAttempt, setReadAttempt] = useState(0);
@@ -40,7 +43,11 @@ function ChoreDateEditor({ params }: { params: { choreId: string; entryId: strin
       if (!value.roundId || value.roundId !== params.entryId) {
         setCaptured(null); setReadState('failed'); setError('この家事回は更新されました。カレンダーをご確認ください。'); return;
       }
-      capturedDatabase.current = data.database; setCaptured(value); setError(null); setReviewDate(Boolean(kept)); setReadState('ready');
+      capturedDatabase.current = data.database;
+      setCaptured(value);
+      setError(null);
+      setReviewDate(Boolean(kept));
+      setReadState('ready');
       if (value.calendarTiming && !value.calendarTiming.allDay && value.date) {
         const latest = { ...newEventDraft(value.date, value.calendarTiming.timeZone),
         allDay: false, startMinute: value.calendarTiming.startMinute, endMinute: value.calendarTiming.endMinute,

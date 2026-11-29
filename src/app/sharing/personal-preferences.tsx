@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { AppButton, Card, Page, typography } from '../../components/planner-ui';
+import { AppButton, BackButton, Card, Page, typography } from '../../components/planner-ui';
 import { useWorkspace } from '../../hooks/use-workspace';
 import { usePlannerData } from '../../hooks/use-planner-data';
 import { PrivatePreferenceScreen } from '../../features/sharing/private-planner/preference-screen';
@@ -22,7 +22,8 @@ export default function PersonalPreferencesRoute() {
       ...(runtime.plannerSync ? { sync: { engine: runtime.plannerSync, synchronize: runtime.syncPlannerPreferences,
         onConfigure: () => router.push('/sharing/private-calendar') } } : {}) };
   }, [userId, router]);
-  if (!ready || !userId) return <Page><Card><Text style={typography.body}>共有用アカウントでログインして、本人の設定を開けます。</Text>
+  const onBack = () => router.canGoBack() ? router.back() : router.replace('/settings');
+  if (!ready || !userId) return <Page header={<BackButton onPress={onBack} />}><Card><Text style={typography.body}>共有用アカウントでログインして、本人の設定を開けます。</Text>
     <AppButton title="共有用アカウントへ" onPress={() => router.replace('/sharing')} /></Card></Page>;
-  return <PrivatePreferenceScreen syncOnly key={userId} load={load} onBack={() => router.canGoBack() ? router.back() : router.replace('/settings')} />;
+  return <PrivatePreferenceScreen syncOnly key={userId} load={load} onBack={onBack} />;
 }

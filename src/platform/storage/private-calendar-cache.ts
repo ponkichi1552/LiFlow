@@ -42,7 +42,8 @@ function savedCursor(row: CacheMetadata): PrivateCalendarCacheCursor {
 }
 function envelope(row: SavedCache, authority: VerifiedPrivateCalendarAuthority): EncryptedPrivateCalendarCache {
   if (typeof row.encrypted_json !== 'string' || row.encrypted_json.length !== row.encrypted_length) throw new Error('本人用Calendarの保存サイズが一致しません。');
-  const cursor = savedCursor(row); const owned = snapshotEncryptedPrivateCalendarCache(JSON.parse(row.encrypted_json), authority);
+  const cursor = savedCursor(row);
+  const owned = snapshotEncryptedPrivateCalendarCache(JSON.parse(row.encrypted_json), authority);
   const checked = advancePrivateCalendarCacheCursor(cursor, owned.manifest, authority);
   if (checked.kind !== 'duplicate') throw new Error('本人用Calendarの保存位置と暗号文が一致しません。');
   return owned;
@@ -102,7 +103,8 @@ export function createPrivateCalendarCacheStorage(port: PrivateCalendarCacheStor
         await openPrivateCalendarCache(port.crypto, owned, input);
         return await locked(input.authority, input.origin === 'local', async (db) => {
           if (acquisition) await completePrivateCalendarAcquisition(db, acquisition.lease, acquisition.now(), sharedDocumentDigest(owned.manifest));
-          const before = await metadata(db); const changed = advancePrivateCalendarCacheCursor(before ? savedCursor(before) : null, owned.manifest, input.authority);
+          const before = await metadata(db);
+          const changed = advancePrivateCalendarCacheCursor(before ? savedCursor(before) : null, owned.manifest, input.authority);
           if (changed.kind === 'duplicate') {
             // Never requeue an already acknowledged snapshot, reset backoff, or overwrite a newer pending state.
             if (before) {
@@ -115,7 +117,8 @@ export function createPrivateCalendarCacheStorage(port: PrivateCalendarCacheStor
             }
             return changed;
           }
-          const encoded = JSON.stringify(owned); if (encoded.length > MAX_ENVELOPE_CHARACTERS) throw new Error('本人用Calendarの保存上限です。');
+          const encoded = JSON.stringify(owned);
+          if (encoded.length > MAX_ENVELOPE_CHARACTERS) throw new Error('本人用Calendarの保存上限です。');
           await db.runAsync(`INSERT INTO private_calendar_cache (id, cursor_json, encrypted_json, pending, attempts, retry_at, failure_code)
             VALUES ('current', ?, ?, ?, 0, NULL, NULL) ON CONFLICT(id) DO UPDATE SET cursor_json=excluded.cursor_json,
             encrypted_json=excluded.encrypted_json, pending=excluded.pending, attempts=0, retry_at=NULL, failure_code=NULL`,
@@ -162,7 +165,8 @@ export function createPrivateCalendarCacheStorage(port: PrivateCalendarCacheStor
       input = { ...input, accountKey: input.accountKey.slice() };
       try {
         const row = await locked(input.authority, false, record); if (!row) return null;
-        const owned = envelope(row, input.authority); const cache = await openPrivateCalendarCache(port.crypto, owned, input);
+        const owned = envelope(row, input.authority);
+        const cache = await openPrivateCalendarCache(port.crypto, owned, input);
         await locked(input.authority, false, async (db) => {
           const current = await metadata(db);
           if (!current || savedCursor(current).manifestDigest !== sharedDocumentDigest(owned.manifest)) throw new Error('本人用Calendarが更新されています。再読込してください。');
@@ -193,19 +197,23 @@ export function createPrivateCalendarCacheStorage(port: PrivateCalendarCacheStor
     acknowledge(authority: VerifiedPrivateCalendarAuthority, manifestDigest: string) {
       hexBytes(manifestDigest, 32);
       return locked(authority, true, async (db) => {
-        const row = await metadata(db); if (!row || savedCursor(row).manifestDigest !== manifestDigest || !row.pending) return false;
+        const row = await metadata(db);
+        if (!row || savedCursor(row).manifestDigest !== manifestDigest || !row.pending) return false;
         if (savedCursor(row).authorityDigest !== authority.digest) throw new Error('本人用Calendarの送信元が更新されています。');
-        await db.runAsync('UPDATE private_calendar_cache SET pending = 0, attempts = 0, retry_at = NULL, failure_code = NULL WHERE id = ?', 'current'); return true;
+        await db.runAsync('UPDATE private_calendar_cache SET pending = 0, attempts = 0, retry_at = NULL, failure_code = NULL WHERE id = ?', 'current');
+        return true;
       });
     },
     fail(authority: VerifiedPrivateCalendarAuthority, manifestDigest: string, now: number, code: PrivateCalendarDeliveryFailure, randomFraction: number) {
       hexBytes(manifestDigest, 32); timestamp(now);
       assertPrivateCalendarDeliveryFailure(code); privateCalendarDeliveryRetry(0, now, randomFraction);
       return locked(authority, true, async (db) => {
-        const row = await metadata(db); if (!row || savedCursor(row).manifestDigest !== manifestDigest || !row.pending) return false;
+        const row = await metadata(db);
+        if (!row || savedCursor(row).manifestDigest !== manifestDigest || !row.pending) return false;
         if (savedCursor(row).authorityDigest !== authority.digest) throw new Error('本人用Calendarの送信元が更新されています。');
         const { attempts, retryAt } = privateCalendarDeliveryRetry(row.attempts, now, randomFraction);
-        await db.runAsync('UPDATE private_calendar_cache SET attempts = ?, retry_at = ?, failure_code = ? WHERE id = ?', attempts, retryAt, code, 'current'); return true;
+        await db.runAsync('UPDATE private_calendar_cache SET attempts = ?, retry_at = ?, failure_code = ? WHERE id = ?', attempts, retryAt, code, 'current');
+        return true;
       });
     },
   };

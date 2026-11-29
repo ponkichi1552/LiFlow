@@ -1,9 +1,9 @@
 export type CalendarMonthDetail = 'compact' | 'standard' | 'detailed';
 export const MONTH_DETAIL_KEY = 'liflow.calendar-month-detail.v1';
 export const MONTH_DETAILS = [
-  { value: 'compact', label: 'すっきり', caption: '予定名を1行で表示' },
-  { value: 'standard', label: '標準', caption: '空きに応じて名前と時刻' },
-  { value: 'detailed', label: '詳しく', caption: '日付の枠を広げて表示' },
+  { value: 'compact', label: 'すっきり' },
+  { value: 'standard', label: '標準' },
+  { value: 'detailed', label: '詳しく' },
 ] as const;
 export function monthDetailLayout(detail: CalendarMonthDetail) {
   return detail === 'compact' ? { weeks: 6, maxEvents: 2, extra: false } : detail === 'detailed' ? { weeks: 3.5, maxEvents: 6, extra: true } : { weeks: 5, maxEvents: 4, extra: true };

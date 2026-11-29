@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { layoutCalendarChores, selectCalendarView } from './helpers/calendar-ui.mjs';
 
 const filename = 'src/features/development/ui-review/calendar-review.tsx';
 const make = (scenario, options) => screenHarness(filename, { exportName: 'CalendarReview', props: { scenario }, ...options });
@@ -10,48 +11,98 @@ const descendants = node => (node.children ?? []).flatMap(child => typeof child 
 const mirror = '洗面所の鏡を拭くの今回の日付を変更';
 const filter = 'リビングと寝室のエアコンのフィルターと吹き出し口を順番に掃除する';
 
-test('month and seven day calendars show collection icons beside wrap-capable names', t => {
+for (const platform of ['ios', 'android']) test(`${platform} calendar offers one tap to review a deferred personal change in every calendar view`, async t => {
+  const ui = make('google-conflict', { platform });
+  t.after(() => ui.unmount());
+  const entry = '個人予定の変更を確認（1件）';
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+  for (const mode of ['1日表示', '2日表示', '3日表示', '7日表示', 'リスト表示']) {
+    await selectCalendarView(ui, mode);
+    ui.button(entry);
+  }
+  await ui.press(entry);
+  assert.match(ui.text(), /予定の変更を選ぶ.*図書館で読書会.*09:00〜10:00.*11:00〜12:00/u);
+  await ui.press('あとで確認');
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+  await ui.press(entry);
+  await ui.press('Googleを採用');
+  assert.equal(controls(ui, entry).length, 0);
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+});
+
+test('month and seven day calendars show each collection icon and name on one line', t => {
   for (const scenario of ['month', 'week']) {
     const ui = make(scenario);
     t.after(() => ui.unmount());
-    for (const [name, glyph] of [['燃えるごみ', 'flame'], ['古紙', 'doc.text'], ['陶磁器・ガラス', 'trash']]) {
+    for (const [name, display, glyph] of [['燃えるごみ', '可燃', 'flame'], ['古紙', '古紙', 'doc.text'],
+      ['びん・缶', 'びん・缶', null], ['陶磁器・ガラス', '割れ物', null]]) {
       const label = controls(ui, name).find(node => node.type === 'Text');
-      assert.ok(label && label.props.numberOfLines > 1, `${scenario}: ${name} can use a second line`);
+      assert.equal(label?.props.numberOfLines, 1, `${scenario}: ${name} stays on one line`);
+      assert.equal(label.children.join(''), display);
       const group = ui.nodes().find(node => node.children?.includes(label));
-      assert.ok(group?.children.some(node => node.type === 'SymbolView' && node.props.name.ios === glyph), `${scenario}: ${name} keeps its icon`);
+      assert.ok(group?.children.some(node => glyph === null ? node.type === 'Svg' : node.type === 'SymbolView' && node.props.name.ios === glyph),
+        `${scenario}: ${name} keeps its icon`);
     }
   }
+});
+
+for (const scenario of ['three', 'week']) test(`${scenario} uses the selected date color on a birthday that is today`, async t => {
+  const ui = make(scenario);
+  t.after(() => ui.unmount());
+  const date = day => ui.nodes().find(node => node.props.accessibilityRole === 'button'
+    && node.props.accessibilityLabel?.startsWith(`2026年11月${day}日`) && node.props.accessibilityState?.selected !== undefined);
+  const dateColor = day => {
+    const number = descendants(date(day)).find(node => node.type === 'Text' && node.children.join('') === `${day}`);
+    return Object.assign({}, ...[number.props.style].flat(Infinity).filter(Boolean)).color;
+  };
+  assert.equal(date(23).props.accessibilityState.selected, true);
+  const birthdaySelected = dateColor(23);
+  await ui.press(date(24).props.accessibilityLabel);
+  assert.equal(date(24).props.accessibilityState.selected, true);
+  assert.equal(dateColor(24), birthdaySelected);
+  assert.notEqual(dateColor(23), birthdaySelected);
+  await ui.press(date(23).props.accessibilityLabel);
+  assert.equal(dateColor(23), birthdaySelected);
 });
 
 for (const scenario of ['three', 'week']) test(`${scenario} review opens mixed-source chores and reschedules only the selected fixture occurrence`, async t => {
   const ui = make(scenario);
   t.after(() => ui.unmount());
   assert.equal(ui.button('2026年11月23日の家事を閉じる').props.accessibilityState.expanded, true);
+  await layoutCalendarChores(ui, '2026-11-23');
   assert.deepEqual(sourceHints(ui, mirror).map(hint => hint.split('。')[0]).sort(), ['個人の家事', '共有の家事']);
 
   const edit = `${filter}の今回の日付を変更`;
   const contents = descendants(ui.button(edit));
   const labels = contents.filter(node => node.type === 'Text');
   assert.deepEqual(labels.map(node => node.children.join('')), [filter]);
-  assert.equal(labels[0].props.numberOfLines, 1);
-  assert.equal(labels[0].props.ellipsizeMode, 'tail');
-  assert.ok(contents.some(node => node.type === 'SymbolView' && node.props.name.ios === 'calendar'));
-  assert.equal(contents.some(node => node.type === 'Svg' || node.props.accessibilityRole === 'button'), false);
+  assert.equal(labels[0].props.numberOfLines, 3, 'the third line is measured outside the two-line preview');
+  assert.equal(labels[0].props.ellipsizeMode, 'clip');
+  assert.equal(contents.some(node => node.type === 'SymbolView' || node.type === 'Svg' || node.props.accessibilityRole === 'button'), false);
+  labels[0].props.onTextLayout({ nativeEvent: { lines: [{}, {}] } });
+  ui.render();
+  assert.equal(descendants(ui.button(edit)).some(node => node.type === 'Svg'), false);
+  labels[0].props.onTextLayout({ nativeEvent: { lines: [{}, {}, {}] } });
+  ui.render();
+  assert.ok(descendants(ui.button(edit)).some(node => node.type === 'LinearGradient'), 'only overflowing names fade');
   await ui.press('2026年11月25日の家事を開く');
+  await layoutCalendarChores(ui, '2026-11-25', 220);
   const guide = ui.button('玄関の靴をそろえるの説明を開く');
-  assert.ok(descendants(guide).some(node => node.type === 'SymbolView' && node.props.name.ios === 'chevron.right'));
+  assert.ok(!descendants(guide).some(node => node.type === 'SymbolView'));
   await ui.press('2026年11月25日の家事を閉じる');
   await ui.press(edit);
   await ui.press('2026/11/24を選択');
   await ui.press('今回の実施日を保存');
   assert.equal(controls(ui, edit).length, 0);
   await ui.press('2026年11月24日の家事を開く');
+  await layoutCalendarChores(ui, '2026-11-24', 264);
   assert.equal(controls(ui, edit).length, 1);
   await ui.press('2026年11月24日の家事を閉じる');
   assert.equal(controls(ui, edit).length, 0);
 
   const fresh = make(scenario);
   t.after(() => fresh.unmount());
+  await layoutCalendarChores(fresh, '2026-11-23');
   assert.equal(controls(fresh, edit).length, 1);
 });
 
@@ -60,6 +111,7 @@ for (const platform of ['ios', 'android']) test(`${platform} the personal fixtur
   const ui = make('three', { platform, datePicker: value => { picker = value; } });
   const timed = make('overlap', { platform });
   t.after(() => { ui.unmount(); timed.unmount(); });
+  await layoutCalendarChores(ui, '2026-11-23');
   const changeDate = '洗濯物を畳んで明日の着替えをそろえるの今回の日付を変更';
   await ui.press(changeDate);
   assert.equal(ui.button('今回の実施日を保存').props.disabled, true);
@@ -115,10 +167,8 @@ test('calendar review searches fixture memos, inspects personal and shared event
   assert.match(ui.text(), /午後のワークショップ用の用紙と筆記具/u);
   await ui.press('詳細を閉じる');
   await ui.press('カレンダーの表示を選択');
-  const shortening = controls(ui, '予定名の日時表現を省略')[0];
-  assert.ok(shortening);
-  shortening.props.onPress();
-  await ui.flush();
+  assert.equal(controls(ui, '予定名の日時表現を省略').length, 0);
+  await ui.press('表示の選択を閉じる');
   assert.deepEqual(access, []);
 });
 
@@ -126,9 +176,11 @@ test('partial calendar shows only available chores and empty calendar has no fix
   const partial = make('partial');
   const empty = make('empty');
   t.after(() => { partial.unmount(); empty.unmount(); });
+  await layoutCalendarChores(partial, '2026-11-23');
   assert.match(partial.text(), /個人家事は未取得/u);
   assert.deepEqual(sourceHints(partial, mirror).map(hint => hint.split('。')[0]), ['共有の家事']);
   await partial.press('2026年11月24日の家事を開く');
+  await layoutCalendarChores(partial, '2026-11-24', 220);
   assert.ok(sourceHints(partial, mirror).some(hint => hint.startsWith('個人の家事')));
   assert.match(partial.text(), /この日の個人家事は未取得/u);
   await partial.press('2026年11月23日の家事を閉じる');

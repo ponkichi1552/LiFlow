@@ -110,7 +110,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
     }); checkAccount(); return result;
   }
   async function writePages(groupId: string, group: SharedCloudGroup, requestId: string, request: Request, value: unknown): Promise<number | null> {
-    const bytes = utf8ToBytes(canonicalJson(value)); if (bytes.length > MAX_BYTES) throw new Error('Delivery recovery page is too large');
+    const bytes = utf8ToBytes(canonicalJson(value));
+    if (bytes.length > MAX_BYTES) throw new Error('Delivery recovery page is too large');
     const parent = doc(requests(groupId), requestId, 'responses', deviceId);
     const metadata = { schemaVersion: 1, userId, deviceId, digest: sharedDocumentDigest(value), size: bytes.length,
       parts: Math.ceil(bytes.length / PART_BYTES), expiresAt: request.expiresAt };
@@ -141,7 +142,9 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
           if (current.kind === 'waiting') return current.retryAt;
           renewedAt = Date.now();
         }
-        const target = doc(parent, 'parts', String(index)); const existing = await getDocFromServer(target); checkAccount();
+        const target = doc(parent, 'parts', String(index));
+        const existing = await getDocFromServer(target);
+        checkAccount();
         const data = fromByteArray(bytes.subarray(offset, offset + PART_BYTES));
         if (existing.exists()) { if (existing.data().data !== data) throw new Error('Immutable recovery page collision'); }
         else await setDoc(target, { index, data, expiresAt: request.expiresAt, createdAt: serverTimestamp() });
@@ -206,7 +209,9 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
           catch (error) {
             checkAccount();
             if (!['permission-denied', 'not-found', 'failed-precondition'].includes(String((error as { code?: unknown })?.code))) throw error;
-            const live = await getDocFromServer(doc(requests(groupId), id)); checkAccount(); const latest = live.data();
+            const live = await getDocFromServer(doc(requests(groupId), id));
+            checkAccount();
+            const latest = live.data();
             // A different peer can complete delivery while this one is preparing its response.
             if (!live.exists() || latest?.receivedAt !== undefined || latest?.expiresAt?.toMillis() <= Date.now()) {
               forgetRequest(id); continue;
@@ -283,7 +288,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
       if (state.deadline <= Date.now()) break;
       const metadata = response.data();
       if (!usableResponse(group, response.id, metadata)) continue;
-      const pages = await getDocsFromServer(query(collection(response.ref, 'parts'), orderBy('index'), limit(129))); checkAccount();
+      const pages = await getDocsFromServer(query(collection(response.ref, 'parts'), orderBy('index'), limit(129)));
+      checkAccount();
       if (pages.docs.length !== metadata.parts) continue;
       const bytes = new Uint8Array(metadata.size); let offset = 0; let valid = true;
       for (const [index, page] of pages.docs.entries()) {
@@ -294,7 +300,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
         bytes.set(decoded, offset); offset += decoded.length;
       }
       if (!valid || offset !== bytes.length) continue;
-      let value: unknown; try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { continue; }
+      let value: unknown;
+      try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); } catch { continue; }
       if (sharedDocumentDigest(value) === metadata.digest && state.deadline > Date.now()) return value;
     }
     // A sealed request cannot gain replies. An interrupted cleanup can leave a reply header without its parts.
@@ -348,7 +355,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
         // Only the worker can close a signed request. It verifies the receipt before fencing late responders.
         for (let offset = 0; offset < targets.length; offset += 32) {
           await runTransaction(firestore, async transaction => {
-            const current = await Promise.all(targets.slice(offset, offset + 32).map(id => transaction.get(doc(requests(groupId), id)))); checkAccount();
+            const current = await Promise.all(targets.slice(offset, offset + 32).map(id => transaction.get(doc(requests(groupId), id))));
+            checkAccount();
             const proof = context.proof;
             const signed = proof && current.some(row => row.data()?.schemaVersion === 2)
               ? await Promise.all([transaction.get(policyRef(groupId)), transaction.get(reference(groupId))]).then(([policy, root]) => proof.resolve(groupId, policy.data(), root.data())) : null;
@@ -389,13 +397,17 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
       const stopPolicy = context.proof && onSnapshot(policyRef(groupId), { includeMetadataChanges: true }, snapshot => {
         if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
         try {
-          checkAccount(); const policy = parseDeliveryPolicy(snapshot.data()); const next = policy ? `${policy.enrollmentId}:${policy.enabled}` : null;
+          checkAccount();
+          const policy = parseDeliveryPolicy(snapshot.data());
+          const next = policy ? `${policy.enrollmentId}:${policy.enabled}` : null;
           if (next !== enrollment) { enrollment = next; if (next !== null) changed(); }
         } catch (error) { failed(error); }
       }, failed);
       scheduleRelay();
       return () => { unsubscribe(); stopPolicy?.(); wake = undefined; failure = undefined; clearTimeout(relayTimer);
-        for (const stop of responseObservers.values()) stop(); responseObservers.clear(); responsePresent.clear(); };
+        for (const stop of responseObservers.values()) stop();
+        responseObservers.clear();
+        responsePresent.clear(); };
     },
   };
 }

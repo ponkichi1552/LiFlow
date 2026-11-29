@@ -6,6 +6,7 @@ module.exports = {
   ink: { light: '#292C3B', dark: '#EDF2FA' },
   muted: { light: '#68718B', dark: '#A7B4C9' },
   accent: { light: '#1176A3', dark: '#57D4EE' },
+  accentIndicator: { light: '#4AADE0', dark: '#57D4EE' },
   accentSoft: { light: '#E4F7FC', dark: '#193A47' },
   accentInk: { light: '#FFFFFF', dark: '#08252F' },
   border: { light: '#DFE4EF', dark: '#36404E' },

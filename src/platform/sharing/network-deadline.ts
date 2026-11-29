@@ -10,7 +10,8 @@ export function sharingSequenceGuard(checkAccount: () => void, milliseconds = 25
   };
 }
 
-export function sharingCloudWithDeadline<T extends object>(cloud: T, milliseconds = 30_000): T {
+export function sharingCloudWithDeadline<T extends object>(cloud: T, milliseconds = 30_000,
+  operationDeadline?: (name: keyof T, args: unknown[]) => number | undefined): T {
   if (!Number.isFinite(milliseconds) || milliseconds < 1) throw new Error('Invalid sharing network deadline');
   const wrapped = { ...cloud };
   for (const key of Object.keys(cloud) as (keyof T)[]) {
@@ -20,8 +21,9 @@ export function sharingCloudWithDeadline<T extends object>(cloud: T, millisecond
       const result = Reflect.apply(method, cloud, args);
       if (typeof result?.then !== 'function') return result;
       const pending = Promise.resolve(result);
+      const timeout = operationDeadline?.(key, args) ?? milliseconds;
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(Object.assign(new Error('Sharing request timed out; delivery remains unconfirmed'), { code: 'unavailable' })), milliseconds);
+        const timer = setTimeout(() => reject(Object.assign(new Error('Sharing request timed out; delivery remains unconfirmed'), { code: 'unavailable' })), timeout);
         pending.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
       });
     }) as T[keyof T];

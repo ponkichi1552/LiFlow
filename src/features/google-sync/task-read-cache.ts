@@ -40,7 +40,9 @@ export async function readGoogleTasksCheckpointed(input: { api: GoogleTasksApi; 
   scope: GoogleTaskReadScope; accessToken: string; now: Date; deltaOnly?: boolean; onPage?(tasks: readonly GoogleTask[]): void }): Promise<GoogleTask[]> {
   if (!input.api.listTaskPage) {
     if (input.deltaOnly) throw new GoogleTaskFullSyncRequiredError();
-    const tasks = await input.api.listTasks(input.accessToken, input.scope.taskListId); input.onPage?.(tasks); return tasks;
+    const tasks = await input.api.listTasks(input.accessToken, input.scope.taskListId);
+    input.onPage?.(tasks);
+    return tasks;
   }
   let state = await input.cache.read(input.scope);
   if (input.deltaOnly && (state.scan ? state.scan.mode !== 'delta' : !canReadGoogleTaskDelta(state, input.now))) throw new GoogleTaskFullSyncRequiredError();
@@ -52,23 +54,27 @@ export async function readGoogleTasksCheckpointed(input: { api: GoogleTasksApi; 
       ...(state.scan.updatedMin ? { updatedMin: state.scan.updatedMin } : {}),
     }); } catch (error) {
       if (state.scan.mode === 'delta' && (error instanceof GoogleTaskNotFoundError || error instanceof GoogleTasksApiError && [400, 410].includes(error.status))) {
-        await input.cache.reset(input.scope, state); throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
+        await input.cache.reset(input.scope, state);
+        throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
       }
       // Page tokens are opaque and may expire. Never treat an incomplete traversal as remote deletion.
       if (state.scan.pageToken && (error instanceof GoogleTasksApiError && [400, 410].includes(error.status)
         || error instanceof GoogleTaskNotFoundError)) {
-        await input.cache.reset(input.scope, state); throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
+        await input.cache.reset(input.scope, state);
+        throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
       }
       throw error;
     }
     input.onPage?.(page.items);
     if (page.nextPageToken && state.scan.visitedTokens.includes(page.nextPageToken)) {
-      await input.cache.reset(input.scope, state); throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
+      await input.cache.reset(input.scope, state);
+      throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
     }
     // A cutoff comes from Google's response clock, never the device clock. A regressing server boundary forces a full rebuild.
     const at = page.serverDate && Date.parse(page.serverDate);
     if (!state.scan.pages && state.scan.updatedMin && at && at < Date.parse(state.scan.updatedMin)) {
-      await input.cache.reset(input.scope, state); throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
+      await input.cache.reset(input.scope, state);
+      throw input.deltaOnly ? new GoogleTaskFullSyncRequiredError() : retryRead();
     }
     state = await input.cache.page(input.scope, state, page, input.now.toISOString());
   }

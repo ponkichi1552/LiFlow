@@ -41,7 +41,11 @@ export function createPrivateCalendarConnectionCloud(firestore: Firestore, userI
       check(); const grant = snapshotConnectionGrant(incoming), b = grant.body;
       if (b.reference.anchor.ownerUserId !== userId) throw new Error('接続コードのアカウントが異なります。');
       await runTransaction(firestore, async transaction => {
-        assertBudget(); check(); const target = ref(b.codeId), previous = await transaction.get(target); check(); assertBudget();
+        assertBudget();
+        check();
+        const target = ref(b.codeId), previous = await transaction.get(target);
+        check();
+        assertBudget();
         if (previous.exists()) { const record = parse(previous.data(), b.codeId); matches(record, grant); return; }
         transaction.set(target, { schemaVersion: 1, issuerDeviceId: b.issuerDeviceId, authorityDigest: b.reference.authorityDigest,
           grantJson: canonicalJson(grant), expiresAt: Timestamp.fromMillis(b.expiresAt), state: 'open', requestJson: null, proof: null, claimedAt: null,
@@ -50,9 +54,15 @@ export function createPrivateCalendarConnectionCloud(firestore: Firestore, userI
     },
     async claim(incoming: PrivateCalendarConnectionGrant, value: PrivateCalendarConnectionClaim, assertBudget: () => void = () => {}) {
       assertBudget();
-      check(); const grant = snapshotConnectionGrant(incoming), claim = { request: verifyPrivateCalendarPairingRequest(value.request), proof: value.proof }; hexBytes(claim.proof, 32);
+      check();
+      const grant = snapshotConnectionGrant(incoming), claim = { request: verifyPrivateCalendarPairingRequest(value.request), proof: value.proof };
+      hexBytes(claim.proof, 32);
       return runTransaction(firestore, async transaction => {
-        assertBudget(); check(); const target = ref(grant.body.codeId), previous = await transaction.get(target); check(); assertBudget();
+        assertBudget();
+        check();
+        const target = ref(grant.body.codeId), previous = await transaction.get(target);
+        check();
+        assertBudget();
         if (!previous.exists()) throw new Error('接続コードが見つかりません。');
         const record = parse(previous.data(), grant.body.codeId); matches(record, grant);
         if (record.state !== 'open') {
@@ -67,7 +77,11 @@ export function createPrivateCalendarConnectionCloud(firestore: Firestore, userI
       assertBudget();
       check(); hexBytes(requestDigest, 32);
       await runTransaction(firestore, async transaction => {
-        assertBudget(); check(); const target = ref(grant.body.codeId), previous = await transaction.get(target); check(); assertBudget();
+        assertBudget();
+        check();
+        const target = ref(grant.body.codeId), previous = await transaction.get(target);
+        check();
+        assertBudget();
         if (!previous.exists()) throw new Error('接続コードの受付がありません。');
         const record = parse(previous.data(), grant.body.codeId); matches(record, grant);
         if (!record.claim || sharedDocumentDigest(record.claim.request) !== requestDigest) throw new Error('接続する端末が変わっています。');

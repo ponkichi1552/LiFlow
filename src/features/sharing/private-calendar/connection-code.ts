@@ -16,7 +16,9 @@ const SUITE = 'liflow-private-calendar-connection-v1';
 const PREFIX = 'LFS1.';
 function equalBytes(left: Uint8Array, right: Uint8Array) {
   if (left.length !== right.length) return false;
-  let difference = 0; for (let index = 0; index < left.length; index++) difference |= left[index] ^ right[index]; return difference === 0;
+  let difference = 0;
+  for (let index = 0; index < left.length; index++) difference |= left[index] ^ right[index];
+  return difference === 0;
 }
 export interface PrivateCalendarConnectionGrant {
   body: { schemaVersion: 1; suite: typeof SUITE; codeId: string; reference: PrivateCalendarPairingReference;
@@ -36,7 +38,10 @@ export function snapshotConnectionGrant(value: PrivateCalendarConnectionGrant): 
   exactRecord(value, ['body', 'signature']); const b = value.body;
   exactRecord(b, ['schemaVersion', 'suite', 'codeId', 'reference', 'issuerDeviceId', 'secretDigest', 'issuedAt', 'expiresAt']);
   if (b.schemaVersion !== 1 || b.suite !== SUITE) throw new Error('接続コードの形式が異なります。');
-  hexBytes(b.codeId, 32); assertSharedIdentifier(b.issuerDeviceId); hexBytes(b.secretDigest, 32); hexBytes(value.signature, 64);
+  hexBytes(b.codeId, 32);
+  assertSharedIdentifier(b.issuerDeviceId);
+  hexBytes(b.secretDigest, 32);
+  hexBytes(value.signature, 64);
   positiveInteger(b.issuedAt); positiveInteger(b.expiresAt);
   if (b.expiresAt - b.issuedAt !== CONNECTION_CODE_LIFETIME_MS) throw new Error('接続コードの有効期限が異なります。');
   return { body: { ...b, reference: snapshotPrivateCalendarPairingReference(b.reference) }, signature: value.signature };
@@ -91,7 +96,8 @@ export function verifyConnectionClaim(code: PrivateCalendarConnectionCode, claim
 export function snapshotConnectionState(state: PrivateCalendarConnectionState, userId: string): PrivateCalendarConnectionState {
   exactRecord(state, ['issued', 'joining']);
   if (state.issued) {
-    exactRecord(state.issued, ['code', 'acceptedRequestDigest']); const code = decodeConnectionCode(state.issued.code);
+    exactRecord(state.issued, ['code', 'acceptedRequestDigest']);
+    const code = decodeConnectionCode(state.issued.code);
     if (code.grant.body.reference.anchor.ownerUserId !== userId) throw new Error('接続コードの保存アカウントが異なります。');
     if (state.issued.acceptedRequestDigest !== null) hexBytes(state.issued.acceptedRequestDigest, 32);
   }

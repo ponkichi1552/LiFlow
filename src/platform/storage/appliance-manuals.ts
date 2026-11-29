@@ -10,6 +10,12 @@ const verifiedDocuments = new WeakMap<SQLiteDatabase, { values: Map<string, { co
 const MAX_VERIFIED_DOCUMENT_CHARACTERS = 12 * 1024 * 1024;
 export class InvalidStoredManualError extends Error {}
 
+export function hasApplianceManual(database: SQLiteDatabase, digest: string): Promise<boolean> {
+  return withPlannerDatabaseOperation(database, async () => Boolean(await database.getFirstAsync(
+    'SELECT 1 FROM appliance_manual_documents WHERE sha256=?', digest,
+  )));
+}
+
 export function readApplianceManual(database: SQLiteDatabase, digest: string): Promise<string | null> {
   return withPlannerDatabaseOperation(database, async () => {
     if (!/^[a-f0-9]{64}$/u.test(digest)) throw new InvalidStoredManualError('説明書の保存先を確認してください。');
@@ -29,9 +35,13 @@ export function readApplianceManual(database: SQLiteDatabase, digest: string): P
       catch (cause) { throw new InvalidStoredManualError(cause instanceof Error ? cause.message : '説明書PDFのデータを確認できません。', { cause }); }
       if (!checked) { checked = { values: new Map(), characters: 0 }; verifiedDocuments.set(database, checked); }
       checked.characters -= checked.values.get(digest)?.content.length ?? 0;
-      checked.values.delete(digest); checked.values.set(digest, { content: row.content_base64, revision }); checked.characters += row.content_base64.length;
+      checked.values.delete(digest);
+      checked.values.set(digest, { content: row.content_base64, revision });
+      checked.characters += row.content_base64.length;
       while (checked.characters > MAX_VERIFIED_DOCUMENT_CHARACTERS) {
-        const first = checked.values.keys().next().value!; checked.characters -= checked.values.get(first)!.content.length; checked.values.delete(first);
+        const first = checked.values.keys().next().value!;
+        checked.characters -= checked.values.get(first)!.content.length;
+        checked.values.delete(first);
       }
     } else cached.revision = revision;
     return row.content_base64;
@@ -39,9 +49,9 @@ export function readApplianceManual(database: SQLiteDatabase, digest: string): P
 }
 export interface SharedApplianceCopy { appliance: Appliance; manual: string | null }
 const normalize = (value: string) => value.normalize('NFKC').trim().toLocaleLowerCase('en-US');
-const identity = (maker: string, model: string | null, product?: string, manualDigest?: string) => [
-  applianceManufacturerIdentity(maker) ?? normalize(maker), normalize(model ?? ''),
-  ...(!model && product && manualDigest ? [normalize(product), manualDigest] : []),
+const identity = (maker: string | null, model: string | null, product?: string | null, manualDigest?: string) => [
+  applianceManufacturerIdentity(maker ?? '') ?? normalize(maker ?? ''), normalize(model ?? ''),
+  ...((!maker || !model) && manualDigest ? [normalize(product ?? ''), manualDigest] : []),
 ];
 
 /** Retain the appliance, not another set of chores. Group exit/removal does not erase this personal copy. */
@@ -57,7 +67,8 @@ export function retainSharedApplianceCopies(database: SQLiteDatabase, groupId: s
     const byIdentity = new Map<string, typeof rows>();
     for (const row of rows) {
       if (!row.model_number && !row.manual_digest) continue;
-      const key = JSON.stringify(identity(row.manufacturer, row.model_number, row.product_name, row.manual_digest ?? undefined)); const matches = byIdentity.get(key) ?? [];
+      const key = JSON.stringify(identity(row.manufacturer, row.model_number, row.product_name, row.manual_digest ?? undefined));
+      const matches = byIdentity.get(key) ?? [];
       matches.push(row); byIdentity.set(key, matches);
     }
     const byId = new Map(rows.map(row => [row.id, row]));
@@ -83,7 +94,9 @@ export function retainSharedApplianceCopies(database: SQLiteDatabase, groupId: s
       // A historical appliance can arrive before a later retained PDF. Its metadata
       // fingerprint is unchanged, but the new document still belongs in this library.
       if (manualDigest && manual && !existingManuals.has(manualDigest)) {
-        await storeApplianceManualInside(transaction, manual, manualDigest); existingManuals.add(manualDigest); changed = true;
+        await storeApplianceManualInside(transaction, manual, manualDigest);
+        existingManuals.add(manualDigest);
+        changed = true;
       }
       if (savedCopy?.source_digest === digest) {
         if (savedCopy.manual_digest === null) {
@@ -96,7 +109,7 @@ export function retainSharedApplianceCopies(database: SQLiteDatabase, groupId: s
       const key = JSON.stringify(product);
       const matches = byIdentity.get(key) ?? [];
       // Historical duplicate products stay recoverable. Do not overwrite an arbitrary one.
-      const retained = !appliance.modelNumber && savedCopy ? byId.get(savedCopy.personal_id) : undefined;
+      const retained = (!appliance.manufacturer || !appliance.modelNumber) && savedCopy ? byId.get(savedCopy.personal_id) : undefined;
       const prior = retained ?? (matches.length === 1 ? matches[0] : undefined);
       const id = prior?.id ?? `retained-appliance.${sharedDocumentDigest(product)}`;
       await assertAccess();
@@ -104,7 +117,7 @@ export function retainSharedApplianceCopies(database: SQLiteDatabase, groupId: s
         official_product_url, official_manual_url, analysis_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET product_name=excluded.product_name, category=excluded.category, official_product_url=excluded.official_product_url,
         official_manual_url=excluded.official_manual_url, analysis_json=excluded.analysis_json, updated_at=excluded.updated_at`,
-      id, 'local-household', appliance.manufacturer, appliance.productName, appliance.modelNumber ?? '', appliance.category ?? null, prior?.display_name ?? appliance.displayName,
+      id, 'local-household', appliance.manufacturer ?? '', appliance.productName ?? '', appliance.modelNumber ?? '', appliance.category ?? null, prior?.display_name ?? appliance.displayName,
       appliance.officialProductUrl ?? null, appliance.officialManualUrl, JSON.stringify(appliance.analysis), prior?.created_at ?? appliance.createdAt, appliance.updatedAt);
       await transaction.runAsync(`INSERT INTO appliance_shared_copies (group_id,shared_id,personal_id,source_digest,manual_digest) VALUES (?,?,?,?,?)
         ON CONFLICT(group_id,shared_id) DO UPDATE SET personal_id=excluded.personal_id, source_digest=excluded.source_digest, manual_digest=excluded.manual_digest`,

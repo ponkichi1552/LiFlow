@@ -11,7 +11,8 @@ import { TaskCheckboxRow } from '@/components/task-checkbox-row';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { FirstRunSetup } from '@/features/onboarding/first-run-setup';
 import { selectDateTasks, type DateTask } from '@/domain/scheduling/date-tasks';
-import { addDays, formatJapaneseDate, localDateFromDate } from '@/domain/scheduling/local-date';
+import { addDays, localDateFromDate } from '@/domain/scheduling/local-date';
+import { formatNumericDate } from '@/domain/scheduling/date-display';
 import type { LocalDate } from '@/domain/shared/types';
 import type { ChoreCompletion } from '@/domain/chores/types';
 import { usePlannerData } from '@/hooks/use-planner-data';
@@ -27,6 +28,8 @@ import { commonChoreLinks } from '@/features/planner/common-chore-links';
 import { useCommonChoreHistory } from '@/hooks/use-common-chore-history';
 import { plannerColorsForScheme } from '@/components/planner-theme';
 import { uiReviewBuild } from '@/features/development/ui-review/enabled';
+import { HomeGoogleConflictReview } from '@/features/calendar/google-conflict-review';
+import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '@/features/weather/home-forecast-row';
 
 export default function HomeScreen() {
   if (uiReviewBuild) {
@@ -37,7 +40,15 @@ export default function HomeScreen() {
       ...(typeof scenario === 'string' ? { scenario } : {}),
     } }} />;
   }
-  return <WorkspaceTab view="home"><PersonalHomeScreen /></WorkspaceTab>;
+  return <WorkspaceHome />;
+}
+
+function WorkspaceHome() {
+  const { database } = usePlannerData({ personal: true });
+  return <>
+    <WorkspaceTab view="home"><PersonalHomeScreen /></WorkspaceTab>
+    {database ? <HomeGoogleConflictReview database={database} /> : null}
+  </>;
 }
 
 function PersonalHomeScreen() {
@@ -49,6 +60,7 @@ function PersonalHomeScreen() {
   const scoped = usePlannerData();
   const { snapshot, error, retrying, refresh, database, readError } = scoped;
   const personal = usePlannerData({ personal: true });
+  const forecast = useHomeForecast(personal.database, personal.snapshot);
   const combined = Boolean(snapshot?.sharing && personal.database !== database);
   const commonHistory = useCommonChoreHistory({ workspace: combined ? workspace?.active ?? null : null, userId: workspace?.userId ?? null, shared: scoped, personal });
   const syncCommonHistory = commonHistory.sync;
@@ -100,13 +112,21 @@ function PersonalHomeScreen() {
     return (
       <>
         <Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} />
-        <FirstRunSetup snapshot={snapshot} onComplete={refresh} loadError={retrying ? null : error} />
+        <FirstRunSetup snapshot={snapshot} onComplete={async () => {
+          await refresh({ force: true });
+          const failure = readError();
+          if (failure) throw new Error(failure);
+        }} loadError={retrying ? null : error} />
       </>
     );
   }
 
   const expiredRows: HomeTaskRow[] = []; const orderedDueToday: HomeTaskRow[] = [];
-  for (const row of orderedHomeRows) (isHomeTaskExpired(row.task.completed, row.task.entry?.windowEnd ?? row.task.completion?.scheduledWindowEnd, row.today) ? expiredRows : orderedDueToday).push(row);
+  for (const row of orderedHomeRows) {
+    const completion = row.task.completion;
+    const windowEnd = completion?.scheduledWindowEnd ?? row.task.entry?.windowEnd ?? completion?.scheduledDate;
+    (isHomeTaskExpired(windowEnd, row.today) ? expiredRows : orderedDueToday).push(row);
+  }
   const todayTotal = orderedDueToday.length;
   const onlyExpired = todayTotal === 0 && expiredRows.length > 0;
   const showExpired = onlyExpired || expiredExpanded;
@@ -115,7 +135,7 @@ function PersonalHomeScreen() {
   const todayWaste = sources.flatMap(scope => scope.snapshot.upcomingWasteDates.filter(occurrence => occurrence.date === scope.today)
     .map(occurrence => ({ occurrence, source: scope.source, key: `${scope.snapshot.household.id}:${occurrence.scheduleId}:${occurrence.date}` })));
   const upcomingKnown = !error && (!combined || !personal.loading && !personal.error && Boolean(personal.snapshot));
-  const showUpcoming = upcoming.length > 0 || !upcomingKnown;
+  const showUpcoming = upcoming.length > 0;
   const visibleSources = new Set([...orderedDueToday, ...(showExpired ? expiredRows : []), ...upcomingByDate.flatMap(([, rows]) => rows)].map(row => row.source));
   const mixedSources = visibleSources.size > 1;
   const needsChoreSetup = !sources.some(scope => scope.snapshot.chores.some(chore => chore.enabled && !chore.archived));
@@ -127,7 +147,7 @@ function PersonalHomeScreen() {
       <TaskCheckboxRow chore={chore} home lastInList={last} completed={task.completed} source={source} mixedSources={mixedSources} overdue={overdue}
         seasonalWork={task.entry?.seasonalWork ?? task.completion?.seasonalWork}
         contextLabel={combined ? source === 'personal' ? '個人' : groupName : undefined}
-        detail={differentDay ? formatJapaneseDate(row.today, { year: row.today.slice(0, 4) !== today.slice(0, 4) }) : undefined}
+        detail={differentDay ? formatNumericDate(row.today, row.today.slice(0, 4) !== today.slice(0, 4)) : undefined}
         executionWindow={task.entry ? { start: task.entry.windowStart, end: task.entry.windowEnd } : task.completion?.scheduledWindowStart && task.completion?.scheduledWindowEnd ? { start: task.completion.scheduledWindowStart, end: task.completion.scheduledWindowEnd } : undefined}
         urgent={isTaskUrgent({ completed: task.completed, load: chore.load, recommendedDate: task.suggestedDate, windowStart: task.entry?.windowStart ?? task.completion?.scheduledWindowStart, windowEnd: task.entry?.windowEnd ?? task.completion?.scheduledWindowEnd }, row.today)}
         onOpen={() => router.navigate({ pathname: '/(tabs)/guide', params: { choreId: chore.id, returnTo: 'home', ...(combined ? { source: source === 'personal' ? 'personal' : undefined } : {}) } })}
@@ -138,11 +158,13 @@ function PersonalHomeScreen() {
   return (
     <HomeRowMotionScope>
       <Tabs.Screen options={{ tabBarStyle: { ...plannerTabBarLayout(insets.bottom), backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: 1 } }} />
-      <Page header={<HomeHeader today={today} workspaceName={snapshot.sharing ? groupName : undefined} />} headerStyle={homeHeaderContainerStyle(snapshot.sharing ? groupName : undefined)} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
+      <Page header={<HomeHeader today={today} workspaceName={snapshot.sharing ? groupName : undefined}
+        forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={today} /> : null} />} headerStyle={homeHeaderContainerStyle(snapshot.sharing ? groupName : undefined)} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
         {actionError ? <Card><Text accessibilityRole="alert" style={styles.error}>{actionError}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact
           disabled={completion.pending.size > 0 || completion.reading} onPress={() => void completion.retryRead()} /></Card> : null}
         {error && !retrying && !actionError ? <Text accessibilityRole="alert" style={styles.error}>最新の家事を表示できませんでした。</Text> : null}
 
+      {forecast.week ? <HomeWeeklyForecast {...forecast.week} /> : null}
       <HomeProgress summary={summary} total={todayTotal} done={todayDone} />
       {combined && (personal.error && !personal.retrying || !personal.snapshot && !personal.error) ?
         <Text accessibilityRole={personal.error ? 'alert' : undefined} style={styles.noticeBody}>{personal.error ? '最新の個人家事を表示できませんでした。' : '個人の家事を読み込んでいます。'}</Text> : null}

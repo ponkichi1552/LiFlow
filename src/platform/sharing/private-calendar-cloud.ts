@@ -34,7 +34,8 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     if (currentUserId() !== userId) throw Object.assign(new Error('本人用Calendarのアカウントが切り替わりました。'), { code: 'private-calendar/access-denied' });
   };
   const authorityForUser = (authority: VerifiedPrivateCalendarAuthority) => {
-    checkAccount(); if (authority.signed.body.ownerUserId !== userId) throw new Error('本人用Calendarの所有アカウントが異なります。');
+    checkAccount();
+    if (authority.signed.body.ownerUserId !== userId) throw new Error('本人用Calendarの所有アカウントが異なります。');
   };
   async function serverRead(ref: DocumentReference, checkBudget: () => void = () => {}) { checkAccount(); checkBudget(); const result = await getDocFromServer(ref); checkAccount(); checkBudget(); return result; }
   async function recoverImmutable<T>(write: () => Promise<T>, recover: () => Promise<T | null>): Promise<T> {
@@ -48,7 +49,8 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     }
   }
   const readHead = async (checkBudget: () => void = () => {}) => {
-    const result = await serverRead(reference, checkBudget); return result.exists() ? headFromDocument(result.data(), userId) : null;
+    const result = await serverRead(reference, checkBudget);
+    return result.exists() ? headFromDocument(result.data(), userId) : null;
   };
   function authorityFromDocument(data: DocumentData | undefined, revision: number) {
     const row = bodyWithoutServerTime(data, ['schemaVersion', 'revision', 'authorityDigest', 'authorityJson']);
@@ -77,7 +79,8 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     if (row.schemaVersion !== 1 || !Number.isSafeInteger(row.index) || (row.index as number) < 0 || (row.index as number) > 31 || id !== String(row.index)
       || typeof row.partJson !== 'string' || row.partJson.length > 140_000) throw new Error('本人用Calendarの分割情報を確認できません。');
     const part = JSON.parse(row.partJson); exactRecord(part, ['index', 'salt', 'nonce', 'encryptedPayload']);
-    if (part.index !== row.index) throw new Error('本人用Calendarの分割位置が異なります。'); return part as unknown as PrivateCalendarCacheChunk;
+    if (part.index !== row.index) throw new Error('本人用Calendarの分割位置が異なります。');
+    return part as unknown as PrivateCalendarCacheChunk;
   }
   return sharingCloudWithDeadline({
     readHead,
@@ -94,7 +97,9 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
           if (!accepted.exists() || canonicalJson(authorityFromDocument(accepted.data(), 1)) !== fields.authorityJson) throw new PrivateCalendarCloudConflict();
           return { created: false, head: current };
         }
-        const orphan = await transaction.get(archive); guard(); if (orphan.exists()) throw new PrivateCalendarCloudConflict();
+        const orphan = await transaction.get(archive);
+        guard();
+        if (orphan.exists()) throw new PrivateCalendarCloudConflict();
         transaction.set(reference, { ...fields, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
         transaction.set(archive, { schemaVersion: 1, revision: 1, authorityDigest: authority.digest, authorityJson: fields.authorityJson, createdAt: serverTimestamp() });
         return { created: true, head: fields };
@@ -112,7 +117,8 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
       const head = await readHead(checkBudget); if (!head) return null;
       if (afterRevision > head.authorityRevision) throw new PrivateCalendarCloudConflict();
       if (afterRevision === head.authorityRevision) return { head, authorities: [] };
-      guard(); const page = await getDocsFromServer(query(collection(reference, 'authorities'), where('revision', '>', afterRevision),
+      guard();
+      const page = await getDocsFromServer(query(collection(reference, 'authorities'), where('revision', '>', afterRevision),
         where('revision', '<=', head.authorityRevision), orderBy('revision'), limit(100))); guard();
       const authorities = page.docs.map((entry, index) => {
         const revision = afterRevision + index + 1; const signed = authorityFromDocument(entry.data(), revision);
@@ -125,17 +131,22 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     async commitAuthority(before: VerifiedPrivateCalendarAuthority, next: VerifiedPrivateCalendarAuthority, checkBudget: () => void = () => {}) {
       const guard = () => { checkAccount(); checkBudget(); }; guard();
       authorityForUser(before); next = verifyPrivateCalendarAuthorityUpdate(before, next.signed);
-      const fields = privateCalendarCloudFields(next); const archive = doc(reference, 'authorities', String(next.signed.body.revision));
+      const fields = privateCalendarCloudFields(next);
+      const archive = doc(reference, 'authorities', String(next.signed.body.revision));
       const result = await recoverImmutable(() => runTransaction(firestore, async (transaction) => {
-        guard(); let [currentDoc, accepted] = await Promise.all([transaction.get(reference), transaction.get(archive)]); guard();
-        if (!currentDoc.exists()) throw new PrivateCalendarCloudConflict(); let current = headFromDocument(currentDoc.data(), userId);
+        guard();
+        let [currentDoc, accepted] = await Promise.all([transaction.get(reference), transaction.get(archive)]);
+        guard();
+        if (!currentDoc.exists()) throw new PrivateCalendarCloudConflict();
+        let current = headFromDocument(currentDoc.data(), userId);
         // The Web SDK verifies read versions at commit. Separate reads can straddle
         // another client's atomic commit; throwing our own conflict first would
         // bypass that verification and its bounded retry. Re-read the older side
         // so the SDK detects a changed version before we judge the signed pair.
         if (accepted.exists() && current.authorityRevision < next.signed.body.revision) {
           currentDoc = await transaction.get(reference); guard();
-          if (!currentDoc.exists()) throw new PrivateCalendarCloudConflict(); current = headFromDocument(currentDoc.data(), userId);
+          if (!currentDoc.exists()) throw new PrivateCalendarCloudConflict();
+          current = headFromDocument(currentDoc.data(), userId);
         } else if (!accepted.exists() && current.authorityRevision >= next.signed.body.revision) {
           accepted = await transaction.get(archive); guard();
         }
@@ -145,7 +156,8 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
           return { accepted: true, head: current };
         }
         assertPrivateCalendarCloudAuthority(current, before);
-        const oldKeys = await Promise.all(before.signed.body.devices.map((device) => transaction.get(doc(reference, 'keyEnvelopes', keyId(before, device.deviceId))))); guard();
+        const oldKeys = await Promise.all(before.signed.body.devices.map((device) => transaction.get(doc(reference, 'keyEnvelopes', keyId(before, device.deviceId)))));
+        guard();
         transaction.update(reference, { ...fields, cacheHead: current.cacheHead, updatedAt: serverTimestamp() });
         transaction.set(archive, { schemaVersion: 1, revision: next.signed.body.revision, authorityDigest: next.digest, authorityJson: fields.authorityJson, createdAt: serverTimestamp() });
         // Only obsolete wrapped transport copies are retired; never delete protected device keys or authority history.
@@ -163,17 +175,25 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     },
     async sendKey(authority: VerifiedPrivateCalendarAuthority, incoming: WrappedPrivateCalendarKey, checkBudget: () => void = () => {}) {
       const guard = () => { checkAccount(); checkBudget(); }; guard();
-      authorityForUser(authority); const wrapped = verifyPrivateCalendarWrappedKey(incoming, authority, incoming.body.recipientDeviceId);
-      const json = canonicalJson(wrapped); const key = doc(reference, 'keyEnvelopes', keyId(authority, wrapped.body.recipientDeviceId));
+      authorityForUser(authority);
+      const wrapped = verifyPrivateCalendarWrappedKey(incoming, authority, incoming.body.recipientDeviceId);
+      const json = canonicalJson(wrapped);
+      const key = doc(reference, 'keyEnvelopes', keyId(authority, wrapped.body.recipientDeviceId));
       await recoverImmutable(() => runTransaction(firestore, async (transaction) => {
-        guard(); const [current, previous] = await Promise.all([transaction.get(reference), transaction.get(key)]); guard();
-        if (!current.exists()) throw new PrivateCalendarCloudConflict(); assertPrivateCalendarCloudAuthority(headFromDocument(current.data(), userId), authority);
+        guard();
+        const [current, previous] = await Promise.all([transaction.get(reference), transaction.get(key)]);
+        guard();
+        if (!current.exists()) throw new PrivateCalendarCloudConflict();
+        assertPrivateCalendarCloudAuthority(headFromDocument(current.data(), userId), authority);
         if (previous.exists()) {
-          if (canonicalJson(parseKey(previous.data(), authority, wrapped.body.recipientDeviceId)) !== json) throw new PrivateCalendarCloudConflict(); return;
+          if (canonicalJson(parseKey(previous.data(), authority, wrapped.body.recipientDeviceId)) !== json) throw new PrivateCalendarCloudConflict();
+          return;
         }
         transaction.set(key, { schemaVersion: 1, authorityDigest: authority.digest, recipientDeviceId: wrapped.body.recipientDeviceId, wrappedKeyJson: json, createdAt: serverTimestamp() });
       }), async () => {
-        const current = await readHead(checkBudget); if (!current) return null; assertPrivateCalendarCloudAuthority(current, authority);
+        const current = await readHead(checkBudget);
+        if (!current) return null;
+        assertPrivateCalendarCloudAuthority(current, authority);
         const accepted = await serverRead(key, checkBudget); if (!accepted.exists()) return null;
         if (canonicalJson(parseKey(accepted.data(), authority, wrapped.body.recipientDeviceId)) !== json) throw new PrivateCalendarCloudConflict();
         return undefined;
@@ -184,9 +204,13 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
       const guard = () => { checkAccount(); checkBudget(); }; guard();
       authorityForUser(authority); assertSharedIdentifier(deviceId);
       if (!authority.signed.body.devices.some((device) => device.deviceId === deviceId)) throw new Error('未承認の本人端末です。');
-      const current = await readHead(checkBudget); if (!current) throw new PrivateCalendarCloudConflict(); assertPrivateCalendarCloudAuthority(current, authority);
+      const current = await readHead(checkBudget);
+      if (!current) throw new PrivateCalendarCloudConflict();
+      assertPrivateCalendarCloudAuthority(current, authority);
       const key = await serverRead(doc(reference, 'keyEnvelopes', keyId(authority, deviceId)), checkBudget);
-      const after = await readHead(checkBudget); if (!after) throw new PrivateCalendarCloudConflict(); assertPrivateCalendarCloudAuthority(after, authority);
+      const after = await readHead(checkBudget);
+      if (!after) throw new PrivateCalendarCloudConflict();
+      assertPrivateCalendarCloudAuthority(after, authority);
       return key.exists() ? parseKey(key.data(), authority, deviceId) : null;
     },
     watchKey(authority: VerifiedPrivateCalendarAuthority, deviceId: string, changed: () => void, failed: () => void) {
@@ -208,8 +232,11 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
       const prepared = owned.chunks.map((part) => ({ reference: doc(cacheRef, 'parts', String(part.index)), part, json: canonicalJson(part) }));
       let attemptedCacheHead: string | undefined;
       const publish = () => runTransaction(firestore, async (transaction) => {
-        guard(); const [currentDoc, target] = await Promise.all([transaction.get(reference), transaction.get(cacheRef)]); guard();
-        if (!currentDoc.exists()) throw new PrivateCalendarCloudConflict(); const current = headFromDocument(currentDoc.data(), userId);
+        guard();
+        const [currentDoc, target] = await Promise.all([transaction.get(reference), transaction.get(cacheRef)]);
+        guard();
+        if (!currentDoc.exists()) throw new PrivateCalendarCloudConflict();
+        const current = headFromDocument(currentDoc.data(), userId);
         assertPrivateCalendarCloudAuthority(current, authority);
         attemptedCacheHead = canonicalJson(current.cacheHead);
         if (current.cacheHead?.cacheId === head.cacheId) {
@@ -266,26 +293,36 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     } : undefined,
     async readCache(authority: VerifiedPrivateCalendarAuthority, checkBudget: () => void = () => {}) {
       const guard = () => { checkAccount(); checkBudget(); }; guard();
-      authorityForUser(authority); const current = await readHead(checkBudget); if (!current) throw new PrivateCalendarCloudConflict();
+      authorityForUser(authority);
+      const current = await readHead(checkBudget);
+      if (!current) throw new PrivateCalendarCloudConflict();
       assertPrivateCalendarCloudAuthority(current, authority);
       if (!current.cacheHead || current.cacheHead.authorityDigest !== authority.digest) return null;
-      const cacheRef = doc(reference, 'caches', current.cacheHead.cacheId); const manifestDoc = await serverRead(cacheRef, checkBudget);
+      const cacheRef = doc(reference, 'caches', current.cacheHead.cacheId);
+      const manifestDoc = await serverRead(cacheRef, checkBudget);
       if (!manifestDoc.exists()) throw new Error('本人用Calendarの取得が完了していません。');
       const manifest = parseManifest(manifestDoc.data(), authority, current.cacheHead);
       if (delivery && manifestDoc.data().erasedAt instanceof Timestamp) {
         const recovered = await delivery.recover(authority, `calendar.${current.cacheHead.manifestDigest}`) as EncryptedPrivateCalendarCache;
         if (canonicalJson(recovered?.manifest) !== canonicalJson(manifest)) throw new Error('Peer private Calendar manifest differs');
         const checked = await verifyPrivateCalendarCacheCiphertext(crypto, recovered, authority); guard();
-        const after = await readHead(checkBudget); if (!after) throw new PrivateCalendarCloudConflict(); assertPrivateCalendarCloudAuthority(after, authority);
+        const after = await readHead(checkBudget);
+        if (!after) throw new PrivateCalendarCloudConflict();
+        assertPrivateCalendarCloudAuthority(after, authority);
         if (after.cacheHead?.manifestDigest !== current.cacheHead.manifestDigest || after.cacheHead.cacheId !== current.cacheHead.cacheId) throw new PrivateCalendarCloudConflict();
         await delivery.remember(authority, `calendar.${current.cacheHead.manifestDigest}`, checked); guard();
         return checked;
       }
-      guard(); const page = await getDocsFromServer(query(collection(cacheRef, 'parts'), orderBy('index'), limit(33))); guard();
+      guard();
+      const page = await getDocsFromServer(query(collection(cacheRef, 'parts'), orderBy('index'), limit(33)));
+      guard();
       if (page.size !== manifest.body.chunkCount) throw new Error('本人用Calendarの分割が揃っていません。');
       const chunks = page.docs.map((entry) => parsePart(entry.data(), entry.id));
-      const verified = await verifyPrivateCalendarCacheCiphertext(crypto, { manifest, chunks }, authority); guard();
-      const after = await readHead(checkBudget); if (!after) throw new PrivateCalendarCloudConflict(); assertPrivateCalendarCloudAuthority(after, authority);
+      const verified = await verifyPrivateCalendarCacheCiphertext(crypto, { manifest, chunks }, authority);
+      guard();
+      const after = await readHead(checkBudget);
+      if (!after) throw new PrivateCalendarCloudConflict();
+      assertPrivateCalendarCloudAuthority(after, authority);
       if (after.cacheHead?.manifestDigest !== current.cacheHead.manifestDigest || after.cacheHead.cacheId !== current.cacheHead.cacheId) throw new PrivateCalendarCloudConflict();
       if (delivery) {
         await delivery.remember(authority, `calendar.${current.cacheHead.manifestDigest}`, verified); guard();
@@ -294,7 +331,8 @@ export function createPrivateCalendarCloud(firestore: Firestore, userId: string,
     },
     watch(onChange: () => void, onError: () => void) {
       checkAccount(); const unsubscribe = onSnapshot(reference, { includeMetadataChanges: true }, (snapshot) => {
-        if (currentUserId() !== userId || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return; onChange();
+        if (currentUserId() !== userId || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        onChange();
       }, () => { if (currentUserId() === userId) onError(); });
       const stopDelivery = delivery?.watch(onChange, onError);
       return () => { unsubscribe(); stopDelivery?.(); };

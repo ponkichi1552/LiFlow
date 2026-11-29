@@ -10,11 +10,16 @@ export default function V2PersonalCopyPreviewRoute() {
   return <Preview />;
 }
 function Preview() {
-  const router = useRouter(); const pending = useRef<ReturnType<typeof createV2PersonalCopyPreview> | null>(null); const live = useRef(true); const working = useRef(false);
+  const router = useRouter();
+  const pending = useRef<ReturnType<typeof createV2PersonalCopyPreview> | null>(null);
+  const live = useRef(true);
+  const working = useRef(false);
   const [proof, setProof] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   useEffect(() => { live.current = true; return () => { live.current = false; const old = pending.current; pending.current = null; void old?.then(value => value.close()).catch(() => {}); }; }, []);
   const context = useCallback(async () => {
-    if (!live.current) throw new Error('検査画面を閉じています。'); pending.current ??= createV2PersonalCopyPreview(); const attempt = pending.current;
+    if (!live.current) throw new Error('検査画面を閉じています。');
+    pending.current ??= createV2PersonalCopyPreview();
+    const attempt = pending.current;
     try { const value = await attempt; if (!live.current || pending.current !== attempt) throw new Error('検査画面を再読込しています。'); return value; }
     catch (error) { if (pending.current === attempt) pending.current = null; throw error; }
   }, []);

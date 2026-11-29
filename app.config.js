@@ -61,8 +61,11 @@ module.exports = ({ config }) => {
   if (iosClientId && !iosClientId.endsWith(iosClientIdSuffix)) {
     throw new Error('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID must be a Google OAuth client ID.');
   }
-  const iosUrlScheme = process.env.GOOGLE_IOS_REVERSED_CLIENT_ID?.trim()
-    || (iosClientId ? `com.googleusercontent.apps.${iosClientId.slice(0, -iosClientIdSuffix.length)}` : null);
+  const iosUrlScheme = iosClientId ? `com.googleusercontent.apps.${iosClientId.slice(0, -iosClientIdSuffix.length)}` : null;
+  const explicitIosUrlScheme = process.env.GOOGLE_IOS_REVERSED_CLIENT_ID?.trim();
+  if (iosClientId && explicitIosUrlScheme && explicitIosUrlScheme !== iosUrlScheme) {
+    throw new Error('GOOGLE_IOS_REVERSED_CLIENT_ID must match the iOS Google OAuth client ID.');
+  }
   const hasNativeGoogleConfiguration = Boolean(webClientId && iosClientId && iosUrlScheme);
   const plugins = (config.plugins ?? []).filter((plugin) => {
     const name = typeof plugin === 'string' ? plugin : plugin[0];

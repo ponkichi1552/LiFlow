@@ -25,9 +25,10 @@ export function subscribeCalendarReminders(database: SQLiteDatabase, fn: () => v
 export function readCalendarReminders(database: SQLiteDatabase): Promise<CalendarReminderSettings> {
   return withPlannerDatabaseOperation(database, async () => {
     await personalReminderDatabase(database); await migrateLocalDatabase(database);
-    const row = await database.getFirstAsync<{ enabled: number }>('SELECT enabled FROM calendar_notification_settings WHERE singleton=1');
+    const row = await database.getFirstAsync<{ enabled: number; default_minutes: number | null }>('SELECT enabled, default_minutes FROM calendar_notification_settings WHERE singleton=1');
     const rules = await database.getAllAsync<{ scope: string; event_id: string; anchor_date: LocalDate | ''; minutes: number | null }>('SELECT * FROM calendar_notification_rules');
-    return { enabled: row?.enabled === 1, rules: rules.map(row => ({ scope: row.scope, eventId: row.event_id, anchorDate: row.anchor_date || null, minutes: checkedReminderMinutes(row.minutes) })) };
+    return { enabled: row?.enabled === 1, defaultMinutes: checkedReminderMinutes(row?.default_minutes ?? null),
+      rules: rules.map(row => ({ scope: row.scope, eventId: row.event_id, anchorDate: row.anchor_date || null, minutes: checkedReminderMinutes(row.minutes) })) };
   });
 }
 /** Called in the same personal-event transaction; reminders never become shared event fields. */
@@ -194,4 +195,15 @@ export async function setCalendarNotificationsEnabled(database: SQLiteDatabase, 
   if (typeof enabled !== 'boolean') throw new Error('通知設定を確認してください。');
   await withPlannerDatabaseOperation(database, async () => { await personalReminderDatabase(database); await migrateLocalDatabase(database); await database.runAsync('UPDATE calendar_notification_settings SET enabled=? WHERE singleton=1', enabled ? 1 : 0); });
   notifyCalendarRemindersChanged(database);
+}
+
+export async function setCalendarDefaultReminder(database: SQLiteDatabase, minutes: number | null) {
+  const value = checkedReminderMinutes(minutes);
+  const changed = await withPlannerDatabaseOperation(database, async () => {
+    await personalReminderDatabase(database);
+    await migrateLocalDatabase(database);
+    const result = await database.runAsync('UPDATE calendar_notification_settings SET default_minutes=? WHERE singleton=1 AND default_minutes IS NOT ?', value, value);
+    return result.changes > 0;
+  });
+  if (changed) notifyCalendarRemindersChanged(database);
 }

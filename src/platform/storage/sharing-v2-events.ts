@@ -127,7 +127,9 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
   const authenticated = new Map<string, string>();
   let seededMigration: VerifiedLegacyMigration | undefined;
   function archive() {
-    const input = options.archive(); const latest = input.at(-1); if (!latest) throw new SharingAccessError('共有メンバーを確認できません。');
+    const input = options.archive();
+    const latest = input.at(-1);
+    if (!latest) throw new SharingAccessError('共有メンバーを確認できません。');
     const digest = canonicalJson([options.anchor, input]);
     if (checkedArchive?.digest !== digest) checkedArchive = { digest,
       value: traceStartupSync('v2.archiveVerify', () => isolatedProjectionValue(verifySharedRosterArchive(options.anchor, input))) };
@@ -172,9 +174,11 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
         const identity = sharedAuthorIdentity(epoch, operation.authorUserId, operation.authorDeviceId, operation.keyVersion);
         const digest = sharedDocumentDigest([operation, fact.authorSignature, identity]);
         if (authenticated.get(operation.operationId) !== digest) {
-          verifyAuthenticatedSharedOperation(fact, identity, options.groupId); authenticated.set(operation.operationId, digest);
+          verifyAuthenticatedSharedOperation(fact, identity, options.groupId);
+          authenticated.set(operation.operationId, digest);
         }
-        const receipt = receipts.get(operation.operationId); if (receipt) bindV2ServerReceipt(receipt, fact, history);
+        const receipt = receipts.get(operation.operationId);
+        if (receipt) bindV2ServerReceipt(receipt, fact, history);
       }, options.assertWritable));
     while (authenticated.size > 50_000) authenticated.delete(authenticated.keys().next().value!);
     // Every proof/receipt is authenticated on a miss, and every read checks current
@@ -192,7 +196,8 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
       && !retained.has(receipt.operationId))) throw new Error('A v2 snapshot cannot discard authority or business history');
     projectionCache = cache;
     const assessment = isolatedProjectionValue(cache.value);
-    const failedLocal = assessment.rejected.find((entry) => localIds?.has(entry.operationId)); if (failedLocal) throw failedLocal.error;
+    const failedLocal = assessment.rejected.find((entry) => localIds?.has(entry.operationId));
+    if (failedLocal) throw failedLocal.error;
     const accepted = assessment.view.ready.map((operation) => operation.operationId);
     const rejected = assessment.rejected.map((entry) => ({ operationId: entry.operationId, kind: entry.kind,
       reason: 'code' in entry.error ? String(entry.error.code) : 'sharing/v2-invalid-business-fact' }));
@@ -302,7 +307,9 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
     scope: Object.freeze({ groupId: options.groupId, userId: options.userId, householdId: options.householdId, deviceId: options.identity.deviceId }),
     readReceiptCache: async (transaction: SQLiteDatabase) => {
       await assertCurrentAccess(); await assertV2Binding(transaction, options);
-      const receipts = await readV2ServerReceiptsInside(transaction, options.groupId); await assertCurrentAccess(); return receipts;
+      const receipts = await readV2ServerReceiptsInside(transaction, options.groupId);
+      await assertCurrentAccess();
+      return receipts;
     },
     async readState() {
       options.assertWritable();
@@ -361,7 +368,9 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
         const retained = base?.retention ? new Set(base.operations.map(op => op.operationId)) : undefined;
         const changed = await persistV2ServerReceiptsInside(transaction, options.groupId, receipts.filter(receipt => !retained
           || retained.has(receipt.operationId) || receipt.uploadSequence > Number((base!.retention!.proposal.operation.payload.checkpoint as { throughSequence: number }).throughSequence)));
-        stored = await readV2ServerReceiptsInside(transaction, options.groupId); await assertCurrentAccess(); return changed;
+        stored = await readV2ServerReceiptsInside(transaction, options.groupId);
+        await assertCurrentAccess();
+        return changed;
       }, acknowledge: (operation, authorSignature) => {
         if (operation.schemaVersion === 1) return true;
         const receipt = stored.get(operation.operationId); if (!receipt) return false;

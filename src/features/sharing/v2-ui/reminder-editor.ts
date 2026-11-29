@@ -12,12 +12,16 @@ function normalize(value: ReminderDraft) {
 }
 /** Shared autosave queue and navigation lifecycle keep partial times out of the persisted preferences. */
 export function createV2ReminderEditor(input: { store: V2ReminderStore; saved: V2ReminderControl; delayMs?: number; afterSave?: () => void }) {
-  let base = validateV2ReminderPreferences(input.saved.preferences); let raw = draft(base); let revision = input.saved.revision;
+  let base = validateV2ReminderPreferences(input.saved.preferences);
+  let raw = draft(base);
+  let revision = input.saved.revision;
   let afterSave = input.afterSave;
   let touched = false;
   const listeners = new Set<() => void>();
   const queue = createAutosaveQueue<{ value: V2ReminderPreferences }>({ delayMs: input.delayMs, save: async ({ value }) => {
-    const accepted = await input.store.save(revision, value); revision = accepted.revision; base = validateV2ReminderPreferences(accepted.preferences);
+    const accepted = await input.store.save(revision, value);
+    revision = accepted.revision;
+    base = validateV2ReminderPreferences(accepted.preferences);
     if (!touched) raw = draft(base);
     try { afterSave?.(); } catch { /* Delivery failure cannot undo an accepted preference write. */ }
   } });

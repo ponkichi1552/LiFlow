@@ -9,7 +9,7 @@ const tasksScope = 'https://www.googleapis.com/auth/tasks';
 const calendarScope = availability.GOOGLE_CALENDAR_FREEBUSY_SCOPE;
 const unifiedScopes = [tasksScope, 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly', calendarScope];
 
-function harness(platform, { scopes = [tasksScope, calendarScope], cold = false, state = 'active', deny = false, expectedScopes = [calendarScope] } = {}) {
+function harness(platform, { scopes = [tasksScope, calendarScope], cold = false, state = 'active', deny = false, expectedScopes = [calendarScope], embedded = true } = {}) {
   const freshToken = `synthetic.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.synthetic`;
   const events = []; let user = cold ? null : { scopes: [...scopes], user: { id: 'fixture-user' }, idToken: freshToken };
   const sdk = {
@@ -30,7 +30,10 @@ function harness(platform, { scopes = [tasksScope, calendarScope], cold = false,
   const appState = { currentState: state };
   const gateway = loadNativeModule('src/platform/google-tasks/google-sign-in-gateway.ts', {
     'react-native': { Platform: { OS: platform }, AppState: appState },
-    '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: true, webClientId: 'fixture-web', iosClientId: 'fixture-ios' }) },
+    '@/features/google-sync/google-oauth-config': {
+      getGoogleSyncOAuthConfig: () => ({ configured: true, webClientId: 'fixture-web', iosClientId: 'fixture-ios' }),
+      hasEmbeddedGoogleOAuthConfig: () => embedded,
+    },
     './google-tasks-api': { GOOGLE_TASKS_SCOPE: tasksScope },
     '@/features/google-sync/calendar-availability': availability,
     '@/features/google-sync/calendar-authorization': authorization,
@@ -42,6 +45,28 @@ function harness(platform, { scopes = [tasksScope, calendarScope], cold = false,
     changeAccount: (id) => { user = { ...user, user: { id } }; },
     expireIdentity: () => { user = { ...user, idToken: 'synthetic.eyJleHAiOjF9.synthetic' }; }, clearSession: () => { user = null; } };
 }
+
+test('missing iOS build configuration blocks Google sign-in before opening the native SDK', async () => {
+  const { gateway, events } = harness('ios', { embedded: false });
+  await assert.rejects(gateway.authorizeGoogleSharingIdentity(), gateway.GoogleOAuthConfigurationError);
+  await assert.rejects(gateway.authorizeGoogleSyncConnection(), gateway.GoogleOAuthConfigurationError);
+  await assert.rejects(gateway.readGoogleSyncConnection(), gateway.GoogleOAuthConfigurationError);
+  assert.deepEqual(events, []);
+});
+
+test('iOS Google OAuth preflight uses the embedded configuration instead of trusting Metro alone', () => {
+  const runtime = { configured: true, webClientId: 'fixture-web', iosClientId: 'fixture-ios' };
+  let manifest;
+  const { hasEmbeddedGoogleOAuthConfig } = loadNativeModule('src/features/google-sync/google-oauth-config.ts', {
+    'expo-constants': { expoConfig: { extra: { googleSyncOAuth: runtime } } },
+    expo: { requireOptionalNativeModule: (name) => { assert.equal(name, 'ExponentConstants'); return { manifest }; } },
+  });
+  assert.equal(hasEmbeddedGoogleOAuthConfig(runtime), false);
+  manifest = { extra: { googleSyncOAuth: { ...runtime, iosClientId: 'another-client' } } };
+  assert.equal(hasEmbeddedGoogleOAuthConfig(runtime), false);
+  manifest = { extra: { googleSyncOAuth: runtime } };
+  assert.equal(hasEmbeddedGoogleOAuthConfig(runtime), true);
+});
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} Tasks authorization returns the selected subject and rejects changes during consent`, async () => {

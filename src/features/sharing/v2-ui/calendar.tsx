@@ -5,7 +5,6 @@ import type { V2MutationOutcome } from './mutation-outcome';
 import { orderTaskRows } from './task-order';
 import { createV2RoundVisibility } from './round-visibility';
 import type { CompletionFeedback } from './completion-feedback';
-import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useMemo, type ReactElement } from 'react';
 import { addDays } from '../../../domain/scheduling/local-date';
 import { Text, View } from 'react-native';
@@ -29,8 +28,6 @@ import { calendarChoreDisplayThrough } from '../../calendar/chore-display-range'
 import { timedCalendarChoreSearchTarget } from '../../calendar/timed-chores';
 import { V2CalendarChoreRegistration } from './calendar-chore-registration';
 import type { V2DateFormProps } from './date-form';
-
-const choreRowTransition = LinearTransition.duration(240);
 
 export function V2Calendar({ model, personal, privateOverlay: privateValue, privateSource, selectedDate, busy, actions, run, onMonth, onReloadMonth = onMonth, onSelectDate, onRound, onDate, header, feedback, local: personalLocal, onNavigate, perform, workspaceName, onGuide, readOwnCalendar }: {
   perform?: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; onGuide?: (choreId: string, source: 'shared' | 'personal') => void; feedback?: CompletionFeedback; local?: LocalCalendarBinding; onNavigate?: PlannerCalendarProps['onNavigate']; workspaceName?: string;
@@ -80,7 +77,9 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
     const rows = v2CalendarProjection({ ...model, plan: { ...model.plan, occurrences: rounds, range: { ...model.plan.range, through } } }, personal, completionValues, true,
       { from: model.plan.range.from < choreThrough ? model.plan.range.from : choreThrough, through });
     for (const [date, entries] of rows.byDate) if (date > choreThrough) {
-      const selected = entries.filter(entry => ids.has(entry.round.id)); rows.byDate.set(date, selected); rows.counts.set(date, selected.filter(entry => entry.counted).length);
+      const selected = entries.filter(entry => ids.has(entry.round.id));
+      rows.byDate.set(date, selected);
+      rows.counts.set(date, selected.filter(entry => entry.counted).length);
     }
     return rows;
   }, [model, personal, completionValues, choreThrough, nextLong]);
@@ -88,11 +87,15 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
   const privateRowsByDate = useMemo(() => {
     const result = new Map<LocalDate, ReturnType<typeof privateOverlayCalendarRows>>();
     if (privateOverlay?.status !== 'ready') return result;
-    const next = privateOverlay.calendarLongRows ?? []; const nextKeys = new Set(next.map(row => row.key)); const longChores = new Set(next.map(row => row.chore.id));
+    const next = privateOverlay.calendarLongRows ?? [];
+    const nextKeys = new Set(next.map(row => row.key));
+    const longChores = new Set(next.map(row => row.chore.id));
     for (const [date, rows] of privateOverlay.byDate) if (date <= choreThrough) result.set(date, privateOverlayCalendarRows(rows, date)
       .filter(row => date < privateOverlay.today || row.completed || !longChores.has(row.chore.id) || nextKeys.has(row.key)));
     for (const row of next) {
-      const rows = new Map((result.get(row.date) ?? []).map(value => [value.key, value])); rows.set(row.key, row); result.set(row.date, [...rows.values()]);
+      const rows = new Map((result.get(row.date) ?? []).map(value => [value.key, value]));
+      rows.set(row.key, row);
+      result.set(row.date, [...rows.values()]);
     }
     return result;
   }, [privateOverlay, choreThrough]);
@@ -190,13 +193,12 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
             <AppButton title="この月を再読込" variant="quiet" compact disabled={busy} onPress={() => onReloadMonth(v2CalendarMonth(date).month)} /> : null}
         </View>
         {!entries.length && loaded(date) && !busy ? <Card><Text style={caption}>この日の共有家事はありません。</Text></Card> : null}
-        {entries.map(item => <Animated.View key={item.key} layout={choreRowTransition}>
-          {item.source === 'personal' ? <V2PrivateTaskCard compact narrowCalendar={narrowCalendar} row={item.row} today={privateOverlay?.status === 'ready' ? privateOverlay.today : undefined} source={privateSource} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'} timeZone={privateOverlay?.status === 'ready' ? privateOverlay.timeZone : model.plan.timeZone}
+        {entries.map(item =>
+          item.source === 'personal' ? <V2PrivateTaskCard key={item.key} compact narrowCalendar={narrowCalendar} row={item.row} today={privateOverlay?.status === 'ready' ? privateOverlay.today : undefined} source={privateSource} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'} timeZone={privateOverlay?.status === 'ready' ? privateOverlay.timeZone : model.plan.timeZone}
             onOpen={onGuide ? () => onGuide(item.row.chore.id, 'personal') : undefined} />
-            : <V2RoundCard compact narrowCalendar={narrowCalendar} model={model} round={item.entry.round} subject={item.entry.subject} recommendation={item.entry.recommendation} actions={actions} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'}
+            : <V2RoundCard key={item.key} compact narrowCalendar={narrowCalendar} model={model} round={item.entry.round} subject={item.entry.subject} recommendation={item.entry.recommendation} actions={actions} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'}
               onDate={onDate ? () => onDate(item.entry.round.id, item.entry.subject.id, date, item.entry.round.anchorDate) : undefined}
-              onOpen={() => onGuide ? onGuide(item.entry.round.choreId, 'shared') : onRound(item.entry.round.id, item.entry.subject.id, item.entry.round.anchorDate)} />}
-        </Animated.View>)}
+              onOpen={() => onGuide ? onGuide(item.entry.round.choreId, 'shared') : onRound(item.entry.round.id, item.entry.subject.id, item.entry.round.anchorDate)} />)}
       </View>;
     }}
   />;

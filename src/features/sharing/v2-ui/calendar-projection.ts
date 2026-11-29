@@ -11,7 +11,8 @@ export function v2CalendarMonth(day: LocalDate, offset = 0) {
   if (!Number.isSafeInteger(offset)) throw new RangeError('表示する月の移動量を確認してください。');
   const first = parseLocalDate(day); first.setUTCDate(1); first.setUTCMonth(first.getUTCMonth() + offset);
   const month = first.toISOString().slice(0, 10) as LocalDate; parseLocalDate(month);
-  const dates = monthDates(first.getUTCFullYear(), first.getUTCMonth()); const start = addDays(month, -(weekdayOf(month) % 7));
+  const dates = monthDates(first.getUTCFullYear(), first.getUTCMonth());
+  const start = addDays(month, -(weekdayOf(month) % 7));
   const cells = Array.from({ length: Math.ceil(((weekdayOf(month) % 7) + dates.length) / 7) * 7 }, (_, index) => addDays(start, index));
   cells.forEach(parseLocalDate);
   return { month, cells, from: cells[0], through: cells.at(-1)!, year: first.getUTCFullYear(), monthNumber: first.getUTCMonth() + 1 };
@@ -19,7 +20,8 @@ export function v2CalendarMonth(day: LocalDate, offset = 0) {
 
 /** Local display only. Personal recommendations never change the common plan or another member's date. */
 export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2PersonalPlan, completionValues?: ReadonlyMap<string, boolean>, recommendedOnly = false,
-  displayRange: { from: LocalDate; through: LocalDate } = model.plan.range) {
+  displayRange: { from: LocalDate; through: LocalDate } = model.plan.range,
+  { includeLateCompletionDates = true }: { includeLateCompletionDates?: boolean } = {}) {
   if (personal && (personal.viewerUserId !== model.viewerUserId || personal.groupId !== model.plan.groupId || personal.commonPlanHash !== model.plan.planHash)) {
     throw new Error('本人と現在の共有予定に対応する推奨を取得してください。');
   }
@@ -32,7 +34,8 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
   const entries = model.plan.occurrences.flatMap((round) => round.subjects.filter((subject) => subject.automaticBacklog !== 'covered'
     && (subject.subjectUserId === null || subject.subjectUserId === model.viewerUserId) && (subject.required || subject.completed || subject.pendingCompletionIds.length > 0)).map((subject) => {
     const visible = visibility(round, subject);
-    const candidate = recommendations.get(subject.id); const recommendation = candidate && visible.owns ? candidate : undefined;
+    const candidate = recommendations.get(subject.id);
+    const recommendation = candidate && visible.owns ? candidate : undefined;
     const target = v2BacklogTarget(model.plan.occurrences, round, subject, model.plan.range.asOfDate);
     const override = completionValues?.get(`shared:${target.subject.id}`) ?? completionValues?.get(`shared:${subject.id}`);
     const completed = visible.showStatus && (override ?? subject.completed);
@@ -59,7 +62,7 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
       const from = entry.windowStart > fromDate ? entry.windowStart : fromDate;
       const through = entry.windowEnd < throughDate ? entry.windowEnd : throughDate;
       for (let date = from; date <= through; date = addDays(date, 1)) dates.push(date);
-      if (entry.completedDate && !dates.includes(entry.completedDate)) dates.push(entry.completedDate);
+      if (entry.completedDate && (includeLateCompletionDates || entry.completedDate <= entry.windowEnd) && !dates.includes(entry.completedDate)) dates.push(entry.completedDate);
       if (entry.pendingUndoDate && !dates.includes(entry.pendingUndoDate)) dates.push(entry.pendingUndoDate);
     }
     for (const date of dates) if (date >= fromDate && date <= throughDate) {
@@ -76,10 +79,12 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
       completedOnDate: entry.completedDate === date || entry.pendingUndoDate === date,
       inWindow: entry.windowStart <= date && date <= entry.windowEnd });
     for (const entry of list) {
-      const key = JSON.stringify([entry.round.choreId, entry.subject.subjectUserId]); const previous = selected.get(key);
+      const key = JSON.stringify([entry.round.choreId, entry.subject.subjectUserId]);
+      const previous = selected.get(key);
       if (!previous || compareDateOccurrence(choice(entry), choice(previous), date) < 0) selected.set(key, entry);
     }
-    const rows = [...selected.values()].sort((a, b) => (compareIds ??= new Intl.Collator().compare)(a.id, b.id)); byDate.set(date, rows);
+    const rows = [...selected.values()].sort((a, b) => (compareIds ??= new Intl.Collator().compare)(a.id, b.id));
+    byDate.set(date, rows);
     counts.set(date, rows.filter(entry => entry.counted).length);
   }
   return { byDate, counts };

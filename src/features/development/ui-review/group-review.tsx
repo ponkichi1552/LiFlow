@@ -8,8 +8,7 @@ import { GroupAdminReview } from '@/features/sharing/group-admin-review';
 import { GroupJoinWaiting, GroupSettingsStatusRows, GroupSignInActions, GroupSyncStatus } from '@/features/sharing/group-settings-status';
 import { GroupCreationForm } from '@/features/sharing/group-creation-form';
 import { groupSettingsTitles, type GroupSettingsSection } from '@/features/sharing/group-settings-sections';
-import { V2AssignmentRequests } from '@/features/sharing/v2-ui/assignment-requests';
-import { V2DateRequests } from '@/features/sharing/v2-ui/date-requests';
+import { GroupRequestLists } from '@/features/sharing/group-request-lists';
 import type { V2GroupController, V2GroupScreenModel } from '@/features/sharing/v2/controller';
 import type { DateTarget } from '@/features/sharing/v2/model';
 import { addDays } from '@/domain/scheduling/local-date';
@@ -132,7 +131,7 @@ function GroupSession({ scenario, onExit, groupName = homeReviewGroup }: { scena
   };
 
   if (scenario === 'group-waiting' && !waiting) return <GroupEntryReview scenario="group-create" onExit={onExit} />;
-  const header = <SettingsHeader title={section ? groupSettingsTitles[section] : groupName} onBack={section && !baseExample ? () => setSection(undefined) : onExit}
+  const header = <SettingsHeader title={section ? groupSettingsTitles[section] : groupName} wrapTitle={section === 'requests'} onBack={section && !baseExample ? () => setSection(undefined) : onExit}
     backAccessibilityLabel={section && !baseExample ? 'グループ設定に戻る' : 'UI確認用データ一覧へ戻る'} />;
   return <Page header={header}>
     {waiting ? <><GroupJoinWaiting code="218 604" />
@@ -160,10 +159,7 @@ function GroupSession({ scenario, onExit, groupName = homeReviewGroup }: { scena
         <SettingsAction title="確認用データの読み込みを完了" onPress={() => setRequestRead('loaded')} />
       </> : requestRead === 'error' ? <><Text accessibilityRole="alert" style={{ color: palette.warning }}>申請を読み込めませんでした。</Text>
         <SettingsAction title="申請を再読込" placement="page" onPress={() => setRequestRead('loaded')} />
-      </> : <>
-        <SettingsGroup title="日時変更"><V2DateRequests embedded model={model} actions={actions} busy={false} run={runLocal} /></SettingsGroup>
-        <SettingsGroup title="担当変更"><V2AssignmentRequests embedded model={model} actions={actions} busy={false} run={runLocal} /></SettingsGroup>
-      </>}
+      </> : <GroupRequestLists model={model} actions={actions} busy={false} run={runLocal} />}
     </> : null}
     {section === 'review' ? <GroupAdminReview model={model} actions={actions} busy={false} run={runLocal} /> : null}
     {section === 'sync' ? <>

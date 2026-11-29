@@ -34,8 +34,9 @@ for (const platform of ['ios', 'android']) test(`${platform} Calendar status rec
   t.after(() => ui.unmount()); await ui.flush(); assert.match(ui.text(), /接続設定を読み込めません/);
   readFails = false; statusChanged('syncStatus'); await ui.flush(); ui.button('今すぐ同期');
   assert.doesNotMatch(ui.text(), /接続設定を読み込めません/);
-  await ui.press('今すぐ同期'); assert.match(ui.text(), /変更は未送信です/);
-  statusChanged('syncStatus'); await ui.flush(); assert.match(ui.text(), /変更は未送信です/);
+  await ui.press('今すぐ同期'); assert.match(ui.text(), /Googleカレンダーの接続を確認できませんでした/);
+  assert.doesNotMatch(ui.text(), /変更は未送信です/, 'Do not show raw error messages from the integration');
+  statusChanged('syncStatus'); await ui.flush(); assert.match(ui.text(), /Googleカレンダーの接続を確認できませんでした/);
   assert.equal(reads, 3, 'status events alone recover the read without polling');
 });
 

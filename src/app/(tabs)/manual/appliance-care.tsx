@@ -7,8 +7,10 @@ import { NumberInputField } from '@/components/number-input-field';
 import type { UploadedManualInput, ApplianceCareApiResponse, ProductAnalysisErrorResponse, ProductVerifiedResponse } from '@/features/appliance-care/api-contracts';
 import { ManualAnalysisForm } from '@/features/appliance-care/manual-analysis-form';
 import { MaintenanceTaskCard } from '@/features/appliance-care/appliance-detail-content';
+import { useLocalManualPages, type ApplianceManualAccess } from '@/features/appliance-care/appliance-manual-action';
 import { SettingsHeader } from '@/components/settings-header';
 import { useTargetAnalysisWork } from '@/features/appliance-care/use-analysis-work';
+import { applianceReanalysisOptions } from '@/features/appliance-care/analysis-work';
 import { useAnalysisListOnTabReturn } from '@/features/appliance-care/use-analysis-list-on-tab-return';
 import { useWorkspace } from '@/hooks/use-workspace';
 import type { ApplianceCareTaskDraft } from '@/features/appliance-care/contracts';
@@ -85,9 +87,16 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
 
   const verified = result?.status === 'verified' ? result : undefined;
   const invalidManual = result?.status === 'error' && result.code === 'INVALID_MANUAL';
-  const verifiedName = verified ? applianceDisplayName(verified.product) : '';
-  const primaryName = verified ? appliancePrimaryName({ ...verified.product, analysis: verified.analysis }, verifiedName) : '';
-  const modelPage = verified?.analysis.manualSource && manualModelPageLabel(verified.product.modelNumber, verified.product.modelPages);
+  const displayed = analysisSaved ? savedContext?.appliance : undefined;
+  const displayedProduct = displayed ?? verified?.product;
+  const verifiedName = displayedProduct ? applianceDisplayName(displayedProduct) : '';
+  const primaryName = displayedProduct ? appliancePrimaryName({ ...displayedProduct, analysis: verified?.analysis }, verifiedName) : '';
+  const modelPage = verified?.analysis.manualSource && (displayed
+    ? manualModelPageLabel(displayed.modelNumber, displayed.analysis.modelPages)
+    : manualModelPageLabel(verified.product.modelNumber, verified.product.modelPages));
+  const manualAccess = useLocalManualPages(analysisSaved && verified?.analysis.manualSource ? {
+    database, digest: verified.analysis.manualSource.sha256, label: primaryName, accessKey: `${owner}:${applianceId}`,
+  } : undefined);
   const cycleBaseline = verified && savedContext ? defaultApplianceCycles(verified.analysis, savedContext.chores) : null;
   const cyclesChanged = Boolean(cycleBaseline && verified?.analysis.tasks.some((_, index) => (cycleValues[index] ?? '').normalize('NFKC').trim() !== cycleBaseline[index]));
 
@@ -107,12 +116,12 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
         const stored = !manualRef.current && retainedDigest ? await readApplianceManual(database, retainedDigest) : null;
         const submitted = manualRef.current ?? (stored && { base64: stored, rightsConfirmed: true as const });
         if (!submitted) throw new Error('取扱説明書PDFを選んでください。');
+        const reanalysis = applianceReanalysisOptions(applianceId ? savedContext?.appliance : undefined);
         const { startAnalysisWork } = await import('@/platform/appliance-care/analysis-work');
         return startAnalysisWork(database, { owner, target: { applianceId }, filename: manualRef.current ? filename : previous?.filename ?? savedContext?.appliance.displayName,
           ...(savedContext && applianceId ? { basis: { personalUpdatedAt: savedContext.appliance.updatedAt } } : {}),
-          request: { identifyFromManual: true, manual: submitted,
-            ...(savedContext && applianceId ? { manufacturer: savedContext.appliance.manufacturer, productName: savedContext.appliance.productName,
-              modelNumber: savedContext.appliance.modelNumber, category: savedContext.appliance.category, forceReanalysis: true } : {}) } });
+          requiredManualDigest: reanalysis.requiredManualDigest,
+          request: { identifyFromManual: true, manual: submitted, ...reanalysis.request } });
       });
       setSelectedWorkId(id);
     } catch (cause) {
@@ -241,7 +250,14 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       if (!value || savingRef.current) return;
       if (analysisSaved && savedApplianceId.current) setApplianceId(savedApplianceId.current);
       setSelectedWorkId(undefined);
-      manualRef.current = value; setManual(value); setFilename(name); setReceived(null); setAnalysisSaved(false); setMessage(null); setSavedNotice(null); setDisplayError(false);
+      manualRef.current = value;
+      setManual(value);
+      setFilename(name);
+      setReceived(null);
+      setAnalysisSaved(false);
+      setMessage(null);
+      setSavedNotice(null);
+      setDisplayError(false);
     }} onAnalyze={() => void analyze()} />;
 
   const header = <SettingsHeader title={verified ? '解析結果' : applianceId ? 'PDFを再解析' : '家電を追加'} onBack={() => { if (returnTo) router.dismissTo(returnTo); else router.back(); }} />;
@@ -294,6 +310,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
             <TaskReviewCard
               key={`${index}-${task.name}`}
               task={task}
+              manual={manualAccess}
               working={working || displayError}
               cycleValue={cycleValues[index] ?? ''}
               onChangeCycle={(value) => setCycleValues((current) => ({ ...current, [index]: value }))}
@@ -307,13 +324,14 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   );
 }
 
-function TaskReviewCard({ task, working, cycleValue, onChangeCycle }: {
+function TaskReviewCard({ task, manual, working, cycleValue, onChangeCycle }: {
   task: ApplianceCareTaskDraft;
+  manual?: ApplianceManualAccess;
   working: boolean;
   cycleValue: string;
   onChangeCycle: (value: string) => void;
 }) {
-  return <MaintenanceTaskCard task={task} schedule={<View>
+  return <MaintenanceTaskCard task={task} manual={manual} schedule={<View>
       <View style={styles.cycleRow}>
         <View style={styles.flexCopy}>
           <Text style={styles.fieldLabel}>周期</Text>

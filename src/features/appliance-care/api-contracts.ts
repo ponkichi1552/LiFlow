@@ -24,11 +24,11 @@ export interface ProductVerifiedResponse {
   status: 'verified';
   usage?: ApplianceCareUsage;
   product: {
-    manufacturer: string;
-    productName: string;
+    manufacturer: string | null;
+    productName: string | null;
     modelNumber: string | null;
     modelPages?: number[];
-    category?: string;
+    category?: string | null;
   };
   officialSources: {
     productUrl?: string;

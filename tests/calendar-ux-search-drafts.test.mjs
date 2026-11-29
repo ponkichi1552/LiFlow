@@ -136,6 +136,51 @@ for (const platform of ['ios', 'android']) test(`${platform} bounded-history sea
   assert.deepEqual(resolved, { eventIds: ['historic-series'], exceptionAnchors: [date] });
   assert.deepEqual(selected, [{ date: '2026-11-18', minute: 600, anchorDate: date }]);
 });
+
+test('calendar search bounds automatic retries to the unread page and cancels them with the search', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const first = event('first-appointment', { title: '設備の点検' });
+  const reads = [];
+  const local = { snapshot: { events: [], exceptions: [], categories: [] }, loading: false, error: null, historyLimited: true, historyGeneration: 7,
+    async readHistoryPage(afterId, generation) {
+      reads.push([afterId, generation]);
+      if (afterId) throw new Error('local page unavailable');
+      return { events: [first], exceptions: [], nextAfterId: first.id };
+    } };
+  const ui = screenHarness('src/features/calendar/calendar-search.tsx', { exportName: 'CalendarSearchContent', platform: 'ios',
+    effectDependencies: true, effect: callback => callback(),
+    props: { local, focusDate: date, initialQuery: '点検', shortenTitles: false, onClose() {}, onSelect() {}, resolveSelection() {} } });
+  t.after(() => ui.unmount());
+  const advance = async ms => { t.mock.timers.tick(ms); await ui.flush(); };
+  await advance(160);
+  const initialReads = [[undefined, 7], [first.id, 7]];
+  assert.deepEqual(reads, initialReads);
+  ui.button('設備の点検の検索結果を開く');
+  await advance(250);
+  assert.match(ui.text(), /保存済みの予定を検索中/);
+  await advance(750);
+  assert.match(ui.text(), /一部の予定を検索できませんでした/);
+  ui.button('設備の点検の検索結果を開く');
+  await advance(10_000);
+  assert.deepEqual(reads, [...initialReads, [first.id, 7], [first.id, 7]]);
+  assert.doesNotMatch(ui.text(), /一致する予定はありません|検索を再試行/);
+
+  reads.length = 0;
+  await ui.change('予定を検索', '棚卸し');
+  await advance(160);
+  assert.doesNotMatch(ui.text(), /設備の点検/);
+  await ui.change('予定を検索', '点検');
+  assert.doesNotMatch(ui.text(), /一部の予定を検索できませんでした/);
+  await advance(160);
+  local.historyGeneration = 8;
+  ui.render();
+  await advance(160);
+  assert.deepEqual(reads, [...initialReads, ...initialReads, [undefined, 8], [first.id, 8]]);
+  await ui.press('予定の検索を閉じる');
+  await advance(10_000);
+  assert.equal(reads.length, 6);
+});
+
 test('calendar search includes retained detached overrides and never opens an omitted or cancelled round', () => {
   const parent = event('通常の予定', { startDate: '2026-11-09', endDate: '2026-11-09', recurrence: 'weekly', untilDate: '2026-11-16' });
   const overrides = [{ eventId: parent.id, anchorDate: '2026-11-10', revision: 3, detached: true,
@@ -276,6 +321,10 @@ for (const platform of ['ios', 'android']) {
     const h = await fixture(t); let closed = 0;
     const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: draft(), local: h.local, onClose: () => closed++, onSaved() {} } });
     t.after(() => ui.unmount()); const close = ui.button('予定の編集を閉じる');
+    if (platform === 'android') {
+      const { transparent, animationType } = ui.nodes().find(node => node.type === 'Modal').props;
+      assert.ok(!transparent || animationType !== 'slide', 'closing a transparent native window must not slide its dimming layer across the calendar');
+    }
     ui.nodes().find(node => node.props.accessibilityLabel === '予定名').props.onChangeText('入力途中'); close.props.onPress(); await flush(ui);
     assert.equal(closed, 0); assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
     assert.ok(ui.button('入力を破棄')); assert.ok(ui.button('下書き保存'));

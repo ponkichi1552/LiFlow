@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { BackButton, navigationActionText, palette, typography } from './planner-ui';
+import { AppButton, BackButton, palette, typography } from './planner-ui';
 import { plannerColorsForScheme } from './planner-theme';
 import { useAppAppearance } from '../hooks/use-app-appearance';
 
@@ -10,15 +10,13 @@ export function SettingsHeader({ title, onBack = () => router.back(), appearance
   title: string; onBack?: () => void; appearance?: boolean; backDisabled?: boolean; backAccessibilityLabel?: string;
   action?: { title: string; accessibilityLabel: string; onPress(): void; disabled?: boolean }; hideBack?: boolean; wrapTitle?: boolean;
 }) {
-  const colors = plannerColorsForScheme(useColorScheme());
   const leading = hideBack ? <View style={{ width: 44 }} /> : <BackButton onPress={onBack} disabled={backDisabled} accessibilityLabel={backAccessibilityLabel} />;
-  const trailing = action ? <Pressable accessibilityRole="button" accessibilityLabel={action.accessibilityLabel} accessibilityState={{ disabled: action.disabled }} disabled={action.disabled} onPress={action.onPress}
-      style={({ pressed }) => [styles.action, pressed && !action.disabled && { backgroundColor: colors.accentSoft }]}><Text style={[styles.actionText, { color: action.disabled ? colors.disabled : colors.accent }]}>{action.title}</Text></Pressable>
+  const trailing = action ? <AppButton {...action} variant="quiet" compact fitTitle style={styles.action} />
     : appearance ? <AppearanceButton /> : <View style={{ width: 44 }} />;
   return <View style={styles.header}>
-    {wrapTitle ? <><View style={styles.balancedSide}>{leading}</View><Text style={[styles.headerTitle, styles.wrappingTitle]}>{title}</Text>
+    {wrapTitle ? <><View style={styles.balancedSide}>{leading}</View><Text accessibilityRole="header" style={[styles.headerTitle, styles.wrappingTitle]}>{title}</Text>
       <View style={[styles.balancedSide, styles.trailingSide]}>{trailing}</View></>
-      : <>{leading}<View pointerEvents="none" style={styles.titleSlot}><Text style={styles.headerTitle} numberOfLines={1}>{title}</Text></View>{trailing}</>}
+      : <>{leading}<View pointerEvents="none" style={styles.titleSlot}><Text accessibilityRole="header" style={styles.headerTitle} numberOfLines={1}>{title}</Text></View>{trailing}</>}
   </View>;
 }
 function AppearanceButton() {
@@ -39,7 +37,7 @@ const styles = StyleSheet.create({
   headerTitle: { ...typography.body, color: palette.ink, fontWeight: '700', textAlign: 'center' },
   balancedSide: { width: 70, flexShrink: 0 }, trailingSide: { alignItems: 'flex-end' },
   wrappingTitle: { flex: 1, minWidth: 0, marginHorizontal: 6, paddingVertical: 4 },
-  action: { minHeight: 48, minWidth: 64, justifyContent: 'center', alignItems: 'flex-end', borderRadius: 10 }, actionText: { ...navigationActionText },
+  action: { minWidth: 64, paddingHorizontal: 6 },
   appearanceButton: { width: 44, minHeight: 44, borderWidth: 1, borderRadius: 11, justifyContent: 'center', alignItems: 'center' },
   error: { ...typography.caption, color: palette.warning },
 });

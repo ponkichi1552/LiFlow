@@ -14,7 +14,10 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
   const connection = useGoogleConnection();
   const [control, setControl] = useState<SharedCalendarExportControl | null>(null);
   const [review, setReview] = useState<Awaited<ReturnType<SharedGoogleCalendarExport['prepareConnection']>> | null>(null);
-  const [busy, setBusy] = useState(false); const lock = useRef(false); const actionVersion = useRef(0); const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const actionVersion = useRef(0);
+  const [error, setError] = useState<string | null>(null);
   const [displayedRuntime, setDisplayedRuntime] = useState(runtime);
   if (displayedRuntime !== runtime) {
     setDisplayedRuntime(runtime); setBusy(false); setControl(null); setReview(null); setError(null);
@@ -29,7 +32,8 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
     const current = scope.current;
     const belongs = () => current.active && current.runtime === runtime && current === scope.current;
     if (lock.current || !belongs() || accountOperation && !accountOperation.acquire()) return;
-    const version = ++actionVersion.current; const isCurrent = () => belongs() && version === actionVersion.current;
+    const version = ++actionVersion.current;
+    const isCurrent = () => belongs() && version === actionVersion.current;
     lock.current = true; setBusy(true); setError(null);
     try { await work(isCurrent); if (!isCurrent()) return; const next = await runtime.readControl(); if (isCurrent()) setControl(next); }
     catch (cause) { if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Google接続を確認してください。'); }

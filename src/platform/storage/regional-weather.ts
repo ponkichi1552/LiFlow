@@ -2,6 +2,21 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { isRegionalWeatherCache } from '../../features/weather/met-server-provider.ts';
 import type { RegionalWeatherCache } from '../../features/weather/met-server-provider';
 
+const cacheListeners = new WeakMap<SQLiteDatabase, Set<(value: RegionalWeatherCache) => void>>();
+
+export function subscribeRegionalWeatherCache(database: SQLiteDatabase, listener: (value: RegionalWeatherCache) => void) {
+  let listeners = cacheListeners.get(database);
+  if (!listeners) cacheListeners.set(database, listeners = new Set());
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function publishRegionalWeatherCache(database: SQLiteDatabase, value: RegionalWeatherCache) {
+  for (const listener of cacheListeners.get(database) ?? []) {
+    try { listener(value); } catch { /* Display failures cannot invalidate a cache write. */ }
+  }
+}
+
 /** Disposable public forecast data only. No user coordinates, history or tokens. */
 export async function readRegionalWeatherInside(database: SQLiteDatabase, regionId: string | null | undefined): Promise<RegionalWeatherCache | null> {
   if (!regionId) return null;

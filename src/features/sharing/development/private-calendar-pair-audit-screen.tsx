@@ -12,12 +12,18 @@ const TITLES: Record<PrivateCalendarPairQaStep, string> = {
   main: '検査用のメイン端末を切り替える', publish: '合成した2万区間を暗号化して送る', receive: '別端末の暗号文を受信して照合する', revoke: '検査端末を解除して鍵を更新する', revoked: '解除後の鍵利用拒否を検査する',
 };
 export function PrivateCalendarPairAuditScreen(props: { host: unknown; port: unknown; step: unknown; reference?: unknown; request?: unknown; deviceId?: unknown }) {
-  const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false); const [result, setResult] = useState<PrivateCalendarPairAuditResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<PrivateCalendarPairAuditResult | null>(null);
   const alive = useRef(false); const running = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const step = typeof props.step === 'string' && PRIVATE_CALENDAR_PAIR_QA_STEPS.includes(props.step as PrivateCalendarPairQaStep) ? props.step as PrivateCalendarPairQaStep : null;
   const run = async () => {
-    if (!__DEV__ || !step || running.current) return; running.current = true; setBusy(true); setFailed(false); setResult(null);
+    if (!__DEV__ || !step || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setFailed(false);
+    setResult(null);
     let context: Awaited<ReturnType<typeof createPrivateCalendarPairAuditContext>> | undefined;
     try {
       context = await createPrivateCalendarPairAuditContext(Platform.OS, props.host, props.port);

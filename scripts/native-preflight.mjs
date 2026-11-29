@@ -70,13 +70,26 @@ function sdkRootFor(root) {
 function main() {
   const args = process.argv.slice(2);
   if (args.length === 2 && args[0] === '--ios-app') {
-    const manifestPath = path.join(path.resolve(args[1]), 'EXConstants.bundle', 'app.config');
+    const appPath = path.resolve(args[1]);
+    const manifestPath = path.join(appPath, 'EXConstants.bundle', 'app.config');
     if (!existsSync(manifestPath)) throw new Error('The iOS app is missing Expo Constants configuration');
-    const oauth = readJson(manifestPath).extra?.googleSyncOAuth;
+    const manifest = readJson(manifestPath);
+    const oauth = manifest.extra?.googleSyncOAuth;
     if (oauth?.configured !== true || ![oauth.webClientId, oauth.iosClientId].every(value => typeof value === 'string' && value.trim())) {
       throw new Error('The iOS app is missing its Google OAuth configuration');
     }
-    process.stdout.write('PASS iOS app contains both Google OAuth client IDs\n');
+    const plistJson = run('plutil', ['-convert', 'json', '-o', '-', path.join(appPath, 'Info.plist')]);
+    if (!plistJson) throw new Error('The iOS app Info.plist could not be read');
+    const plist = JSON.parse(plistJson);
+    const suffix = '.apps.googleusercontent.com';
+    const scheme = `com.googleusercontent.apps.${oauth.iosClientId.slice(0, -suffix.length)}`;
+    if (!oauth.iosClientId.endsWith(suffix) || !plist.CFBundleURLTypes?.some(group => group.CFBundleURLSchemes?.includes(scheme))) {
+      throw new Error('The iOS app is missing the callback URL scheme for its embedded Google OAuth client');
+    }
+    if (!plist.CFBundleIdentifier || plist.CFBundleIdentifier !== manifest.ios?.bundleIdentifier) {
+      throw new Error('The iOS app and its embedded Expo configuration have different bundle identifiers');
+    }
+    process.stdout.write('PASS iOS app contains both Google OAuth client IDs and the matching native callback URL scheme\n');
     return;
   }
   const rootArg = args.length === 2 && args[0] === '--root' ? args[1] : args.length === 0 ? process.cwd() : undefined;

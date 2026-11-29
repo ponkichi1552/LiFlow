@@ -41,7 +41,9 @@ export function V2NativePairRoute() {
 }
 
 function V2NativePairAudit({ load, onBack, onOpen, onEdit, onRecovery }: { load: () => Promise<DevelopmentV2NativePair>; onBack: () => void; onOpen: () => void; onEdit: () => void; onRecovery: () => void }) {
-  const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [proof, setProof] = useState<Awaited<ReturnType<DevelopmentV2NativePair['proof']>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [proof, setProof] = useState<Awaited<ReturnType<DevelopmentV2NativePair['proof']>> | null>(null);
   const [retained, setRetained] = useState<Awaited<ReturnType<DevelopmentV2NativePair['retainedProof']>> | null>(null);
   const alive = useRef(false); const running = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -86,7 +88,10 @@ function V2NativePairAudit({ load, onBack, onOpen, onEdit, onRecovery }: { load:
 
 function V2NativeRecovery({ load, onBack }: { load: () => Promise<DevelopmentV2NativePair>; onBack: () => void }) {
   const [panel, setPanel] = useState<Awaited<ReturnType<DevelopmentV2NativePair['recoveryPanel']>> | null>(null);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const running = useRef(false); const mounted = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const running = useRef(false);
+  const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
     void load().then(pair => pair.recoveryPanel()).then(value => { if (mounted.current) setPanel(value); })

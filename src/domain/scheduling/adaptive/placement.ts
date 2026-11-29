@@ -57,7 +57,8 @@ export function subtractInstantSpans(allowed: readonly InstantSpan[], unionBusy:
     while (low < high) { const mid = (low + high) >>> 1; if (unionBusy[mid].end <= span.start) low = mid + 1; else high = mid; }
     const free: InstantSpan[] = []; let start = span.start;
     for (let i = low; i < unionBusy.length && unionBusy[i].start < span.end; i++) {
-      const busy = unionBusy[i]; if (busy.start > start) free.push({ start, end: Math.min(busy.start, span.end) });
+      const busy = unionBusy[i];
+      if (busy.start > start) free.push({ start, end: Math.min(busy.start, span.end) });
       start = Math.max(start, busy.end); if (start >= span.end) break;
     }
     if (start < span.end) free.push({ start, end: span.end }); return free;
@@ -188,7 +189,9 @@ export function placeAdaptiveRounds(input: {
     }
     allLoads.set(load.roundId, load);
     for (const portion of charges(load)) {
-      const total = { ...readLoad(portion.day.date) }; total.minutes += portion.minutes; dayLoads.set(portion.day.date, total);
+      const total = { ...readLoad(portion.day.date) };
+      total.minutes += portion.minutes;
+      dayLoads.set(portion.day.date, total);
     }
     const total = { ...readLoad(load.date) };
     if (!load.slot && !dayByDate.has(load.date)) total.minutes += load.minutes ?? 0;
@@ -206,7 +209,8 @@ export function placeAdaptiveRounds(input: {
   }
   function radiusFor(task: AdaptivePlacementTask) {
     const radius = task.fixedDaily ? 0 : task.windowRadiusDays ?? adaptiveWindowRadius(task.periodDays);
-    if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('実施期間を確認してください。'); return radius;
+    if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('実施期間を確認してください。');
+    return radius;
   }
   const tasks = input.tasks.map(task => {
     parseLocalDate(task.baseDate); if (task.lastCompletedDate) parseLocalDate(task.lastCompletedDate);
@@ -235,7 +239,8 @@ export function placeAdaptiveRounds(input: {
   const retained = tasks.filter(task => task.previous && task.purpose === 'automatic'
     && (task.fixedDaily || task.previous.recommendedDate <= tomorrow));
   for (const task of retained) {
-    const previous = task.minutes === null ? { ...task.previous!, slot: null } : task.previous!; result.set(task.id, { ...previous });
+    const previous = task.minutes === null ? { ...task.previous!, slot: null } : task.previous!;
+    result.set(task.id, { ...previous });
     reserve({ roundId: task.id, date: previous.recommendedDate, slot: previous.slot, load: task.load, minutes: task.minutes });
   }
   function admissibleDate(task: AdaptivePlacementTask, date: LocalDate) {
@@ -268,7 +273,8 @@ export function placeAdaptiveRounds(input: {
       for (const free of subtractInstantSpans(windows, reserved)) {
         // A continuous band may cross midnight. Daily caps can make a later
         // start feasible even when its first 30 minutes do not fit today's cap.
-        const starts = new Set([free.start]); const through = Math.min(free.end, day.bounds.end + minutes * minute);
+        const starts = new Set([free.start]);
+        const through = Math.min(free.end, day.bounds.end + minutes * minute);
         for (let i = firstDayEndingAfter(free.start); i < configuredDays.length && configuredDays[i].bounds.start < through; i++) {
           const other = configuredDays[i];
           starts.add(other.bounds.end - Math.max(0, capacity(other) - readLoad(other.date).minutes) * minute);
@@ -298,7 +304,9 @@ export function placeAdaptiveRounds(input: {
   available.sort((a, b) => initialCounts.get(a.id)! - initialCounts.get(b.id)! || loadOrder[a.load] - loadOrder[b.load]
     || (b.minutes ?? 0) - (a.minutes ?? 0) || compareKey(a.choreId, b.choreId) || compareKey(a.id, b.id));
   for (const task of available) {
-    const choices = optionsFor(task); let selected: typeof choices[number] | undefined; let chosen: WindowCandidate | undefined;
+    const choices = optionsFor(task);
+    let selected: typeof choices[number] | undefined;
+    let chosen: WindowCandidate | undefined;
     for (const window of task.windows) {
       const candidates = choices.filter(choice => choice.day.date >= window.from && choice.day.date <= window.through);
       candidates.sort((a, b) => {
@@ -325,7 +333,8 @@ export function placeAdaptiveRounds(input: {
         basicWindow, displayedWindow: basicWindow, slot: null, fallback: true };
     }
     if (task.minutes === null) plan = { ...plan, slot: null };
-    result.set(task.id, plan); reserve({ roundId: task.id, date: plan.recommendedDate, minutes: task.minutes, load: task.load, slot: plan.slot });
+    result.set(task.id, plan);
+    reserve({ roundId: task.id, date: plan.recommendedDate, minutes: task.minutes, load: task.load, slot: plan.slot });
   }
   return input.tasks.map(task => result.get(task.id)!);
 }

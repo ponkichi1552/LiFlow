@@ -33,8 +33,11 @@ export async function createV2NativePair(input: {
 }) {
   const scope = v2PairScope(input.development, input.run, input.role);
   if (input.projectId !== V2_PAIR_PROJECT || input.registry === input.database || input.invitationSeed.length !== 32) throw new Error('検査用の独立したEmulator・保存先が必要です。');
-  let closed = false; let session: V2WorkspaceSession | undefined; let opening: Promise<V2WorkspaceSession> | undefined;
-  const listeners = new Set<() => void>(); const changed = () => { for (const listener of listeners) listener(); };
+  let closed = false;
+  let session: V2WorkspaceSession | undefined;
+  let opening: Promise<V2WorkspaceSession> | undefined;
+  const listeners = new Set<() => void>();
+  const changed = () => { for (const listener of listeners) listener(); };
   const check = () => { if (closed || !input.development) throw new Error('検査接続は閉じています。'); };
   check(); await initializeSharingRegistry(input.registry);
   const readRecord = async () => { check(); const record = await readSharingWorkspace(input.registry, scope.userId, scope.groupId); check();
@@ -60,7 +63,9 @@ export async function createV2NativePair(input: {
         assertCurrentAccount: check, assertWritable: check, makeId: input.makeId, now: () => input.now().getTime(),
         markLeft: async () => { await update(prior => ({ ...prior, status: 'left' })); }, afterCommit: changed,
         ...(record.creation ? { creationKind: record.creation.kind } : {}) });
-      check(); session = { ...value, controller: guardV2GroupController(value.controller, value.assertCurrentAccess) }; return session;
+      check();
+      session = { ...value, controller: guardV2GroupController(value.controller, value.assertCurrentAccess) };
+      return session;
     })();
     try { return await opening; } finally { opening = undefined; }
   }
@@ -85,7 +90,8 @@ export async function createV2NativePair(input: {
       changed(); return result;
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'sharing/failed';
-      const record = await readRecord(); const disposition = sharedAccessDisposition({ errorCode: code, currentAccountUserId: scope.userId,
+      const record = await readRecord();
+      const disposition = sharedAccessDisposition({ errorCode: code, currentAccountUserId: scope.userId,
         userId: scope.userId, deviceId: input.identity.deviceId, status: record.status, roster: verifyWorkspaceArchive(record)?.at(-1) });
       let removed = disposition === 'removed';
       if (disposition === 'check-membership') try { removed = !await input.cloud.hasMembership(scope.groupId); } catch { /* Offline does not prove removal. */ }
@@ -99,7 +105,8 @@ export async function createV2NativePair(input: {
     async prepareOwner() {
       check(); if (scope.role !== 'owner') throw new Error('検査用所有者の操作です。');
       if (!await readSharingWorkspace(input.registry, scope.userId, scope.groupId)) {
-        const now = input.now(); const roster = createSharedRoster(scope.groupId, scope.userId, input.identity, { schemaVersion: 2 });
+        const now = input.now();
+        const roster = createSharedRoster(scope.groupId, scope.userId, input.identity, { schemaVersion: 2 });
         const key = await input.crypto.randomBytes(32);
         try {
           const wrappedKey = await wrapGroupKey(input.crypto, scope.groupId, 1, key, input.identity, input.identity, scope.userId);
@@ -117,7 +124,8 @@ export async function createV2NativePair(input: {
       const record = await readRecord(); const archive = verifyWorkspaceArchive(record)!;
       // A known seed is intentional test data. Device identities, group keys and payload nonces still use Native RNG.
       const link = await createSharedInvitation({ ...input.crypto, randomBytes: async size => {
-        if (size !== 32) throw new Error('Invalid fixture invitation seed size'); return input.invitationSeed.slice();
+        if (size !== 32) throw new Error('Invalid fixture invitation seed size');
+        return input.invitationSeed.slice();
       } }, archive.at(-1)!, input.identity, scope.inviteId, input.now().getTime());
       await input.cloud.createInvitation(link.invitation);
     },
@@ -146,20 +154,26 @@ export async function createV2NativePair(input: {
     synchronize,
     async prepareChores() {
       check(); if (scope.role !== 'owner') throw new Error('検査用所有者の操作です。'); const value = await open();
-      const ui = await this.ui(); const model = await ui.readModel({ management: true }); const today = model.plan.range.asOfDate;
+      const ui = await this.ui();
+      const model = await ui.readModel({ management: true });
+      const today = model.plan.range.asOfDate;
       for (const [id, preset] of [['liflow-catalog-6.001', 'common'], ['liflow-catalog-6.004', 'eachMember']] as const) {
-        const chore = model.plan.chores.find(row => row.id === `${scope.groupId}.${id}`); if (!chore) throw new Error('検査用の家事が見つかりません。');
+        const chore = model.plan.chores.find(row => row.id === `${scope.groupId}.${id}`);
+        if (!chore) throw new Error('検査用の家事が見つかりません。');
         if (!model.configurations.find(row => row.choreId === chore.id)?.configuration) await value.controller.actions.configureChore(chore.id, {
           policy: chorePolicyFromPreset(preset), anchorDate: today, intervalDays: 7, windowBeforeDays: 2, windowAfterDays: 2, effectiveFrom: today, active: true });
       }
       return synchronize();
     },
     async ui() {
-      const value = await open(); return createV2ScreenSession({ controller: { ...value.controller, sync: synchronize }, groupId: scope.groupId, userId: scope.userId, now: input.now,
+      const value = await open();
+      return createV2ScreenSession({ controller: { ...value.controller, sync: synchronize }, groupId: scope.groupId, userId: scope.userId, now: input.now,
         readPreferences: () => ({ ownerUserId: scope.userId, settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } }) });
     },
     async proof() {
-      const ui = await this.ui(); const model = await ui.readModel(); const state = await (await open()).repository.readState();
+      const ui = await this.ui();
+      const model = await ui.readModel();
+      const state = await (await open()).repository.readState();
       return { groupId: scope.groupId, role: scope.role, algorithm: model.plan.algorithm, sourceHash: model.plan.sourceHash, planHash: model.plan.planHash,
         members: model.plan.members.filter(row => row.active).length, pending: model.pendingChanges, receiptPending: model.receiptPending,
         outbox: (await listSharingOutbox(input.database, scope.groupId)).length, rejected: state.assessment.rejected.length,
@@ -192,7 +206,8 @@ export async function createV2NativePair(input: {
         payload: { name: '復旧検査用・床の家事' } }]);
       const fact = (await loadSharedFacts(input.database, scope.groupId)).find(item => item.operation.operationId === id);
       if (!fact) throw new Error('検査用の元の署名を確認できません。');
-      const group = (await input.cloud.readGroup(scope.groupId)).group; const key = await input.readKey(group.keyVersion);
+      const group = (await input.cloud.readGroup(scope.groupId)).group;
+      const key = await input.readKey(group.keyVersion);
       if (!key) throw new Error('先に共有を同期してください。');
       try {
         const sealed = await encryptSharedOperation(input.crypto, fact.operation, key, input.identity, group.keyVersion);

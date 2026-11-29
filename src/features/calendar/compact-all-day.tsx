@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { palette, typography } from '../../components/planner-ui';
 import { formatJapaneseDate } from '../../domain/scheduling/local-date';
@@ -8,9 +8,11 @@ import type { CalendarOccurrence } from './events';
 import type { calendarEventAppearance } from './event-appearance';
 import type { compactAllDayLanes } from './layout';
 import { calendarDisplayedTitle } from './title-display';
+import { CalendarEventPreviewTitle } from './month-event-title';
+import { calendarPreviewTitleLayout } from './event-preview-title-layout';
 
-export function CompactAllDay({ days, lanes, rowHeight, heightLimit, dragging, scrollable, simultaneousWith, appearanceFor, isSelected, onOpen }:
-  { days: readonly LocalDate[]; lanes: ReturnType<typeof compactAllDayLanes>; rowHeight: number; heightLimit: number; dragging: boolean;
+export function CompactAllDay({ days, dayWidth, fontScale, lanes, rowHeight, heightLimit, dragging, scrollable, simultaneousWith, appearanceFor, isSelected, onOpen }:
+  { days: readonly LocalDate[]; dayWidth: number; fontScale: number; lanes: ReturnType<typeof compactAllDayLanes>; rowHeight: number; heightLimit: number; dragging: boolean;
     scrollable: boolean;
     simultaneousWith?: ComponentProps<typeof ScrollView>['simultaneousWith'];
     appearanceFor(event: CalendarOccurrence): ReturnType<typeof calendarEventAppearance>;
@@ -20,12 +22,15 @@ export function CompactAllDay({ days, lanes, rowHeight, heightLimit, dragging, s
       const title = calendarDisplayedTitle(event);
       const selected = isSelected(event);
       const dates = start === end ? formatJapaneseDate(days[start]) : `${formatJapaneseDate(days[start])}〜${formatJapaneseDate(days[end])}`;
+      const scale = Math.max(1, fontScale);
+      const size = calendarPreviewTitleLayout(title, dayWidth * (end - start + 1) - 14, rowHeight - 4,
+        typography.caption.fontSize * scale, typography.caption.lineHeight * scale);
       return <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${title}を編集`} accessibilityHint={[`終日、${dates}`, event.location].filter(Boolean).join('、')}
         accessibilityState={{ selected }} onPress={() => onOpen(event)}
         style={({ pressed }) => [styles.bar, { left: `${start * 100 / days.length}%`, width: `${(end - start + 1) * 100 / days.length}%` }, pressed && styles.pressed]}>
         <View pointerEvents="none" style={[styles.surface, { backgroundColor: appearance.backgroundColor, borderLeftColor: appearance.accent }, selected && styles.selected]} />
-        <View pointerEvents="none" style={styles.titleSlot}>
-          <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.title, { color: appearance.foregroundColor }]}>{title}</Text>
+        <View testID="calendar-all-day-title" pointerEvents="none" style={styles.titleSlot}>
+          <CalendarEventPreviewTitle title={title} color={appearance.foregroundColor} backgroundColor={appearance.backgroundColor} fontScale={fontScale} {...size} />
         </View>
       </Pressable>;
     })}</View>);
@@ -44,6 +49,5 @@ const styles = StyleSheet.create({
   surface: { flex: 1, minWidth: 0, borderRadius: 4, borderLeftWidth: 2 },
   titleSlot: { position: 'absolute', top: 2, bottom: 2, left: 0, right: 2, paddingLeft: 8, paddingRight: 4, justifyContent: 'center' },
   selected: { borderWidth: 1, borderColor: palette.accent },
-  title: { ...typography.caption, fontWeight: '600' },
   pressed: { opacity: .76 },
 });

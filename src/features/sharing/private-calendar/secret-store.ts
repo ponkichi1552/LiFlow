@@ -67,7 +67,8 @@ export interface ProtectedPrivateCalendarDeviceState {
 }
 /** Only a protected-vault reader holding this UID's SQL lock may call this; no private key material leaves it. */
 export function readPrivateCalendarProtectedDeviceState(raw: string | null, userId: string): ProtectedPrivateCalendarDeviceState {
-  assertSharedIdentifier(userId); const state = requiredState(raw === null ? null : stateFromProtectedStorage(raw, userId));
+  assertSharedIdentifier(userId);
+  const state = requiredState(raw === null ? null : stateFromProtectedStorage(raw, userId));
   const authority = state.checkpoint ? currentAuthority(state) : null;
   return Object.freeze({ identity: Object.freeze(validateDevicePublicIdentity(state.identity)), authority,
     hasStoredKeys: state.keys.length > 0, hasCurrentKey: authority !== null && state.keys.some((key) => key.keyVersion === authority.signed.body.keyVersion) });
@@ -89,7 +90,9 @@ export function createPrivateCalendarSecretStore(port: PrivateCalendarSecretPort
     try {
       const value = await port.exclusive(userId, async () => {
         await port.assertOwner(userId);
-        const name = `private-calendar-state:${userId}`; const saved = await port.vault.getItem(name); await port.assertOwner(userId);
+        const name = `private-calendar-state:${userId}`;
+        const saved = await port.vault.getItem(name);
+        await port.assertOwner(userId);
         const state = saved === null ? null : stateFromProtectedStorage(saved, userId);
         const result = await work(state); prepared = result.value;
         await port.assertOwner(userId);
@@ -151,13 +154,17 @@ export function createPrivateCalendarSecretStore(port: PrivateCalendarSecretPort
       return { value: saved ? hexBytes(saved.value, 32) : null };
     }); },
     createCurrentKey(userId: string, expected: VerifiedPrivateCalendarAuthority) { return transact(userId, async (value) => {
-      const state = requiredState(value); const authority = approvedAuthority(state, expected); const body = authority.signed.body;
-      const saved = state.keys.find((key) => key.keyVersion === body.keyVersion); if (saved) return { value: hexBytes(saved.value, 32) };
+      const state = requiredState(value);
+      const authority = approvedAuthority(state, expected);
+      const body = authority.signed.body;
+      const saved = state.keys.find((key) => key.keyVersion === body.keyVersion);
+      if (saved) return { value: hexBytes(saved.value, 32) };
       if (authority.keyIssuer?.deviceId !== state.identity.deviceId) throw new Error('承認済みの鍵生成端末から受け取るか、署名履歴を確認してください。同じ世代に別の鍵は生成しません。');
       if (state.keys.length >= MAX_KEYS) throw new Error('鍵履歴の保存上限です。既存データの保持を確認してください。');
       const key = await createPrivateCalendarAccountKey(port.crypto);
       try {
-        const encoded = bytesToHex(key); if (state.keys.some((previous) => previous.value === encoded)) throw new Error('新しい本人用の鍵を生成できませんでした。');
+        const encoded = bytesToHex(key);
+        if (state.keys.some((previous) => previous.value === encoded)) throw new Error('新しい本人用の鍵を生成できませんでした。');
         return { value: key.slice(), write: { ...state, keys: [...state.keys, { keyVersion: body.keyVersion, value: encoded }] } };
       } finally { key.fill(0); }
     }); },

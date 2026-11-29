@@ -15,6 +15,19 @@ test('normal owner compatibility upgrade preserves 106 proofs and original keys 
   await h.manager.upgradeScheduler(); assert.equal(h.counters.commit, 1); assert.equal(h.counters.prepare, 1); assert.equal(h.keyDigest(4), currentKey);
 });
 
+test('retrying interrupted membership preparation submits the original encrypted snapshot', async t => {
+  const h = await groupMaintenanceFixture(t);
+  const snapshots = [];
+  h.state.hooks.prepare = ({ snapshot }) => {
+    snapshots.push(snapshot.manifest);
+    if (snapshots.length === 1) throw new Error('synthetic connection interrupted');
+  };
+  await assert.rejects(h.manager.upgradeScheduler(), /synthetic connection interrupted/u);
+  await h.manager.upgradeScheduler(); await h.settled();
+  assert.deepEqual(snapshots[1], snapshots[0]);
+  assert.equal(h.counters.commit, 1);
+});
+
 for (const capture of ['metadata', 'record']) test(`an owner epoch change excludes a ${capture} listener started during preparation and completes post-commit adoption`, async t => {
   const h = await groupMaintenanceFixture(t), release = h.pause(); let armed = false, readsDuringPreparation;
   if (capture === 'metadata') h.state.hooks.readGroup = async value => { if (armed) { armed = false; await release.promise; } return value; };

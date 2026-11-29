@@ -52,16 +52,16 @@ for (const platform of ['ios', 'android']) {
     try {
       assert.equal(ui.screen.text().includes('申請はありません。'), false); assert.equal(ui.reads(), 0);
       await Promise.resolve(); await Promise.resolve(); finish(); await ui.screen.flush();
-      assert.equal((ui.screen.text().match(/申請はありません。/gu) ?? []).length, 2); assert.deepEqual(ui.routes, []);
+      assert.equal((ui.screen.text().match(/申請はありません。/gu) ?? []).length, 1); assert.deepEqual(ui.routes, []);
       assert.ok(!ui.screen.nodes().some(row => row.props.accessibilityState?.expanded !== undefined));
     } finally { finish(); ui.screen.unmount(); }
   });
-  test(`${platform} group request page shares one local read and displays both request types without nested scroll lists`, async () => {
+  test(`${platform} group request page shares one local read and uses one empty message without nested scroll lists`, async () => {
     const ui = requests(platform); const { screen } = ui;
     try {
       await screen.flush(); assert.equal(ui.reads(), 1);
-      assert.deepEqual(screen.nodes().filter(node => node.props.accessibilityRole === 'header').map(node => node.children.join('')), ['日時変更', '担当変更']);
-      assert.deepEqual(ui.routes, []); assert.equal((screen.text().match(/申請はありません。/gu) ?? []).length, 2);
+      assert.deepEqual(screen.nodes().filter(node => node.props.accessibilityRole === 'header').map(node => node.children.join('')), []);
+      assert.deepEqual(ui.routes, []); assert.equal((screen.text().match(/申請はありません。/gu) ?? []).length, 1);
       assert.ok(!screen.nodes().some(node => node.type === 'FlatList' || node.type === 'ScrollView'));
       ui.changed({ userId: 'another-owner', groupId: 'house' }); ui.changed({ userId: 'owner', groupId: 'house', statusOnly: true });
       await screen.flush(); assert.equal(ui.reads(), 1);

@@ -36,17 +36,19 @@ function pagesForModels(evidence, modelNumber, pageCount) {
 
 /** No user hints or filenames can stand in for a product actually read from the PDF. */
 export function productFromUploadedManual(value, expected, pageCount) {
-  if (!value || !field(value.manufacturer) || !field(value.productName) || !Array.isArray(value.modelNumbers)
+  if (!value || !(value.manufacturer === null || field(value.manufacturer))
+    || !(value.productName === null || field(value.productName)) || !Array.isArray(value.modelNumbers)
     || value.modelNumbers.length > MAX_UPLOADED_MODELS || !value.modelNumbers.every(field)) return null;
   if (value.category != null && !UPLOADED_PRODUCT_CATEGORIES.includes(value.category)) return null;
   const models = [...new Map(value.modelNumbers.map(model => [normalized(model), model.trim()])).entries()]
     .sort(([left], [right]) => left.localeCompare(right)).map(([, model]) => model);
-  const product = { manufacturer: value.manufacturer.trim(), productName: value.productName.trim(), modelNumber: models.length ? models.join(' / ') : null,
-    ...(value.category ? { category: value.category } : {}) };
+  const product = { manufacturer: value.manufacturer?.trim() ?? null, productName: value.productName?.trim() ?? null,
+    modelNumber: models.length ? models.join(' / ') : null, ...(value.category ? { category: value.category } : {}) };
   if (expected?.manufacturer !== undefined) {
-    if (![expected.manufacturer, expected.productName].every(field) || makerKey(expected.manufacturer) !== makerKey(product.manufacturer)) return null;
+    if (![expected.manufacturer, expected.productName].every(field) || !product.manufacturer
+      || makerKey(expected.manufacturer) !== makerKey(product.manufacturer)) return null;
     if (expected.modelNumber == null) {
-      if (normalized(expected.productName) !== normalized(product.productName)) return null;
+      if (!product.productName || normalized(expected.productName) !== normalized(product.productName)) return null;
     } else if (!isManualModelList(expected.modelNumber) || !expected.modelNumber.split(' / ').map(normalized)
       .every(model => models.some(actual => normalized(actual) === model))) return null;
     // Reanalysis must not rename or re-identify an already saved appliance.

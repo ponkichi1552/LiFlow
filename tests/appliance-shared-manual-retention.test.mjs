@@ -17,7 +17,7 @@ import { encryptSharedOperation, decryptAuthenticatedSharedOperation } from '../
 import { createEncryptedSharedSnapshot, openEncryptedSharedSnapshot } from '../src/features/sharing/snapshots.ts';
 import { sharedAuthorIdentity } from '../src/features/sharing/roster.ts';
 const { initializeLocalDatabase, loadPlannerSnapshot, saveReviewedApplianceCare } = await import('../src/platform/storage/repository.ts');
-const { readApplianceManual, retainSharedApplianceCopies } = await import('../src/platform/storage/appliance-manuals.ts');
+const { hasApplianceManual, readApplianceManual, retainSharedApplianceCopies } = await import('../src/platform/storage/appliance-manuals.ts');
 
 export function uploadedResult(bytes = syntheticPdf()) {
   const digest = createHash('sha256').update(bytes).digest('hex'); const result = applianceResult();
@@ -209,8 +209,10 @@ test('a PDF received after unchanged appliance metadata is retained without dupl
       createdAt: now().toISOString(), updatedAt: now().toISOString() };
     await retainSharedApplianceCopies(h.database, groupId, [{ appliance, manual: null }], () => {});
     const before = await loadPlannerSnapshot(h.database);
+    assert.equal(await hasApplianceManual(h.database, input.result.analysis.manualSource.sha256), false);
     assert.equal(await readApplianceManual(h.database, input.result.analysis.manualSource.sha256), null);
     assert.equal(await retainSharedApplianceCopies(h.database, groupId, [{ appliance, manual: input.manual.base64 }], () => {}), true);
+    assert.equal(await hasApplianceManual(h.database, input.result.analysis.manualSource.sha256), true);
     assert.equal(await readApplianceManual(h.database, input.result.analysis.manualSource.sha256), input.manual.base64);
     assert.equal(await retainSharedApplianceCopies(h.database, groupId, [{ appliance, manual: input.manual.base64 }], () => {}), false);
     const after = await loadPlannerSnapshot(h.database);
@@ -235,7 +237,7 @@ test('upgrading a legacy copy preserves the PDF used by shared detail until the 
   const [personal] = (await loadPlannerSnapshot(h.database)).appliances;
   h.connection.exec('ALTER TABLE appliance_shared_copies DROP COLUMN manual_digest; PRAGMA user_version=31;');
   await initializeLocalDatabase({ ...h.database });
-  assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 32);
+  assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 34);
   assert.equal(h.connection.prepare('SELECT manual_digest FROM appliance_shared_copies').get().manual_digest, null);
 
   await saveReviewedApplianceCare(h.database, { ...replacement.result.product, applianceId: personal.id, manualUrl: replacement.result.officialSources.manualUrl },

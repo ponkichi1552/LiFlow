@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { LinearTransition } from 'react-native-reanimated';
 import { CalendarDayPicker } from '@/components/calendar-day-picker';
 import { palette, typography } from '@/components/planner-ui';
 import { SafeAreaView } from '@/components/screen-safe-area';
@@ -23,6 +22,8 @@ import { V2PrivateTaskNotice } from '../../sharing/v2-ui/private-task-card';
 import type { WeeklyWasteSchedule } from '../../waste/contracts';
 import { createCalendarReviewPreferences } from './calendar-preferences';
 import { CalendarEditReview } from './calendar-edit-review';
+import { CalendarGoogleConflictNotice } from '../../calendar/google-conflict-review';
+import { reviewGoogleCalendarConflict } from './google-conflict-example';
 
 export const calendarReviewScenarios = [
   { id: 'day', label: '1日表示・重なる予定と長い予定名' },
@@ -38,11 +39,11 @@ export const calendarReviewScenarios = [
   { id: 'empty', label: '予定も家事もない日' },
   { id: 'edit', label: '予定の追加・繰り返し編集・ドラッグ' },
   { id: 'draft', label: '予定の下書きを開き直す' },
+  { id: 'google-conflict', label: '保留したGoogle予定の変更を確認' },
 ] as const;
 
 const today: LocalDate = '2026-11-23';
 const zone = 'Asia/Tokyo';
-const choreRowTransition = LinearTransition.duration(240);
 const day = (offset: number) => addDays(today, offset);
 const group = 'review-household';
 type Source = 'personal' | 'shared';
@@ -225,8 +226,9 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
   const partial = scenario === 'partial';
   const overlapping = scenario === 'overlap';
   const boundary = scenario === 'month-boundary';
-  const initialView = empty ? 'list' : partial || overlapping ? 'three' : boundary ? 'month' : scenario;
+  const initialView = empty ? 'list' : partial || overlapping ? 'three' : boundary || scenario === 'google-conflict' ? 'month' : scenario;
   const [preferences] = useState(() => createCalendarReviewPreferences(initialView));
+  const [conflict, setConflict] = useState(scenario === 'google-conflict');
   useEffect(() => () => preferences.display.dispose(), [preferences]);
   const [chores, setChores] = useState(() => empty ? [] : partial
     ? initialChores.filter(row => row.date !== today || row.source === 'shared') : initialChores);
@@ -258,6 +260,7 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
   return <View style={styles.calendar}>
     <PlannerCalendar today={todayInScenario} selectedDate={boundary ? '2026-12-31' : undefined} timeZone={zone} local={local} extendedChoreDates={scheduledDates} wasteSchedules={empty ? undefined : wasteSchedules}
       hiddenWasteKeys={scenario === 'month' ? monthHiddenWasteKeys : undefined}
+      notice={conflict ? <CalendarGoogleConflictNotice rows={[reviewGoogleCalendarConflict]} choose={() => setConflict(false)} /> : null}
       preview={{ preferences, currentMinute: overlapping ? 0 : 10 * 60 + 15, initialExpandedDay: !overlapping && (initialView === 'three' || initialView === 'week') ? today : undefined,
         onInspectEvent: event => setSelection({ event }), onExit }} timedChores={timedChores} searchChoresIncomplete={partial}
       loadSearchChores={() => chores.map(chore => ({ key: chore.key, title: chore.definition.name, date: chore.date, source: chore.source, minute: chore.clocks?.[0] }))}
@@ -270,12 +273,11 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
       renderChores={(date, view) => <View testID="calendar-chore-list">
         {partial && date === today ? <V2PrivateTaskNotice sharedTimeZone={zone}
           overlay={{ status: 'unavailable', message: 'この日の個人家事は未取得です。' }} /> : null}
-        {(rowsByDate.get(date) ?? []).map(item => <Animated.View key={item.key} layout={choreRowTransition}>
-          <TaskCheckboxRow chore={item.definition} source={item.source} compact narrowCalendar={view === 'three' || view === 'week' ? view : undefined} mixedSources completed={item.completed} provisional={item.provisional}
+        {(rowsByDate.get(date) ?? []).map(item =>
+          <TaskCheckboxRow key={item.key} chore={item.definition} source={item.source} compact narrowCalendar={view === 'three' || view === 'week' ? view : undefined} mixedSources completed={item.completed} provisional={item.provisional}
             executionWindow={{ start: addDays(date, -item.windowDays), end: addDays(date, item.windowDays) }}
             calendarTimeLabel={view === 'list' ? calendarChoreTimeLabel(choreTime(item), zone) : undefined}
-            onOpen={() => setSelection({ chore: item })} onChangeDate={item.completed || item.provisional ? undefined : () => setSelection({ chore: item })} />
-        </Animated.View>)}
+            onOpen={() => setSelection({ chore: item })} onChangeDate={item.completed || item.provisional ? undefined : () => setSelection({ chore: item })} />)}
       </View>}
     />
     {selection ? <ReviewDetails selection={selection} close={() => setSelection(null)} move={(key, date, timing) => {

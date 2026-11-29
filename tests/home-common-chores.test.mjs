@@ -252,9 +252,16 @@ for (const platform of ['ios', 'android']) test(`${platform} home list has a lea
     assert.match(screen.button(`${h.personal.name}の説明を開く`).props.accessibilityHint, /期限間近/u);
     props.executionWindow.start = '2026-12-30';
     screen.render();
-    assert.match(screen.text(), /12月30日まで/u);
+    assert.match(screen.text(), /12\/30まで/u);
+    for (const source of ['personal', 'shared']) {
+      Object.assign(props, { source, urgent: false, overdue: true, executionWindow: { start: '2026-01-02', end: '2026-01-02' } });
+      screen.render();
+      assert.doesNotMatch(screen.text(), /期限 1\/2/u);
+      assert.doesNotMatch(screen.button(`${h.personal.name}の説明を開く`).props.accessibilityHint, /期限 1\/2/u);
+    }
     props.completed = true;
     screen.render();
+    assert.doesNotMatch(screen.text(), /期限 1\/2/u);
     assert.doesNotMatch(screen.button(`${h.personal.name}の説明を開く`).props.accessibilityHint, /期限間近/u);
   } finally { h.connection.close(); }
 });

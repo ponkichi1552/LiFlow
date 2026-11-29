@@ -50,18 +50,22 @@ export async function changeGoogleAccount(database: SQLiteDatabase) {
 }
 
 /** Stop automatic Google work and forget credentials; mappings, pending changes and remote data remain. */
-export async function signOutGoogleAccount(database: SQLiteDatabase) {
+export async function signOutGoogleAccount(database: SQLiteDatabase, expectedUserId?: string) {
   const { sharingSessionUser } = await import('../../platform/sharing/workspaces');
   const userId = (await sharingSessionUser())?.uid ?? null;
+  if (expectedUserId !== undefined && userId !== expectedUserId) throw new GoogleAccountMismatchError();
   const assertOwner = async () => { if (((await sharingSessionUser())?.uid ?? null) !== userId) throw new GoogleAccountMismatchError(); };
   const { loadGoogleSyncState } = await import('../../platform/storage/repository');
   const { configurePersonalGoogleTaskSync } = await import('./coordinator');
   await assertOwner();
-  if ((await loadGoogleSyncState(database))?.enabled) await configurePersonalGoogleTaskSync(database, false);
+  const hasPlanner = await database.getFirstAsync("SELECT name FROM sqlite_master WHERE type='table' AND name='households'");
+  if (hasPlanner && (await loadGoogleSyncState(database))?.enabled) await configurePersonalGoogleTaskSync(database, false);
   await assertOwner();
-  const { readPersonalGoogleCalendarControl, disablePersonalGoogleCalendar } = await import('../../platform/storage/personal-google-calendar');
-  const calendar = await readPersonalGoogleCalendarControl(database);
-  if (calendar.enabled) await disablePersonalGoogleCalendar(database, calendar);
+  if (hasPlanner) {
+    const { readPersonalGoogleCalendarControl, disablePersonalGoogleCalendar } = await import('../../platform/storage/personal-google-calendar');
+    const calendar = await readPersonalGoogleCalendarControl(database);
+    if (calendar.enabled) await disablePersonalGoogleCalendar(database, calendar);
+  }
   await withGoogleSyncOperation(async () => {
     await assertOwner();
     const { signOutGoogleSyncAccount } = await import('../../platform/google-tasks/google-sign-in-gateway');
@@ -72,4 +76,11 @@ export async function signOutGoogleAccount(database: SQLiteDatabase) {
     }
   }, 'googleAccount.signOut');
   notifyGoogleAccountChanged(database);
+}
+
+export async function signOutGoogleAccountFromSubscription(expectedUserId: string) {
+  const { openDatabaseAsync } = await import('expo-sqlite');
+  const database = await openDatabaseAsync('housework.db', { useNewConnection: true });
+  try { await signOutGoogleAccount(database, expectedUserId); }
+  finally { await database.closeAsync(); }
 }

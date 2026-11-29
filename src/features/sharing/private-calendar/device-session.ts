@@ -44,7 +44,8 @@ export interface PrivateCalendarDeviceView {
 
 /** A public settings facade. No secret identity or plaintext Calendar data may leave this session. */
 export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSessionPort) {
-  const { userId, secrets, roots, intents, candidates, outbox, cache, cloud } = port; assertSharedIdentifier(userId);
+  const { userId, secrets, roots, intents, candidates, outbox, cache, cloud } = port;
+  assertSharedIdentifier(userId);
   const first = createPrivateCalendarFirstDeviceSetup({ userId, secrets, intents: roots, cloud });
   const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets, intents, cloud, historyPrefix: port.historyPrefix });
   const delivery = createPrivateCalendarKeyDelivery({ userId, secrets, outbox, cloud });
@@ -134,7 +135,9 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
       if (!force && (before.phase !== after.phase || before.keyReady !== after.keyReady || before.authorityDigest !== after.authorityDigest)) notifyDevices();
       return after;
     }, force);
-    sync = { force, promise: pending }; void pending.finally(() => { if (sync?.promise === pending) sync = null; }).catch(() => {}); return pending;
+    sync = { force, promise: pending };
+    void pending.finally(() => { if (sync?.promise === pending) sync = null; }).catch(() => {});
+    return pending;
   };
   function connectionWork<T>(work: (control: PrivateCalendarWorkControl) => Promise<T>, budgetMs: number) {
     const controller = new AbortController(); const deadline = privateCalendarDeadline(Date.now(), budgetMs);
@@ -181,7 +184,8 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
             const unsubscribe = connections.watch(id, process, failed);
             if (retries.has(id)) unsubscribe(); else watches.set(id, unsubscribe);
           }
-          clearTimeout(expiry); const next = pending.filter(row => row.expiresAt > Date.now()).map(row => row.expiresAt);
+          clearTimeout(expiry);
+          const next = pending.filter(row => row.expiresAt > Date.now()).map(row => row.expiresAt);
           if (next.length) expiry = setTimeout(() => { process(); void reconcile(); }, Math.max(1, Math.min(...next) - Date.now() + 1));
         } catch { /* An account change or unavailable transport cannot grant a device. */ }
         finally { reconciling = false; if (requested && !stopped) { requested = false; void reconcile(); } }
@@ -249,7 +253,8 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
     changeMain: (deviceId: string, expectedDigest: string) => exclusive(() => change(deviceId, expectedDigest, false)),
     revokeDevice: (deviceId: string, expectedDigest: string) => exclusive(() => change(deviceId, expectedDigest, true)),
     dismissReviewed: (digest: string, observedCurrentDigest: string) => exclusive(async () => {
-      if (!await authoritySync.dismissReviewed(digest, observedCurrentDigest)) throw new Error('確認待ちの本人端末設定が変わりました。再読込してください。'); return read();
+      if (!await authoritySync.dismissReviewed(digest, observedCurrentDigest)) throw new Error('確認待ちの本人端末設定が変わりました。再読込してください。');
+      return read();
     }),
   };
 }

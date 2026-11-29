@@ -14,7 +14,8 @@ import { sharingCloudWithDeadline } from './network-deadline.ts';
 const fields = ['schemaVersion', 'ownerUserId', 'accountGeneration', 'rootDigest', 'authorityDigest', 'keyVersion', 'authorDeviceId',
   'revision', 'parentDigest', 'digest', 'encryptedJson', 'createdAt', 'updatedAt'];
 function content(value: EncryptedPrivatePreferences) {
-  const b = value.body; return { schemaVersion: 1, ownerUserId: b.ownerUserId, accountGeneration: b.accountGeneration, rootDigest: b.rootDigest,
+  const b = value.body;
+  return { schemaVersion: 1, ownerUserId: b.ownerUserId, accountGeneration: b.accountGeneration, rootDigest: b.rootDigest,
     authorityDigest: b.authorityDigest, keyVersion: b.keyVersion, authorDeviceId: b.authorDeviceId, revision: b.revision,
     parentDigest: b.parent?.digest ?? null, digest: privatePreferenceCursor(value).digest, encryptedJson: canonicalJson(value) };
 }
@@ -23,7 +24,8 @@ function decode(data: DocumentData): EncryptedPrivatePreferences {
   if (!(data.createdAt instanceof Timestamp) || !(data.updatedAt instanceof Timestamp) || typeof data.encryptedJson !== 'string'
     || data.encryptedJson.length > MAX_PRIVATE_PREFERENCE_ENVELOPE_CHARS) throw new Error('本人設定のサーバー受付を確認できません。');
   const own = snapshotEncryptedPrivatePreferences(JSON.parse(data.encryptedJson)); const expected = content(own);
-  for (const [key, value] of Object.entries(expected)) if (data[key] !== value) throw new Error('本人設定の公開情報と暗号文が異なります。'); return own;
+  for (const [key, value] of Object.entries(expected)) if (data[key] !== value) throw new Error('本人設定の公開情報と暗号文が異なります。');
+  return own;
 }
 function erasedCursor(data: DocumentData) {
   exactRecord(data, [...fields, 'erasedAt']);
@@ -33,7 +35,9 @@ function erasedCursor(data: DocumentData) {
 }
 /** One bounded encrypted snapshot per UID. A server arrival never resolves an offline edit conflict. */
 export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: string, currentUserId: () => string | null, delivery?: PrivateDeliveryPort) {
-  assertSharedIdentifier(ownerUserId); const root = doc(firestore, 'privateCalendars', ownerUserId); const reference = doc(root, 'plannerPreferences', 'current');
+  assertSharedIdentifier(ownerUserId);
+  const root = doc(firestore, 'privateCalendars', ownerUserId);
+  const reference = doc(root, 'plannerPreferences', 'current');
   let observed: { data: DocumentData | null } | undefined;
   const check = () => { if (currentUserId() !== ownerUserId) throw Object.assign(new Error('本人設定のアカウントが切り替わりました。'), { code: 'private-planner/access-denied' }); };
   function assertRoot(data: DocumentData | undefined, authority: VerifiedPrivateCalendarAuthority) {
@@ -50,7 +54,10 @@ export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: str
       const head = await getDocFromServer(root); guard(); assertRoot(head.data(), authority);
       result = observed ? observed.data : supplied.data;
     } else result = await runTransaction(firestore, async transaction => {
-        guard(); const [head, saved] = await Promise.all([transaction.get(root), transaction.get(reference)]); guard(); assertRoot(head.data(), authority);
+        guard();
+        const [head, saved] = await Promise.all([transaction.get(root), transaction.get(reference)]);
+        guard();
+        assertRoot(head.data(), authority);
         return saved.exists() ? saved.data() : null;
     });
     guard();
@@ -58,9 +65,12 @@ export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: str
       ? snapshotEncryptedPrivatePreferences(await delivery.recover(authority, `preferences.${erasedCursor(result).digest}`) as EncryptedPrivatePreferences)
       : decode(result);
       if (result && value && result.encryptedJson === null) {
-        const expected = content(value); for (const [key, field] of Object.entries(expected)) if (key !== 'encryptedJson' && result[key] !== field) throw new Error('Private peer preferences differ from the committed header');
+        const expected = content(value);
+        for (const [key, field] of Object.entries(expected)) if (key !== 'encryptedJson' && result[key] !== field) throw new Error('Private peer preferences differ from the committed header');
         const latest = await runTransaction(firestore, async transaction => {
-          const [head, saved] = await Promise.all([transaction.get(root), transaction.get(reference)]); guard(); assertRoot(head.data(), authority);
+          const [head, saved] = await Promise.all([transaction.get(root), transaction.get(reference)]);
+          guard();
+          assertRoot(head.data(), authority);
           return saved.data()?.digest;
         }); guard(); if (latest !== result.digest) throw new PrivatePreferenceCloudConflict();
       }
@@ -77,11 +87,17 @@ export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: str
       ? delivery.prepare(authority) : delivery.confirm(authority, 'preferences', digest) : undefined,
     async publish(authority: VerifiedPrivateCalendarAuthority, incoming: EncryptedPrivatePreferences, assertBudget: () => void = () => {}) {
       const guard = () => { check(); assertBudget(); };
-      guard(); const own = verifyEncryptedPrivatePreferences(incoming, authority); const wanted = privatePreferenceCursor(own); const body = content(own);
+      guard();
+      const own = verifyEncryptedPrivatePreferences(incoming, authority);
+      const wanted = privatePreferenceCursor(own);
+      const body = content(own);
       if (delivery) { await delivery.remember(authority, `preferences.${wanted.digest}`, own); guard(); }
       try {
         const result = await runTransaction(firestore, async transaction => {
-          guard(); const [head, saved] = await Promise.all([transaction.get(root), transaction.get(reference)]); guard(); assertRoot(head.data(), authority);
+          guard();
+          const [head, saved] = await Promise.all([transaction.get(root), transaction.get(reference)]);
+          guard();
+          assertRoot(head.data(), authority);
           const previous = saved.exists() ? saved.data() : null;
           const cursor = previous ? previous.encryptedJson === null && delivery ? erasedCursor(previous) : privatePreferenceCursor(decode(previous)) : null;
           if (samePrivatePreferenceCursor(cursor, wanted)) return { published: false };

@@ -6,6 +6,7 @@ import { applianceResult, manualUrl, uploadedApplianceResult } from './helpers/s
 import { syntheticPdf } from './helpers/synthetic-pdf.mjs';
 import { createV2GroupController } from '../src/features/sharing/v2/controller.ts';
 import { v2ApplianceId } from '../src/features/sharing/v2/appliance-actions.ts';
+import { sharedDocumentDigest } from '../src/features/sharing/crypto.ts';
 import { applyReceivedSharedFacts, listSharingOutbox, loadSharedFacts, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
 function controller(device, clock = now) { let n = 0; return createV2GroupController(device.repository, { makeId: () => `appliance-${device.options.userId}-${++n}`, now: clock, sync: async () => {} }); }
@@ -13,14 +14,50 @@ const read = (c, id) => c.readModel(range, { appliances: true, applianceId: id }
 const detail = async (c, id) => (await read(c, id)).appliances.detail;
 async function receive(device, facts) { const checkpoint = await readSharingCheckpoint(device.database, groupId);
   await applyReceivedSharedFacts(device.database, groupId, facts, String(facts.length), device.repository.project, checkpoint.cursor, now().getTime(), device.repository.evidenceForServerReceipts(receiptsFor(facts))); }
-async function setup(userId = 'owner') {
-  const base = await fixture(); const owner = await base.device(); await owner.repository.commit(seeds());
+async function setup(userId = 'owner', schedulerVersion) {
+  const base = await fixture({ schedulerVersion }); const owner = await base.device(); await owner.repository.commit(seeds());
   const device = userId === 'owner' ? owner : await base.device('member', base.member);
   if (device !== owner) await receive(device, await loadSharedFacts(owner.database, groupId));
   const c = controller(device); const result = applianceResult();
   const save = extra => c.actions.reviewAppliance({ reviewed: true, result, addTaskNames: result.analysis.tasks.map(task => task.name), ...extra });
   return { base, owner, device, c, result, save, close() { if (owner !== device) owner.connection.close(); device.connection.close(); } };
 }
+
+test('draft 58 keeps the previous IDs and serialized appliance and chore contents', async () => {
+  const f = await setup('owner', 'liflow-shared-2-draft-58');
+  const member = await f.base.device('member', f.base.member);
+  try {
+    const known = applianceResult();
+    known.product.productName = ' V12 Detect Slim ';
+    const uploaded = uploadedApplianceResult();
+    uploaded.result.product.modelNumber = null;
+    uploaded.result.analysis.model = null;
+    // Captured from b7369c9 using these same manuals and the original draft 58 writer.
+    const previous = [
+      { result: known, id: 'appliance.ef73bd07944c88841fbb8a4aaffb622dc7ce9af52d38c5c10fb982f66b86ffca',
+        payloadDigest: '36d81a0b19b00597f3e1008416027482af83642881ca8e1dfaa41f5fe0245630',
+        applianceDigest: '9baae0bf11e50a5207650a0eafbd868c437aa380c780f759be72a77e6f966ec3' },
+      { ...uploaded, id: 'appliance.4023e3da6b8a9ba1ad53ad1f60a143bdd8e2a1eb84f32afae859f41e5c53380a',
+        payloadDigest: '7aa165cd4d18a161f3a6478253a69ca16cb93caf77b43d53f1e762295cec4650',
+        applianceDigest: '2e212af64aff666286e73404c11c5604252ef6e1774d4484ac250c1072e43f3b' },
+    ];
+    for (const { result, manual, id, payloadDigest } of previous) {
+      const saved = await f.save({ result, manual, addTaskNames: result.analysis.tasks.map(task => task.name) });
+      assert.equal(saved.applianceId, id);
+      const content = saved.operations.map(({ entityId, entityType, operationType, payload }) => ({ entityId, entityType, operationType, payload }));
+      assert.equal(sharedDocumentDigest(content), payloadDigest);
+    }
+    const facts = await loadSharedFacts(f.device.database, groupId);
+    await receive(member, facts);
+    assert.deepEqual(await loadSharedFacts(member.database, groupId), facts);
+    const remote = controller(member);
+    for (const { id, applianceDigest } of previous) {
+      assert.equal(sharedDocumentDigest((await detail(remote, id)).appliance), applianceDigest);
+    }
+    assert.deepEqual((await read(remote)).plan.occurrences, (await read(f.c)).plan.occurrences);
+    assert.equal((await member.repository.readState()).assessment.rejected.length, 0);
+  } finally { member.connection.close(); f.close(); }
+});
 
 test('v2 a member explicitly shares reviewed appliance content and only new disabled chores without claiming administrator cadence', async () => {
   const f = await setup('member');
@@ -63,6 +100,28 @@ test('a shared PDF without a model preserves signed string fields and reads back
     assert.equal(remote.appliance.modelNumber, null);
     assert.equal(remote.appliance.analysis.model, null);
     assert.equal(remote.appliance.analysis.manualSource.sha256, first.result.analysis.manualSource.sha256);
+    assert.equal(remote.row.needsReview, false);
+    assert.equal((await member.repository.readState()).assessment.rejected.length, 0);
+  } finally { member.connection.close(); f.close(); }
+});
+
+test('a shared uploaded PDF carries null manufacturer and product without changing the signed shape', async () => {
+  const f = await setup(); const member = await f.base.device('member', f.base.member);
+  try {
+    const document = uploadedApplianceResult(syntheticPdf(1));
+    Object.assign(document.result.product, { manufacturer: null, productName: null, modelNumber: null });
+    Object.assign(document.result.analysis, { manufacturer: null, model: null });
+    const { applianceId, operations } = await f.save({ ...document, addTaskNames: ['フィルター清掃'] });
+    const payload = operations.find(row => row.entityType === 'appliance').payload;
+    assert.equal(payload.manufacturer, '（メーカー記載なし）');
+    assert.equal(payload.productName, '（製品名記載なし）');
+    assert.equal(payload.analysis.manufacturer, payload.manufacturer);
+    await receive(member, await loadSharedFacts(f.device.database, groupId));
+    const remote = await detail(controller(member), applianceId);
+    assert.equal(remote.appliance.manufacturer, null);
+    assert.equal(remote.appliance.productName, null);
+    assert.equal(remote.appliance.analysis.manufacturer, null);
+    assert.equal(remote.appliance.analysis.tasks.length, document.result.analysis.tasks.length);
     assert.equal(remote.row.needsReview, false);
     assert.equal((await member.repository.readState()).assessment.rejected.length, 0);
   } finally { member.connection.close(); f.close(); }

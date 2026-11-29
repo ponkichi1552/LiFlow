@@ -15,6 +15,19 @@ test('v2 approval labels distinguish repeated hours, exact sub-minute times and 
   assert.equal(v2TargetLabel({ precision: 'date', date: '2027-01-01' }, 'Asia/Tokyo', { includeYear: true }), '2027年1月1日');
   assert.equal(v2TargetLabel({ precision: 'date', date: '2026-10-28' }, 'Asia/Tokyo'), '10月28日');
 });
+test('v2 home chore labels use the same numeric dates for all-day and timed assignments', () => {
+  const referenceDate = '2026-11-25';
+  const label = (target, options = { referenceDate }) => v2TargetLabel(target, 'Asia/Tokyo', options);
+  const interval = { precision: 'interval', start: '2026-11-20T00:00:00Z', end: '2026-11-20T01:00:00Z' };
+  assert.equal(label(interval), '11/20 09:00〜10:00');
+  assert.equal(label(interval, { referenceDate: '2026-11-20' }), '09:00〜10:00');
+  assert.equal(label(interval, {}), '11月20日 09:00〜11月20日 10:00');
+  assert.equal(label({ precision: 'date', date: '2026-11-20' }), '11/20');
+  assert.equal(label({ precision: 'date', date: referenceDate }), '');
+  assert.equal(label({ precision: 'instant', at: '2026-11-20T00:00:00Z' }), '11/20 09:00');
+  assert.equal(label({ precision: 'interval', start: '2026-11-20T14:00:00Z', end: '2026-11-20T15:30:00Z' }), '11/20 23:00〜11/21 00:30');
+  assert.equal(label({ precision: 'date', date: '2025-12-31' }), '2025/12/31');
+});
 test('v2 local time input requires an explicit occurrence of a repeated clock hour instead of silently recording the earlier one on either OS timezone', () => {
   const previous = process.env.TZ;
   try {

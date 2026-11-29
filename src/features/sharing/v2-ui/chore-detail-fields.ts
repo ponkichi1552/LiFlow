@@ -11,17 +11,22 @@ const lines = (raw: JsonValue): string[] => {
 const lineCodec: V2FieldCodec = { format: (value) => Array.isArray(value) ? value.join('\n') : '', parse: lines };
 export const v2ChoreDetailCodecs: Record<string, V2FieldCodec> = {
   estimatedMinutes: { format: value => typeof value === 'number' ? String(value) : '', parse: raw => {
-    const minutes = parseSettingInteger(text(raw), 1, 1440); if (minutes === undefined) throw new Error('目安時間は1〜1440分で入力してください。'); return minutes;
+    const minutes = parseSettingInteger(text(raw), 1, 1440);
+    if (minutes === undefined) throw new Error('目安時間は1〜1440分で入力してください。');
+    return minutes;
   } },
   name: { format: (value) => typeof value === 'string' ? value : '', parse: (raw) => {
-    const value = text(raw).trim(); if (!value || value.length > 500) throw new Error('家事名は1〜500文字で入力してください。'); return value;
+    const value = text(raw).trim();
+    if (!value || value.length > 500) throw new Error('家事名は1〜500文字で入力してください。');
+    return value;
   } },
   description: { format: (value) => typeof value === 'string' ? value : '', parse: (raw) => {
     const value = text(raw); if (value.length > 100000) throw new Error('説明は10万文字以内で入力してください。'); return value;
   } },
   instructions: lineCodec, tools: lineCodec, cautions: lineCodec,
   procedureSections: { format: (value) => Array.isArray(value) ? value.map((part) => {
-    const section = part as { title: string; steps: string[] }; return { title: section.title, text: section.steps.join('\n') };
+    const section = part as { title: string; steps: string[] };
+    return { title: section.title, text: section.steps.join('\n') };
   }) : [], parse: (raw) => {
     if (!Array.isArray(raw)) throw new Error('手順の区分を確認してください。');
     return raw.map((part) => {

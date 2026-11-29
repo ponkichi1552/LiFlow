@@ -38,17 +38,22 @@ export function createV2CompletionNoticeStore(input: { repository: Repository; u
   return {
     scope: Object.freeze({ userId, groupId }),
     enabled: () => repository.readCurrent(async (state, transaction) => {
-      await initialize(transaction); const allowed = enabled(state); if (!allowed) await paused(transaction); return allowed;
+      await initialize(transaction);
+      const allowed = enabled(state);
+      if (!allowed) await paused(transaction);
+      return allowed;
     }),
     collect(permitted: boolean, now: Date, assertCurrent: () => void | Promise<void> = input.assertAccess): Promise<V2CompletionNoticeBatch | null> {
-      const instant = new Date(now); if (typeof permitted !== 'boolean' || !Number.isFinite(instant.getTime())) return Promise.reject(new Error('完了通知の時刻と許可を確認してください。'));
+      const instant = new Date(now);
+      if (typeof permitted !== 'boolean' || !Number.isFinite(instant.getTime())) return Promise.reject(new Error('完了通知の時刻と許可を確認してください。'));
       return repository.readCurrent(async (state, transaction) => {
         await initialize(transaction);
         if (!permitted || !enabled(state)) { await paused(transaction); return null; }
         const roster = state.archive.at(-1)!; const at = v2ReadPoint(state.assessment.view, roster);
         const zone = state.assessment.view.field('settings', 'settings', 'timeZone', at)?.value;
         if (typeof zone !== 'string') throw new Error('完了通知の地域を確認してください。');
-        const today = sharedLocalDate(instant, zone); const plan = buildV2CommonPlan(state, { from: today, through: today, asOfDate: today });
+        const today = sharedLocalDate(instant, zone);
+        const plan = buildV2CommonPlan(state, { from: today, through: today, asOfDate: today });
         const candidates = v2CompletionNoticeCandidates(plan, userId, roster.body.ownerUserId);
         const prior = await transaction.getFirstAsync<{ was_enabled: number }>('SELECT was_enabled FROM sharing_v2_private_notice_state WHERE singleton=1');
         if (prior && ![0, 1].includes(prior.was_enabled)) throw new Error('完了通知の確認状態を読み直してください。');
@@ -56,12 +61,14 @@ export function createV2CompletionNoticeStore(input: { repository: Repository; u
         const seen: { subject_key: string }[] = [];
         for (let offset = 0; offset < candidates.length; offset += 100) { const page = candidates.slice(offset, offset+100);
           seen.push(...await transaction.getAllAsync<{ subject_key: string }>(`SELECT subject_key FROM sharing_v2_private_notice_seen WHERE subject_key IN (${page.map(() => '?').join(',')})`, ...page.map(row => row.key))); }
-        const known = new Set(seen.map(row => row.subject_key)); const fresh = candidates.filter(row => !known.has(row.key));
+        const known = new Set(seen.map(row => row.subject_key));
+        const fresh = candidates.filter(row => !known.has(row.key));
         const notify = (row: typeof fresh[number]) => prior?.was_enabled === 1 && row.notify;
         for (let offset = 0; offset < fresh.length; offset += 100) {
           await input.assertAccess(); await assertCurrent(); const page = fresh.slice(offset, offset + 100);
           await transaction.runAsync(`INSERT INTO sharing_v2_private_notice_seen VALUES ${page.map(() => '(?,?)').join(',')}`, ...page.flatMap(row => [row.key, 0]));
-          const pending = page.filter(notify); if (pending.length) await transaction.runAsync(`INSERT INTO sharing_v2_private_notice_pending VALUES ${pending.map(() => '(?,?)').join(',')}`, ...pending.flatMap(row => [row.key,row.name]));
+          const pending = page.filter(notify);
+          if (pending.length) await transaction.runAsync(`INSERT INTO sharing_v2_private_notice_pending VALUES ${pending.map(() => '(?,?)').join(',')}`, ...pending.flatMap(row => [row.key,row.name]));
         }
         const valid = new Map(candidates.filter(row => row.notify).map(row => [row.key,row]));
         const pending = await transaction.getAllAsync<{ subject_key: string; name: string }>('SELECT subject_key,name FROM sharing_v2_private_notice_pending ORDER BY subject_key');
@@ -78,7 +85,8 @@ export function createV2CompletionNoticeStore(input: { repository: Repository; u
       });
     },
     current: (batch: V2CompletionNoticeBatch) => repository.readCurrent(async (state, transaction) => {
-      await initialize(transaction); const projection = await transaction.getFirstAsync<{ fact_hash: string }>('SELECT fact_hash FROM sharing_v2_projection WHERE singleton=1');
+      await initialize(transaction);
+      const projection = await transaction.getFirstAsync<{ fact_hash: string }>('SELECT fact_hash FROM sharing_v2_projection WHERE singleton=1');
       return enabled(state) && projection?.fact_hash === batch.revision;
     }),
     issue: (batch: V2CompletionNoticeBatch, assertCurrent: () => Promise<void>) => repository.readCurrent(async (state, tx) => {
@@ -110,7 +118,8 @@ export function createV2CompletionNoticeStore(input: { repository: Repository; u
       }
     }),
     settled: (batch: V2CompletionNoticeBatch) => repository.readCurrent(async (_state,tx) => {
-      await initialize(tx); await tx.runAsync('DELETE FROM sharing_v2_private_notice_issued WHERE issue_token=?',batch.issueToken!);
+      await initialize(tx);
+      await tx.runAsync('DELETE FROM sharing_v2_private_notice_issued WHERE issue_token=?',batch.issueToken!);
     }),
   };
 }

@@ -25,7 +25,11 @@ export function ApplianceAiAccount({ disabled, visible = true, onReady, usageOve
     void isSharingAppleSignInAvailable().then(setApple).catch(() => undefined);
     let generation = 0;
     const stop = observeSharingUser(user => {
-      const current = ++generation; setUsage(null); setError(null); onReady?.(false); setChecking(Boolean(user && !user.isAnonymous));
+      const current = ++generation;
+      setUsage(null);
+      setError(null);
+      onReady?.(false);
+      setChecking(Boolean(user && !user.isAnonymous));
       setName(user && !user.isAnonymous ? user.email ?? 'ログイン済み' : null);
       if (!user || user.isAnonymous) return;
       void bindApplianceAccount(user.uid).then(next => { if (current === generation) { setUsage(next); setError(null); onReady?.(true); } })

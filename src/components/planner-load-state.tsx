@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
-import { AppButton, BackButton, Card, Page, ScreenHeading, palette, typography } from '@/components/planner-ui';
+import { BackButton, Card, Page, ScreenHeading, palette, typography } from '@/components/planner-ui';
+import { SettingsAction } from '@/components/settings-controls';
 
 export function PlannerLoadState({ title, message, error, retry, retryTitle = 'もう一度読み込む', onBack, header, startupReady = Boolean(error) }: {
   title?: string;
@@ -25,7 +26,7 @@ export function PlannerLoadState({ title, message, error, retry, retryTitle = '�
       {error ? (
         <Card>
           <Text accessibilityRole="alert" style={{ color: palette.warning }}>{error}</Text>
-          {retry ? <AppButton title={retrying ? '再読み込み中…' : retryTitle} onPress={() => void retryLoad()} disabled={retrying} /> : null}
+          {retry ? <SettingsAction title={retrying ? '再読み込み中…' : retryTitle} onPress={() => void retryLoad()} disabled={retrying} /> : null}
         </Card>
       ) : null}
     </Page>

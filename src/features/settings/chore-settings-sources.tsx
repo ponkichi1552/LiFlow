@@ -69,7 +69,7 @@ function PersonalChoreSettings({ shared = false, expanded, setExpanded, onPendin
       save={async (ids, enabled) => { await setChoresEnabled(data.database, ids, enabled); await data.refresh(); return { refreshed: !data.readError() }; }}
       retryRead={async () => { await data.refresh({ settingsOnly: true }); return !data.readError(); }}
       onOpen={id => router.push({ pathname: '/settings/chore/[id]', params: { id, source: 'personal' } })} />
-    <SettingsAction title="家事を追加" accessibilityLabel="新しい個人家事を追加" placement="page" compact={false} onPress={() => router.push('/settings/add-chore')} />
+    <SettingsAction title="家事を追加" accessibilityLabel="新しい個人家事を追加" intent="primary" placement="page" compact={false} onPress={() => router.push('/settings/add-chore')} />
     <ScheduleResetAction all onReset={async () => { onPendingChange?.(true); try { await resetAllChoreSchedules(data.database); await data.refresh(); if (data.readError()) throw new Error(data.readError()!); } finally { onPendingChange?.(false); } }} />
   </View>;
 }
@@ -106,7 +106,7 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
       expanded={expanded} setExpanded={setExpanded} readOnly={readOnly || wasteBusy} onPendingChange={pendingChanged}
       save={data.source.saveEnabled} retryRead={async () => { await data.source.refresh(); return !data.source.getSnapshot().error; }}
       onOpen={open} pendingGroupAddition={id => Boolean(personalChoiceSourceId(id))} />
-    <SettingsAction title="家事を追加" accessibilityLabel="新しい共有家事を追加" placement="page" compact={false} disabled={wasteBusy} onPress={() => router.push('/group-v2/add-chore')} />
+    <SettingsAction title="家事を追加" accessibilityLabel="新しい共有家事を追加" intent="primary" placement="page" compact={false} disabled={wasteBusy} onPress={() => router.push('/group-v2/add-chore')} />
     {!readOnly ? <ScheduleResetAction all disabled={wasteBusy} onReset={async () => { pendingChanged(true); try { await data.source.resetSchedules(); } finally { pendingChanged(false); } }} /> : null}
     {includeWaste ? <View style={{ gap: 12, marginTop: 20 }}><Text accessibilityRole="header" style={[typography.label, { color: palette.ink, fontWeight: '600' }]}>ゴミ収集日</Text>
       <V2WasteScreen embedded model={value.model} actions={value.workspace.session.controller.actions} busy={wasteBusy || choreBusy} perform={performWaste} onBack={() => {}} />

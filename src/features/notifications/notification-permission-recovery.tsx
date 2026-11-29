@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 import { AppState, Text, View, useColorScheme } from 'react-native';
 import { SettingsAction } from '../../components/settings-controls';
@@ -33,15 +33,20 @@ export function useDeviceNotificationPermission(scope: unknown, enabled: boolean
 }
 
 /** Finish the user's denied enable request only after they return with OS permission. */
-export function NotificationPermissionRecovery({ onGranted, disabled = false, scope, checkPermission = readDevicePermission, openSettings = openDeviceNotificationSettings }: {
+export function NotificationPermissionRecovery({ onGranted, disabled = false, scope, checkPermission = readDevicePermission,
+  openSettings = openDeviceNotificationSettings, onAutomaticOpen }: {
   onGranted?(): void | Promise<void>; disabled?: boolean; scope?: unknown; checkPermission?: () => Promise<boolean>;
   openSettings?: () => Promise<void>;
+  onAutomaticOpen?(): void;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const [error, setError] = useState<string | null>(null); const [opening, setOpening] = useState(false);
   const latest = useRef({ onGranted, checkPermission, disabled, scope });
   useLayoutEffect(() => { latest.current = { onGranted, checkPermission, disabled, scope }; }, [onGranted, checkPermission, disabled, scope]);
-  const alive = useRef(true); const waiting = useRef(false); const openingLock = useRef(false); const attempt = useRef(0);
+  const alive = useRef(true);
+  const waiting = useRef(false);
+  const openingLock = useRef(false);
+  const attempt = useRef(0);
   useEffect(() => {
     alive.current = true; waiting.current = false;
     const subscription = AppState.addEventListener('change', state => {
@@ -55,14 +60,23 @@ export function NotificationPermissionRecovery({ onGranted, disabled = false, sc
     });
     return () => { alive.current = false; waiting.current = false; subscription.remove(); };
   }, [scope]);
-  return <View style={{ gap: 6, alignItems: 'flex-start' }}>
-    <SettingsAction title="端末の設定を開く" placement="page" compact disabled={disabled || opening} onPress={() => {
+  const open = useCallback(() => {
       if (openingLock.current || latest.current.disabled) return;
       attempt.current++;
-      openingLock.current = true; waiting.current = Boolean(latest.current.onGranted); setOpening(true); setError(null);
+      openingLock.current = true;
+      waiting.current = Boolean(latest.current.onGranted);
+      setOpening(true);
+      setError(null);
       void Promise.resolve().then(openSettings).catch(() => { waiting.current = false; if (alive.current) setError('端末の設定を開けませんでした。もう一度お試しください。'); })
         .finally(() => { openingLock.current = false; if (alive.current) setOpening(false); });
-    }} />
+  }, [openSettings]);
+  useEffect(() => {
+    if (!onAutomaticOpen || disabled) return;
+    onAutomaticOpen();
+    open();
+  }, [disabled, onAutomaticOpen, open]);
+  return <View style={{ gap: 6, alignItems: 'flex-start' }}>
+    <SettingsAction title="端末の設定を開く" placement="page" compact disabled={disabled || opening} onPress={open} />
     {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>{error}</Text> : null}
   </View>;
 }

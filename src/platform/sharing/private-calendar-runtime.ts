@@ -21,17 +21,25 @@ import { createPrivatePreferenceSync } from '../../features/sharing/private-plan
 import { createPrivatePlannerCloud } from './private-planner-cloud';
 import type { PrivateDeliveryPort } from './private-delivery';
 
-const runtimes = new Map<string, PrivateCalendarRuntime>(); let observedAuth: Auth | null = null; let stopObserving: (() => void) | undefined;
+const runtimes = new Map<string, PrivateCalendarRuntime>();
+let observedAuth: Auth | null = null;
+let stopObserving: (() => void) | undefined;
 /** Importing this module does not initialize Firebase, Google, a DB, or any periodic worker. */
 export function openPrivateCalendarRuntime(userId: string): PrivateCalendarRuntime {
   assertSharedIdentifier(userId); const { auth, firestore } = getSharingServices();
-  const assertOwner = () => { if (auth.currentUser?.uid !== userId) throw new Error('本人用Calendarのアカウントが変わりました。'); }; assertOwner();
+  const assertOwner = () => { if (auth.currentUser?.uid !== userId) throw new Error('本人用Calendarのアカウントが変わりました。'); };
+  assertOwner();
   if (observedAuth !== auth) {
-    stopObserving?.(); for (const runtime of runtimes.values()) runtime.invalidatePlaintext(); runtimes.clear(); observedAuth = auth;
+    stopObserving?.();
+    for (const runtime of runtimes.values()) runtime.invalidatePlaintext();
+    runtimes.clear();
+    observedAuth = auth;
     stopObserving = onAuthStateChanged(auth, user => { for (const [owner, runtime] of runtimes) if (owner !== user?.uid) runtime.invalidatePlaintext(); });
   }
   const saved = runtimes.get(userId); if (saved) return saved;
-  const secrets = nativePrivateCalendarSecrets; const source = nativePrivateCalendarSource(userId); const intents = nativePrivateCalendarAuthorityIntents(userId);
+  const secrets = nativePrivateCalendarSecrets;
+  const source = nativePrivateCalendarSource(userId);
+  const intents = nativePrivateCalendarAuthorityIntents(userId);
   let deliveryPromise: Promise<PrivateDeliveryPort> | undefined;
   const initializeDelivery = async () => {
     const [{ createPrivateDelivery }, { nativePrivateDeliveryArchive }, { signSharedDocument }] = await Promise.all([
@@ -77,11 +85,16 @@ export function openPrivateCalendarRuntime(userId: string): PrivateCalendarRunti
     authorizeGoogleSource: expected => withGoogleSyncOperation(async () => { assertOwner(); await authorizePrivateGoogleCalendarSource(expected); assertOwner(); }),
     queryGoogle: (expected, range, options = {}) => withGoogleSyncOperation(async () => {
       const remaining = () => { const value = Math.min(60_000, options.deadline === undefined ? 60_000 : options.deadline - Date.now());
-        options.assertBudget?.(); if (options.signal?.aborted || value < 1) throw privateCalendarDeadlineError(); return value; };
+        options.assertBudget?.();
+        if (options.signal?.aborted || value < 1) throw privateCalendarDeadlineError();
+        return value; };
       assertOwner(); remaining(); const token = await getGoogleCalendarAccessToken(expected); assertOwner();
-      const busy = await client.query(token, range, { timeoutMs: remaining(), maxIntervals: 100_000, ...(options.signal ? { signal: options.signal } : {}) }); assertOwner();
+      const busy = await client.query(token, range, { timeoutMs: remaining(), maxIntervals: 100_000, ...(options.signal ? { signal: options.signal } : {}) });
+      assertOwner();
       remaining();
-      if (await getCurrentGoogleSubject() !== expected) throw new GoogleAccountMismatchError(); assertOwner(); return busy;
+      if (await getCurrentGoogleSubject() !== expected) throw new GoogleAccountMismatchError();
+      assertOwner();
+      return busy;
     }) });
   runtimes.set(userId, runtime); return runtime;
 }

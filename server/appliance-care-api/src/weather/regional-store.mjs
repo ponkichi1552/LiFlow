@@ -96,12 +96,16 @@ export function createRegionalWeatherStore({ read, readControl, atomic, due, now
           region.error = outcome.code;
           region.retryCount = current.retryCount + 1;
           if (outcome.code === 'met_forbidden') {
-            region.status = 'blocked'; region.nextAttemptAt = null; global.halted = true; global.haltReason = 'met_forbidden';
+            region.status = 'blocked';
+            region.nextAttemptAt = null;
+            global.halted = true;
+            global.haltReason = 'met_forbidden';
           } else {
             const delays = [5 * 60_000, 30 * 60_000, 2 * HOUR]; const delay = delays[region.retryCount - 1];
             const jitter = (parseInt(hash([claim.key, region.retryCount]).slice(0, 8), 16) % 120_001) - 60_000;
             const retryAt = outcome.retryAt ?? (delay ? stamp + delay + Math.max(-delay / 10, jitter) : nextNormalWeatherCheck(claim.key, stamp));
-            region.status = 'retry'; region.nextAttemptAt = Math.max(stamp + 1000, retryAt, Date.parse(region.cache?.expiresAt) || 0);
+            region.status = 'retry';
+            region.nextAttemptAt = Math.max(stamp + 1000, retryAt, Date.parse(region.cache?.expiresAt) || 0);
             if (outcome.code === 'met_rate_limited') global.notBefore = Math.max(global.notBefore ?? 0, region.nextAttemptAt);
           }
         }

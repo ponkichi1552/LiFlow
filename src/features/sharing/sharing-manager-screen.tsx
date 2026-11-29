@@ -69,7 +69,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
       .then((workspace) => { if (current) setSelected(workspace); }).catch((cause) => { if (current) setMessage(userMessage(cause)); });
     return () => { current = false; };
   }, [canOpenSelected, context.userId, selectedId, selectedRevision, openAttempt]);
-  if (detailOnly) return <Page keyboardAware header={<SettingsHeader title={section ? groupSettingsTitles[section] : 'グループ設定'} onBack={() => {
+  if (detailOnly) return <Page keyboardAware header={<SettingsHeader title={section ? groupSettingsTitles[section] : 'グループ設定'} wrapTitle={section === 'requests'} onBack={() => {
     if (router.canGoBack()) router.back();
     else if (section && selectedId) router.replace({ pathname: '/sharing/group/[groupId]', params: { groupId: selectedId } });
     else router.replace('/sharing');
@@ -244,7 +244,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
     {!section ? <SettingsList>
       {snapshot ? <SettingsRow title={groupSettingsTitles.chores} disabled={busy} onPress={() => router.push(groupSettingsDestination(workspace.groupId, 'chores'))} /> : null}
       {snapshot || manager && record.status === 'active' ? <SettingsRow title={groupSettingsTitles.members} summary={roster ? `${roster.body.members.length}人` : undefined} disabled={busy} onPress={() => router.push(groupSettingsDestination(workspace.groupId, 'members'))} /> : null}
-      {workspace.protocol === 2 && ['active', 'creating'].includes(record.status) ? <GroupManagementLinks list section="common" busy={busy} onSelect={target => router.push(target)} /> : null}
+      {workspace.protocol === 2 && ['active', 'creating'].includes(record.status) ? <GroupManagementLinks section="common" busy={busy} onSelect={target => router.push(target)} /> : null}
       <GroupSettingsStatusRows active={workspace.protocol === 2 && record.status === 'active'} admin={isAdmin} busy={busy}
         pending={detail.pending} held={snapshot?.recoverySummary?.heldChanges} syncFailed={Boolean(snapshot && record.lastErrorCode)}
         onOpen={target => router.push(groupSettingsDestination(workspace.groupId, target))} />

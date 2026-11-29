@@ -83,7 +83,13 @@ test('Google sharing sign-in uses only a basic ID token, binds the device key to
   const h = fixture();
   const users = await Promise.all(Array.from({ length: 30 }, () => h.module.signInSharingWithGoogle()));
   assert.ok(users.every((user) => user === h.user));
-  assert.deepEqual(h.events.map(([name]) => name), ['clear-saved-home', 'native-basic-identity', 'credential', 'protected-device-identity', 'enable-account-restore']);
+  assert.deepEqual(h.events.map(([name]) => name), ['native-basic-identity', 'clear-saved-home', 'credential', 'protected-device-identity', 'enable-account-restore']);
+});
+
+test('a rejected Google login preserves the saved workspace selection', async () => {
+  const h = fixture('ios'); h.failIdentity(true);
+  await assert.rejects(h.module.signInSharingWithGoogle(), /cancelled/);
+  assert.deepEqual(h.events.map(([name]) => name), ['native-basic-identity']);
 });
 
 test('a failed sharing authentication can be retried and sharing logout never revokes the existing Tasks session', async () => {

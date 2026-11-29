@@ -34,8 +34,10 @@ test('overnight calendar previews stop at their actual end or half past midnight
   const rows = [event('same-day', 1435, 1439), overnight('midnight', next, 0), overnight('five-past', next, 5),
     overnight('half-past', next, 30), overnight('morning', next, 380), overnight('more-days', '2026-11-09', 0)];
   const positions = new Map(timelineGroups(rows, day, 32, true).flat().map(row => [row.row.id, row]));
-  assert.deepEqual(rows.map(row => positions.get(row.id).bottom), [1440, 1440, 1445, 1470, 1470, 1470]);
+  assert.deepEqual(rows.map(row => positions.get(row.id).end), [1439, 1440, 1445, 1470, 1470, 1470]);
+  assert.deepEqual(rows.map(row => positions.get(row.id).bottom), [1440, 1440, 1467, 1470, 1470, 1470]);
   assert.ok(positions.get('same-day').bottom - positions.get('same-day').top >= 32);
+  assert.equal(positions.get('five-past').top, 1435, 'a short overnight label retains its starting position');
   assert.deepEqual([positions.get('five-past').row.startMinute, positions.get('five-past').row.endMinute], [1435, 5]);
   const nextDay = timelineGroups(rows, next, 32, true).flat();
   assert.ok(!nextDay.some(row => row.row.id === 'midnight'));

@@ -48,11 +48,14 @@ function DateRequestCard({ model, actions, busy, run, requestId, readOwnCalendar
   const [displayed, setDisplayed] = useState(() => ({ request: liveRequest, review: liveReview }));
   const [draft, setDraft] = useState(() => ({ offerOpen: false, reviewed: false, fields: v2InitialTargetFields(liveRequest.proposal.proposed, liveRequest.timeZone) }));
   const input = useRef(draft); const inFlight = useRef(false);
-  const inputRevision = useRef(0); const confirmed = useRef({ recentWork: false, highLoad: false, calendar: false });
+  const inputRevision = useRef(0);
+  const confirmed = useRef({ recentWork: false, highLoad: false, calendar: false });
   const confirmedFor = useRef<string | null>(null);
   const [confirmation, setConfirmation] = useState<{ kind: V2DateConfirmationKind; decision: V2DateDecision; referenceDecisionId: string | null; revision: number } | null>(null);
   const [calendarStatus, setCalendarStatus] = useState<{ target: DateTarget; kind: CalendarConflict['kind'] } | null>(null);
-  const [saving, setSaving] = useState(false); const [saved, setSaved] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const request = displayed.request; const review = displayed.review;
   const stale = review.revision !== liveReview.revision;
   const previousRegion = request.timeZone !== model.plan.timeZone;
@@ -167,7 +170,9 @@ function DateRequestCard({ model, actions, busy, run, requestId, readOwnCalendar
       : '本人用Calendarは未確認です。他のメンバーの予定内容は表示しません。'}</Text> : null}
     {confirmation ? <V2DateConfirmation kind={confirmation.kind} disabled={!canAnswer} confirmLabel="確認して回答を保存"
       onConfirm={() => { if (confirmation.revision !== inputRevision.current) { resetConfirmation(); return; }
-        confirmed.current[confirmation.kind] = true; setConfirmation(null); return answer(confirmation.decision, confirmation.referenceDecisionId); }}
+        confirmed.current[confirmation.kind] = true;
+        setConfirmation(null);
+        return answer(confirmation.decision, confirmation.referenceDecisionId); }}
       onCancel={resetConfirmation} /> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </Card>;

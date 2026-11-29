@@ -19,13 +19,19 @@ import type { FrequencyMode } from '../../domain/chores/types';
 import type { Weekday } from '../../domain/shared/types';
 
 let preferenceOwner: string | null = null; let preferenceRevision = 0; let unsubscribe: (() => void) | undefined;
-let calendarRuntime: PrivateCalendarRuntime | undefined; let calendarRevision = 0; let stopCalendar: (() => void) | undefined;
+let calendarRuntime: PrivateCalendarRuntime | undefined;
+let calendarRevision = 0;
+let stopCalendar: (() => void) | undefined;
 const currentUser = () => isSharingConfigured() ? getSharingServices().auth.currentUser?.uid ?? null : null;
 /** Installed in foreground and the sole headless worker. All inputs come from local protected stores. */
 setNativeAdaptiveOwnerReader(async (now, database) => {
   const ownerUserId = currentUser();
   if (preferenceOwner !== ownerUserId) {
-    unsubscribe?.(); stopCalendar?.(); unsubscribe = undefined; stopCalendar = undefined; calendarRuntime = undefined;
+    unsubscribe?.();
+    stopCalendar?.();
+    unsubscribe = undefined;
+    stopCalendar = undefined;
+    calendarRuntime = undefined;
     preferenceOwner = ownerUserId; preferenceRevision++; calendarRevision++;
     if (ownerUserId) unsubscribe = nativePrivatePlannerPreferences(ownerUserId).subscribe(() => {
       preferenceRevision++; notifyGooglePlannerChanges();
@@ -35,7 +41,9 @@ setNativeAdaptiveOwnerReader(async (now, database) => {
       stopCalendar = calendarRuntime.subscribe(() => { calendarRevision++; notifyGooglePlannerChanges(); });
     }
   }
-  const preferencesAt = preferenceRevision; const calendarAt = calendarRevision; const sharedAt = sharingLocalPlanningRevision();
+  const preferencesAt = preferenceRevision;
+  const calendarAt = calendarRevision;
+  const sharedAt = sharingLocalPlanningRevision();
   let calendarValidThrough: number | undefined;
   const assertCurrent = () => {
     if (currentUser() !== ownerUserId || preferenceRevision !== preferencesAt || calendarRevision !== calendarAt
@@ -57,7 +65,8 @@ setNativeAdaptiveOwnerReader(async (now, database) => {
       return { ownerUserId, connected: true, cache: null, binding: null };
     }
   };
-  const privateCalendar = await readCalendarInput(); const calendarSignature = adaptivePersonalDigest(privateCalendar);
+  const privateCalendar = await readCalendarInput();
+  const calendarSignature = adaptivePersonalDigest(privateCalendar);
   const fetchedAt = Date.parse(privateCalendar.cache?.fetchedAt ?? '');
   if (Number.isFinite(fetchedAt) && fetchedAt <= now.getTime() && fetchedAt + CALENDAR_AVAILABILITY_MAX_AGE_MS >= now.getTime()) {
     calendarValidThrough = fetchedAt + CALENDAR_AVAILABILITY_MAX_AGE_MS;
@@ -71,7 +80,8 @@ setNativeAdaptiveOwnerReader(async (now, database) => {
   };
   const version = workspace ? await sharedVersion() : undefined;
   const model = workspace ? await workspace.session.controller.readModel(({ timeZone }) => {
-    const today = sharedLocalDate(now, timeZone); return { from: addDays(today, -30), through: addDays(today, 180), asOfDate: today };
+    const today = sharedLocalDate(now, timeZone);
+    return { from: addDays(today, -30), through: addDays(today, 180), asOfDate: today };
   }) : null;
   assertCurrent();
   if (workspace && version !== await sharedVersion()) throw new AdaptiveOwnerInputsChangedError();

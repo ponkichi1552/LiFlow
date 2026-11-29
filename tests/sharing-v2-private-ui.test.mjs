@@ -76,7 +76,7 @@ test('cold shared home distinguishes unavailable personal chores from a confirme
   let reads = 0;
   const session = { ...f.session, async readModel() {
     reads++;
-    return reads === 1 ? { ...model, privateOverlay: { status: 'unavailable', retryable: true, message: '一時的な読取失敗' } } : model;
+    return reads === 1 ? { ...model, privateOverlay: { status: 'unavailable', message: '一時的な読取失敗' } } : model;
   } };
   const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen',
     props: { purpose: 'workspace', view: 'home', lifecycleManaged: true, loadSession: async () => session,
@@ -97,6 +97,37 @@ test('cold shared home distinguishes unavailable personal chores from a confirme
 });
 
 for (const platform of ['ios', 'android']) {
+  test(`${platform} a shared home that can no longer open still returns to its entry screen`, async () => {
+    let focus; let returned = 0;
+    const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
+      props: { purpose: 'workspace', view: 'home', loadSession: async () => { throw new Error('Group access ended'); },
+        onBack: () => { returned++; }, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; } });
+    const leave = focus();
+    try {
+      await ready(screen, '最新の家事を表示できませんでした。');
+      await screen.press('前の画面に戻る');
+      assert.equal(returned, 1);
+    } finally { leave(); screen.unmount(); }
+  });
+  test(`${platform} an owner-settings race on shared history retries without a tap`, async t => {
+    const f = await setup();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let focus; let reads = 0;
+    const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
+      props: { purpose: 'workspace', view: 'history', loadSession: async () => {
+        if (++reads === 1) throw new AdaptiveOwnerInputsChangedError();
+        return f.session;
+      }, onBack() {}, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; } });
+    const leave = focus();
+    try {
+      await screen.flush();
+      assert.equal(reads, 1);
+      assert.doesNotMatch(screen.text(), /最新の設定で再計算します/u);
+      t.mock.timers.tick(plannerReadRetryDelays[0]);
+      await ready(screen, '実施履歴');
+      assert.equal(reads, 2);
+    } finally { leave(); screen.unmount(); f.close(); }
+  });
   const recoveryName = platform === 'ios'
     ? 'ios a shared completion keeps private home rows when the owner inputs change during the following read'
     : 'android a shared completion keeps private home rows when the owner inputs change during the following read';

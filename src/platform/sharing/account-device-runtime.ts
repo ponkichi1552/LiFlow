@@ -24,7 +24,8 @@ export function accountDeviceRestoreStatus(userId: string | null): RestoreStatus
 export function subscribeAccountDeviceRestoreStatus(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 function updateStatus(value: RestoreStatus) {
   if (canonicalJson(status) === canonicalJson(value)) return;
-  status = value; for (const listener of listeners) try { listener(); } catch { /* Presentation never changes a committed restore. */ }
+  status = value;
+  for (const listener of listeners) try { listener(); } catch { /* Presentation never changes a committed restore. */ }
 }
 const attempts = new Map<string, Promise<string>>();
 /** Separate from the first local frame. Both foreground and the one OS worker use this same coordinator. */
@@ -48,15 +49,20 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
     const cloud = createSharingCloud(getSharingServices().firestore, user.uid, () => getSharingServices().auth.currentUser === user ? user.uid : null);
     let confirmedGroup = endedInvitation ? await cloud.readMembership() : undefined; assertCurrent();
     if (endedInvitation && (!confirmedGroup || confirmedGroup === endedInvitation.groupId)) return 'absent';
-    const knownWorkspace = confirmedGroup ? await readSharingWorkspace(registry, user.uid, confirmedGroup) : local; assertCurrent();
+    const knownWorkspace = confirmedGroup ? await readSharingWorkspace(registry, user.uid, confirmedGroup) : local;
+    assertCurrent();
     if (knownWorkspace && knownWorkspace.status !== 'active') return 'absent';
-    const identity = await loadOrCreateSharingDeviceIdentity(user.uid, knownWorkspace?.localGeneration); assertCurrent();
+    const identity = await loadOrCreateSharingDeviceIdentity(user.uid, knownWorkspace?.localGeneration);
+    assertCurrent();
     const pendingKey = `account-group-restore:${user.uid}`;
     let archivePrefix: ReturnType<typeof createSignedHistoryPrefix> | undefined;
     let activeGroupId: string | undefined;
     const readSavedKey = async (version: number, metadata: AccountDeviceRestoreMetadata) => {
       assertCurrent(); const groupId = metadata.archive.at(-1)!.body.groupId;
-      const saved = await loadSharingGroupKey(user.uid, groupId, version); if (saved) temporaryKeys.push(saved); assertCurrent(); if (saved) return saved;
+      const saved = await loadSharingGroupKey(user.uid, groupId, version);
+      if (saved) temporaryKeys.push(saved);
+      assertCurrent();
+      if (saved) return saved;
       // A sponsor may already hold an earlier continuous epoch. Missing keys on
       // an approved recipient are delivered by another same-account device.
       const epoch = metadata.archive.find(epoch => epoch.body.keyVersion === version);
@@ -89,7 +95,9 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
         void import('../../features/google-sync/background-task').then(module => module.registerGoogleSyncBackgroundTask()).catch(() => undefined); },
       clearPending: async () => { assertCurrent(); await sharingSecureVault.removeItem(pendingKey); assertCurrent(); },
       discover: async (pending: AccountDeviceRestorePending | null) => {
-        const groupId = confirmedGroup !== undefined ? confirmedGroup : local?.groupId ?? await cloud.readMembership(); assertCurrent(); if (!groupId) return null;
+        const groupId = confirmedGroup !== undefined ? confirmedGroup : local?.groupId ?? await cloud.readMembership();
+        assertCurrent();
+        if (!groupId) return null;
         if (local && local.groupId !== groupId || pending && pending.request.body.groupId !== groupId) throw new Error('Account group changed during restoration');
         const historical = await readSharingWorkspace(registry, user.uid, groupId); assertCurrent();
         if (historical && ['left', 'removed'].includes(historical.status)) return null;
@@ -97,7 +105,8 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
         if (roster.body.schemaVersion !== 2) return null;
         let trusted = historical;
         if (!trusted) {
-          const anchor = pending?.anchor ?? validateSharedRoster(await cloud.readRoster(groupId, 1)); assertCurrent();
+          const anchor = pending?.anchor ?? validateSharedRoster(await cloud.readRoster(groupId, 1));
+          assertCurrent();
           if (anchor.body.revision !== 1 || anchor.body.groupId !== groupId) throw new Error('Invalid account membership anchor');
           trusted = { userId: user.uid, groupId, displayName: '共有グループ', status: 'active', anchor, rosterArchive: [anchor],
             createdAt: new Date().toISOString(), lastSuccessfulSyncAt: null, lastErrorCode: null };
@@ -113,7 +122,8 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
       },
       minimum: async metadata => {
         if (!metadata.group.snapshotId) return 1;
-        const manifest = await cloud.readSnapshotManifest(metadata.archive.at(-1)!.body.groupId, metadata.group.snapshotId, metadata.archive); assertCurrent();
+        const manifest = await cloud.readSnapshotManifest(metadata.archive.at(-1)!.body.groupId, metadata.group.snapshotId, metadata.archive);
+        assertCurrent();
         if (manifest.body.throughSequence !== metadata.group.snapshotThroughSequence || manifest.body.keyVersion <= (metadata.group.retentionKeyVersion ?? 0)) throw new Error('Restoration snapshot changed');
         return manifest.body.keyVersion;
       },
@@ -143,7 +153,8 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
         else {
           const record: SharingWorkspaceRecord = stored ?? { userId: user.uid, groupId, displayName: '共有グループ', status: 'active', anchor: metadata.archive[0],
             rosterArchive: metadata.archive, createdAt: new Date().toISOString(), lastSuccessfulSyncAt: null, lastErrorCode: null };
-          assertCurrent(); await saveSharingWorkspace(registry, record, endedInvitation ? { endedInvitation, assertCurrent } : undefined);
+          assertCurrent();
+          await saveSharingWorkspace(registry, record, endedInvitation ? { endedInvitation, assertCurrent } : undefined);
         }
         await archivePrefix?.clear(); assertCurrent(); updateStatus(null); notifySharingWorkspaceChanged();
       },
@@ -156,7 +167,8 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
     throw error;
   });
   attempts.set(user.uid, task);
-  void task.finally(() => { if (attempts.get(user.uid) === task) attempts.delete(user.uid); }).catch(() => undefined); return task;
+  void task.finally(() => { if (attempts.get(user.uid) === task) attempts.delete(user.uid); }).catch(() => undefined);
+  return task;
 }
 
 export function startAccountDeviceForeground(userId: string): () => void {

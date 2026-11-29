@@ -32,8 +32,8 @@ async function open(h, platform, loader = async () => h.runtime) {
   effects.shift()(); await flush(screen); effects.at(-1)?.(); return { screen, effects, backs: () => backs };
 }
 async function choose(screen, name, checked = true) {
-  const node = screen.nodes().find(row => row.type === 'Switch' && row.props.accessibilityLabel === name); assert.ok(node);
-  assert.equal(node.props.value, !checked); node.props.onValueChange(checked); await flush(screen);
+  const node = screen.nodes().find(row => row.props.accessibilityRole === 'checkbox' && row.props.accessibilityLabel === name); assert.ok(node);
+  assert.equal(node.props.accessibilityState.checked, !checked); node.props.onPress(); await flush(screen);
 }
 for (const platform of ['ios', 'android']) {
   test(`${platform} personal copy QA route refuses release before loading synthetic identity or data`, () => {
@@ -46,7 +46,7 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} personal copy starts unchecked and stages a fully readable review before explicit sharing`, async () => {
     const h = fixture(); const ui = await open(h, platform); assert.deepEqual(h.calls, []);
-    assert.ok(ui.screen.nodes().filter(node => node.type === 'Switch').every(node => node.props.value === false));
+    assert.ok(ui.screen.nodes().filter(node => node.props.accessibilityRole === 'checkbox').every(node => node.props.accessibilityState.checked === false));
     assert.equal(ui.screen.button('選んだ0件を確認').props.disabled, true);
     await choose(ui.screen, h.state.choices[0].name); await ui.screen.press('選んだ1件を確認'); await flush(ui.screen);
     assert.deepEqual(h.calls, [['prepare', 0, [h.state.choices[0].id], 'common']]); assert.equal(h.state.control.status, 'review');
@@ -59,7 +59,7 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} personal copy keeps an unconfirmed review and Back after failure or permission loss`, async () => {
     const h = fixture(); await h.runtime.prepare(0, [h.state.choices[0].id], 'eachMember'); h.calls.length = 0; h.fail();
-    const ui = await open(h, platform); assert.equal(ui.screen.nodes().filter(node => node.type === 'Switch').length, 0);
+    const ui = await open(h, platform); assert.equal(ui.screen.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 0);
     assert.match(ui.screen.text(), /各人別/u); await ui.screen.press('確認した設定を共有へ追加'); await flush(ui.screen);
     assert.match(ui.screen.text(), /操作を完了できません/u); assert.equal(h.state.control.status, 'review');
     h.state.context.administratorUserId = 'new-owner'; await ui.screen.press('保存した内容を読み直す'); await flush(ui.screen);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { newEventDraft } from '../src/domain/calendar/events.ts';
 
 function openReview(t, scenario, platform) {
   const deviceCalls = [];
@@ -25,34 +26,54 @@ function openReview(t, scenario, platform) {
 }
 
 for (const platform of ['ios', 'android']) {
-  test(`${platform} review search distinguishes unread history, partial results and an actual zero, and resets on reopening`, async t => {
+  test(`${platform} review search automatically recovers unread history while retaining partial results, and resets on reopening`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { ui, changeScenario } = openReview(t, 'search-history', platform);
-    const settleSearch = async () => { t.mock.timers.tick(200); await ui.flush(); };
+    const advance = async ms => { t.mock.timers.tick(ms); await ui.flush(); };
     assert.match(ui.text(), /保存済みの予定を検索中/);
-    await settleSearch();
-    assert.match(ui.text(), /一部の予定を検索できませんでした/);
-    assert.doesNotMatch(ui.text(), /一致する予定はありません/);
-    await ui.press('検索を再試行'); await settleSearch();
+    await advance(200);
+    assert.match(ui.text(), /保存済みの予定を検索中/);
+    assert.doesNotMatch(ui.text(), /一致する予定はありません|一部の予定を検索できませんでした|検索を再試行/);
+    await advance(250);
     ui.button('給湯器の点検の検索結果を開く');
 
-    changeScenario('search-partial'); await settleSearch();
+    changeScenario('search-partial'); await advance(200);
     ui.button('火災報知器の点検の検索結果を開く');
-    assert.match(ui.text(), /一部の予定を検索できませんでした/);
+    assert.match(ui.text(), /保存済みの予定を検索中/);
     assert.doesNotMatch(ui.text(), /給湯器/);
-    await ui.press('検索を再試行'); await settleSearch();
+    await advance(250);
     ui.button('火災報知器の点検の検索結果を開く');
+    assert.doesNotMatch(ui.text(), /保存済みの予定を検索中|検索を再試行/);
     await ui.press('給湯器の点検の検索結果を開く');
     if (platform === 'ios') { ui.nodes().find(node => node.type === 'Modal').props.onDismiss(); await ui.flush(); }
     assert.match(ui.text(), /給湯器の点検/);
-    await ui.press('最初の状態で検索を開く'); await settleSearch();
-    assert.match(ui.text(), /一部の予定を検索できませんでした/);
+    await ui.press('最初の状態で検索を開く'); await advance(200);
+    ui.button('火災報知器の点検の検索結果を開く');
+    assert.doesNotMatch(ui.text(), /給湯器/);
+    await advance(250);
+    ui.button('給湯器の点検の検索結果を開く');
 
     changeScenario('search-empty');
     assert.match(ui.text(), /一致する予定はありません/);
     assert.doesNotMatch(ui.text(), /一部の予定を検索できませんでした/);
     await ui.change('予定を検索', '給湯器');
     ui.button('給湯器の点検の検索結果を開く');
+  });
+
+  test(`${platform} a home calendar conflict compares the changed details and can be deferred`, async t => {
+    const { ui, changeScenario } = openReview(t, 'google-calendar-conflict', platform);
+    const modal = () => ui.nodes().find(node => node.type === 'Modal');
+    assert.ok(modal());
+    assert.match(ui.text(), /図書館で読書会.*09:00〜10:00.*11:00〜12:00/u);
+    assert.equal(ui.text().split('図書館で読書会').length, 2);
+    ui.button('LiFlowを採用');
+    await ui.press('あとで確認');
+    assert.equal(modal(), undefined);
+    ui.button('設定を開く');
+    changeScenario('home-loading');
+    changeScenario('google-calendar-conflict');
+    await ui.press('Googleを採用');
+    assert.equal(modal(), undefined);
   });
 
   test(`${platform} review notification denial preserves the app preference and simulates either return from settings`, async t => {
@@ -104,3 +125,96 @@ for (const platform of ['ios', 'android']) {
     assert.match(ui.text(), /ひより荘（サンプル）/);
   });
 }
+
+test('the Home conflict prompt reads on focus, defers without writing, and ignores an old account read', async t => {
+  const database = {};
+  const conflict = { eventId: 'appointment', calendarId: 'primary', googleId: 'synced', version: 'first',
+    connection: { subject: 'qa', generation: 1 }, canKeepLocal: true,
+    local: { ...newEventDraft('2026-12-30', 'Asia/Tokyo'), title: '図書館で読書会' },
+    remote: { id: 'synced', summary: '会場で読書会', start: { date: '2026-12-30' }, end: { date: '2026-12-31' } } };
+  let rows = [conflict], focus, blur, calendar, account, pending;
+  let reads = 0, syncs = 0;
+  const decisions = [];
+  const runtime = {
+    async readConflicts(options) { reads++; assert.deepEqual(options, { currentAccountOnly: true }); return pending ?? rows; },
+    async resolveConflict(row, choice) { decisions.push([row.version, choice]); rows = rows.filter(saved => saved !== row); },
+    async sync() { syncs++; },
+  };
+  const ui = screenHarness('src/features/calendar/google-conflict-review.tsx', { exportName: 'HomeGoogleConflictReview',
+    props: { database }, focusEffect: callback => { focus = callback; }, mocks: {
+      '../../platform/storage/calendar-events': { subscribeLocalCalendar(_db, notify) { calendar = notify; return () => { calendar = undefined; }; } },
+      '../google-sync/account-change-events': { subscribeToGoogleAccountChanges(_db, notify) { account = notify; return () => { account = undefined; }; } },
+      '../planner/initial-display-gate': { waitForInitialFrame: async () => {} },
+      '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => runtime },
+    } });
+  t.after(() => { blur?.(); ui.unmount(); });
+  assert.equal(reads, 0);
+  blur = focus(); await ui.flush();
+  assert.equal(reads, 1);
+  ui.button('LiFlowを採用');
+  await ui.press('あとで確認');
+  assert.deepEqual(decisions, []);
+  blur(); blur = focus(); await ui.flush();
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+  assert.equal(syncs, 0);
+
+  rows = [{ ...conflict, version: 'next', canKeepLocal: false }];
+  calendar('sync'); await ui.flush();
+  assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === 'LiFlowを採用'), false);
+  await ui.press('Googleを採用');
+  assert.deepEqual(decisions, [['next', 'google']]);
+  assert.equal(syncs, 1);
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+
+  let finishRead;
+  pending = new Promise(resolve => { finishRead = resolve; });
+  calendar('sync'); await ui.flush();
+  pending = undefined;
+  account(); await ui.flush();
+  finishRead([{ ...conflict, version: 'stale' }]); await ui.flush();
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+  assert.equal(syncs, 1);
+});
+
+test('the calendar opens saved Google conflicts on demand and removes its entry after the last choice', async t => {
+  const database = {};
+  const draft = { ...newEventDraft('2026-12-30', 'Asia/Tokyo', true), title: '読書会', endDate: '2027-01-02' };
+  const first = { eventId: 'first', calendarId: 'calendar', googleId: 'one', version: 'revision-1', connection: { subject: 'qa', generation: 1 },
+    canKeepLocal: true, local: draft, remote: { id: 'one', summary: '読書会・会場変更', start: { date: '2026-12-30' }, end: { date: '2027-01-03' } } };
+  const second = { ...first, eventId: 'second', googleId: 'two', canKeepLocal: false, local: { ...draft, title: '打ち合わせ' } };
+  const decisions = [];
+  let rows = [], syncs = 0, calendar, blur;
+  const runtime = {
+    async readConflicts(options) { assert.deepEqual(options, { currentAccountOnly: true }); return rows; },
+    async resolveConflict(row, choice) { decisions.push([row.eventId, choice]); rows = rows.filter(saved => saved !== row); },
+    async sync() { syncs++; },
+  };
+  const ui = screenHarness('src/features/calendar/google-conflict-review.tsx', { exportName: 'CalendarGoogleConflictReview',
+    props: { database }, focusEffect: callback => { if (!blur) blur = callback(); }, mocks: {
+      '../../platform/storage/calendar-events': { subscribeLocalCalendar(_db, callback) { calendar = callback; return () => {}; } },
+      '../planner/initial-display-gate': { waitForInitialFrame: async () => {} },
+      '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => runtime },
+    } });
+  t.after(() => { blur?.(); ui.unmount(); });
+  await ui.flush();
+  assert.doesNotMatch(ui.text(), /個人予定の変更を確認/);
+  rows = [first, second]; calendar('sync'); await ui.flush();
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+  await ui.press('個人予定の変更を確認（2件）');
+  const comparison = ui.text();
+  assert.equal(comparison.match(/2026年12月30日〜2027年1月2日/g)?.length, 1);
+  assert.match(comparison, /Google.*読書会・会場変更.*LiFlow.*読書会/u);
+  assert.equal(comparison.match(/読書会/g)?.length, 2);
+  await ui.press('あとで確認');
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ/);
+  assert.deepEqual(decisions, []);
+  assert.equal(syncs, 0);
+  await ui.press('個人予定の変更を確認（2件）');
+  await ui.press('LiFlowを採用');
+  assert.match(ui.text(), /個人予定の変更を確認（1件）.*予定の変更を選ぶ.*打ち合わせ/u);
+  assert.doesNotMatch(ui.text(), /LiFlowを採用/);
+  await ui.press('Googleを採用');
+  assert.doesNotMatch(ui.text(), /予定の変更を選ぶ|個人予定の変更を確認/);
+  assert.deepEqual(decisions, [['first', 'local'], ['second', 'google']]);
+  assert.equal(syncs, 2);
+});

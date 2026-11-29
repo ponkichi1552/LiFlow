@@ -17,6 +17,7 @@ import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } f
 import { ManualAnalysisControls } from '@/features/appliance-care/manual-analysis-form';
 import { toApplianceCareChore } from '@/features/appliance-care/to-chore-definition';
 import { registeredChoreCycleDays } from '@/domain/chores/cycle-policy';
+import { AppliancePdfReview } from './appliance-pdf-review';
 
 type SampleAppliance = ApplianceLibraryItem & {
   productName: string;
@@ -98,6 +99,7 @@ export const applianceReviewScenarios = [
   { id: 'personal-review', label: '個人のお手入れ周期を編集' },
   { id: 'manual-add', label: '家電を追加・説明書PDFを選ぶ' },
   { id: 'manual-error', label: '説明書PDFを読み取れない' },
+  { id: 'manual-preview', label: '保存済み説明書・該当ページのプレビュー' },
   { id: 'manual-pending', label: '解析受付後・家電一覧で結果を待つ' },
   { id: 'manual-result', label: '解析結果を受領・型番なし' },
   { id: 'manual-job-failed', label: '受付済みの解析に失敗' },
@@ -124,6 +126,7 @@ function startingPanels(scenario: string): Panel[] {
 }
 
 export function ApplianceReview({ scenario, onExit }: { scenario: string; onExit?(): void }) {
+  if (scenario === 'manual-preview' && onExit) return <AppliancePdfReview onBack={onExit} />;
   return <ApplianceSession key={scenario} scenario={scenario} onExit={onExit} />;
 }
 

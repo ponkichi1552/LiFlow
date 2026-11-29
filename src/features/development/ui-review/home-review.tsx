@@ -18,7 +18,7 @@ import { ChoreLibraryPane } from '../../chores/chore-library';
 import { PersonalHistoryRecord } from '../../planner/personal-history-record';
 import { HELP_SECTIONS } from '../../help/help-content';
 import { V2RoundCard } from '../../sharing/v2-ui/round-card';
-import { V2PrivateTaskCard, V2PrivateTaskNotice } from '../../sharing/v2-ui/private-task-card';
+import { V2PrivateTaskCard } from '../../sharing/v2-ui/private-task-card';
 import { V2WasteOccurrence } from '../../sharing/v2-ui/waste-occurrence';
 import { buildHomeRows } from '../../sharing/v2-ui/home-rows';
 import { v2MemberLabels } from '../../sharing/v2-ui/member-labels';
@@ -26,9 +26,15 @@ import { v2CanShowCompletion } from '../../sharing/v2-ui/round-visibility';
 import { homeReviewData, homeReviewGroup, homeReviewToday, homeReviewViewer, type HomeReviewEdits } from './home-review-data';
 import { FirstRunSetupForm } from '../../onboarding/first-run-setup';
 import { ChoreToggleList } from '../../settings/chore-toggle-list';
+import { HomeForecastRow, HomeWeatherModeSetting, HomeWeeklyForecast } from '../../weather/home-forecast-row';
+import type { HomeWeatherMode } from '../../planner/home-display-store';
+import { addDays } from '../../../domain/scheduling/local-date';
+import { retryPlannerDisplayRead } from '../../../platform/storage/planner-read-retry';
 
 export { homeReviewScenarios } from './home-review-data';
 type Panel = 'ヘルプ' | 'グループ' | '設定' | '実施履歴' | 'ゴミ収集日' | '家事一覧' | ChoreDefinition;
+const sampleForecast = ['くもり', '晴れ時々くもり', '雨', '晴れ', null, '雪', '晴れ']
+  .map((condition, index) => ({ date: addDays(homeReviewToday, index), condition }));
 const runLocal = async (work: () => Promise<unknown>) => { await work(); };
 const noPending = new Map<string, boolean>();
 
@@ -44,7 +50,10 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [showPersonalSetup, setShowPersonalSetup] = useState(false);
   const [undo, setUndo] = useState<string | null>(null);
-  const fixture = useMemo(() => homeReviewData(scenario, edits), [scenario, edits]);
+  const [weatherMode, setWeatherMode] = useState<HomeWeatherMode>('today');
+  const [recovered, setRecovered] = useState(false);
+  useEffect(() => scenario === 'private-unavailable' ? retryPlannerDisplayRead(async () => true, setRecovered) : undefined, [scenario]);
+  const fixture = useMemo(() => homeReviewData(scenario, edits, recovered), [scenario, edits, recovered]);
   const { model, personal, snapshot, overlay, shared } = fixture;
   const home = useMemo(() => buildHomeRows(model, personal, overlay, scope, order, noPending, expanded),
     [model, personal, overlay, scope, order, expanded]);
@@ -107,7 +116,7 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
       claim: () => assign([homeReviewViewer]), releaseClaim: () => assign([]),
       complete: async () => { complete(round.id, true); return []; },
       undoMany: async () => { complete(round.id, false); return []; },
-      // Assignment requests belong to the round detail screen. The Home card exposes only "担う".
+      // Assignment requests belong to the round detail screen.
       requestAssignment: async () => { throw new Error('担当変更の申請はこの確認画面の対象外です。'); },
     };
     return <V2RoundCard home homeDate={item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined} mixedSources={mixedSources} model={model} round={round} subject={subject} actions={actions} busy={false} run={runLocal}
@@ -121,14 +130,15 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     {onExit ? <NavigationHeader><SettingsHeader title="ホーム"
       backAccessibilityLabel="UI確認用データ一覧へ戻る" onBack={onExit} /></NavigationHeader> : null}
     <View style={homeHeaderContainerStyle(groupName)}><HomeHeaderContent today={homeReviewToday} workspaceName={groupName} birthday={fixture.birthday}
+      forecast={scenario === 'weather' && weatherMode === 'today' ? <HomeForecastRow region="横浜市" condition="くもり" probability={30} date={homeReviewToday} headerDate={homeReviewToday} /> : null}
       onHelp={() => setPanel('ヘルプ')} onGroup={() => setPanel('グループ')} onSettings={() => setPanel('設定')} /></View>
-    <HomeMotionList data={listRows} keyExtractor={row => row.key} renderItem={({ item, index }) => renderRow(item, index)}
+    <HomeMotionList animateLayout={scenario !== 'private-unavailable'} data={listRows} keyExtractor={row => row.key} renderItem={({ item, index }) => renderRow(item, index)}
       initialNumToRender={8} contentContainerStyle={shared ? styles.groupList : styles.personalList}
       ListHeaderComponent={<View style={shared ? undefined : styles.personalHeader}>
+        {scenario === 'weather' && weatherMode === 'week' ? <HomeWeeklyForecast region="横浜市" days={sampleForecast} /> : null}
         <HomeProgress total={total} done={done} summary={summary} />
         <HomeWasteLabels entries={snapshot.upcomingWasteDates.map(occurrence => ({ key: occurrence.scheduleId, label: occurrence.label }))} />
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
-        {shared ? <V2PrivateTaskNotice home overlay={overlay} sharedTimeZone={model.plan.timeZone} /> : null}
       </View>}
       ListFooterComponent={<>{personalSetup && !listRows.some(row => row.kind === 'emptyToday') ? <HomeEmptyChores action={personalSetup} /> : null}
         <HomeLinks onHistory={() => setPanel('実施履歴')} onWaste={() => setPanel('ゴミ収集日')} /></>} />
@@ -138,7 +148,9 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     ? <ReviewChoreSelection chores={snapshot.chores} onBack={() => setPanel(null)} save={async (ids, enabled) => {
       setEdits(current => ({ ...current, enabledChoreIds: planPersonalCatalogToggles(current.enabledChoreIds ?? [], ids, enabled) }));
     }} />
-    : panel ? <ReviewPanel panel={panel} fixture={fixture} order={order} onSort={toggleOrder} onBack={() => setPanel(null)} /> : null} />;
+    : panel ? <ReviewPanel panel={panel} fixture={fixture} order={order} onSort={toggleOrder}
+      forecastDisplay={scenario === 'weather' || scenario === 'weather-unavailable' ? { value: weatherMode, set: setWeatherMode } : undefined}
+      onBack={() => setPanel(null)} /> : null} />;
 }
 
 function ReviewChoreSelection({ chores, onBack, save }: {
@@ -159,8 +171,9 @@ function ReviewChoreSelection({ chores, onBack, save }: {
 }
 
 /** Auxiliary actions stay inside the selected fictional household. */
-function ReviewPanel({ panel, fixture, order, onSort, onBack }: {
+function ReviewPanel({ panel, fixture, order, onSort, forecastDisplay, onBack }: {
   panel: Panel; fixture: ReturnType<typeof homeReviewData>; order: LoadOrder; onSort: () => void; onBack: () => void;
+  forecastDisplay?: { value: HomeWeatherMode; set: (value: HomeWeatherMode) => void };
 }) {
   const { snapshot, model } = fixture;
   const nameOf = v2MemberLabels(model.plan.members);
@@ -173,6 +186,7 @@ function ReviewPanel({ panel, fixture, order, onSort, onBack }: {
         {model.plan.members.map(member => <Text style={styles.body} key={member.userId}>{member.displayName}{member.userId === homeReviewViewer ? '（自分）' : ''}</Text>)}</>
         : <Text style={styles.muted}>参加中のグループはありません。</Text> : null}
       {panel === '設定' ? <SectionHeading title="家事の並び順" trailing={<LoadSortButton order={order} onPress={onSort} />} /> : null}
+      {forecastDisplay && panel === '設定' ? <HomeWeatherModeSetting mode={forecastDisplay.value} onChange={forecastDisplay.set} /> : null}
       {panel === 'ゴミ収集日' ? fixture.waste.length ? fixture.waste.map(occurrence => <WasteOccurrenceCard key={occurrence.scheduleId} occurrence={occurrence} listRow />)
         : <Text style={styles.muted}>登録したゴミ収集日はありません。</Text> : null}
       {panel === '実施履歴' ? <>

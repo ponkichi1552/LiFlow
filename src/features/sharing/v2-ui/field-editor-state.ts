@@ -19,9 +19,14 @@ function covers(next: V2EditableField, previous: V2EditableField) {
 
 /** Text/choice drafts share the existing one-writer queue and keep each field's displayed causal base. */
 export function createV2FieldEditorState(initial: V2FieldEditorInput) {
-  let input = initial; let codecs = { ...initial.codecs }; let known = { ...initial.fields }; let token = 0; let refreshError: string | null = null;
+  let input = initial;
+  let codecs = { ...initial.codecs };
+  let known = { ...initial.fields };
+  let token = 0;
+  let refreshError: string | null = null;
   let raw = Object.fromEntries(Object.entries(known).map(([field, current]) => [field, initial.codecs[field].format(value(current))]));
-  const bases = new Map(Object.entries(known).map(([field, current]) => [field, ids(current)])); const dirty = new Map<string, number>();
+  const bases = new Map(Object.entries(known).map(([field, current]) => [field, ids(current)]));
+  const dirty = new Map<string, number>();
   const discardedFields = new Set<string>();
   const ownAcknowledgements = new Map<string, V2EditableField>();
   let errors: Record<string, string> = {}; const listeners = new Set<() => void>();
@@ -49,8 +54,15 @@ export function createV2FieldEditorState(initial: V2FieldEditorInput) {
   } });
   function discard(field?: string) {
     for (const key of field ? [field] : Object.keys(known)) {
-      if (!known[key]) continue; discardedFields.add(key); dirty.delete(key); bases.set(key, ids(known[key])); queue.remove(key);
-      raw = { ...raw, [key]: codecs[key].format(value(known[key])) }; const next = { ...errors }; delete next[key]; errors = next;
+      if (!known[key]) continue;
+      discardedFields.add(key);
+      dirty.delete(key);
+      bases.set(key, ids(known[key]));
+      queue.remove(key);
+      raw = { ...raw, [key]: codecs[key].format(value(known[key])) };
+      const next = { ...errors };
+      delete next[key];
+      errors = next;
     }
     publish();
   }

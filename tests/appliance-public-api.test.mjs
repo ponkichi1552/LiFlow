@@ -2,7 +2,7 @@ import { syntheticManual } from './helpers/synthetic-pdf.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
-import { createApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
+import { createApplianceCareHttpServer, startApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
 import { createPublicApiAccess, PUBLIC_API_POLICY, publicJobId, publicKey, usagePeriods } from '../server/appliance-care-api/src/public-access.mjs';
 import { createFirestoreUsageStore } from '../server/appliance-care-api/src/firestore-usage-store.mjs';
 import { publicStoreFixture } from './helpers/appliance-public-store.mjs';
@@ -216,19 +216,44 @@ test('public API invalid IDs unavailable quota storage and an incorrect worker c
   assert.deepEqual((await f.store.read(principal('a'), item.jobId)).result, result);
 });
 
-async function httpFixture() {
+async function httpFixture({ trustLocalProxy = false } = {}) {
   const fixture = publicStoreFixture(); let aiCalls = 0;
   const publicAccess = createPublicApiAccess({ verifyDevice: async (_req, { uid }) => ({ ...principal(uid), reinstallProtection: 'verified' }), store: fixture.store, verifyIdToken: async token => {
     if (!['user-a', 'user-b'].includes(token)) throw new Error('invalid token');
     return { uid: token, firebase: { sign_in_provider: 'google.com' } };
   } });
   const dependencies = { async analyzeUploaded() { aiCalls++; throw new Error('synthetic no paid AI'); } };
-  const server = createApplianceCareHttpServer({ publicAccess, allowedOrigins: ['https://allowed.example'], dependencies });
+  const server = createApplianceCareHttpServer({ publicAccess, allowedOrigins: ['https://allowed.example'], dependencies, trustLocalProxy });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   return { ...fixture, server, base: `http://127.0.0.1:${server.address().port}`, calls: () => aiCalls,
     work: () => runAnalysisQueueBatch({ store: createFirestoreUsageStore({ firestore: fixture.firestore, analysisQueueKeys: fixture.analysisQueueKeys }), createDependencies: () => dependencies, authorize: async () => {} }),
     close: async () => { const closing = new Promise(resolve => server.close(resolve)); server.closeAllConnections(); await closing; } };
 }
+
+test('only the configured loopback proxy can separate request limits by a single client address', async () => {
+  assert.throws(() => startApplianceCareHttpServer({ trustLocalProxy: true, host: '0.0.0.0' }), /bound to a loopback address/u);
+  for (const trustLocalProxy of [false, true]) {
+    const f = await httpFixture({ trustLocalProxy });
+    try {
+      const send = async forwarded => {
+        const response = await fetch(f.base + '/api/appliance-care/jobs', {
+          method: 'POST',
+          headers: { authorization: 'Bearer user-a', 'x-idempotency-key': 'synthetic-proxy-admission', 'x-forwarded-for': forwarded },
+        });
+        await response.body.cancel();
+        return response.status;
+      };
+      for (let n = 0; n < 20; n++) assert.equal(await send('2001:db8::1'), 415);
+      assert.equal(await send('2001:db8::1'), 429);
+      assert.equal(await send('2001:db8::2'), trustLocalProxy ? 415 : 429);
+      for (let n = 0; n < 20; n++) {
+        assert.equal(await send(`2001:db8::${n + 3}, 127.0.0.1`), trustLocalProxy ? 415 : 429);
+      }
+      assert.equal(await send('invalid-forwarded-address'), 429);
+      assert.equal(f.records.size, 0);
+    } finally { await f.close(); }
+  }
+});
 
 test('public AI rejects an invalid admission identity before decoding a PDF and never reserves a paid slot', async () => {
   const f = await httpFixture();

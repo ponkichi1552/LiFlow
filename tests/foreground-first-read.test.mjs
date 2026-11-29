@@ -63,6 +63,7 @@ for (const [platform, name] of [
     const controller = { getSnapshot: () => state, refresh: () => { calls.push('local'); return local; }, subscribe: () => () => {}, invalidate() {} };
     const { PlannerDataProvider } = loadNativeModule('src/hooks/use-planner-data.ts', {
       'expo-sqlite': { useSQLiteContext: () => ({}) },
+      './use-home-display': { homeWeatherDisplayEnabled: () => false },
       react: { createContext: () => ({}), useContext: () => cachedHome ? { startupDisplay: {} } : null,
         useState: initialize => [initialize()], useMemo: work => work(), useEffect: work => effects.push(work), createElement: () => null },
       'react-native': { AppState: { currentState: 'active', addEventListener: (_event, listener) => { changed = listener; return { remove() {} }; } } },

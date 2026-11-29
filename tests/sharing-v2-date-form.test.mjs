@@ -38,7 +38,7 @@ async function choose(screen, label) {
   assert.ok(node, `missing choice ${label}`); assert.equal(node.props.disabled, false); node.props.onPress(); await screen.flush();
 }
 async function flag(screen, label, value) {
-  const node = screen.nodes().find((n) => n.type === 'Switch' && n.props.accessibilityLabel === label); assert.ok(node); assert.equal(node.props.disabled, false); node.props.onValueChange(value); await screen.flush();
+  const node = screen.nodes().find((n) => n.props.accessibilityRole === 'checkbox' && n.props.accessibilityLabel === label); assert.ok(node); assert.equal(node.props.disabled, false); assert.equal(node.props.accessibilityState.checked, !value); node.props.onPress(); await screen.flush();
 }
 for (const platform of ['ios', 'android']) {
   test(`${platform} v2 members can explicitly request a locked date removal while the form retains the original formal schedule`, async () => {

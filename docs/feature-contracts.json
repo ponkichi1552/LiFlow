@@ -185,7 +185,7 @@
       },
       {
         "file": "tests/calendar-title-display.test.mjs",
-        "name": "${platform} failed title preference saves keep the accepted checkbox and the menu usable"
+        "name": "${platform} failed title preference saves keep the accepted checkbox and calendar settings usable"
       },
       {
         "file": "tests/calendar-title-display.test.mjs",
@@ -1176,6 +1176,26 @@
       },
       {
         "file": "tests/calendar-everyday-usability.test.mjs",
+        "name": "${platform} new appointments use the saved calendar notification default and allow an explicit opt-out"
+      },
+      {
+        "file": "tests/calendar-everyday-usability.test.mjs",
+        "name": "calendar default migration preserves the v32 enabled state and per-appointment rules"
+      },
+      {
+        "file": "tests/calendar-everyday-usability.test.mjs",
+        "name": "calendar default custom migration preserves the v33 default and rejects invalid stored times"
+      },
+      {
+        "file": "tests/calendar-everyday-usability.test.mjs",
+        "name": "a long custom reminder is considered before the native notification capacity cuts off"
+      },
+      {
+        "file": "tests/calendar-everyday-usability.test.mjs",
+        "name": "${platform} built-in calendar categories can be renamed and recolored inline without changing events"
+      },
+      {
+        "file": "tests/calendar-everyday-usability.test.mjs",
         "name": "calendar notifications follow recurring overrides deletion timing and current account scope and exclude unselected events"
       },
       {
@@ -1434,6 +1454,10 @@
       },
       {
         "file": "tests/calendar-month-preview.test.mjs",
+        "name": "narrow calendar previews fit the opening seven Japanese characters without shrinking wider labels"
+      },
+      {
+        "file": "tests/calendar-month-preview.test.mjs",
         "name": "month start times use only space left after every title fits two lines and preserve untimed events"
       },
       {
@@ -1555,6 +1579,22 @@
       {
         "file": "tests/appliance-pdf-only.test.mjs",
         "name": "a manual with a maker and product but no model produces a verified null model without another analysis"
+      },
+      {
+        "file": "tests/appliance-pdf-only.test.mjs",
+        "name": "an uploaded manual with unprinted product fields returns its care with null identity"
+      },
+      {
+        "file": "tests/appliance-care-client.test.mjs",
+        "name": "PDF-only mobile results accept null identity when the care is bound to the uploaded manual"
+      },
+      {
+        "file": "tests/appliance-care-repository.test.mjs",
+        "name": "unprinted identity survives local save and same-PDF reanalysis without replacing a different manual"
+      },
+      {
+        "file": "tests/sharing-v2-appliance.test.mjs",
+        "name": "a shared uploaded PDF carries null manufacturer and product without changing the signed shape"
       },
       {
         "file": "tests/sharing-v2-appliance.test.mjs",
@@ -1912,6 +1952,10 @@
       {
         "file": "tests/waste-search-and-storage.test.mjs",
         "name": "personal waste settings open from SQLite when the full planner is unavailable"
+      },
+      {
+        "file": "tests/waste-search-and-storage.test.mjs",
+        "name": "personal waste settings recover a temporary local read without manual retry or planner refresh"
       }
     ]
   },
@@ -2092,7 +2136,11 @@
       },
       {
         "file": "tests/ui-review-calendar-fixtures.test.mjs",
-        "name": "month and seven day calendars show collection icons beside wrap-capable names"
+        "name": "month and seven day calendars show each collection icon and name on one line"
+      },
+      {
+        "file": "tests/waste-calendar-appearance.test.mjs",
+        "name": "waste appearance: compact labels and recognizable icons cover every standard collection type"
       }
     ],
     "manualReview": "docs/testing-strategy.md"
@@ -2139,6 +2187,17 @@
         "file": "tests/waste-help-navigation.test.mjs",
         "name": "waste management visibility rejects duplicate taps and remains retryable after a failed save"
       }
+    ],
+    "manualReview": "docs/testing-strategy.md"
+  },
+  {
+    "feature": "home-weather-forecast-display",
+    "tests": [
+      { "file": "tests/home-ux.test.mjs", "name": "home weather display is opt-in and persists locally without affecting sort order" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "home forecast uses the shortest current interval and never substitutes past or expired measurements" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weekly home forecast uses Japanese dates and preserves gaps at local noon" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged" },
+      { "file": "tests/ui-review-home-data.test.mjs", "name": "home weather can be turned off and on without changing the chores" }
     ],
     "manualReview": "docs/testing-strategy.md"
   },
@@ -2262,6 +2321,10 @@
       {
         "file": "tests/google-calendar-native-auth.test.mjs",
         "name": "${platform} Tasks authorization returns the selected subject and rejects changes during consent"
+      },
+      {
+        "file": "tests/google-calendar-native-auth.test.mjs",
+        "name": "missing iOS build configuration blocks Google sign-in before opening the native SDK"
       },
       {
         "file": "tests/sharing-v2-google-runtime.test.mjs",
@@ -2969,6 +3032,10 @@
       {
         "file": "tests/sharing-auth.test.mjs",
         "name": "a failed sharing authentication can be retried and sharing logout never revokes the existing Tasks session"
+      },
+      {
+        "file": "tests/sharing-auth.test.mjs",
+        "name": "a rejected Google login preserves the saved workspace selection"
       },
       {
         "file": "tests/sharing-auth.test.mjs",
@@ -7103,6 +7170,10 @@
       },
       {
         "file": "tests/sharing-private-calendar-source-ui.test.mjs",
+        "name": "${platform} the account screen only introduces availability sync when the device has an action"
+      },
+      {
+        "file": "tests/sharing-private-calendar-source-ui.test.mjs",
         "name": "${platform} private Calendar source screen restores a missing Native Google session only after a separate explicit action"
       },
       {
@@ -7709,6 +7780,10 @@
     "feature": "v2-device-private-notification-settings-and-autosave",
     "tests": [
       {
+        "file": "tests/sharing-v2-reminder-ui.test.mjs",
+        "name": "${platform} embedded shared reminders reuse the existing device permission notice"
+      },
+      {
         "file": "tests/sharing-v2-reminder-runtime.test.mjs",
         "name": "v2 reminder settings are device-local, bound to real v2 SQLite, revision-checked and restart-compatible"
       },
@@ -7782,6 +7857,10 @@
       {
         "file": "tests/sharing-v2-reminder-ui.test.mjs",
         "name": "${platform} v2 reminders UI requests permission only on enable and valid time edits autosave"
+      },
+      {
+        "file": "tests/sharing-v2-reminder-ui.test.mjs",
+        "name": "${platform} a temporary shared reminder scheduling failure retries without another preference write"
       },
       {
         "file": "tests/sharing-v2-reminder-ui.test.mjs",
@@ -8702,7 +8781,7 @@
     "tests": [
       {
         "file": "tests/settings-source-ui.test.mjs",
-        "name": "${platform} individual switches remain accessible while categories show only the enabled count and expansion"
+        "name": "${platform} individual checkboxes remain accessible while categories show only the enabled count and expansion"
       }
     ]
   },
@@ -9484,6 +9563,30 @@
       },
       {
         "file": "tests/appliance-public-analysis.test.mjs",
+        "name": "automatic PDF review requires the original inline file and one successful draft within the same job deadline"
+      },
+      {
+        "file": "tests/appliance-public-analysis.test.mjs",
+        "name": "region selection and review share one paid job deadline and reject whole or remote files"
+      },
+      {
+        "file": "tests/appliance-public-analysis.test.mjs",
+        "name": "row review allows one read and one text reconciliation within the original paid job"
+      },
+      {
+        "file": "tests/appliance-public-analysis.test.mjs",
+        "name": "two-call PDF reread reserves result write time and forbids a third request"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "two-call PDF reread sends Luna max twice and saves grounded replacements in one admission"
+      },
+      {
+        "file": "tests/appliance-public-analysis.test.mjs",
+        "name": "parallel original reading cannot finalize before the draft and can be cancelled independently"
+      },
+      {
+        "file": "tests/appliance-public-analysis.test.mjs",
         "name": "public OpenAI requests retain the model and schema and use the provider output limit without retries"
       },
       {
@@ -9492,7 +9595,7 @@
       },
       {
         "file": "tests/appliance-care-client.test.mjs",
-        "name": "an appliance analysis stays open past two minutes and stops at ten minutes"
+        "name": "an appliance analysis stays open past fifteen minutes and stops at twenty minutes"
       }
     ],
     "cloudTests": [
@@ -9546,7 +9649,23 @@
       },
       {
         "file": "tests/appliance-manual-upload.test.mjs",
-        "name": "public paid analysis cannot enable search external file URLs or a second upstream call"
+        "name": "public paid analysis blocks search and external file URLs and stays at one call with original review disabled"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "one uploaded PDF can correct a grounded clause and recover a missing warning within the same paid admission"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "regional review rereads automatically selected source images and applies grounded changes inside one admission"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "row review checks each selected table row and replaces a procedure with its applicable conditions and prohibitions in one admission"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "a failed optional source review preserves a valid paid draft without a refund or additional retry"
       },
       {
         "file": "tests/sharing-v2-appliance.test.mjs",
@@ -10304,6 +10423,14 @@
       {
         "file": "tests/calendar-month-jump-ui.test.mjs",
         "name": "${platform} a split-month first day keeps its weekday and selects the real date without adjacent-month duplicates"
+      },
+      {
+        "file": "tests/calendar-month-jump-ui.test.mjs",
+        "name": "${platform} a distant month positions after the list connects and a density change keeps the browsed month"
+      },
+      {
+        "file": "tests/calendar-month-jump-ui.test.mjs",
+        "name": "rapid month scrolling requests Google for the settled month while local ranges follow immediately"
       }
     ]
   },
@@ -10329,7 +10456,7 @@
       },
       {
         "file": "tests/group-request-sections.test.mjs",
-        "name": "group request page shares one local read and displays both request types without nested scroll lists"
+        "name": "group request page shares one local read and uses one empty message without nested scroll lists"
       },
       {
         "file": "tests/group-request-sections.test.mjs",
@@ -11832,6 +11959,10 @@
       {
         "file": "tests/appliance-durable-analysis.test.mjs",
         "name": "durable AI admission stores the exact uploaded input with its quota transaction and a cold worker alone invokes analysis"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "a paid execution claim deletes the queued PDF and the worker releases decoded bytes before awaiting the provider"
       },
       {
         "file": "tests/appliance-durable-analysis.test.mjs",
@@ -16117,6 +16248,10 @@
         "name": "Calendar connection status requires the native grant and distinguishes authentication failures from retryable network errors"
       },
       {
+        "file": "tests/personal-google-calendar-sync.test.mjs",
+        "name": "Calendar sync keeps saved events and retry status when a native error contains internal details"
+      },
+      {
         "file": "tests/sharing-auth.test.mjs",
         "name": "account-scoped logout refuses a substituted Firebase session after an earlier sign-in settles"
       }
@@ -16290,6 +16425,14 @@
       },
       {
         "file": "tests/usability-five-fixes.test.mjs",
+        "name": "manual references link only to explicit pages of the retained original"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
+        "name": "specified manual page uses a private local render and removes abandoned cache files"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
         "name": "${platform} timed chore sheet edits start end and dates together only on explicit save"
       },
       {
@@ -16306,11 +16449,27 @@
       },
       {
         "file": "tests/usability-five-fixes.test.mjs",
+        "name": "${platform} tapping a manual page shows that page and closes it when workspace access changes"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
+        "name": "manual page zoom keeps the loaded page mounted and resets panning when returning to the full page"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
+        "name": "${platform} page links wait for the original locally and appear when it is saved"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
         "name": "${platform} denied notifications open device settings and finish only the pending enable request after permission is granted"
       },
       {
         "file": "tests/usability-five-fixes.test.mjs",
         "name": "${platform} calendar notification denial preserves the saved switch and exposes the device settings recovery action"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
+        "name": "${platform} a blocked calendar enable opens system settings once and finishes only after the permission is granted"
       },
       {
         "file": "tests/usability-five-fixes.test.mjs",
@@ -16863,12 +17022,46 @@
       {
         "file": "tests/ui-review-failures.test.mjs",
         "name": "${platform} review Google sync retries its read and requires a dummy account confirmation to recover authorization"
+      },
+      {
+        "file": "tests/ui-review-failures.test.mjs",
+        "name": "${platform} review search automatically recovers unread history while retaining partial results, and resets on reopening"
+      },
+      {
+        "file": "tests/ui-review-failures.test.mjs",
+        "name": "${platform} a home calendar conflict compares the changed details and can be deferred"
+      }
+    ]
+  },
+  {
+    "feature": "home-personal-calendar-conflict",
+    "description": "While Home is visible, show actionable conflicts of the current Google account without requiring sync, and preserve the versions and account binding when applying a choice.",
+    "tests": [
+      {
+        "file": "tests/ui-review-failures.test.mjs",
+        "name": "the Home conflict prompt reads on focus, defers without writing, and ignores an old account read"
+      },
+      {
+        "file": "tests/personal-google-calendar-sync.test.mjs",
+        "name": "Home reads saved calendar conflicts for the current native account without contacting Google"
+      },
+      {
+        "file": "tests/ui-review-failures.test.mjs",
+        "name": "the calendar opens saved Google conflicts on demand and removes its entry after the last choice"
+      },
+      {
+        "file": "tests/ui-review-calendar-fixtures.test.mjs",
+        "name": "${platform} calendar offers one tap to review a deferred personal change in every calendar view"
       }
     ]
   },
   {
     "feature": "compact-calendar-labels-and-loading",
     "tests": [
+      {
+        "file": "tests/calendar-ux-search-drafts.test.mjs",
+        "name": "calendar search bounds automatic retries to the unread page and cancels them with the search"
+      },
       {
         "file": "tests/calendar-week.test.mjs",
         "name": "${platform} overlapping appointments keep their real duration and each of three simultaneous labels can be opened"

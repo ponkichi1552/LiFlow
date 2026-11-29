@@ -18,14 +18,17 @@ export function createFirestoreEntitlementReader({ firestore }) {
 /** Admin SDK only. Neither clients nor shared-group members can write these collections. */
 export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
   if (!Buffer.isBuffer(tokenKey) || tokenKey.length !== 32) throw new Error('A separate 32-byte billing token-encryption key is required');
-  const accounts = firestore.collection('billingAccounts'); const purchases = firestore.collection('billingPurchases');
+  const accounts = firestore.collection('billingAccounts');
+  const purchases = firestore.collection('billingPurchases');
   const entitlements = firestore.collection('billingEntitlements');
   const acknowledgements = firestore.collection('billingAcknowledgements');
   const notifications = firestore.collection('billingNotifications');
   const noticeTtl = 24 * 60 * 60_000;
   function encrypt(key, value) {
-    const nonce = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', tokenKey, nonce, { authTagLength: 16 });
-    cipher.setAAD(Buffer.from(key)); const bytes = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]);
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', tokenKey, nonce, { authTagLength: 16 });
+    cipher.setAAD(Buffer.from(key));
+    const bytes = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]);
     return { nonce: nonce.toString('base64'), bytes: bytes.toString('base64'), tag: cipher.getAuthTag().toString('base64') };
   }
   function decrypt(key, value) {
@@ -53,7 +56,8 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       if (!Array.isArray(account.purchaseKeys) || account.purchaseKeys.length > 8) throw new Error('Invalid purchase index');
       const snapshots = account.purchaseKeys.length ? await firestore.getAll(...account.purchaseKeys.map(key => purchases.doc(key))) : [];
       return snapshots.map(snapshot => {
-        const record = snapshot.data(); if (!record || record.userId !== userId) throw new Error('Invalid purchase owner');
+        const record = snapshot.data();
+        if (!record || record.userId !== userId) throw new Error('Invalid purchase owner');
         return { ...decrypt(snapshot.id, record.encryptedProof), key: snapshot.id };
       });
     },
@@ -110,7 +114,8 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
           : saved.pending === false ? [{ event: saved.event, until: saved.expiresAt.toMillis() }] : [];
         if (completed.some(item => item.event === event) || live && saved.event === event && saved.pending === false) return null;
         if (live && saved.event === event) return event;
-        transaction.set(ref, { event, pending: true, completed, expiresAt: new Date(at + noticeTtl) }); return event;
+        transaction.set(ref, { event, pending: true, completed, expiresAt: new Date(at + noticeTtl) });
+        return event;
       });
     },
     async pendingNotification(key, at) {
@@ -164,7 +169,8 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       return firestore.runTransaction(async tx => {
         const ref = acknowledgements.doc(claim.key); const pending = (await tx.get(ref)).data();
         if (!pending || pending.lease !== claim.lease || pending.userId !== claim.userId) return false;
-        const purchaseRef = purchases.doc(claim.key); const purchase = success ? (await tx.get(purchaseRef)).data() : null;
+        const purchaseRef = purchases.doc(claim.key);
+        const purchase = success ? (await tx.get(purchaseRef)).data() : null;
         if (success) {
           if (purchase?.userId !== claim.userId) throw new Error('Invalid acknowledgement owner');
           const record = decrypt(claim.key, purchase.encryptedProof);

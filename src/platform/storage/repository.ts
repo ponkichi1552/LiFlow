@@ -3,7 +3,7 @@ import { writeScheduleCacheDiffInside, saveScopedScheduleCacheInside } from './s
 import { checkedChoreCalendarTiming, choreCalendarSpan, type ChoreCalendarTiming } from '../../domain/chores/calendar-timing.ts';
 import { normalizeStoredWeatherLocation, resolveWeatherMunicipality } from '../../features/weather/municipality-search.ts';
 import { MetServerForecastProvider, weatherCacheFreshness } from '../../features/weather/met-server-provider.ts';
-import { readRegionalWeatherInside, saveRegionalWeatherInside } from './regional-weather.ts';
+import { publishRegionalWeatherCache, readRegionalWeatherInside, saveRegionalWeatherInside } from './regional-weather.ts';
 import { personalChoreUsesWeather } from '../../features/weather/chore-weather.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { createGoogleTaskCreateJournal, reserveGoogleTaskCreateInside, rejectGoogleTaskCreateInside, linkGoogleTaskCreateInside, deleteGoogleTaskCreateInside } from './google-task-create-intents.ts';
@@ -152,25 +152,31 @@ export function refreshCachedApplianceLibrary(database: SQLiteDatabase): Promise
   return withPlannerDatabaseOperation(database, async () => {
     if (!readCachedPlannerSnapshot(database)) return;
     const rows = await database.getAllAsync<ApplianceRow>('SELECT * FROM appliances WHERE household_id=? ORDER BY display_name', LOCAL_HOUSEHOLD_ID);
-    const cached = cachedPlannerSnapshots.get(database); if (!cached || !readCachedPlannerSnapshot(database)) return;
+    const cached = cachedPlannerSnapshots.get(database);
+    if (!cached || !readCachedPlannerSnapshot(database)) return;
     const appliances = rows.map(applianceFromRow);
     if (JSON.stringify(appliances) === JSON.stringify(cached.snapshot.appliances)) return;
     const snapshot = { ...cached.snapshot, appliances };
     snapshotVersions.set(snapshot, snapshotVersions.get(cached.snapshot) ?? 0);
-    const dataVersion = snapshotDataVersions.get(cached.snapshot); if (dataVersion !== undefined) snapshotDataVersions.set(snapshot, dataVersion);
+    const dataVersion = snapshotDataVersions.get(cached.snapshot);
+    if (dataVersion !== undefined) snapshotDataVersions.set(snapshot, dataVersion);
     const weather = weatherAssessments.get(cached.snapshot);
     if (weather) {
       const result = weather.result === cached.snapshot ? snapshot : { ...weather.result, appliances };
       snapshotVersions.set(result, snapshotVersions.get(weather.result) ?? 0);
-      const resultDataVersion = snapshotDataVersions.get(weather.result); if (resultDataVersion !== undefined) snapshotDataVersions.set(result, resultDataVersion);
-      const refreshed = { ...weather, result }; weatherAssessments.set(snapshot, refreshed); weatherAssessments.set(result, refreshed);
+      const resultDataVersion = snapshotDataVersions.get(weather.result);
+      if (resultDataVersion !== undefined) snapshotDataVersions.set(result, resultDataVersion);
+      const refreshed = { ...weather, result };
+      weatherAssessments.set(snapshot, refreshed);
+      weatherAssessments.set(result, refreshed);
     }
     cachedPlannerSnapshots.set(database, { ...cached, snapshot });
   });
 }
 /** Local event edits invalidate recommendations without uploading their private contents. */
 export function invalidateLocalCalendarPlan(database: SQLiteDatabase) {
-  plannerVersions.set(database, (plannerVersions.get(database) ?? 0) + 1); cachedPlannerSnapshots.delete(database);
+  plannerVersions.set(database, (plannerVersions.get(database) ?? 0) + 1);
+  cachedPlannerSnapshots.delete(database);
   notifyGooglePlannerChanges();
 }
 
@@ -481,8 +487,8 @@ async function repairRetainedFutureCompletionStates(database: SQLiteDatabase): P
 function applianceFromRow(row: ApplianceRow): Appliance { return {
     id: row.id,
     householdId: row.household_id,
-    manufacturer: row.manufacturer,
-    productName: row.product_name,
+    manufacturer: row.manufacturer || null,
+    productName: row.product_name || null,
     modelNumber: row.model_number || null,
     ...(row.category ? { category: row.category } : {}),
     displayName: applianceDisplayName({ manufacturer: row.manufacturer, productName: row.product_name, modelNumber: row.model_number }, row.display_name),
@@ -514,7 +520,7 @@ async function loadApplianceCareReviewContextImpl(
       ...(JSON.parse(definitionRow.definition_json) as ChoreDefinition),
       id: definitionRow.id,
       enabled: Boolean(definitionRow.enabled),
-    })).filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && row.model_number
+    })).filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && row.manufacturer && row.product_name && row.model_number
       && chore.applianceCareSource?.manufacturer === row.manufacturer
       && chore.applianceCareSource.productName === row.product_name
       && chore.applianceCareSource.modelNumber === row.model_number)),
@@ -699,7 +705,8 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
           const seasonal = await synchronizeSeasonalRepositoryInside(database, context);
           const views = await synchronizePersonalAdaptiveInside(database, context);
           for (const chore of context.chores) {
-            const view = views.get(chore.id); if (view) personalCadences[chore.id] = personalCadenceView(chore, view.state);
+            const view = views.get(chore.id);
+            if (view) personalCadences[chore.id] = personalCadenceView(chore, view.state);
           }
           return [...seasonal, ...personalAdaptiveEntries(context, views)];
         } } : {}) });
@@ -756,7 +763,8 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
   if (owner?.preferences) { snapshot.today = today; snapshot.timeZone = timeZone; }
   if (owner?.sharedPlanning) snapshot.personalSharedPlanning = owner.sharedPlanning;
   if (savedOnly) return snapshot;
-  snapshotVersions.set(snapshot, plannerVersions.get(database) ?? 0); snapshotDataVersions.set(snapshot, dataVersion);
+  snapshotVersions.set(snapshot, plannerVersions.get(database) ?? 0);
+  snapshotDataVersions.set(snapshot, dataVersion);
   cachedPlannerSnapshots.set(database, { snapshot, today, timeZone, owner, ownerReader: adaptiveOwnerReaderIdentity(database),
     savedAt: calendarNow.getTime(), expiresAt: googleAvailability
       ? Number.isFinite(fetchedAt) ? fetchedAt + CALENDAR_AVAILABILITY_MAX_AGE_MS : calendarNow.getTime()
@@ -768,10 +776,13 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
  * consume the durable regional cache and do not start a forecast request. */
 export async function applyRegionalWeatherToPlannerSnapshot(database: SQLiteDatabase, snapshot: PlannerSnapshot,
   canCommit: () => boolean = () => true, provider: Pick<MetServerForecastProvider, 'refresh'> = regionalWeatherProvider,
-  clock: () => Date = () => new Date()): Promise<PlannerSnapshot | null> {
+  clock: () => Date = () => new Date(), showForecast = false): Promise<PlannerSnapshot | null> {
   const location = snapshot.settings.weatherLocation;
-  if (!snapshot.settings.setupCompleted || !location || !snapshot.chores.some(chore => chore.enabled && !chore.archived && personalChoreUsesWeather(chore))) return snapshot;
-  const region = resolveWeatherMunicipality(location); if (!region) return { ...snapshot, weatherOutcome: 'unavailable', weatherAdjustmentCount: 0 };
+  if (!snapshot.settings.setupCompleted || !location) return snapshot;
+  const adjustsChores = snapshot.chores.some(chore => chore.enabled && !chore.archived && personalChoreUsesWeather(chore));
+  if (!adjustsChores && !showForecast) return snapshot;
+  const region = resolveWeatherMunicipality(location);
+  if (!region) return { ...snapshot, weatherOutcome: 'unavailable', weatherAdjustmentCount: 0 };
   const version = snapshotVersions.get(snapshot) ?? plannerVersions.get(database) ?? 0;
   const expected = snapshotDataVersions.get(snapshot);
   const zone = snapshot.timeZone ?? getDeviceTimeZone();
@@ -791,30 +802,35 @@ export async function applyRegionalWeatherToPlannerSnapshot(database: SQLiteData
     try {
       assertCurrent(); await assertPlannerDataVersion(database, expected);
       let changed = false;
+      let saved = false;
       if (incoming && incoming.revision !== prior?.revision) await withIsolatedSqliteTransaction(database, async transaction => {
         await sourceOwner?.assertCommitCurrent?.();
         assertCurrent(); await assertPlannerDataVersion(database, expected);
-        const saved = await saveRegionalWeatherInside(transaction, incoming);
+        saved = await saveRegionalWeatherInside(transaction, incoming);
         const stamp = clock().getTime();
-        changed = saved && (!prior || JSON.stringify(prior.forecast) !== JSON.stringify(incoming.forecast)
+        changed = adjustsChores && saved && (!prior || JSON.stringify(prior.forecast) !== JSON.stringify(incoming.forecast)
           || weatherCacheFreshness(prior, stamp).placement !== weatherCacheFreshness(incoming, stamp).placement);
         if (changed) await synchronizeAdaptiveRepositoryInside(transaction, clock(), assertCurrent);
         assertCurrent(); await sourceOwner?.assertCommitCurrent?.();
       });
+      if (incoming && saved) publishRegionalWeatherCache(database, incoming);
       let current = snapshot;
       if (changed) {
         plannerVersions.set(database, version + 1); cachedPlannerSnapshots.delete(database);
         current = await loadPlannerSnapshotImpl(database, day, clock(), zone);
-      }
-      const usable = weatherCacheFreshness(incoming ?? prior, clock().getTime()).placement;
+      } else if (saved) cachedPlannerSnapshots.delete(database);
+      const freshness = weatherCacheFreshness(incoming ?? prior, clock().getTime());
+      const usable = adjustsChores ? freshness.placement : freshness.display;
       const oldDates = changed ? new Map(snapshot.scheduleEntries.map(entry => [entry.id, entry.suggestedDate])) : null;
       const count = oldDates ? current.scheduleEntries.filter(entry => oldDates.has(entry.id) && oldDates.get(entry.id) !== entry.suggestedDate).length : 0;
       const outcome = usable ? count ? 'adjusted' : 'current' : 'unavailable';
       if (current.weatherOutcome === outcome && current.weatherAdjustmentCount === count) return current;
       const result: PlannerSnapshot = { ...current, weatherOutcome: outcome, weatherAdjustmentCount: count };
       snapshotVersions.set(result, snapshotVersions.get(current) ?? plannerVersions.get(database) ?? 0);
-      const dataVersion = snapshotDataVersions.get(current); if (dataVersion !== undefined) snapshotDataVersions.set(result, dataVersion);
-      const cached = cachedPlannerSnapshots.get(database); if (cached?.snapshot === current) cachedPlannerSnapshots.set(database, { ...cached, snapshot: result });
+      const dataVersion = snapshotDataVersions.get(current);
+      if (dataVersion !== undefined) snapshotDataVersions.set(result, dataVersion);
+      const cached = cachedPlannerSnapshots.get(database);
+      if (cached?.snapshot === current) cachedPlannerSnapshots.set(database, { ...cached, snapshot: result });
       return result;
     } catch (error) { if (isPlannerReadRace(error)) return null; throw error; }
   });
@@ -827,13 +843,14 @@ export async function applyWeatherToPlannerSnapshot(
   canCommit: () => boolean = () => true,
   optimize = optimizeLaundryScheduleForWeather,
   clock: () => Date = () => new Date(),
+  showForecast = false,
 ): Promise<PlannerSnapshot | null> {
   if (!snapshot.settings.setupCompleted || !snapshot.settings.weatherLocation) {
     if (snapshot.weatherOutcome === 'disabled' && snapshot.weatherAdjustmentCount === 0) return snapshot;
     return { ...snapshot, weatherOutcome: 'disabled', weatherAdjustmentCount: 0 };
   }
   if (optimize === optimizeLaundryScheduleForWeather && !sharedRepositoryAdapter(database)) {
-    return applyRegionalWeatherToPlannerSnapshot(database, snapshot, canCommit, regionalWeatherProvider, clock);
+    return applyRegionalWeatherToPlannerSnapshot(database, snapshot, canCommit, regionalWeatherProvider, clock, showForecast);
   }
 
   const version = snapshotVersions.get(snapshot) ?? plannerVersions.get(database) ?? 0;
@@ -1063,7 +1080,8 @@ async function loadPersonalPlacementPreferencesImpl(database: SQLiteDatabase): P
 }
 
 async function savePersonalPlacementPreferencesImpl(database: SQLiteDatabase, value: PersonalPlacementPreferences, expected: PersonalPlacementPreferences): Promise<void> {
-  const own = snapshotPersonalPlacementPreferences(value); const before = snapshotPersonalPlacementPreferences(expected);
+  const own = snapshotPersonalPlacementPreferences(value);
+  const before = snapshotPersonalPlacementPreferences(expected);
   await withAdaptiveOwnerTransaction(database, async () => {
     if ((await readAdaptiveOwnerInputs(database, new Date()))?.ownerUserId) throw new AdaptiveOwnerInputsChangedError();
     const current = await loadPersonalPlacementPreferencesImpl(database);
@@ -1396,7 +1414,8 @@ async function saveReviewedApplianceCareImpl(
     const latestVersion = Date.parse(existing?.updated_at ?? '');
     const now = new Date(Math.max(Date.now(), Number.isFinite(latestVersion) ? latestVersion + 1 : 0)).toISOString();
     const plan = planReviewedApplianceSave({ householdId: LOCAL_HOUSEHOLD_ID, applianceId, now, product, analysis, approvedTasks,
-      ...(existing ? { existingAppliance: { createdAt: existing.created_at, manufacturer: existing.manufacturer, productName: existing.product_name, modelNumber: existing.model_number || null } } : {}),
+      ...(existing ? { existingAppliance: { createdAt: existing.created_at, manufacturer: existing.manufacturer || null,
+        productName: existing.product_name || null, modelNumber: existing.model_number || null, manualDigest: existing.manual_digest } } : {}),
       allChores: rows.map((row) => ({ ...JSON.parse(row.definition_json) as ChoreDefinition, id: row.id, enabled: Boolean(row.enabled) })),
       newChoreId: () => createId('appliance-care') });
     if (manual) {
@@ -1409,7 +1428,7 @@ async function saveReviewedApplianceCareImpl(
       ON CONFLICT(id) DO UPDATE SET manufacturer=excluded.manufacturer, product_name=excluded.product_name, model_number=excluded.model_number,
       category=excluded.category, display_name=excluded.display_name, official_product_url=excluded.official_product_url,
       official_manual_url=excluded.official_manual_url, analysis_json=excluded.analysis_json, updated_at=excluded.updated_at`, appliance.id, appliance.householdId,
-      appliance.manufacturer, appliance.productName, appliance.modelNumber ?? '', appliance.category ?? null, appliance.displayName,
+      appliance.manufacturer ?? '', appliance.productName ?? '', appliance.modelNumber ?? '', appliance.category ?? null, appliance.displayName,
       appliance.officialProductUrl ?? null, appliance.officialManualUrl, JSON.stringify(appliance.analysis), appliance.createdAt, appliance.updatedAt);
     if (existing?.manual_digest && existing.manual_digest !== appliance.analysis.manualSource?.sha256) {
       await removeUnreferencedApplianceManualInside(database, existing.manual_digest);
@@ -1656,7 +1675,9 @@ async function mirrorSharedChoreCompletionsImpl(database: SQLiteDatabase, input:
       const key = parseSharedMirrorEntryId(row.schedule_entry_id);
       if (key?.groupId === input.groupId && key.personalChoreId === row.chore_id && ids.has(row.chore_id)) {
         const occurrence = JSON.stringify([key.sharedChoreId, key.occurrenceId]);
-        const previous = priorByOccurrence.get(occurrence) ?? []; previous.push(key); priorByOccurrence.set(occurrence, previous);
+        const previous = priorByOccurrence.get(occurrence) ?? [];
+        previous.push(key);
+        priorByOccurrence.set(occurrence, previous);
       }
     }
     const known = new Map(existing.map(row => [row.schedule_entry_id, row]));
@@ -1917,7 +1938,8 @@ async function persistChoreCompletion(
   if (!clock) {
     // A historical Google timestamp determines the completion day, not the
     // shared horizon captured for this current synchronization operation.
-    const now = new Date(); const own = await adaptiveOwnerClock(database, now, { today: localDateFromDate(now), timeZone: getDeviceTimeZone() });
+    const now = new Date();
+    const own = await adaptiveOwnerClock(database, now, { today: localDateFromDate(now), timeZone: getDeviceTimeZone() });
     clock = { localDate: own.owner?.preferences ? sharedLocalDate(new Date(completedAt), own.timeZone) : localDateFromDate(new Date(completedAt)), timeZone: own.timeZone };
   }
   const completedDate = clock.localDate;
@@ -2474,7 +2496,8 @@ async function restoreDeletedWasteScheduleImpl(database: SQLiteDatabase, token: 
   });
 }
 async function listDeletedWasteSchedulesImpl(database: SQLiteDatabase): Promise<WasteDeletionReceipt[]> {
-  await initializeWasteTrash(database); return database.getAllAsync<WasteDeletionReceipt>('SELECT token,label FROM deleted_waste_schedules WHERE household_id=? ORDER BY deleted_at DESC LIMIT 100', LOCAL_HOUSEHOLD_ID);
+  await initializeWasteTrash(database);
+  return database.getAllAsync<WasteDeletionReceipt>('SELECT token,label FROM deleted_waste_schedules WHERE household_id=? ORDER BY deleted_at DESC LIMIT 100', LOCAL_HOUSEHOLD_ID);
 }
 
 async function loadGoogleSyncStateImpl(

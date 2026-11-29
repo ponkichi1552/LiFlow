@@ -2,7 +2,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { selectCalendarView } from './helpers/calendar-ui.mjs';
+import { layoutCalendarChores, selectCalendarView } from './helpers/calendar-ui.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { newEventDraft } from '../src/features/calendar/events.ts';
 import { addDays, formatJapaneseDate } from '../src/domain/scheduling/local-date.ts';
@@ -22,8 +22,7 @@ for (const platform of ['ios', 'android']) test(`${platform} four appointments a
     if (screen.nodes().some(row => row.props.accessibilityLabel === '2026年11月13日の家事を開く')) await screen.press('2026年11月13日の家事を開く');
     screen.nodes().find(row => row.props.testID === 'calendar-viewport').props.onLayout({ nativeEvent: { layout: { height: 300 } } });
     screen.nodes().find(row => row.props.testID === 'calendar-fixed-day-heading').props.onLayout({ nativeEvent: { layout: { height: 160 } } });
-    screen.nodes().find(row => row.props.accessibilityLabel === '2026年11月13日の家事一覧').props.onContentSizeChange(180, 900);
-    await screen.flush();
+    await layoutCalendarChores(screen, day, 900);
     const pane = screen.nodes().find(row => row.props.testID === `calendar-chore-column:${day}`);
     const style = Object.assign({}, ...pane.props.style.flat(Infinity).filter(Boolean));
     assert.ok(style.height > 0 && style.height < 300 - 160, 'the expanded pane must leave room for the timeline and cannot extend under the tab bar');
@@ -183,8 +182,7 @@ for (const platform of ['ios', 'android']) test(`${platform} all-day content sha
     if (screen.nodes().some(node => node.props.accessibilityLabel === expand)) await screen.press(expand);
     screen.nodes().find(node => node.props.testID === 'calendar-viewport').props.onLayout({ nativeEvent: { layout: { height: 300 } } });
     screen.nodes().find(node => node.props.testID === 'calendar-fixed-day-heading').props.onLayout({ nativeEvent: { layout: { height: 160 } } });
-    screen.nodes().find(node => node.props.accessibilityLabel === `${formatJapaneseDate(day, { year: true })}の家事一覧`).props.onContentSizeChange(150, 900);
-    await screen.flush();
+    await layoutCalendarChores(screen, day, 900);
     const allDayScroll = screen.nodes().find(node => node.props.testID === 'calendar-compact-all-day');
     assert.ok(allDayScroll.props.scrollEnabled, 'overflowing all-day content has its own scroll surface');
     assert.equal(descendants(allDayScroll).filter(row => row.props.accessibilityLabel?.startsWith('旅行予定')).length, local.snapshot.events.length);
@@ -256,11 +254,11 @@ for (const platform of ['ios', 'android']) test(`${platform} compact all-day row
     assert.equal(rows.length, visibleDays, 'each view keeps an accessible action for the saved occurrence');
     for (const row of rows) {
       assert.equal(row.props.accessibilityRole, 'button');
-      const label = descendants(row).find(node => node.type === 'Text' && node.children?.includes(title));
+      const label = descendants(row).find(node => node.type === 'Text' && node.children?.join('').replaceAll('\u200b', '') === title);
       assert.ok(label, 'display truncation never replaces the saved or accessible title with shortened text');
       if (compact) {
-        assert.ok(label.props.numberOfLines > 0 && label.props.numberOfLines <= 2, 'compact columns must bound a long title instead of wrapping indefinitely');
-        assert.equal(label.props.ellipsizeMode, 'tail');
+        assert.ok(label.props.numberOfLines > 1 && label.props.numberOfLines <= 4, 'compact columns cap line layout and reserve the hidden overflow line');
+        assert.equal(label.props.ellipsizeMode, 'clip');
         assert.match(row.props.accessibilityHint, new RegExp(location, 'u'));
         assert.equal(descendants(row).some(node => node.type === 'Text' && node.children?.includes(location)), false);
       } else {

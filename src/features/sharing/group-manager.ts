@@ -5,11 +5,12 @@ import type { SignedSharedRoster, VerifiedSharedRoster } from './roster.ts';
 import { createEncryptedSharedSnapshot } from './snapshots.ts';
 import { createSharedInvitation, encodeCompactSharedInvitation, verifySharedJoinRequest } from './invitations.ts';
 import type { SharedJoinRequest, SignedSharedInvitation } from './invitations.ts';
-import { wrapGroupKey } from './crypto.ts';
+import { unwrapGroupKey, wrapGroupKey } from './crypto.ts';
 import { SharingAccessError, SharingCloudChangedError, SharingKeyVersionError } from './cloud-contract.ts';
 import { loadPublishedSharedReplica, loadSharedFacts, readSharingCheckpoint } from '../../platform/storage/sharing-ledger.ts';
 import type { SharedReplica } from './replica';
-import type { AuthenticatedSharedOperation } from './crypto';
+import type { AuthenticatedSharedOperation, WrappedGroupKey } from './crypto';
+import type { EncryptedSharedSnapshot } from './snapshots';
 import type { SharedCloudGroup } from './cloud-contract';
 import type { SignedWorkspaceCopy } from './v2/workspace-copy-source';
 type SnapshotTransform = (replica: SharedReplica, context: { group: SharedCloudGroup; archive: readonly VerifiedSharedRoster[]; facts: AuthenticatedSharedOperation[] }) => Promise<SharedReplica>;
@@ -23,12 +24,20 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
   workspaceCopyForSnapshot?: () => Promise<SignedWorkspaceCopy | undefined>;
 }) {
   let tail: Promise<unknown> = Promise.resolve();
+  let staged: { basis: string; snapshot: EncryptedSharedSnapshot; keys: WrappedGroupKey[]; localKey: WrappedGroupKey } | undefined;
+  let stageExpiry: ReturnType<typeof setTimeout> | undefined;
+  const clearStage = () => {
+    staged = undefined;
+    if (stageExpiry !== undefined) clearTimeout(stageExpiry);
+    stageExpiry = undefined;
+  };
   function serial<T>(work: () => Promise<T>): Promise<T> { const next = tail.then(work, work); tail = next.catch(() => undefined); return next; }
   const now = deps.now ?? Date.now;
   const verifyMembership = deps.verifyMembership ?? ((roster: SignedSharedRoster) => verifyCloudMembership(deps, roster));
   const exclusive = <T>(work: () => Promise<T>): Promise<T> => deps.withMaintenance ? deps.withMaintenance(work) : work();
   async function current() {
-    const metadata = await deps.cloud.readGroup(deps.groupId); const archive = await verifyMembership(metadata.roster);
+    const metadata = await deps.cloud.readGroup(deps.groupId);
+    const archive = await verifyMembership(metadata.roster);
     const roster = archive.at(-1)!;
     if (roster.body.ownerUserId !== deps.userId || roster.body.ownerDeviceId !== deps.identity.deviceId) throw new SharingAccessError('この操作は管理者の端末から行ってください。');
     return { ...metadata, roster, archive };
@@ -44,26 +53,43 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
       const checkpoint = await readSharingCheckpoint(deps.database, deps.groupId);
       if (checkpoint.sequence !== group.headSequence) throw new SharingCloudChangedError('最新の共有データを受信してから再試行してください。');
       const next = change(roster, group.revokedUserIds);
-      if (next === roster) return { digest: sharedRosterDigest(roster), synchronize: false };
-      const key = await deps.crypto.randomBytes(32);
+      if (next === roster) { clearStage(); return { digest: sharedRosterDigest(roster), synchronize: false }; }
+      const basis = JSON.stringify([sharedRosterDigest(roster), sharedRosterDigest(next), group.headSequence,
+        approval?.invitation.body.inviteId, approval?.request.body.userId]);
+      if (staged?.basis !== basis || maintenance) clearStage();
+      const pending = staged;
+      const key = pending
+        ? await unwrapGroupKey(deps.crypto, pending.localKey, deps.identity, deps.userId, deps.identity, deps.groupId, next.body.keyVersion)
+        : await deps.crypto.randomBytes(32);
       try {
-        const keys = await Promise.all(next.body.members.flatMap((member) => member.devices.map((device) =>
+        const keys = pending?.keys ?? await Promise.all(next.body.members.flatMap((member) => member.devices.map((device) =>
           wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, device.identity, member.userId))));
-        let snapshot;
-        if (!next.body.closed) {
-          let published = await loadPublishedSharedReplica(deps.database, deps.groupId); const facts = await loadSharedFacts(deps.database, deps.groupId);
+        let snapshot = pending?.snapshot;
+        if (!next.body.closed && !snapshot) {
+          let published = await loadPublishedSharedReplica(deps.database, deps.groupId);
+          const facts = await loadSharedFacts(deps.database, deps.groupId);
           if (maintenance) published = await maintenance.transform(published, { group, archive, facts });
           remaining();
           const history = [...archive, next];
           snapshot = await createEncryptedSharedSnapshot(deps.crypto, published, facts, next, deps.identity, key, `snapshot.${deps.makeId()}`, group.headSequence,
             (uid, device, version) => {
-              const epoch = history.find((item) => item.body.keyVersion === version); if (!epoch) throw new Error('Missing historical membership');
+              const epoch = history.find((item) => item.body.keyVersion === version);
+              if (!epoch) throw new Error('Missing historical membership');
               return sharedAuthorIdentity(epoch, uid, device, version);
             }, history, await deps.workspaceCopyForSnapshot?.());
-          await deps.cloud.prepareSnapshot(snapshot, next, remaining);
+          if (!maintenance) {
+            const localKey = keys.find(wrapped => wrapped.recipientDeviceId === deps.identity.deviceId)
+              ?? await wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, deps.identity, deps.userId);
+            staged = { basis, snapshot, keys, localKey };
+            stageExpiry = setTimeout(clearStage, 2 * 60_000);
+            // Node verification should be allowed to exit with abandoned staging.
+            (stageExpiry as unknown as { unref?: () => void }).unref?.();
+          }
         }
+        if (snapshot) await deps.cloud.prepareSnapshot(snapshot, next, remaining, remaining());
         remaining();
         await deps.cloud.commitMembership(roster, next, keys, group.headSequence, snapshot?.manifest, approval);
+        clearStage();
         // Only a successful commit makes this an authoritative key epoch. Failed preparations never overwrite a working key.
         if (!next.body.closed) await deps.saveKey(next.body.keyVersion, key);
         await deps.saveArchive([...archive, next]); deps.changed();
@@ -84,7 +110,8 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
       await deps.sync({ force: true }); const { roster, group } = await current();
       if (group.rotationRequired) throw new SharingKeyVersionError('共有鍵を更新してから招待してください。');
       const link = await createSharedInvitation(deps.crypto, roster, deps.identity, `invite.${deps.makeId()}`, now());
-      await deps.cloud.createInvitation(link.invitation); return { ...link, url: encodeCompactSharedInvitation(link) };
+      await deps.cloud.createInvitation(link.invitation);
+      return { ...link, url: encodeCompactSharedInvitation(link) };
     }),
     approve: (invitation: SignedSharedInvitation, request: SharedJoinRequest) => serial(async () => {
       verifySharedJoinRequest(request, invitation, request.body.userId, now());
@@ -126,17 +153,24 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
         return budgetMs;
       };
       return serial(async () => {
-      await deps.sync({ force: true, budgetMs: remaining() }); remaining(); const { roster, group, archive } = await current(); remaining();
+      await deps.sync({ force: true, budgetMs: remaining() });
+      remaining();
+      const { roster, group, archive } = await current();
+      remaining();
       const checkpoint = await readSharingCheckpoint(deps.database, deps.groupId);
       if (checkpoint.sequence !== group.headSequence) throw new SharingCloudChangedError('最新の共有データを受信してください。');
-      remaining(); const key = await deps.readKey(roster.body.keyVersion); if (!key) throw new Error('共有鍵が見つかりません。');
+      remaining();
+      const key = await deps.readKey(roster.body.keyVersion);
+      if (!key) throw new Error('共有鍵が見つかりません。');
       try {
-        remaining(); const published = await loadPublishedSharedReplica(deps.database, deps.groupId); const facts = await loadSharedFacts(deps.database, deps.groupId);
+        remaining();
+        const published = await loadPublishedSharedReplica(deps.database, deps.groupId);
+        const facts = await loadSharedFacts(deps.database, deps.groupId);
         remaining(); const snapshot = await createEncryptedSharedSnapshot(deps.crypto, published,
           facts, roster, deps.identity, key, `snapshot.${deps.makeId()}`, group.headSequence,
           (uid, device, version) => sharedAuthorIdentity(archive.find((item) => item.body.keyVersion === version)!, uid, device, version), archive,
           await deps.workspaceCopyForSnapshot?.());
-        remaining(); await deps.cloud.prepareSnapshot(snapshot, roster, remaining);
+        await deps.cloud.prepareSnapshot(snapshot, roster, remaining, remaining());
         remaining(); await deps.cloud.publishSnapshot(snapshot.manifest, roster, remaining);
         await deps.sync({ force: true, budgetMs: remaining() }); return sharedRosterDigest(roster);
       } finally { key.fill(0); }

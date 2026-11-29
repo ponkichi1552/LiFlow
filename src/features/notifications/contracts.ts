@@ -14,8 +14,9 @@ export interface LocalNotificationGateway {
   readonly maximumScheduledRequests?: number;
   /** No reminder may be scheduled outside the server-verified period. Internal QA has no subscription deadline. */
   schedulingDeadline?(): Promise<number>;
-  requestPermission(): Promise<boolean>;
+  requestPermission(onSettingsRequired?: () => void): Promise<boolean>;
   hasPermission(): Promise<boolean>;
+  hasPermissionForChannel?(kind: 'calendar' | 'housework'): Promise<boolean>;
   getScheduledRequests(): Promise<readonly LocalNotificationRequest[]>;
   schedule(request: LocalNotificationRequest): Promise<string>;
   cancel(notificationId: string): Promise<void>;

@@ -81,7 +81,9 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
     // Persist retry identity before the separate shared transaction. A restart or
     // missing response can replay this exact command without another event.
     await saveCalendarDraft(local.database!, submitted, false, assertDraftAccess);
-    let savedId = record?.id; let undoCommand: ReturnType<typeof calendarFutureUndoCommand> = null; let futureReceipt: CalendarFutureSave | undefined;
+    let savedId = record?.id;
+    let undoCommand: ReturnType<typeof calendarFutureUndoCommand> = null;
+    let futureReceipt: CalendarFutureSave | undefined;
     await mutate(async () => {
       assertGroup(draft);
       const operations = await actions.saveCalendarEvent({ ...command, intentId: submission.id });
@@ -130,7 +132,8 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
     const pending = { database: local.database!, ownerScope, snapshots };
     cleanupPending.current.set(submission.id, pending);
     try {
-      await clearSubmittedCalendarDrafts(pending.database, { snapshots, assertAccess: assertDraftAccess }); cleanupPending.current.delete(submission.id);
+      await clearSubmittedCalendarDrafts(pending.database, { snapshots, assertAccess: assertDraftAccess });
+      cleanupPending.current.delete(submission.id);
       if (![...cleanupPending.current.values()].some(row => row.ownerScope === ownerScope)) setCleanupError(null);
     } catch {
       // The business save is committed. Report cleanup separately, never offer
@@ -203,7 +206,8 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
       }
       if (!value.name.trim() || value.name.length > 40 || !/^#[0-9a-f]{6}$/iu.test(value.color)) throw new Error('分類名と色を確認してください。');
       const id = `sharedcat.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`;
-      setTemporary(before => ({ ownerScope, rows: [...(before.ownerScope === ownerScope ? before.rows : []), { id, revision: 1, name: value.name.trim(), color: value.color.toUpperCase() }] })); return id;
+      setTemporary(before => ({ ownerScope, rows: [...(before.ownerScope === ownerScope ? before.rows : []), { id, revision: 1, name: value.name.trim(), color: value.color.toUpperCase() }] }));
+      return id;
     },
   };
 }

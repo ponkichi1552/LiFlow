@@ -38,18 +38,18 @@ async function open(c, platform) {
       leave?.(); for (const cleanup of cleanups) cleanup(); await screen.flush();
     } };
 }
-const control = (ui, label) => { const node = ui.screen.nodes().find(node => node.type === 'Switch' && node.props.accessibilityLabel === label); assert.ok(node, label); return node; };
+const control = (ui, label) => { const node = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label); assert.ok(node, label); return node; };
 async function expand(ui, userId = 'member') { await ui.screen.press(`${ui.nameOf(userId)}の権限を開く`); await ui.settle(); }
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} per-chore rights are collapsed and explicitly autosave only that member and chore`, async () => {
     const f = await setup(); const ui = await open(f.c, platform);
     try {
-      const before = await listSharingOutbox(f.d.database, groupId); assert.equal(ui.screen.nodes().some(node => node.type === 'Switch'), false);
-      await expand(ui); const name = ui.nameOf('member'); control(ui, `${name}への権限を有効にする`).props.onValueChange(true); await ui.settle();
-      control(ui, `${name}：日時を指定できる`).props.onValueChange(true); await ui.settle();
-      control(ui, `${name}：他の担当者の日時も変更できる`).props.onValueChange(true);
-      control(ui, `${name}：期間前への変更ができる`).props.onValueChange(true); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
+      const before = await listSharingOutbox(f.d.database, groupId); assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
+      await expand(ui); const name = ui.nameOf('member'); control(ui, `${name}への権限を有効にする`).props.onPress(); await ui.settle();
+      control(ui, `${name}：日時を指定できる`).props.onPress(); await ui.settle();
+      control(ui, `${name}：他の担当者の日時も変更できる`).props.onPress();
+      control(ui, `${name}：期間前への変更ができる`).props.onPress(); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
       const value = (await source(f.c)).dateRights.fields.member.value;
       assert.deepEqual(value, { enabled: true, rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } });
       const facts = (await f.d.repository.readState()).assessment.view.ofType('datePermission'); assert.equal(facts.length, 1);
@@ -65,7 +65,7 @@ for (const platform of ['ios', 'android']) {
         rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } }, basisOperationIds: [] }], ids(original.groupPolicy));
       await f.c.actions.patchGroupPolicy({ delegationEnabled: false }); ui = await open(f.c, platform); await expand(ui); const name = ui.nameOf('member');
       assert.match(ui.screen.text(), /委譲機能はOFF/u); assert.equal(control(ui, `${name}：日時を指定できる`).props.disabled, true);
-      control(ui, `${name}への権限を有効にする`).props.onValueChange(false); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
+      control(ui, `${name}への権限を有効にする`).props.onPress(); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
       assert.equal((await source(f.c)).dateRights.fields.member.value.enabled, false);
       await f.c.actions.patchGroupPolicy({ delegationEnabled: true }); assert.equal((await source(f.c)).dateRights.fields.member.value.enabled, false);
     } finally { await ui?.close(); f.close(); }
@@ -76,7 +76,7 @@ for (const platform of ['ios', 'android']) {
     try {
       await expand(ui); const old = control(ui, `${ui.nameOf('member')}への権限を有効にする`);
       await f.c.actions.patchGroupPolicy({ allowSubstitution: false }); const before = await listSharingOutbox(f.d.database, groupId);
-      ui.props.model = await source(f.c); ui.screen.render(); ui.commit(); old.props.onValueChange(true);
+      ui.props.model = await source(f.c); ui.screen.render(); ui.commit(); old.props.onPress();
       ui.flushPending(); await ui.settle(() => ui.screen.text().includes('別の変更が届いています'));
       assert.equal(ui.backs(), 0); assert.equal((await source(f.c)).dateRights.fields.member.kind, 'missing');
       assert.deepEqual(await listSharingOutbox(f.d.database, groupId), before);
@@ -88,7 +88,7 @@ for (const platform of ['ios', 'android']) {
     const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => { entered.resolve(); await release.promise; return f.c.actions.editDateRights(...args); } } };
     try {
       ui = await open(delayed, platform); await expand(ui); const before = await listSharingOutbox(f.d.database, groupId);
-      control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onValueChange(true); ui.flushPending(); await entered.promise;
+      control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onPress(); ui.flushPending(); await entered.promise;
       f.f.archive.push(removeSharedMembers(f.f.archive.at(-1), f.f.owner, ['member']));
       ui.props.model = await source(f.c); ui.screen.render(); await ui.settle(); release.resolve();
       await ui.settle(() => ui.screen.text().includes('別の変更が届いています')); assert.match(ui.screen.text(), /参加状態が変わった/u);
@@ -111,11 +111,11 @@ for (const platform of ['ios', 'android']) {
     } } };
     try {
       ui = await open(delayed, platform); await expand(ui);
-      control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onValueChange(true); await entered.promise;
+      control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onPress(); await entered.promise;
       f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'new-member', identity));
       ui.props.model = await source(f.c); ui.screen.render(); await ui.settle(); await expand(ui, 'new-member');
       const added = control(ui, `${ui.nameOf('new-member')}への権限を有効にする`); assert.equal(added.props.disabled, false);
-      added.props.onValueChange(true); release.resolve(); await ui.screen.press('戻る');
+      added.props.onPress(); release.resolve(); await ui.screen.press('戻る');
       await ui.settle(() => ui.backs() === 1); await addedEntered.promise;
       assert.equal(ui.backs(), 1, 'navigation must finish while the accepted second save is still pending');
       addedRelease.resolve(); await addedSaved.promise;
@@ -131,7 +131,7 @@ for (const platform of ['ios', 'android']) {
       const facts = await loadSharedFacts(f.d.database, groupId); const checkpoint = await readSharingCheckpoint(member.database, groupId);
       await applyReceivedSharedFacts(member.database, groupId, facts, String(facts.length), member.repository.project, checkpoint.cursor, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
       const c = createV2GroupController(member.repository, { makeId: () => 'forbidden-grant', now, sync: async () => {} }); ui = await open(c, platform);
-      assert.match(ui.screen.text(), /管理者が設定/u); assert.equal(ui.screen.nodes().some(node => node.type === 'Switch'), false);
+      assert.match(ui.screen.text(), /管理者が設定/u); assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
       await ui.screen.press('戻る'); assert.equal(ui.backs(), 1); assert.equal((await listSharingOutbox(member.database, groupId)).length, 0);
     } finally { await ui?.close(); member.connection.close(); f.close(); }
   });
@@ -148,7 +148,7 @@ for (const platform of ['ios', 'android']) {
       await second.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: { enabled: false, rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } }, basisOperationIds: [] }], policyIds);
       await receive(f.d, await loadSharedFacts(other.database, groupId)); ui = await open(f.c, platform); await expand(ui);
       const current = ui.props.model.dateRights.fields.member; assert.equal(current.kind, 'conflict');
-      assert.equal(ui.screen.nodes().some(node => node.type === 'Switch'), false); assert.throws(() => ui.screen.button(`${ui.nameOf('member')}の権限候補1で解決する`), /missing button/u);
+      assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false); assert.throws(() => ui.screen.button(`${ui.nameOf('member')}の権限候補1で解決する`), /missing button/u);
       await ui.screen.press(`${ui.nameOf('member')}の権限候補1を開く`); await ui.screen.press(`${ui.nameOf('member')}の権限候補1で解決する`);
       await ui.settle(() => ui.props.model.dateRights.fields.member.kind === 'value');
       assert.deepEqual(ui.props.model.dateRights.fields.member.value, current.candidates[0].value);
@@ -160,7 +160,7 @@ for (const platform of ['ios', 'android']) {
     const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => { entered.resolve(); await release.promise; return f.c.actions.editDateRights(...args); } } };
     try {
       ui = await open(delayed, platform); await expand(ui); const before = await listSharingOutbox(f.d.database, groupId);
-      control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onValueChange(true); ui.flushPending(); await entered.promise;
+      control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onPress(); ui.flushPending(); await entered.promise;
       f.f.archive.push(removeSharedMembers(f.f.archive.at(-1), f.f.owner, ['member']));
       f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'member', f.f.member));
       ui.props.model = await source(f.c); ui.screen.render(); await ui.settle(); release.resolve();
@@ -168,7 +168,7 @@ for (const platform of ['ios', 'android']) {
       assert.match(ui.screen.text(), /以前の参加/u); assert.equal(ui.props.model.dateRights.membershipStarts.member, 4);
       assert.equal((await source(f.c)).dateRights.fields.member.kind, 'missing'); assert.deepEqual(await listSharingOutbox(f.d.database, groupId), before);
       await ui.screen.press('入力を最新の権限に戻す'); await ui.settle(); await expand(ui);
-      assert.equal(control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.value, false);
+      assert.equal(control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.accessibilityState.checked, false);
     } finally { release.resolve(); await ui?.close(); f.close(); }
   });
 }

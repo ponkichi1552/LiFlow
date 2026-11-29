@@ -18,11 +18,15 @@ export function createGoogleCalendarReadAudit(port: {
   let flight: Promise<{ days: number; requests: number; intervals: number }> | null = null;
   async function checkAccount() { assertDevelopment(); const current = await port.currentAccount(); assertDevelopment(); account = current?.subject ?? null; if (account) assertSharedIdentifier(account); return { ready: account !== null }; }
   async function assertSame(subject: string) {
-    assertDevelopment(); if (account !== subject || (await port.currentAccount())?.subject !== subject) throw new Error('検査中にGoogleアカウントが変わりました。'); assertDevelopment();
+    assertDevelopment();
+    if (account !== subject || (await port.currentAccount())?.subject !== subject) throw new Error('検査中にGoogleアカウントが変わりました。');
+    assertDevelopment();
   }
   async function read() {
     const subject = account; if (!subject) throw new Error('Googleログインを確認してください。'); await assertSame(subject);
-    const zone = port.timeZone(); const today = sharedLocalDate(new Date(port.now()), zone); const range = createCalendarQueryRange(today, addDays(today, 180), zone);
+    const zone = port.timeZone();
+    const today = sharedLocalDate(new Date(port.now()), zone);
+    const range = createCalendarQueryRange(today, addDays(today, 180), zone);
     const response = await port.query(subject, range); await assertSame(subject);
     if (!Number.isSafeInteger(response.requests) || response.requests < 1 || response.requests > 8) throw new Error('Google取得の通信数を確認できません。');
     const intervals = snapshotPrivateCalendarIntervals(response.intervals, range);
@@ -34,7 +38,10 @@ export function createGoogleCalendarReadAudit(port: {
     async authorize() { assertDevelopment(); const selected = account; if (!selected) throw new Error('Googleログインを確認してください。'); await assertSame(selected); await port.authorize(selected); await assertSame(selected); },
     read() {
       assertDevelopment(); if (flight) return flight;
-      const pending = read(); flight = pending; void pending.finally(() => { if (flight === pending) flight = null; }).catch(() => {}); return pending;
+      const pending = read();
+      flight = pending;
+      void pending.finally(() => { if (flight === pending) flight = null; }).catch(() => {});
+      return pending;
     },
   };
 }

@@ -19,6 +19,12 @@
 
 ローカルの退避先はリポジトリ外の私的なチェックポイントに記録し、秘密情報や招待リンクをGitHubへ含めない。
 
+## コードを整理する時の確認
+
+1行に複数の判断や更新が並ぶ場合は、順序が目で追えるように分ける。同じ変換が複数の呼び出し元にある場合は、入力と戻り値が一致することを確認してから共通化する。画面専用の日付表記やPDFのページリンクは、表示側のモジュールに置く。
+
+共有スケジューラーの契約に含まれるファイルを変更する前に、その差分が署名データ・計画・日時の解釈に影響するか調べる。同じバージョンで読み書きを継続する場合は、旧版で生成した署名付きデータを再生し、受信判定、既存レコードのID、ペイロード、計画のハッシュを比較する。
+
 ## SDK 58のネイティブ再生成
 
 現在のExpo 58 CLIでは、`prebuild`は既存の`ios/`・`android/`を消して再生成することが既定になっている。既存の生成済み作業場所を保って設定を反映する場合は`prebuild --no-clean`を明示する。再生成した場合は、署名鍵の一致、ビルド出力先、外部ボリュームへの生成物のリンクを再確認する。古い出力先に残るAPKを最新と扱わず、実際の出力と端末へ導入したSHAを照合する。
@@ -35,7 +41,7 @@ SQLiteの外部キー既定値は公式config pluginの`customBuildFlags`で設�
 
 ビルド中に外付けボリュームが切れた場合は、失敗したビルドのGradleプロセスとボリュームを参照する画面を閉じる。既存イメージが通常再接続できなければ、読み取り専用で接続して`diskutil verifyVolume`で整合性を確認する。問題がなければ通常接続に戻し、`doctor:native`を再実行する。APKの出力日時と埋め込みコードを確認してから端末に導入する。
 
-外部Podsを使ってXcodeを直接ビルドする場合は、チェックアウト直下で`LIFLOW_CHECKOUT="$(pwd -P)"`を実行する。`PODFILE_DIR="$LIFLOW_CHECKOUT/ios"`、`REACT_NATIVE_PATH="$LIFLOW_CHECKOUT/node_modules/react-native"`、`PROJECT_ROOT="$LIFLOW_CHECKOUT"`を`xcodebuild`のビルド設定引数に加える。Podsの実体名が `Pods` と異なる場合は、Expo Constantsが設定の生成を省略するため `EXPO_CONSTANTS_ALLOW_NON_PODS=1` も渡す。Googleログインを使う実機版は、導入前に `npm run doctor:native -- --ios-app <LiFlow.appのパス>` で、実際に同梱されたGoogle OAuth設定を確認する。
+外部Podsを使ってXcodeを直接ビルドする場合は、チェックアウト直下で`LIFLOW_CHECKOUT="$(pwd -P)"`を実行する。`PODFILE_DIR="$LIFLOW_CHECKOUT/ios"`、`REACT_NATIVE_PATH="$LIFLOW_CHECKOUT/node_modules/react-native"`、`PROJECT_ROOT="$LIFLOW_CHECKOUT"`を`xcodebuild`のビルド設定引数に加える。Podsの実体名が `Pods` と異なる場合は、Expo Constantsが設定の生成を省略するため `EXPO_CONSTANTS_ALLOW_NON_PODS=1` も渡す。Googleログインを使うiOS版は、導入前に `npm run doctor:native -- --ios-app <LiFlow.appのパス>` で、埋め込みOAuth設定・Bundle ID・Info.plistのURLスキームを照合する。MetroでOAuth設定を変更した場合も、同じ設定を埋め込んだビルドが必要。
 
 `EXPO_PUBLIC_*`の値を変えたら、その値を設定した環境でJS bundle taskを強制再実行してからReleaseを作る。
 
@@ -53,6 +59,31 @@ Firebase Emulator検査は[READMEの固定コマンド](../README.md)（Firebase
 埋め込みJavaScriptだけを更新する場合も、検査済みのネイティブ実行ファイルと署名情報を維持し、`scripts/compile-ios-release-bundle.mjs`で対応するHermesバイトコードへ変換する。生のJavaScriptをReleaseの`main.jsbundle`として扱わない。署名の整合性を確認してから、同じbundle IDへデータを保持して上書きする。
 
 ホームの見出しが表示されただけでは、共有状態の復元成功とはしない。保存情報のエラーがないこと、所属グループが表示されること、個人／共有設定の切替、予定保存・再表示・削除まで確認する。UI検査では、失敗したケースの下書きを次のケースの新規予定へ追記しない。検査で作ったと特定できるデータだけを片付け、無関係な下書きや予定は破棄しない。
+
+## iPhone実機用の開発署名
+
+実機用の証明書と本体・ウィジェットのプロファイルは `~/.config/liflow/ios-device-signing.env` の参照を使う。署名前に、証明書、チーム、アプリID、App Group、対象端末、有効期限をプロファイルの実ファイルと照合する。確認用の独立アプリでは、アプリIDと表示名が検査用の値で、`EXPO_PUBLIC_LIFLOW_UI_REVIEW=menu` が埋め込みバンドルに反映されていることを確認する。
+
+隔離した場所でビルドする場合は、`package.json` の起動ファイルと、`src/` から相対パスで取り込む `server/appliance-care-api/src/` の共通モジュールを同じ相対パスで含める。Xcodeのコンパイル前に `node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute` で起動ファイルを照合する。
+
+開発鍵へのアクセスを調べるときは、選んだ証明書に対応する秘密鍵のアクセスリストを読み取り専用で確認する。Macのログインキーチェーンが開いていること、署名に許可されたアプリに `/usr/bin/codesign` があること、鍵のパーティション一覧に `apple:` があることを確認する。macOSの `man security` に記載のとおり、`apple-tool:` だけの状態では `codesign` で認証画面が出る。認証画面が出た署名処理は止め、対象の開発鍵と設定を特定してから再開する。
+
+2026-11-22にarm64の検査ファイルへ署名できたときの指定は以下のとおり。実機用アプリは内側のFramework、ウィジェット、本体の順に署名する。ウィジェットと本体はそれぞれのプロファイルと許可範囲に合うentitlementsを使い、本体を `codesign --verify --deep --strict` で検証する。
+
+```sh
+/usr/bin/codesign --keychain "$HOME/Library/Keychains/login.keychain-db" \
+  --sign "$LIFLOW_IOS_DEVICE_DEV_IDENTITY_SHA1" --identifier "$LIFLOW_SIGNING_BUNDLE_ID" \
+  --timestamp=none "$LIFLOW_SIGNING_PROBE"
+/usr/bin/codesign --verify --strict "$LIFLOW_SIGNING_PROBE"
+```
+
+検査ファイル・アプリ本体・端末起動は別々に結果を記録する。署名済みアプリと記録は `~/Library/Application Support/LiFlow/DeviceBuild` と `~/Library/Application Support/LiFlow/Verification` に置く。記録には再現したコマンド、鍵への許可の照合結果、アプリID、ビルド番号、埋め込みバンドルのSHA-256、実機で確認した画面を残す。秘密鍵とパスワードはキーチェーンと認証処理の中で扱う。
+
+### iPhone実機の操作確認
+
+2026-11-22のCodexでは、Node REPLで `@oai/sky/repl` の `get_computer()` を使い、Device Hub（`com.apple.dt.Devices`）の画面取得、通常のタップ、押下保持を確認した。パッケージが見つからない場合はCodexに同梱されている `cua_node/lib/node_modules` をNode REPLの検索先へ追加する。アプリ操作には、画面を取得した同じ接続を使う。
+
+確認用アプリは `xcrun devicectl device process launch` で対象ケースを開き、`xcrun devicectl device capture screenshot` で端末の結果を取得できる。実機操作の直前に対象の見出しを照合する。完了条件はタップ先と復帰先を実際に確認すること。初回設定の戻るは前の手順へ進むため、順に戻って確認用データ一覧への到達まで記録する。
 
 ## Androidの計測用ビルド
 

@@ -13,7 +13,9 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
   async function request(claim) {
     const controller = new AbortController(); let timedOut = false; let settled = false; let timer;
     const work = (async () => {
-      const initial = new URL(ROOT); initial.searchParams.set('lat', claim.region.latitude.toFixed(4)); initial.searchParams.set('lon', claim.region.longitude.toFixed(4));
+      const initial = new URL(ROOT);
+      initial.searchParams.set('lat', claim.region.latitude.toFixed(4));
+      initial.searchParams.set('lon', claim.region.longitude.toFixed(4));
       const headers = { 'User-Agent': userAgent, Accept: 'application/json' };
       if (claim.cache?.lastModified) headers['If-Modified-Since'] = claim.cache.lastModified;
       const response = await fetcher(initial.toString(), { headers, signal: controller.signal, redirect: 'manual' });
@@ -29,7 +31,8 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
         discard(response); return { code: 'met_rate_limited', ...(Number.isFinite(retryAt) ? { retryAt } : {}) };
       }
       if (response.status !== 304 && response.status !== 200 && response.status !== 203) { discard(response); return { code: 'met_http_error', httpStatus: response.status }; }
-      const expiresHeader = response.headers.get('expires'); const lastModifiedHeader = response.headers.get('last-modified');
+      const expiresHeader = response.headers.get('expires');
+      const lastModifiedHeader = response.headers.get('last-modified');
       const expiresAt = Number.isFinite(Date.parse(expiresHeader)) ? new Date(Date.parse(expiresHeader)).toISOString() : null;
       const lastModified = Number.isFinite(Date.parse(lastModifiedHeader)) && Date.parse(lastModifiedHeader) <= stamp ? lastModifiedHeader : null;
       if (response.status === 304) {
@@ -93,7 +96,9 @@ async function limitedJson(response, signal) {
   try {
     while (true) {
       if (signal.aborted) throw new Error('met_timeout');
-      const { value, done } = await reader.read(); if (signal.aborted) throw new Error('met_timeout'); if (done) break;
+      const { value, done } = await reader.read();
+      if (signal.aborted) throw new Error('met_timeout');
+      if (done) break;
       bytes += value.byteLength; if (bytes > MAX_BODY) throw new Error('met_body_too_large'); parts.push(value);
     }
     return JSON.parse(Buffer.concat(parts).toString('utf8'));

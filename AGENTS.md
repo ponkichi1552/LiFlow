@@ -1,5 +1,7 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+At the start of work and when resuming it, read `docs/user-working-instructions.md` and the active work record. Carry forward open acceptance checks before making new changes.
+
 ## Agent models and local storage
 
 - Do not use sol models for sub-agents. When delegation is authorized, use `gpt-6-luna` with reasoning effort `max`.

@@ -23,10 +23,16 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
   const colors = plannerColorsForScheme(useColorScheme());
   const operation = useAccountOperation();
   const [setupChoice, setSetupChoice] = useState<'first' | 'pair'>('first');
-  const [view, setView] = useState<PrivateCalendarDeviceView | null>(null); const [busy, setBusy] = useState(true);
-  const [message, setMessage] = useState<string | null>(null); const [text, setText] = useState(''); const [review, setReview] = useState<Review | null>(null);
+  const [view, setView] = useState<PrivateCalendarDeviceView | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [review, setReview] = useState<Review | null>(null);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
-  const session = useRef<PrivateCalendarDeviceSession | null>(null); const alive = useRef(true); const running = useRef(false); const viewRead = useRef(0);
+  const session = useRef<PrivateCalendarDeviceSession | null>(null);
+  const alive = useRef(true);
+  const running = useRef(false);
+  const viewRead = useRef(0);
   useEffect(() => {
     alive.current = true; session.current = null;
     let current = true; let unsubscribe: (() => void) | undefined, stopConnections: (() => void) | undefined;
@@ -40,7 +46,11 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
     return () => { current = false; alive.current = false; session.current = null; unsubscribe?.(); stopConnections?.(); };
   }, [loadSession]);
   async function run(work: (active: PrivateCalendarDeviceSession) => Promise<PrivateCalendarDeviceView>, syncAction = false) {
-    if (!alive.current || running.current || operation && !operation.acquire()) return; running.current = true; setBusy(true); setMessage(null); setSyncFeedback(null);
+    if (!alive.current || running.current || operation && !operation.acquire()) return;
+    running.current = true;
+    setBusy(true);
+    setMessage(null);
+    setSyncFeedback(null);
     const active = session.current;
     try {
       const next = active ?? await loadSession(); const state = await work(next);
@@ -67,7 +77,8 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
     } catch { return; }
     return run(active => active.connectWithCode(value));
   }
-  const approved = view?.phase === 'approved'; const canPrepare = view && ['unconfigured', 'firstPending', 'pairing', 'revoked'].includes(view.phase);
+  const approved = view?.phase === 'approved';
+  const canPrepare = view && ['unconfigured', 'firstPending', 'pairing', 'revoked'].includes(view.phase);
   const disabled = busy || operation?.busy === true;
   const needsRetry = Boolean(message || view && view.phase !== 'unconfigured' && (!approved || !view.keyReady || view.pendingChange || view.pendingKeys));
   const reviewPanel = review ? <SettingsPanel><View style={styles.review}><SectionHeading title="内容を確認" />

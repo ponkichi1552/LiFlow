@@ -22,7 +22,7 @@ function memory(initial) {
 const storageMock = storage => ({ __esModule: true, default: storage });
 const checkbox = ui => {
   const row = ui.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '予定名の日時表現を省略');
-  assert.ok(row, 'the existing view menu must expose the title preference'); return row;
+  assert.ok(row, 'calendar settings must expose the title preference'); return row;
 };
 const toggleTitle = async ui => { checkbox(ui).props.onPress(); await ui.flush(); };
 
@@ -64,9 +64,13 @@ test('calendar search indexes original and shortened titles while retaining orig
 });
 
 for (const platform of ['ios', 'android']) {
+  const storeMock = binding => ({ useCalendarTitleDisplay: (selected = binding) => ({ value: selected.getSnapshot(), select: selected.select }), readCalendarTitleShortening: binding.getSnapshot });
+  const preference = (storage, binding = createCalendarTitleDisplayStore(storage)) => screenHarness('src/features/calendar/calendar-title-preference.tsx', {
+    exportName: 'CalendarTitlePreference', platform, props: { binding },
+  });
   const make = (local, storage, extra = {}) => screenHarness('src/features/calendar/planner-calendar.tsx', {
-    exportName: 'PlannerCalendar', platform, layoutEffect: effect => effect(), mocks: { 'expo-sqlite/kv-store': storageMock(storage) },
-    ...extra, props: { today: day, selectedDate: day, timeZone: 'Asia/Tokyo', local, dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null, ...extra.props },
+    exportName: 'PlannerCalendar', platform, layoutEffect: effect => effect(),
+    ...extra, mocks: { 'expo-sqlite/kv-store': storageMock(storage), ...extra.mocks }, props: { today: day, selectedDate: day, timeZone: 'Asia/Tokyo', local, dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null, ...extra.props },
   });
   const binding = (extra = {}) => ({ database: {}, loading: false, error: null, snapshot: { events: [event()], exceptions: [], categories: [], drafts: [] }, refresh: async () => {}, ...extra });
 
@@ -74,20 +78,23 @@ for (const platform of ['ios', 'android']) {
     const storage = memory(); let writes = 0, requests = 0;
     const local = binding({ snapshot: { events: [event(), event({ id: 'all-day', title: '旅行 4月11日から1週間', allDay: true })], exceptions: [], categories: [], drafts: [] },
       saveEvent: async () => writes++, requestRange: () => requests++ });
-    const before = structuredClone(local.snapshot), ui = make(local, storage); t.after(() => ui.unmount());
+    const titleStore = createCalendarTitleDisplayStore(storage);
+    const settings = preference(storage, titleStore);
+    const before = structuredClone(local.snapshot), ui = make(local, storage, { mocks: { '@/features/calendar/use-title-display': storeMock(titleStore) } });
+    t.after(() => { ui.unmount(); settings.unmount(); });
     await scrollCalendarToDate(ui, day); ui.button(`${displayedTitle}、${day}の予定`); assert.doesNotMatch(ui.text(), /毎週火曜日/u);
     for (const view of ['1日表示', '2日表示', '3日表示', '7日表示', 'リスト表示']) {
       await selectCalendarView(ui, view); ui.button(`${displayedTitle}を編集`); assert.match(ui.text(), /旅行/u); assert.doesNotMatch(ui.text(), /毎週火曜日|4月11日から1週間|元の地域/u);
     }
-    await ui.press('カレンダーの表示を選択'); await toggleTitle(ui); assert.equal(checkbox(ui).props.accessibilityState.checked, false);
-    await ui.press('表示の選択を閉じる'); ui.button(`${originalTitle}を編集`);
+    await toggleTitle(settings); assert.equal(checkbox(settings).props.accessibilityState.checked, false);
+    await ui.flush(); ui.button(`${originalTitle}を編集`);
     for (const view of ['1日表示', '2日表示', '3日表示', '7日表示']) { await selectCalendarView(ui, view); ui.button(`${originalTitle}を編集`); }
     await ui.press('月表示に戻る'); await scrollCalendarToDate(ui, day); ui.button(`${originalTitle}、${day}の予定`);
     assert.equal(writes, 0); assert.equal(requests, 0); assert.deepEqual(local.snapshot, before); assert.equal(createCalendarTitleDisplayStore(storage).getSnapshot(), false);
   });
 
-  test(`${platform} failed title preference saves keep the accepted checkbox and the menu usable`, async t => {
-    const storage = memory(), ui = make(binding(), storage); t.after(() => ui.unmount()); await ui.press('カレンダーの表示を選択');
+  test(`${platform} failed title preference saves keep the accepted checkbox and calendar settings usable`, async t => {
+    const storage = memory(), ui = preference(storage); t.after(() => ui.unmount());
     storage.fail = true; await toggleTitle(ui); assert.equal(checkbox(ui).props.accessibilityState.checked, true); assert.match(ui.text(), /表示設定を保存できませんでした/u);
     storage.fail = false; await toggleTitle(ui); assert.equal(checkbox(ui).props.accessibilityState.checked, false); assert.doesNotMatch(ui.text(), /表示設定を保存できませんでした/u);
   });
@@ -148,12 +155,15 @@ for (const platform of ['ios', 'android']) {
         saveEvent: async draft => { writes.push(structuredClone(draft)); },
         ...(audience === 'group' ? { shared: { groupId: 'retained-group', name: '家族', enabled: true }, prepareDraft: draft => ({ ...draft, audience, groupId: 'retained-group' }) } : {}) });
       const label = calendarTitleLabel(source.title, today); assert.notEqual(label, source.title, source.title);
-      const ui = make(local, storage, { props: { today, selectedDate: source.startDate } });
+      const titleStore = createCalendarTitleDisplayStore(storage);
+      const settings = preference(storage, titleStore);
+      const ui = make(local, storage, { mocks: { '@/features/calendar/use-title-display': storeMock(titleStore) }, props: { today, selectedDate: source.startDate } });
+      t.after(() => settings.unmount());
       try {
         await scrollCalendarToDate(ui, source.startDate); ui.button(`${label}、${source.startDate}の予定`);
-        await ui.press('カレンダーの表示を選択'); await toggleTitle(ui); await ui.press('表示の選択を閉じる');
+        await toggleTitle(settings); await ui.flush();
         ui.button(`${source.title}、${source.startDate}の予定`);
-        await ui.press('カレンダーの表示を選択'); await toggleTitle(ui); await ui.press('表示の選択を閉じる');
+        await toggleTitle(settings); await ui.flush();
         await ui.press('予定を検索する'); await ui.change('予定を検索', source.title); ui.button(`${label}の検索結果を開く`);
         await ui.change('予定を検索', label); await ui.press(`${label}の検索結果を開く`);
         if (platform === 'ios') { ui.nodes().find(node => node.type === 'Modal').props.onDismiss(); await ui.flush(); }

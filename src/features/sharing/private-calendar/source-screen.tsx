@@ -15,11 +15,18 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
 }) {
   const operation = useAccountOperation(), colors = plannerColorsForScheme(useColorScheme());
   const connection = useGoogleConnection();
-  const [view, setView] = useState<State | null>(null); const [busy, setBusy] = useState(true); const [error, setError] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null); const [account, setAccount] = useState<{ subject: string; label: string } | null>(null);
+  const [view, setView] = useState<State | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [account, setAccount] = useState<{ subject: string; label: string } | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
-  const [stopReview, setStopReview] = useState(false); const [review, setReview] = useState<{ targetDigest: string; observedCurrentDigest: string } | null>(null);
-  const runtime = useRef<PrivateCalendarRuntime | null>(null); const alive = useRef(true); const running = useRef(false); const readVersion = useRef(0);
+  const [stopReview, setStopReview] = useState(false);
+  const [review, setReview] = useState<{ targetDigest: string; observedCurrentDigest: string } | null>(null);
+  const runtime = useRef<PrivateCalendarRuntime | null>(null);
+  const alive = useRef(true);
+  const running = useRef(false);
+  const readVersion = useRef(0);
   const actionVersion = useRef(0);
   useEffect(() => {
     alive.current = true; let current = true; let stop: (() => void) | undefined;
@@ -33,12 +40,18 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     return () => { current = false; alive.current = false; runtime.current = null; stop?.(); };
   }, [loadRuntime]);
   async function run(work: (value: PrivateCalendarRuntime) => Promise<void>) {
-    if (!alive.current || running.current || operation && !operation.acquire()) return; actionVersion.current++; running.current = true; setBusy(true); setError(false); setNotice(null);
+    if (!alive.current || running.current || operation && !operation.acquire()) return;
+    actionVersion.current++;
+    running.current = true;
+    setBusy(true);
+    setError(false);
+    setNotice(null);
     let active = runtime.current;
     try {
       active ??= await loadRuntime(); if (!alive.current) return; runtime.current = active;
       await work(active); if (!alive.current || runtime.current !== active) return;
-      const next = await active.readSettings(); if (alive.current && runtime.current === active) { ++readVersion.current; setView(next); }
+      const next = await active.readSettings();
+      if (alive.current && runtime.current === active) { ++readVersion.current; setView(next); }
     } catch {
       if (alive.current) {
         setError(true);
@@ -60,8 +73,10 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     void value.refreshData().then(result => { if (isCurrent()) showResult(result); })
       .catch(() => { if (isCurrent()) setNotice('同期は未完了です。次の機会に再試行します。'); });
   }
-  const approved = view?.device.phase === 'approved'; const main = approved && view.device.mainDeviceId === view.device.deviceId;
+  const approved = view?.device.phase === 'approved';
+  const main = approved && view.device.mainDeviceId === view.device.deviceId;
   const disabled = busy || operation?.busy === true;
+  if (embedded && view && !approved && !busy && !error && !notice && !view.pendingTargetDigest && !view.requiresSourceReview && !footer) return null;
   const inlineToggle = Boolean(connection && main && !view?.pendingTargetDigest);
   const content = <View style={[{ gap: 12 }, embedded && { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14 }]}>
     {embedded && !inlineToggle ? <SectionHeading title="空き時間の端末間同期" level="subsection" /> : null}
@@ -93,10 +108,12 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
       <SettingsStatus>{view.connected ? '接続済み' : '未接続'}</SettingsStatus>
       {!view.connected || view.requiresSourceReview ? <>
         <SettingsAction placement={embedded ? 'panel' : 'page'} title="Googleと接続" accessibilityLabel="Googleアカウントを確認" compact disabled={disabled} onPress={() => run(async value => {
-          const selected = await value.checkGoogleAccount(); if (alive.current) { setAccount(selected); setNeedsLogin(!selected); }
+          const selected = await value.checkGoogleAccount();
+          if (alive.current) { setAccount(selected); setNeedsLogin(!selected); }
         })} />
         {needsLogin ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="Googleにログイン" accessibilityLabel="この端末でGoogleログインを確認" compact disabled={disabled} onPress={() => run(async value => {
-          const selected = await value.restoreCurrentGoogleAccount(); if (alive.current) { setAccount(selected); setNeedsLogin(false); }
+          const selected = await value.restoreCurrentGoogleAccount();
+          if (alive.current) { setAccount(selected); setNeedsLogin(false); }
         })} /> : null}
         {account ? <><Text style={typography.label}>{account.label}</Text>
           <SettingsAction placement={embedded ? 'panel' : 'page'} title="このアカウントで接続" compact disabled={disabled} onPress={() => run(async value => {
@@ -112,15 +129,18 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     {view?.pendingTargetDigest ? <View style={{ gap: 10 }}><SectionHeading title="接続変更の確認待ち" level="subsection" />
       <Text style={typography.caption}>端末に保存済み・受付の確認待ちです。</Text>
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="再試行" accessibilityLabel="保存した変更の受付を確認・再開" compact disabled={disabled} onPress={() => run(async value => {
-        const result = await value.resumeSource(); if (alive.current) { setReview(result.kind === 'review' ? result : null); setNotice(result.kind === 'review' ? '別の端末の変更を確認してください。' : '接続設定を確認しました。'); }
+        const result = await value.resumeSource();
+        if (alive.current) { setReview(result.kind === 'review' ? result : null); setNotice(result.kind === 'review' ? '別の端末の変更を確認してください。' : '接続設定を確認しました。'); }
       })} />
       {review ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="現在の設定を使う" accessibilityLabel="確認した現在設定を採用して元の案を取り下げる" compact disabled={disabled} onPress={() => run(async value => {
-        await value.dismissSource(review.targetDigest, review.observedCurrentDigest); if (alive.current) { setReview(null); setNotice('元の案を取り下げました。'); }
+        await value.dismissSource(review.targetDigest, review.observedCurrentDigest);
+        if (alive.current) { setReview(null); setNotice('元の案を取り下げました。'); }
       })} /> : null}
     </View> : null}
     {stopReview ? <View style={{ gap: 10 }}><SectionHeading title="空き時間の同期を止めますか？" level="subsection" />
       <SettingsAction intent="destructive" placement={embedded ? 'panel' : 'page'} title="同期を止める" accessibilityLabel="確認して取得を停止" compact disabled={disabled} onPress={() => run(async value => {
-        const result = await value.disableSource(view!.device.authorityDigest!); if (alive.current) { setStopReview(false); setAccount(null); setNotice(result.kind === 'ready' ? '時間帯の取得を停止しました。' : '接続変更の確認待ちです。'); }
+        const result = await value.disableSource(view!.device.authorityDigest!);
+        if (alive.current) { setStopReview(false); setAccount(null); setNotice(result.kind === 'ready' ? '時間帯の取得を停止しました。' : '接続変更の確認待ちです。'); }
       })} /><SettingsAction placement={embedded ? 'panel' : 'page'} title="キャンセル" accessibilityLabel="取得を続ける" compact disabled={disabled} onPress={() => setStopReview(false)} />
     </View> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={typography.caption}>{notice}</Text> : null}
@@ -129,5 +149,5 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     {!view && !error ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="再読込" accessibilityLabel="取得元の設定を再読込" compact disabled={disabled} onPress={() => run(async () => {})} /> : null}
     {footer}
   </View>;
-  return embedded ? content : <Page header={<SettingsHeader title="空き時間の端末間同期" onBack={onBack} />}>{content}</Page>;
+  return embedded ? content : <Page header={<SettingsHeader title="空き時間の端末間同期" wrapTitle onBack={onBack} />}>{content}</Page>;
 }

@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
+import { AppState } from 'react-native';
 
 import { SettingsHeader } from '@/features/settings/settings-navigation';
 import { PlannerLoadState } from '@/components/planner-load-state';
@@ -7,14 +8,16 @@ import { usePlannerData } from '@/hooks/use-planner-data';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 import { deleteWeeklyWasteSchedule, readWasteScheduleSettings, restoreDeletedWasteSchedule, saveWeeklyWasteSchedule, setWasteOccurrenceHidden } from '@/platform/storage/repository';
 import { sharedRepositoryAdapter } from '@/platform/storage/shared-repository-adapter';
+import { retryPlannerDisplayRead } from '@/platform/storage/planner-read-retry';
 import { sharedLocalDate } from '@/features/sharing/group-clock';
 import { WasteSettingsContent } from '@/features/waste/waste-settings-content';
 
 export default function WasteScreen() {
   const { snapshot: planner, error: plannerError, refresh: refreshPlanner, database } = usePlannerData();
   const userId = useContext(WorkspaceContext)?.userId;
+  const focused = useIsFocused();
   const readSequence = useRef(0);
-  const [localRead, setLocalRead] = useState<{ database: typeof database; value?: Awaited<ReturnType<typeof readWasteScheduleSettings>>; failed?: boolean }>();
+  const [localRead, setLocalRead] = useState<{ database: typeof database; userId: typeof userId; value?: Awaited<ReturnType<typeof readWasteScheduleSettings>>; failed?: boolean }>();
   const referenceDate = planner?.today;
   const readLocal = useCallback(async (signal?: AbortSignal) => {
     if (signal?.aborted) return;
@@ -31,22 +34,37 @@ export default function WasteScreen() {
       }
       if (!isCurrent()) return;
       const value = await readWasteScheduleSettings(database, date);
-      if (isCurrent()) setLocalRead({ database, value });
+      if (isCurrent()) setLocalRead({ database, userId, value });
       return true;
     } catch {
-      if (isCurrent()) setLocalRead(current => ({ database, value: current?.database === database ? current.value : undefined, failed: true }));
-      return false;
+      if (isCurrent()) return false;
     }
   }, [database, referenceDate, userId]);
   const localDatabase = !sharedRepositoryAdapter(database);
   const needsLocalRead = localDatabase && (!planner || Boolean(plannerError));
   useEffect(() => {
-    if (!needsLocalRead) return;
-    const controller = new AbortController();
-    void Promise.resolve().then(() => readLocal(controller.signal));
-    return () => controller.abort();
-  }, [needsLocalRead, readLocal]);
-  const local = localRead?.database === database ? localRead : undefined;
+    if (!needsLocalRead || !focused) return;
+    let controller: AbortController | undefined;
+    let cancelRetry: (() => void) | undefined;
+    const stop = () => { controller?.abort(); cancelRetry?.(); };
+    const start = () => {
+      stop();
+      controller = new AbortController();
+      const { signal } = controller;
+      setLocalRead(current => current?.database === database && current.userId === userId && current.failed ? { ...current, failed: false } : current);
+      const read = async () => !signal.aborted && await readLocal(signal) !== false;
+      void Promise.resolve().then(read).then(recovered => {
+        if (!recovered && !signal.aborted) cancelRetry = retryPlannerDisplayRead(read, recoveredLater => {
+          if (recoveredLater || signal.aborted) return;
+          setLocalRead(current => ({ database, userId, value: current?.database === database && current.userId === userId ? current.value : undefined, failed: true }));
+        });
+      });
+    };
+    if (AppState.currentState !== 'inactive' && AppState.currentState !== 'background') start();
+    const appState = AppState.addEventListener('change', state => { if (state === 'active') start(); else stop(); });
+    return () => { appState.remove(); stop(); };
+  }, [needsLocalRead, focused, readLocal, database, userId]);
+  const local = localRead?.database === database && localRead.userId === userId ? localRead : undefined;
   const snapshot = (needsLocalRead ? local?.value : undefined) ?? planner;
   const refresh = async () => {
     if (!needsLocalRead) { await refreshPlanner(); return; }
@@ -56,7 +74,7 @@ export default function WasteScreen() {
   const header = <SettingsHeader title="ゴミ収集日" onBack={() => router.back()} />;
   if (!snapshot) return <PlannerLoadState header={header} message="曜日設定を読み込んでいます。"
     error={localDatabase ? local?.failed ? '端末の収集日データを開けませんでした。' : null : plannerError}
-    retry={localDatabase ? async () => { await readLocal(); } : refreshPlanner} />;
+    retry={localDatabase ? undefined : refreshPlanner} />;
 
   return <WasteSettingsContent snapshot={snapshot} header={header} refresh={refresh}
     saveSchedule={(schedule, editing) => saveWeeklyWasteSchedule(database, schedule, editing)}

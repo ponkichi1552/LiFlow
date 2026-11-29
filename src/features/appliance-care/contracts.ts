@@ -25,7 +25,7 @@ export interface ApplianceCareTaskDraft {
 }
 
 export interface ApplianceCareAnalysisDraft {
-  manufacturer: string;
+  manufacturer: string | null;
   model: string | null;
   /** Locations retained in the personal library for the scanned PDF. */
   modelPages?: number[];
@@ -39,8 +39,8 @@ export interface ApplianceCareAnalysisDraft {
 export interface Appliance {
   id: EntityId;
   householdId: EntityId;
-  manufacturer: string;
-  productName: string;
+  manufacturer: string | null;
+  productName: string | null;
   modelNumber: string | null;
   category?: string;
   displayName: string;

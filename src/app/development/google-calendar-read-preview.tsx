@@ -16,13 +16,24 @@ export default function GoogleCalendarReadPreview() {
   return <Audit />;
 }
 function Audit() {
-  const router = useRouter(); const value = useRef<ReturnType<typeof openGoogleCalendarReadAudit> | null>(null); const alive = useRef(true); const running = useRef(false);
-  const [ready, setReady] = useState(false); const [checked, setChecked] = useState(false); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
+  const router = useRouter();
+  const value = useRef<ReturnType<typeof openGoogleCalendarReadAudit> | null>(null);
+  const alive = useRef(true);
+  const running = useRef(false);
+  const [ready, setReady] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [proof, setProof] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; value.current = null; }; }, []);
   async function run(work: (audit: ReturnType<typeof openGoogleCalendarReadAudit>) => Promise<void>) {
-    if (!alive.current || running.current) return; running.current = true; setBusy(true); setFailed(false); setErrorCode(null); setProof(null);
+    if (!alive.current || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setFailed(false);
+    setErrorCode(null);
+    setProof(null);
     try { value.current ??= openGoogleCalendarReadAudit(); await work(value.current); }
     catch (error) { if (alive.current) { setFailed(true); setErrorCode(failureCode(error)); } }
     finally { running.current = false; if (alive.current) setBusy(false); }
@@ -34,7 +45,8 @@ function Audit() {
       {checked && !ready ? <AppButton title="明示してGoogleログインを復帰" disabled={busy} onPress={() => run(async audit => { const result = await audit.restoreAccount(); if (alive.current) setReady(result.ready); })} /> : null}
     </Card>
     {ready ? <Card><AppButton title="実Googleの181日分を読取検査" disabled={busy} onPress={() => run(async audit => {
-      const result = await audit.read(); if (alive.current) setProof(`実Google Calendar読取 PASS：${result.days}日・${result.requests}通信・${result.intervals}区間`);
+      const result = await audit.read();
+      if (alive.current) setProof(`実Google Calendar読取 PASS：${result.days}日・${result.requests}通信・${result.intervals}区間`);
     })} />
       {failed ? <AppButton title="明示して時間帯の読取権限を確認" disabled={busy} variant="secondary" onPress={() => run(async audit => { await audit.authorize(); })} /> : null}
     </Card> : null}

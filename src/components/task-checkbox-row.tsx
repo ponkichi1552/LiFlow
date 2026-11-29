@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import type { ChoreDefinition, ChoreScheduleEntry } from '@/domain/chores/types';
 import { choreOccurrenceName } from '../domain/chores/occurrence-name';
+import { CalendarEventPreviewTitle } from '../features/calendar/month-event-title';
 import { palette, typography } from '@/components/planner-ui';
 import { GroupIcon, PersonIcon } from './group-icon';
 import { Chevron } from './chevron';
 import { formatJapaneseDate } from '../domain/scheduling/local-date';
+import { formatNumericDate } from '../domain/scheduling/date-display';
 import type { LocalDate } from '../domain/shared/types';
 import { usePlannerBorderStyles } from './use-planner-border-styles';
 import { plannerColorsForScheme } from './planner-theme';
@@ -44,14 +46,16 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
   const minutes = Number.isFinite(chore.estimatedMinutes) && chore.estimatedMinutes! > 0 ? `約${chore.estimatedMinutes}分` : '';
   const period = executionWindow && executionWindow.start !== executionWindow.end
     ? `${formatJapaneseDate(executionWindow.start)}〜${formatJapaneseDate(executionWindow.end)}` : undefined;
-  const nearDeadline = urgent && !completed;
-  const deadline = home && (overdue || nearDeadline) && !completed && executionWindow && !period
-    ? overdue ? `期限 ${formatJapaneseDate(executionWindow.end)}` : `${formatJapaneseDate(executionWindow.end)}まで`
+  const nearDeadline = urgent && !completed && !overdue;
+  const deadline = home && nearDeadline && executionWindow && !period
+    ? `${formatNumericDate(executionWindow.end)}まで`
     : undefined;
   const sourceLabel = source === 'shared' || source === 'instructed' ? '共有の家事' : source === 'personal' && mixedSources ? '個人の家事' : undefined;
   const homeTiming = executionWindow && period ? calendarPeriodLabel(executionWindow.start, executionWindow.end) : deadline ?? (nearDeadline ? '期限間近' : '');
-  const homeMetadata = [minutes, homeTiming, detail]
-    .filter(Boolean).join(' · ');
+  const homeMetadata = (!overdue && detail && homeTiming
+    ? [detail, homeTiming]
+    : [minutes, !overdue && homeTiming, !overdue && detail]).filter(Boolean).join(' · ');
+  const showHomeMetadata = Boolean(homeMetadata || mixedSources && sourceLabel);
   const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`${actionName}を${completed ? '未完了に戻す' : '完了'}`}
     accessibilityHint={mixedSources && !homeSourceLabel ? sourceLabel : undefined}
     accessibilityState={{ checked: completed, disabled: !onToggle }} disabled={!onToggle} onPress={toggle} hitSlop={8}
@@ -63,43 +67,47 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
       </View>
     : completed ? <Text style={styles.checkmark}>✓</Text> : null}
   </Pressable>;
-  const narrowWeek = narrowCalendar === 'week';
   const compactPeriod = executionWindow && period ? calendarPeriodLabel(executionWindow.start, executionWindow.end) : '';
   const compactDetail = [provisional ? '仮' : '', compactPeriod, calendarTimeLabel].filter(Boolean).join(' · ');
   const compactValue = [completed ? '完了済み' : '', compactDetail].filter(Boolean).join('、');
   const showCompactDetail = !narrowCalendar && Boolean(compactDetail);
+  const compactContents = (pressed: boolean) => <>
+    <View style={styles.compactCopy}>
+      {narrowCalendar ? <NarrowCalendarChoreTitle name={name} completed={completed} color={completed ? colors.muted : colors.ink}
+        backgroundColor={pressed ? colors.accentSoft : colors.background} />
+        : <Text numberOfLines={showCompactDetail ? 1 : 2} ellipsizeMode="tail" lineBreakStrategyIOS="standard" textBreakStrategy="highQuality"
+          style={[styles.compactName, completed && styles.completedText]}>{name}</Text>}
+      {showCompactDetail ? <Text numberOfLines={1} ellipsizeMode="tail" style={styles.compactPeriod}>{compactDetail}</Text> : null}
+    </View>
+    {!narrowCalendar ? <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={styles.compactAction}>
+      {onChangeDate ? <SymbolView name={{ ios: 'calendar', android: 'calendar_month' }} size={15} tintColor={colors.accent} /> : <Chevron />}
+    </View> : null}
+  </>;
   if (compact) return <View style={styles.compactRow}><View style={styles.compactPrimary}>
     <Pressable accessibilityRole="button" accessibilityLabel={`${actionName}の${onChangeDate ? '今回の日付を変更' : '説明を開く'}`} accessibilityValue={compactValue ? { text: compactValue } : undefined} accessibilityHint={[sourceLabel, onChangeDate ? '今回の実施日を選択します' : '手順や道具を確認します'].filter(Boolean).join('。')} onPress={onChangeDate ?? onOpen}
-      style={({ pressed }) => [styles.compactOpen, narrowCalendar && styles.narrowCalendarOpen, narrowWeek && styles.narrowWeekOpen, pressed && styles.pressed]}>
-      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        style={[styles.compactAction, narrowWeek && styles.narrowAction]}>
-        <SymbolView name={onChangeDate ? { ios: 'calendar', android: 'calendar_month' } : { ios: 'chevron.right', android: 'chevron_right' }}
-          size={narrowWeek ? 10 : narrowCalendar ? 12 : 15} tintColor={colors.accent} />
-      </View>
-      <View style={styles.compactCopy}><Text numberOfLines={narrowCalendar || showCompactDetail ? 1 : 2} ellipsizeMode="tail"
-        lineBreakStrategyIOS="standard" textBreakStrategy="highQuality"
-        style={[styles.compactName, narrowCalendar && styles.narrowCalendarName, completed && styles.completedText]}>{name}</Text>
-        {showCompactDetail ? <Text numberOfLines={1} ellipsizeMode="tail" style={styles.compactPeriod}>{compactDetail}</Text> : null}
-      </View>
+      style={({ pressed }) => [styles.compactOpen, narrowCalendar && styles.narrowCalendarOpen, pressed && styles.pressed]}>
+      {narrowCalendar ? ({ pressed }) => compactContents(pressed) : compactContents(false)}
     </Pressable></View>
   </View>;
   return <View style={[styles.row, !home && source && source !== 'personal' && styles.sharedRow, !home && source === 'instructed' && styles.instructedRow,
-    deemphasized && !completed && !home && styles.deemphasizedRow, urgent && !completed && styles.urgentRow,
+    deemphasized && !completed && !home && styles.deemphasizedRow, nearDeadline && styles.urgentRow,
     home && styles.listRow, home && lastInList && styles.lastRow]}>
     {/* Siblings keep the full row opener and checkbox as independent accessible actions. */}
     <Pressable accessibilityRole="button" accessibilityLabel={`${actionName}の説明を開く`}
-      accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', minutes, period ? `実施期間は${period}です` : deadline, home && nearDeadline ? '期限間近' : '', home && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
+      accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', minutes, !overdue && (period ? `実施期間は${period}です` : deadline), home && nearDeadline ? '期限間近' : '', home && !overdue && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
       accessibilityState={detailsExpanded === undefined ? undefined : { expanded: detailsExpanded }} onPress={onOpen}
       style={({ pressed }) => [StyleSheet.absoluteFill, styles.openArea, home && styles.listOpenArea, pressed && styles.pressed]} />
     <View pointerEvents="box-none" style={[styles.content, home && styles.listContent]}>
     {home ? checkbox : null}
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.copy}>
-      <Text style={[styles.name, deemphasized && !completed && styles.deemphasizedText, completed && styles.completedText]}>{name}</Text>
-      {home ? homeMetadata || mixedSources && sourceLabel ? <View style={styles.metadata}>
+      <Text numberOfLines={home ? (showHomeMetadata ? 1 : 2) : undefined}
+        style={[styles.name, deemphasized && !completed && styles.deemphasizedText, completed && styles.completedText]}>{name}</Text>
+      {home ? showHomeMetadata ? <View style={styles.metadata}>
         {mixedSources && sourceLabel ? <View testID={`chore-source-${source === 'personal' ? 'personal' : 'shared'}`} style={styles.sourceIcon}>
           {source === 'personal' ? <PersonIcon size={16} /> : <GroupIcon size={18} />}
         </View> : null}
-        {homeMetadata ? <Text style={[styles.category, urgent && !completed && styles.urgentText, completed && styles.completedCategory]}>{homeMetadata}</Text> : null}
+        {homeMetadata ? <Text numberOfLines={1} style={[styles.category, nearDeadline && styles.urgentText, completed && styles.completedCategory]}>{homeMetadata}</Text> : null}
       </View> : null : source || urgent || chore.category || period ? <View style={styles.metadata}><Text style={[styles.category, completed && styles.completedCategory]}>{[
         source === 'instructed' ? '共有・日時指定' : source === 'shared' ? '共有' : source === 'personal' && mixedSources ? '個人' : '',
         urgent && !completed ? '期限間近' : '', chore.category, period,
@@ -112,22 +120,23 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     {footer ? <View style={home ? styles.listFooter : undefined}>{footer}</View> : null}
   </View>;
 }
+function NarrowCalendarChoreTitle({ name, completed, color, backgroundColor }: { name: string; completed: boolean; color: string; backgroundColor: string }) {
+  const { fontScale } = useWindowDimensions();
+  return <CalendarEventPreviewTitle title={name} color={color} backgroundColor={backgroundColor} lines={2} fontScale={fontScale} centerVertically
+    fontSize={typography.small.fontSize * fontScale} lineHeight={Math.ceil(typography.small.lineHeight * fontScale)} crossedOut={completed} />;
+}
 export function calendarPeriodLabel(start: LocalDate, end: LocalDate) {
-  const date = (value: LocalDate) => value.slice(0, 4) !== start.slice(0, 4) || start.slice(0, 4) !== end.slice(0, 4)
-    ? value.split('-').map(Number).join('/') : value.slice(5).split('-').map(Number).join('/');
-  return `${date(start)}–${date(end)}`;
+  const includeYear = start.slice(0, 4) !== end.slice(0, 4);
+  return `${formatNumericDate(start, includeYear)}–${formatNumericDate(end, includeYear)}`;
 }
 const baseStyles = StyleSheet.create({
   compactRow: { minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   compactPrimary: { flexDirection: 'row', alignItems: 'center' },
-  compactAction: { width: 16, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
-  narrowAction: { width: 10 },
+  compactAction: { width: 22, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   compactOpen: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingVertical: 3, paddingHorizontal: 6, gap: 6 },
   compactCopy: { flex: 1, minWidth: 0 },
   compactName: { ...typography.label, color: palette.ink, fontWeight: '500' },
-  narrowCalendarOpen: { paddingLeft: 3, paddingRight: 3, gap: 3 },
-  narrowWeekOpen: { gap: 2 },
-  narrowCalendarName: { ...typography.small, color: palette.ink, fontWeight: '600' },
+  narrowCalendarOpen: { paddingHorizontal: 3 },
   compactPeriod: { ...typography.small, color: palette.muted },
   row: { minHeight: 64, gap: 6, borderRadius: 14, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, paddingHorizontal: 15, paddingVertical: 9 },
   listRow: { minHeight: 56, paddingVertical: 5, borderRadius: 0, borderWidth: 0, borderLeftWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border }, lastRow: { borderBottomWidth: 0 },

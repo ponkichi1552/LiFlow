@@ -30,6 +30,7 @@ export async function hasNativeAnalysisBackgroundWork(database: SQLiteDatabase, 
 
 export async function startAnalysisWork(database: SQLiteDatabase, input: {
   owner: string; target: AnalysisTarget; request: ApplianceCareApiRequest; filename?: string; basis?: AnalysisWorkBasis;
+  requiredManualDigest?: string;
 }) {
   if (await currentAnalysisOwner() !== input.owner) throw new Error('解析を開始するアカウントを確認してください。');
   return deviceAnalysisWork(database).begin({ ...input, id: randomUUID(), baseUrl: applianceCareApiBaseUrl() });

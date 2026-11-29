@@ -68,6 +68,7 @@
     "src/features/sharing/v2/appliance-state.ts",
     "src/features/sharing/v2/appliance-actions.ts",
     "src/features/appliance-care/analysis-validation.ts",
+    "src/features/appliance-care/appliance-identity.ts",
     "src/features/appliance-care/official-url.ts",
     "src/features/appliance-care/display-name.ts",
     "src/features/appliance-care/to-chore-definition.ts",
@@ -241,5 +242,6 @@
     "src/domain/chores/personal-schedule.ts"
   ],
   "workspaceCopyRevision": 1,
-  "sourceSha256": "820a51abdc12636b0d9caabd30c645250a1e22013864a01b460fda0c6a911d01"
+  "applianceIdentityRevision": 1,
+  "sourceSha256": "fb6914ea4869624901b33308cff1151c2cc0aeb486228b6e11881851158f4133"
 }

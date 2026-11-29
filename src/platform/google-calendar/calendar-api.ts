@@ -19,6 +19,11 @@ export interface GoogleCalendarEvent {
   transparency?: string; eventType?: string; extendedProperties?: { private?: Record<string, string> };
   [key: string]: unknown;
 }
+
+export function canWriteGoogleCalendarEvent(calendar: GoogleCalendarListEntry, event: GoogleCalendarEvent): boolean {
+  return canWriteGoogleCalendar(calendar) && event.locked !== true && event.eventType !== 'birthday'
+    && (calendar.accessRole !== 'writerWithoutPrivateAccess' || event.visibility !== 'private');
+}
 const guardedCalendarApis = new WeakMap<object, () => Promise<void>>();
 /** Only the same account and generation check can replace a caller's duplicate guard. */
 export function googleCalendarApiOwnsRequestAuthority(api: unknown, assertCurrent: () => Promise<void>): boolean {

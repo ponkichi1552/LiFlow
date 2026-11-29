@@ -1,7 +1,7 @@
 import { FormTextInput as TextInput } from '../../../components/form-text-input';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
-import { SettingsSwitch as Switch } from '../../../components/settings-switch';
+import { SettingsCheckbox } from '../../../components/settings-checkbox';
 import type { StyleProp, TextInputProps, ViewStyle } from 'react-native';
 import { NavigationHeader, palette, typography } from '../../../components/planner-ui';
 import { v2LocalTimeChoices } from './target-form';
@@ -40,9 +40,7 @@ export function V2TextField({ label, displayLabel = label, filled = false, ...pr
 }
 
 export function V2Flag({ label, value, onChange, disabled = false }: { label: string; value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
-  return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-    <Text style={[v2FormStyles.label, { flex: 1 }]}>{label}</Text><Switch accessibilityLabel={label} value={value} onValueChange={onChange} disabled={disabled} />
-  </View>;
+  return <SettingsCheckbox label={label} value={value} onValueChange={onChange} disabled={disabled} />;
 }
 
 export function V2TimeDisambiguation({ day, clock, timeZone, value, onChange, disabled, label = '時刻の区別' }: {

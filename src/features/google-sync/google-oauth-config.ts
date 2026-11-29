@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { requireOptionalNativeModule } from 'expo';
 
 export interface GoogleSyncOAuthConfig {
   webClientId: string | null;
@@ -13,4 +14,15 @@ export function getGoogleSyncOAuthConfig(): GoogleSyncOAuthConfig {
     iosClientId: typeof extra?.iosClientId === 'string' ? extra.iosClientId : null,
     configured: extra?.configured === true,
   };
+}
+
+/** Metro and OTA manifests can change independently of the iOS URL handler. */
+export function hasEmbeddedGoogleOAuthConfig(config: GoogleSyncOAuthConfig): boolean {
+  const nativeConstants = requireOptionalNativeModule<{
+    manifest?: { extra?: { googleSyncOAuth?: Partial<GoogleSyncOAuthConfig> } };
+  }>('ExponentConstants');
+  const embedded = nativeConstants?.manifest?.extra?.googleSyncOAuth;
+  return embedded?.configured === true
+    && embedded.webClientId === config.webClientId
+    && embedded.iosClientId === config.iosClientId;
 }

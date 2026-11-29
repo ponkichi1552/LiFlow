@@ -1,4 +1,5 @@
 import type { Appliance, ApplianceCareAnalysisDraft, ApplianceCareTaskDraft } from './contracts';
+import { preserveApplianceIdentity } from './appliance-identity.ts';
 import type { ChoreDefinition } from '../../domain/chores/types';
 import type { EntityId } from '../../domain/shared/types';
 import type { ApprovedApplianceCareTask, ApplianceCareProductIdentity } from './to-chore-definition';
@@ -65,21 +66,26 @@ export function buildReviewedApplianceChore(options: {
     options.analysis,
     { task: options.approved.task, ...(userIntervalDays !== undefined ? { userIntervalDays } : {}) },
   );
-  const hasCycle = shouldScheduleApplianceCareTask(options.approved.task, definition.userIntervalDays);
+  const hasCycle = shouldScheduleApplianceCareTask(options.approved.task, definition.userIntervalDays)
+    || Boolean(existing?.personalSchedule?.once || existing?.personalSchedule?.monthlyDay !== undefined);
   if (!existing) return { definition, hasCycle };
 
   return {
     hasCycle,
     definition: {
       ...definition,
-      enabled: hasCycle && (existing.enabled || Boolean(existing.requiresCycleSelection)),
+      enabled: hasCycle && !existing.archived
+        && (existing.enabled || Boolean(existing.requiresCycleSelection)),
+      ...(existing.archived !== undefined ? { archived: existing.archived } : {}),
+      ...(existing.personalSchedule ? { personalSchedule: existing.personalSchedule } : {}),
+      ...(existing.personalScheduleDefaults ? { personalScheduleDefaults: existing.personalScheduleDefaults } : {}),
       load: existing.load,
       windowRadiusDays: existing.windowRadiusDays,
       ...(existing.userWindowRadiusDays !== undefined ? { userWindowRadiusDays: existing.userWindowRadiusDays } : {}),
       maxShiftDays: existing.maxShiftDays,
       holidayPriority: existing.holidayPriority,
       ...(existing.laundryDryingPreference !== undefined ? { laundryDryingPreference: existing.laundryDryingPreference } : {}),
-      ...(!hasCycle ? { requiresCycleSelection: true } : {}),
+      requiresCycleSelection: !hasCycle,
     },
   };
 }
@@ -104,25 +110,25 @@ export function planReviewedApplianceSave(options: {
   householdId: string; applianceId: string; now: string;
   product: Omit<ApplianceCareProductIdentity, 'applianceId'>;
   analysis: ApplianceCareAnalysisDraft; approvedTasks: readonly ApprovedApplianceCareTask[];
-  existingAppliance?: Pick<Appliance, 'manufacturer' | 'productName' | 'modelNumber' | 'createdAt'>;
+  existingAppliance?: Pick<Appliance, 'manufacturer' | 'productName' | 'modelNumber' | 'createdAt'> & { manualDigest?: string | null };
   allChores: readonly ChoreDefinition[]; newChoreId: (taskName: string) => string;
 }) {
-  const { product, analysis, approvedTasks, allChores, applianceId } = options;
+  const { approvedTasks, allChores, applianceId, existingAppliance: existing } = options;
+  const { product, analysis } = preserveApplianceIdentity(options.product, options.analysis, existing);
   if (approvedTasks.length > 40 || analysis.tasks.length === 0 || analysis.tasks.length > 40) throw new RangeError('お手入れ項目は1〜40件の範囲で保存してください。');
   if (new Set(analysis.tasks.map((task) => task.name)).size !== analysis.tasks.length
     || new Set(approvedTasks.map((item) => item.task.name)).size !== approvedTasks.length
     || approvedTasks.some((item) => !analysis.tasks.some((task) => task.name === item.task.name && JSON.stringify(task) === JSON.stringify(item.task)))) {
     throw new Error('確認対象のお手入れ項目が解析結果と一致しません。');
   }
-  const existing = options.existingAppliance;
   if (existing && (existing.manufacturer !== product.manufacturer || existing.productName !== product.productName || existing.modelNumber !== product.modelNumber)) {
     throw new Error('保存済み家電のメーカー・製品名・型番は再解析で変更できません。別の家電として登録してください。');
   }
   const appliance: Appliance = { id: applianceId, householdId: options.householdId, manufacturer: product.manufacturer,
-    productName: product.productName, modelNumber: product.modelNumber, category: product.category,
+    productName: product.productName, modelNumber: product.modelNumber, category: product.category ?? undefined,
     displayName: applianceDisplayName(product), officialProductUrl: product.officialProductUrl, officialManualUrl: product.manualUrl,
     analysis, createdAt: existing?.createdAt ?? options.now, updatedAt: options.now };
-  const previous = allChores.filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && product.modelNumber
+  const previous = allChores.filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && product.manufacturer && product.productName && product.modelNumber
     && chore.applianceCareSource?.manufacturer === product.manufacturer && chore.applianceCareSource.productName === product.productName
     && chore.applianceCareSource.modelNumber === product.modelNumber));
   const matchedIds = new Set<string>(); const definitions = new Map<string, ChoreDefinition>(); const newChoreIds = new Set<string>();

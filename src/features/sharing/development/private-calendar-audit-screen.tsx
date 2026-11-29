@@ -8,11 +8,16 @@ import { auditPrivateCalendarNative } from './private-calendar-audit';
 import type { PrivateCalendarAuditResult } from './private-calendar-audit';
 
 export function PrivateCalendarAuditScreen() {
-  const [busy, setBusy] = useState(false); const [result, setResult] = useState<PrivateCalendarAuditResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<PrivateCalendarAuditResult | null>(null);
   const [failed, setFailed] = useState(false); const alive = useRef(false); const running = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const run = async () => {
-    if (!__DEV__ || running.current) return; running.current = true; setBusy(true); setResult(null); setFailed(false);
+    if (!__DEV__ || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setResult(null);
+    setFailed(false);
     try { const value = await auditPrivateCalendarNative(nativePrivateCalendarCrypto, __DEV__); if (alive.current) setResult(value); }
     catch { if (alive.current) setFailed(true); }
     finally { running.current = false; if (alive.current) setBusy(false); }

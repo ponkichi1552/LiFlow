@@ -30,7 +30,9 @@ async function containsUnverifiedArchiveState(database: SQLiteDatabase, snapshot
   for (const { name } of tables) {
     if (derivedTables.has(name)) continue;
     if (name === 'calendar_notification_settings') {
-      if (await database.getFirstAsync('SELECT 1 FROM calendar_notification_settings WHERE enabled IS NOT 0 LIMIT 1')) return true;
+      const columns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(calendar_notification_settings)');
+      const configuredLead = columns.some(column => column.name === 'default_minutes') ? ' OR default_minutes IS NOT NULL' : '';
+      if (await database.getFirstAsync(`SELECT 1 FROM calendar_notification_settings WHERE enabled IS NOT 0${configuredLead} LIMIT 1`)) return true;
       continue;
     }
     if (name === 'sharing_v2_server_receipts') {

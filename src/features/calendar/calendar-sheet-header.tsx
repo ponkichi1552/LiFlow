@@ -1,6 +1,5 @@
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
-import { palette, typography } from '../../components/planner-ui';
-import { plannerPressColorsForScheme } from '../../components/planner-theme';
+import { StyleSheet, Text, View } from 'react-native';
+import { AppButton, palette, typography } from '../../components/planner-ui';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import type { ReactNode } from 'react';
 import type { EventDraft } from './events';
@@ -23,14 +22,9 @@ export function CalendarSheetContent<T>({ render, form }: { render(form: T): Rea
 export function CalendarTextAction({ title, label = title, onPress, disabled = false, expanded }: {
   title: string; label?: string; onPress(): void; disabled?: boolean; expanded?: boolean;
 }) {
-  const pressColors = plannerPressColorsForScheme(useColorScheme());
   return <View style={[baseStyles.button, baseStyles.textActionSlot]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded, disabled }}
-      disabled={disabled} onPress={onPress} style={({ pressed }) => [
-        baseStyles.textActionSurface, pressed && !disabled && { backgroundColor: pressColors.tinted },
-      ]}>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[baseStyles.action, disabled && baseStyles.disabled]}>{title}</Text>
-    </Pressable>
+    <AppButton title={title} accessibilityLabel={label} accessibilityState={{ expanded }} compact fitTitle variant="quiet"
+      style={baseStyles.textActionSurface} disabled={disabled} onPress={onPress} />
   </View>;
 }
 
@@ -40,24 +34,18 @@ export function CalendarSheetHeader({ title, onClose, onSave, closeTitle = '閉�
   saveTitle?: string; saveLabel?: string; busy?: boolean; saveDisabled?: boolean; closeExpanded?: boolean;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
-  const pressColors = plannerPressColorsForScheme(useColorScheme());
   const savingDisabled = busy || saveDisabled;
   return <View style={styles.header}>
     <CalendarTextAction title={closeTitle} label={closeLabel} expanded={closeExpanded} disabled={busy} onPress={onClose} />
     <Text numberOfLines={1} adjustsFontSizeToFit style={styles.heading}>{title}</Text>
-    {onSave ? <Pressable accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ disabled: savingDisabled, busy }} disabled={savingDisabled} onPress={onSave}
-      style={({ pressed }) => [styles.button, styles.save, savingDisabled && styles.saveDisabled, pressed && !savingDisabled && { backgroundColor: pressColors.primary }]}>
-      <Text style={[styles.action, styles.saveLabel, savingDisabled && styles.saveLabelDisabled]}>{busy ? '保存中' : saveTitle}</Text></Pressable> : <View style={styles.button} />}
+    {onSave ? <AppButton title={busy ? '保存中' : saveTitle} accessibilityLabel={saveLabel} accessibilityState={{ busy }} compact fitTitle
+      style={[styles.button, styles.textActionSurface]} disabled={savingDisabled} onPress={onSave} /> : <View style={styles.button} />}
   </View>;
 }
 const baseStyles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border, paddingHorizontal: 14, gap: 8, minHeight: 52 },
   button: { minHeight: 44, justifyContent: 'center', width: 64, borderRadius: 10 },
   textActionSlot: { alignItems: 'center' },
-  textActionSurface: { minWidth: 44, minHeight: 44, maxWidth: '100%', paddingHorizontal: 6, paddingVertical: 4, borderRadius: 8,
-    alignItems: 'center', justifyContent: 'center' },
-  save: { alignItems: 'center', backgroundColor: palette.accent }, saveDisabled: { backgroundColor: palette.elevated },
-  saveLabel: { color: palette.accentInk, fontWeight: '600' }, saveLabelDisabled: { color: palette.disabled },
+  textActionSurface: { minWidth: 44, minHeight: 44, maxWidth: '100%', paddingHorizontal: 6, paddingVertical: 4 },
   heading: { ...typography.body, color: palette.ink, fontWeight: '700', flex: 1, textAlign: 'center' },
-  action: { ...typography.body, color: palette.accent }, disabled: { opacity: .45 },
 });

@@ -9,7 +9,9 @@ export const PRIVATE_CALENDAR_AUTHORITY_SUITE = 'liflow-private-calendar-authori
 export const MAX_PRIVATE_CALENDAR_DEVICES = 16;
 export interface PrivateCalendarAuthorityChange { mainDeviceId: string; keyVersion: number; devices: DevicePublicIdentity[] }
 export function snapshotPrivateCalendarAuthorityChange(change: PrivateCalendarAuthorityChange): PrivateCalendarAuthorityChange {
-  exactRecord(change, ['mainDeviceId', 'keyVersion', 'devices']); assertSharedIdentifier(change.mainDeviceId); positiveInteger(change.keyVersion);
+  exactRecord(change, ['mainDeviceId', 'keyVersion', 'devices']);
+  assertSharedIdentifier(change.mainDeviceId);
+  positiveInteger(change.keyVersion);
   if (!Array.isArray(change.devices) || !change.devices.length || change.devices.length > MAX_PRIVATE_CALENDAR_DEVICES) throw new Error('本人端末の一覧を確認してください。');
   return { ...change, devices: change.devices.map(validateDevicePublicIdentity) };
 }
@@ -56,13 +58,18 @@ export function snapshotPrivateCalendarAuthority(value: SignedPrivateCalendarAut
 function verified(signed: SignedPrivateCalendarAuthority, anchor: PrivateCalendarTrustAnchor, signer: DevicePublicIdentity, keyIssuer: PrivateCalendarKeyIssuer | null): VerifiedPrivateCalendarAuthority {
   // Do not retain mutable objects supplied by a caller or transport.
   const copy = { body: { ...signed.body, devices: signed.body.devices.map((device) => ({ ...device })) }, signature: signed.signature };
-  copy.body.devices.forEach(Object.freeze); Object.freeze(copy.body.devices); Object.freeze(copy.body); Object.freeze(copy);
+  copy.body.devices.forEach(Object.freeze);
+  Object.freeze(copy.body.devices);
+  Object.freeze(copy.body);
+  Object.freeze(copy);
   return Object.freeze({ signed: copy, digest: sharedDocumentDigest(copy), anchor: Object.freeze({ ...anchor }), signer: Object.freeze({ ...signer }),
     keyIssuer: keyIssuer ? Object.freeze({ ...keyIssuer }) : null });
 }
 export function verifyPrivateCalendarRoot(value: SignedPrivateCalendarAuthority, anchor: PrivateCalendarTrustAnchor): VerifiedPrivateCalendarAuthority {
   exactRecord(anchor, ['ownerUserId', 'accountGeneration', 'rootDigest']);
-  assertSharedIdentifier(anchor.ownerUserId); hexBytes(anchor.accountGeneration, 32); hexBytes(anchor.rootDigest, 32);
+  assertSharedIdentifier(anchor.ownerUserId);
+  hexBytes(anchor.accountGeneration, 32);
+  hexBytes(anchor.rootDigest, 32);
   const signed = snapshotPrivateCalendarAuthority(value); const body = signed.body;
   if (body.ownerUserId !== anchor.ownerUserId || body.accountGeneration !== anchor.accountGeneration
     || body.revision !== 1 || body.keyVersion !== 1 || body.previousDigest !== null || body.devices.length !== 1
@@ -74,7 +81,8 @@ export function verifyPrivateCalendarRoot(value: SignedPrivateCalendarAuthority,
 /** Call only for an explicit first-device setup, never as an automatic replacement for missing keys. */
 export async function createPrivateCalendarRoot(crypto: SharingCryptoGateway, ownerUserId: string, device: DeviceSecretIdentity): Promise<VerifiedPrivateCalendarAuthority> {
   assertSharedIdentifier(ownerUserId);
-  const generation = await crypto.randomBytes(32); if (generation.length !== 32) throw new Error('安全な乱数を生成できません。');
+  const generation = await crypto.randomBytes(32);
+  if (generation.length !== 32) throw new Error('安全な乱数を生成できません。');
   const body: PrivateCalendarAuthorityBody = { schemaVersion: 1, suite: PRIVATE_CALENDAR_AUTHORITY_SUITE, ownerUserId,
     accountGeneration: bytesToHex(generation), revision: 1, keyVersion: 1, mainDeviceId: device.deviceId,
     devices: [validateDevicePublicIdentity(device)], previousDigest: null, signerDeviceId: device.deviceId };
@@ -82,7 +90,9 @@ export async function createPrivateCalendarRoot(crypto: SharingCryptoGateway, ow
   return verifyPrivateCalendarRoot(signed, { ownerUserId, accountGeneration: body.accountGeneration, rootDigest: sharedDocumentDigest(signed) });
 }
 export function verifyPrivateCalendarAuthorityUpdate(previous: VerifiedPrivateCalendarAuthority, value: SignedPrivateCalendarAuthority): VerifiedPrivateCalendarAuthority {
-  const signed = snapshotPrivateCalendarAuthority(value); const before = previous.signed.body; const body = signed.body;
+  const signed = snapshotPrivateCalendarAuthority(value);
+  const before = previous.signed.body;
+  const body = signed.body;
   if (body.ownerUserId !== before.ownerUserId || body.accountGeneration !== before.accountGeneration
     || body.revision !== before.revision + 1 || body.previousDigest !== previous.digest) throw new Error('本人端末の設定が更新されています。再読込して確認してください。');
   const signer = before.devices.find((device) => device.deviceId === body.signerDeviceId);
@@ -102,17 +112,23 @@ export interface ProtectedPrivateCalendarCheckpoint {
 }
 /** Only for a previously verified checkpoint read from protected local storage. Never accept this object from Cloud. */
 export function privateCalendarAuthorityFromProtectedCheckpoint(checkpoint: ProtectedPrivateCalendarCheckpoint, anchor: PrivateCalendarTrustAnchor): VerifiedPrivateCalendarAuthority {
-  const fields = ['signed', 'signer']; if (checkpoint && typeof checkpoint === 'object' && Object.hasOwn(checkpoint, 'keyIssuer')) fields.push('keyIssuer');
-  exactRecord(checkpoint, fields); exactRecord(checkpoint.signer, ['deviceId', 'signingPublicKey', 'agreementPublicKey']);
-  exactRecord(anchor, ['ownerUserId', 'accountGeneration', 'rootDigest']); assertSharedIdentifier(anchor.ownerUserId);
+  const fields = ['signed', 'signer'];
+  if (checkpoint && typeof checkpoint === 'object' && Object.hasOwn(checkpoint, 'keyIssuer')) fields.push('keyIssuer');
+  exactRecord(checkpoint, fields);
+  exactRecord(checkpoint.signer, ['deviceId', 'signingPublicKey', 'agreementPublicKey']);
+  exactRecord(anchor, ['ownerUserId', 'accountGeneration', 'rootDigest']);
+  assertSharedIdentifier(anchor.ownerUserId);
   hexBytes(anchor.accountGeneration, 32); hexBytes(anchor.rootDigest, 32);
-  const signed = snapshotPrivateCalendarAuthority(checkpoint.signed); const signer = validateDevicePublicIdentity(checkpoint.signer);
+  const signed = snapshotPrivateCalendarAuthority(checkpoint.signed);
+  const signer = validateDevicePublicIdentity(checkpoint.signer);
   if (signed.body.ownerUserId !== anchor.ownerUserId || signed.body.accountGeneration !== anchor.accountGeneration
     || signed.body.signerDeviceId !== signer.deviceId || signed.body.keyVersion > signed.body.revision
     || signed.body.revision > 1 && signed.body.previousDigest === null) throw new Error('本人用の保存済み認証情報が一致しません。');
   const keyIssuer = checkpoint.keyIssuer ?? null;
   if (keyIssuer !== null) {
-    exactRecord(keyIssuer, ['deviceId', 'revision']); assertSharedIdentifier(keyIssuer.deviceId); positiveInteger(keyIssuer.revision);
+    exactRecord(keyIssuer, ['deviceId', 'revision']);
+    assertSharedIdentifier(keyIssuer.deviceId);
+    positiveInteger(keyIssuer.revision);
     if (keyIssuer.revision < signed.body.keyVersion || keyIssuer.revision > signed.body.revision
       || !signed.body.devices.some((device) => device.deviceId === keyIssuer.deviceId)) throw new Error('本人用の鍵生成元を確認できません。');
   }

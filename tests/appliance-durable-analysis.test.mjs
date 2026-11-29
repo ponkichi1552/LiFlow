@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createCipheriv, createPrivateKey, decapsulate } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { expand, extract } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import test from 'node:test';
 import { publicStoreFixture, syntheticAnalysisQueueKeys } from './helpers/appliance-public-store.mjs';
-import { syntheticManual } from './helpers/synthetic-pdf.mjs';
+import { syntheticManual, syntheticPdf } from './helpers/synthetic-pdf.mjs';
 import { createFirestoreUsageStore } from '../server/appliance-care-api/src/firestore-usage-store.mjs';
 import { analysisRequestKey } from '../server/appliance-care-api/src/analysis-runner.mjs';
-import { decodeUploadedManual, MAX_MANUAL_BYTES } from '../server/appliance-care-api/src/uploaded-manual.mjs';
+import { analyzeUploadedManual, decodeUploadedManual, MAX_MANUAL_BYTES } from '../server/appliance-care-api/src/uploaded-manual.mjs';
 import { prepareAnalysisQueueInput, decodeAnalysisQueueInput, readAnalysisQueueKeys } from '../server/appliance-care-api/src/analysis-queue-input.mjs';
 import { runAnalysisQueueBatch } from '../server/appliance-care-api/src/analysis-queue-worker.mjs';
-import { PUBLIC_API_POLICY, publicKey } from '../server/appliance-care-api/src/public-access.mjs';
+import { publicKey } from '../server/appliance-care-api/src/public-access.mjs';
 import { deriveManualAead, deriveManualKemSecret } from '../server/appliance-care-api/src/manual-hpke.mjs';
+import { createPublicAnalysisDependencies } from '../server/appliance-care-api/src/public-analysis.mjs';
+import { OpenAIResponsesClient } from '../server/appliance-care-api/src/openai-responses-client.mjs';
+import { MANUAL_REREAD_NAME } from '../server/appliance-care-api/src/manual-reread.mjs';
+import { citedPage, MANUAL_SOURCE_REVIEW_NAME } from '../server/appliance-care-api/src/manual-source-review.mjs';
+import { MANUAL_REGION_REVIEW_NAME, MANUAL_REGION_SELECTION_NAME } from '../server/appliance-care-api/src/manual-region-review.mjs';
+import { MANUAL_ROW_READ_NAME, MANUAL_ROW_REVIEW_NAME } from '../server/appliance-care-api/src/manual-row-review.mjs';
 
 test('manual upload HPKE matches the RFC 9180 X25519 AES-256-GCM reference vector', () => {
   // CFRG HPKE test-vectors.json, base mode 0, KEM 32, KDF 1, AEAD 2, first message.
@@ -57,8 +64,335 @@ test('durable AI admission stores the exact uploaded input with its quota transa
   assert.equal((await f.work()).settled, 1); assert.equal(f.calls(), 1);
   assert.deepEqual((await f.restart().read(principal, receipt.jobId)).result, result);
   assert.equal((await f.store.usage(principal)).used, 1);
-  assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false, 'raw input is removed with final settlement');
+  assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
   assert.equal((await f.work()).attempted, 0);
+});
+
+test('a paid execution claim deletes the queued PDF and the worker releases decoded bytes before awaiting the provider', async () => {
+  const f = fixture();
+  const receipt = await f.admit();
+  const hasInput = () => [...f.records.keys()].some(path => path.includes('/analysisInputChunks/'));
+  assert.equal(hasInput(), true);
+  let decoded;
+  let decodedBytes;
+  let sent = 0;
+  const store = { ...f.store, async readAnalysisInput(claim) {
+    assert.equal(hasInput(), true);
+    decoded = await f.store.readAnalysisInput(claim);
+    decodedBytes = decoded.manual.bytes;
+    return decoded;
+  } };
+  const batch = await f.work({ store, analyze: analyzeUploadedManual, createDependencies: () => ({
+    async analyzeUploaded(body) {
+      sent++;
+      assert.equal(hasInput(), false);
+      assert.equal(decoded.manual.bytes, undefined);
+      assert.equal(decodedBytes.every(byte => byte === 0), true);
+      const file = body.input.flatMap(message => message.content).find(part => part.type === 'input_file');
+      assert.equal(file.file_data, 'data:application/pdf;base64,' + syntheticManual().base64);
+      const waiting = await f.restart().read(principal, receipt.jobId);
+      assert.equal(waiting.done, false);
+      assert.equal(await f.restart().claimAnalysis(receipt.jobId), null);
+      return { value: { tasks: [{ name: '合成した点検', recommendedConditions: [], steps: ['確認する'], tools: [], safetyCautions: [],
+        evidence: [{ pageOrSection: '1' }] }] } };
+    },
+  }) });
+  assert.equal(sent, 1);
+  assert.equal(batch.settled, 1);
+  assert.equal((await f.restart().read(principal, receipt.jobId)).result.status, 'verified');
+  assert.equal((await f.store.usage(principal)).used, 1);
+});
+
+test('one uploaded PDF can correct a grounded clause and recover a missing warning within the same paid admission', async () => {
+  const f = fixture();
+  const cadence = 'Clean the dust screen every two months.';
+  const instruction = 'Rinse the dust screen with clean water.';
+  const removeScreen = 'Remove the dust screen before cleaning.';
+  const useOnlyWater = 'Do not use detergents on the dust screen.';
+  const warning = 'If smoke appears, turn the power off immediately.';
+  const bytes = syntheticPdf(3, { textByPage: [cadence + '\n' + removeScreen, instruction + '\n' + useOnlyWater, warning] });
+  const manual = decodeUploadedManual({ base64: bytes.toString('base64'), rightsConfirmed: true });
+  const analysisRequest = { manual, identifyFromManual: true };
+  const receipt = await f.admit({ analysisRequest, requestKey: analysisRequestKey(analysisRequest) });
+  const calls = [];
+  const firstTask = { name: 'フィルターの清掃', steps: ['電源を切る。', '濡れた布で拭く。'], safetyCautions: ['十分に乾燥させる。'],
+    tools: [], recommendedConditions: [], recommendedIntervalDays: 60, intervalEvidence: { page: 1, passage: cadence },
+    evidence: [{ pageOrSection: 'p.1' }] };
+  const separateTask = { ...firstTask, name: 'ケースの清掃', recommendedIntervalDays: null, intervalEvidence: null };
+  let decodedBytes;
+  const store = { ...f.store, async readAnalysisInput(claim) {
+    const input = await f.store.readAnalysisInput(claim);
+    decodedBytes = input.manual.bytes;
+    return input;
+  } };
+  const outcome = await f.work({ store, analyze: analyzeUploadedManual, createDependencies: (signal, deadline) =>
+    createPublicAnalysisDependencies(signal, { ...deadline, reviewOriginal: true, createAi: () => ({ async createStructured(body) {
+      calls.push(body.name);
+      const files = body.input.flatMap(message => message.content).filter(part => part.type === 'input_file');
+      assert.equal(files.length, 1);
+      assert.equal(files[0].file_data, 'data:application/pdf;base64,' + bytes.toString('base64'));
+      assert.equal(decodedBytes.every(byte => byte === 0), true);
+      assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
+      if (body.name !== MANUAL_SOURCE_REVIEW_NAME) return { value: { product: { manufacturer: '検査メーカー', productName: '合成製品',
+        modelNumbers: [], modelEvidence: [], category: null }, tasks: [firstTask, separateTask] } };
+      const draft = JSON.parse(body.input[1].content[1].text).draft;
+      assert.deepEqual(draft.map(item => [item.task, item.name]), [[1, firstTask.name], [2, separateTask.name]]);
+      return { value: {
+        revisions: [{ task: 1, keepInterval: true, edits: [
+          { field: 'steps', before: '濡れた布で拭く。', after: ['きれいな水ですすぐ。'],
+            source: { page: 2, kind: 'text', cue: `「${instruction}」「${useOnlyWater}」` } },
+          { field: 'safetyCautions', before: null, after: ['洗う前にフィルターを取り外す。'],
+            source: { page: 1, kind: 'text', cue: removeScreen } },
+          { field: 'safetyCautions', before: null, after: ['洗剤を使わない。'],
+            source: { page: 2, kind: 'text', cue: useOnlyWater } },
+        ] },
+        { task: 2, keepInterval: false, edits: [{ field: 'steps', before: '濡れた布で拭く。', after: ['架空の作業。'],
+          source: { page: 2, kind: 'text', cue: `「${instruction}」「Not in the submitted manual.」` } }] }],
+        additions: [
+          { name: '煙が出たときの対処', steps: ['直ちに電源を切る。'], tools: [], safetyCautions: [],
+            recommendedConditions: ['煙が出たとき'], source: { page: 2, kind: 'text', cue: warning } },
+          { name: '存在しない図の作業', steps: ['部品を外す。'], tools: [], safetyCautions: [], recommendedConditions: [],
+            source: { page: 4, kind: 'visual', cue: '図に示す取り外し' } },
+        ],
+      } };
+    } }) }) });
+  assert.equal(outcome.settled, 1);
+  assert.deepEqual(calls, ['uploaded_appliance_product_and_care', MANUAL_SOURCE_REVIEW_NAME]);
+  const saved = (await f.restart().read(principal, receipt.jobId)).result;
+  assert.equal(saved.status, 'verified');
+  assert.equal(saved.analysis.tasks.length, 3);
+  const [corrected, kept, added] = saved.analysis.tasks;
+  assert.deepEqual(corrected.steps, ['電源を切る。', 'きれいな水ですすぐ。']);
+  assert.deepEqual(corrected.safetyCautions, [...firstTask.safetyCautions, '洗う前にフィルターを取り外す。', '洗剤を使わない。']);
+  assert.equal(corrected.recommendedIntervalDays, 60);
+  assert.deepEqual(corrected.evidence.map(item => item.pageOrSection), ['p.1', 'p.2']);
+  assert.deepEqual(kept.steps, separateTask.steps);
+  assert.equal(added.name, '煙が出たときの対処');
+  assert.equal(added.recommendedIntervalDays, undefined);
+  assert.deepEqual(added.evidence, [{ url: manual.reference, pageOrSection: 'p.3' }]);
+  assert.equal((await f.store.usage(principal)).used, 1);
+  assert.equal((await f.work()).attempted, 0);
+});
+
+test('a failed optional source review preserves a valid paid draft without a refund or additional retry', async () => {
+  const f = fixture();
+  const receipt = await f.admit();
+  const calls = [];
+  const outcome = await f.work({ analyze: analyzeUploadedManual, createDependencies: (signal, deadline) =>
+    createPublicAnalysisDependencies(signal, { ...deadline, reviewOriginal: true, createAi: () => ({ async createStructured(body) {
+      calls.push(body.name);
+      if (body.name === MANUAL_SOURCE_REVIEW_NAME) throw Object.assign(new Error('Unavailable'), { providerNoResult: true });
+      return { value: { tasks: [{ name: '合成した点検', recommendedConditions: [], steps: ['確認する'], tools: [], safetyCautions: [],
+        evidence: [{ pageOrSection: 'p.1' }] }] } };
+    } }) }) });
+  assert.equal(outcome.settled, 1);
+  assert.deepEqual(calls, ['uploaded_appliance_care', MANUAL_SOURCE_REVIEW_NAME]);
+  assert.equal((await f.restart().read(principal, receipt.jobId)).result.analysis.tasks[0].name, '合成した点検');
+  assert.equal((await f.store.usage(principal)).used, 1);
+  assert.equal((await f.work()).attempted, 0);
+});
+
+test('regional review rereads automatically selected source images and applies grounded changes inside one admission', async () => {
+  const f = fixture();
+  const caution = 'Disconnect the power before rinsing the screen.';
+  const bytes = Buffer.from(syntheticPdf(3, { monochromeScanPage: 3, textByPage: [
+    'Model reference and package contents. Read the product label for the appliance identification details.',
+    'Cleaning the dust screen\n' + caution + '\nRinse the screen with water and let it dry.',
+  ] }).toString('ascii').replaceAll('/MediaBox [0 0 595 300]', '/MediaBox [0 0 595 842]'));
+  const manual = decodeUploadedManual({ base64: bytes.toString('base64'), rightsConfirmed: true });
+  const analysisRequest = { manual, identifyFromManual: true };
+  const receipt = await f.admit({ analysisRequest, requestKey: analysisRequestKey(analysisRequest) });
+  const sent = [];
+  let scanDecoded = false;
+  const work = await f.work({ analyze: analyzeUploadedManual, collectReviewLayout: true, createDependencies: (signal, deadline) =>
+    createPublicAnalysisDependencies(signal, { ...deadline, reviewRegions: true, createAi: () => ({ async createStructured(body) {
+      sent.push(body);
+      assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
+      if (body.name === MANUAL_REGION_SELECTION_NAME) {
+        const content = body.input[1].content;
+        const index = JSON.parse(content[0].text);
+        assert.equal(index.pages.find(page => page.page === 2).draftCitations, 1);
+        const position = content.findIndex(part => part.text === 'PDF physical page 3, preview 1');
+        assert.ok(position >= 0);
+        const require = createRequire(new URL('../server/appliance-care-api/package.json', import.meta.url));
+        const { createCanvas, loadImage } = require('@napi-rs/canvas');
+        const scan = await loadImage(content[position + 1].image_url);
+        const canvas = createCanvas(16, 16);
+        const context = canvas.getContext('2d');
+        context.drawImage(scan, 0, 0, 16, 16);
+        const pixels = context.getImageData(0, 0, 16, 16).data;
+        const colors = [...pixels].filter((_, index) => index % 4 === 0);
+        assert.ok(colors.some(red => red < 50) && colors.some(red => red > 200), 'the scanned image contains readable marks');
+        scanDecoded = true;
+        return { value: { targets: [{ page: 2, anchor: caution,
+          concern: 'Check the electrical prerequisite for the documented washing procedure.', tasks: [1] }] } };
+      }
+      if (body.name === MANUAL_REGION_REVIEW_NAME) return { value: { revisions: [{ task: 1, keepInterval: false,
+        edits: [{ field: 'safetyCautions', before: null, after: ['水洗いの前に電源を切り離す。'], source: { kind: 'text', page: 2, cue: caution } }] }],
+      additions: [{ name: '対象外の頁を根拠にした追加', steps: ['架空の作業を実施する。'], tools: [], safetyCautions: [], recommendedConditions: [],
+        source: { page: 3, kind: 'visual', cue: '出力しなかった図の作業' } }] } };
+      return { value: { product: { manufacturer: null, productName: '合成製品', modelNumbers: [], modelEvidence: [], category: null },
+        tasks: [{ name: 'フィルターの清掃', steps: ['水ですすいで乾かす。'], tools: [], safetyCautions: [], recommendedConditions: [],
+          evidence: [{ pageOrSection: '物理PDFページ2（印刷ページ1）' }] }] } };
+    } }) }) });
+  assert.equal(work.settled, 1);
+  assert.equal(scanDecoded, true);
+  assert.deepEqual(sent.map(body => body.name), ['uploaded_appliance_product_and_care', MANUAL_REGION_SELECTION_NAME, MANUAL_REGION_REVIEW_NAME]);
+  const allParts = sent.flatMap(body => body.input.flatMap(message => message.content));
+  assert.deepEqual(allParts.filter(part => part.type === 'input_file').map(part => part.file_data), ['data:application/pdf;base64,' + bytes.toString('base64')]);
+  const regionParts = sent[2].input[1].content;
+  assert.ok(regionParts.some(part => part.text === 'PDF physical page 2, picture 1'));
+  assert.ok(regionParts.some(part => part.type === 'input_image'
+    && Buffer.from(part.image_url.split(',')[1], 'base64').subarray(0, 2).equals(Buffer.from([255, 216]))));
+  assert.ok(regionParts.every(part => part.text !== 'PDF physical page 3, picture 1'));
+  const saved = (await f.store.read(principal, receipt.jobId)).result;
+  assert.equal(saved.status, 'verified');
+  assert.equal(saved.analysis.tasks.length, 1);
+  assert.deepEqual(saved.analysis.tasks[0].safetyCautions, ['水洗いの前に電源を切り離す。']);
+  assert.equal((await f.store.usage(principal)).used, 1);
+  assert.equal((await f.work()).attempted, 0);
+  assert.deepEqual(['物理PDFページ３（印刷ページ1）', 'PDF p. 5–6', '物理頁9', '7ページ', '12M', '印刷ページ11'].map(citedPage),
+    [3, 5, 9, 7, NaN, NaN]);
+});
+
+test('row review checks each selected table row and replaces a procedure with its applicable conditions and prohibitions in one admission', async t => {
+  const facts = {
+    batch: 'Wet from storage | Unplug before removing the cartridge | Replace with a dry cartridge',
+    prohibition: 'Cartridge replacement only | Do not rinse the replacement',
+    cause: 'Warm room | Deposits may appear even when the cartridge is installed correctly',
+  };
+  const bytes = syntheticPdf(3, { textByPage: [
+    'Contents and model details for the appliance. Read the appliance label and keep this manual.',
+    'Maintenance and replacement\n' + facts.batch + '\n' + facts.prohibition,
+    'Troubleshooting and checks\n' + facts.cause,
+  ] });
+  const draftTask = { name: 'カートリッジを水洗いする', steps: ['水洗いして乾かす。'], tools: [],
+    recommendedConditions: [], safetyCautions: ['水洗い後すぐに戻さない。'], evidence: [{ pageOrSection: 'p.2' }] };
+  const reading = (label, original, conditions = [], actions = [], prohibitions = []) =>
+    ({ label, original: [original], subject: 'カートリッジ', conditions, actions, prohibitions });
+  const rows = [
+    reading('濡れた状態', facts.batch, ['保管中に濡れた場合'], ['抜栓してから乾いたカートリッジへ交換する。']),
+    { ...reading('交換時の禁止', facts.prohibition, ['交換用カートリッジ'], [], ['水ですすがない。']),
+      original: [facts.prohibition, ...Array.from({ length: 10 }, (_, index) => '欄 ' + (index + 1))] },
+    reading('設置環境', facts.cause, ['室温が高いと正常に取り付けても汚れが付くことがある。']),
+  ];
+  for (const [name, incomplete, parallelRows] of [
+    ['all rows are accounted for', false, false],
+    ['missing row decision retains the draft', true, false],
+    ['source rows are read while the original PDF request is still running', false, true],
+  ]) await t.test(name, async () => {
+    const f = fixture();
+    const manual = decodeUploadedManual({ base64: bytes.toString('base64'), rightsConfirmed: true });
+    const analysisRequest = { manual, identifyFromManual: true };
+    const receipt = await f.admit({ analysisRequest, requestKey: analysisRequestKey(analysisRequest) });
+    const names = [];
+    const draft = Promise.withResolvers();
+    const firstResponse = { value: { product: { manufacturer: null, productName: '合成製品', modelNumbers: [], modelEvidence: [], category: null },
+      tasks: [draftTask] } };
+    let inlinePdfs = 0;
+    const batch = await f.work({ analyze: analyzeUploadedManual, collectReviewLayout: true, createDependencies: (signal, deadline) =>
+      createPublicAnalysisDependencies(signal, { ...deadline, reviewRows: true, parallelRows, createAi: () => ({
+        async createStructured(request) {
+          names.push(request.name);
+          inlinePdfs += request.input.flatMap(message => message.content).filter(part => part.type === 'input_file').length;
+          assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
+          if (request.name === MANUAL_REGION_SELECTION_NAME) {
+            assert.equal(Object.hasOwn(JSON.parse(request.input[1].content[0].text), 'draft'), !parallelRows);
+            return { value: { targets: [2, 3].map(page =>
+              ({ page, anchor: null, concern: 'Read the full table.', tasks: parallelRows ? [] : [1] })) } };
+          }
+          if (request.name === MANUAL_ROW_READ_NAME) {
+            const content = request.input[1].content;
+            assert.ok(content.some(part => part.text?.includes(facts.prohibition)));
+            const pages = content.flatMap(part => part.text?.startsWith('{') ? [JSON.parse(part.text).physicalPage] : []);
+            assert.ok(pages.includes(2) && pages.includes(3));
+            draft.resolve(firstResponse);
+            return { value: { pages: pages.map(page => ({ page, complete: true,
+              rows: page === 2 ? rows.slice(0, 2) : page === 3 ? rows.slice(2) : [] })) } };
+          }
+          if (request.name === MANUAL_ROW_REVIEW_NAME) {
+            const input = JSON.parse(request.input[1].content[0].text);
+            assert.deepEqual(input.sourceRows.map(row => row.label), rows.map(row => row.label));
+            assert.ok(request.input.every(message => message.content.every(part => part.type === 'input_text')));
+            assert.equal(request.schema.properties.changes.items.properties.steps.minItems, 1);
+            return { value: { decisions: { present: [], changed: input.sourceRows.slice(0, incomplete ? 2 : 3).map(({ row }) => row), outOfScope: [] },
+              changes: [{ task: 1, rows: [1, 2, 3], name: '濡れたカートリッジを交換する', steps: rows[0].actions, tools: [],
+                recommendedConditions: [...rows[0].conditions, ...rows[2].conditions], safetyCautions: rows[1].prohibitions,
+                keepInterval: false, keepMinutes: false }] } };
+          }
+          return parallelRows ? draft.promise : firstResponse;
+        },
+      }) }) });
+    assert.equal(batch.settled, 1);
+    assert.deepEqual(names, ['uploaded_appliance_product_and_care', MANUAL_REGION_SELECTION_NAME, MANUAL_ROW_READ_NAME, MANUAL_ROW_REVIEW_NAME]);
+    assert.equal(inlinePdfs, 1);
+    const { result } = await f.restart().read(principal, receipt.jobId);
+    assert.equal(result.analysis.tasks.length, 1);
+    const saved = result.analysis.tasks[0];
+    if (incomplete) {
+      assert.equal(saved.name, draftTask.name);
+      assert.deepEqual(saved.safetyCautions, draftTask.safetyCautions);
+    } else {
+      assert.equal(saved.name, '濡れたカートリッジを交換する');
+      assert.deepEqual(saved.steps, rows[0].actions);
+      assert.deepEqual(saved.safetyCautions, rows[1].prohibitions);
+      assert.deepEqual(saved.recommendedConditions, [...rows[0].conditions, ...rows[2].conditions]);
+      assert.deepEqual(saved.evidence.map(source => source.pageOrSection), ['p.2', 'p.3']);
+      assert.equal(saved.recommendedIntervalDays, undefined);
+    }
+    assert.equal((await f.store.usage(principal)).used, 1);
+    assert.equal((await f.work()).attempted, 0);
+  });
+});
+
+test('two-call PDF reread sends Luna max twice and saves grounded replacements in one admission', async t => {
+  const replace = 'Unplug before replacing the cartridge.';
+  const caution = 'Never rinse the replacement cartridge.';
+  const stop = 'If smoke appears, switch off immediately.';
+  const bytes = syntheticPdf(3, { textByPage: ['Cartridge maintenance', replace + '\n' + caution, stop] });
+  const draftTask = { name: 'カートリッジの水洗い', steps: ['カートリッジを洗う。'], recommendedConditions: ['カートリッジが汚れたとき'],
+    safetyCautions: ['洗った後は乾かす。'], tools: [], evidence: [{ pageOrSection: 'p.2' }] };
+  for (const reviewUnavailable of [false, true]) await t.test(reviewUnavailable ? 'provider unavailable' : 'provider completed', async () => {
+    const f = fixture();
+    const manual = decodeUploadedManual({ base64: bytes.toString('base64'), rightsConfirmed: true });
+    const analysisRequest = { ...request, manual };
+    const receipt = await f.admit({ analysisRequest, requestKey: analysisRequestKey(analysisRequest) });
+    const calls = [];
+    const source = (page, cue) => ({ page, kind: 'text', cue });
+    const change = { task: 1, name: 'カートリッジの交換', steps: ['抜栓してからカートリッジを交換する。'],
+      recommendedConditions: null, safetyCautions: ['交換用カートリッジは水洗いしない。'], tools: null,
+      keepInterval: false, keepMinutes: false, sources: [source(2, replace), source(3, 'Unverified secondary quote.'), source(2, caution)] };
+    const batch = await f.work({ analyze: analyzeUploadedManual, collectReviewLayout: true, createDependencies: (signal, deadline) =>
+      createPublicAnalysisDependencies(signal, { ...deadline, rereadOriginal: true, createAi: options =>
+        new OpenAIResponsesClient({ ...options, apiKey: 'synthetic-only', fetchImpl: async (_url, args) => {
+          const body = JSON.parse(args.body);
+          calls.push(body.text.format.name);
+          assert.deepEqual([body.model, body.reasoning.effort, body.store, body.tools], ['gpt-6-luna', 'max', false, undefined]);
+          const parts = body.input.flatMap(message => message.content);
+          const pdfs = parts.filter(part => part.type === 'input_file');
+          if (calls.length === 1) {
+            assert.deepEqual(pdfs.map(file => file.file_data), ['data:application/pdf;base64,' + bytes.toString('base64')]);
+            return Response.json({ output_text: JSON.stringify({ tasks: [draftTask] }) });
+          }
+          assert.equal(pdfs.length, 0);
+          assert.ok(parts.some(part => part.type === 'input_image' && part.image_url.startsWith('data:image/jpeg;base64,')));
+          assert.ok(parts.some(part => part.text?.includes(stop)));
+          if (reviewUnavailable) return new Response(null, { status: 503 });
+          const additional = { ...change, task: 0, name: '発煙時の対処', steps: ['直ちに電源を切る。'], tools: [],
+            recommendedConditions: ['煙が出た場合'], safetyCautions: [], sources: [source(3, stop)] };
+          const ungrounded = { ...additional, name: '架空の作業', sources: [source(3, 'Invented instruction.'), source(3, stop)] };
+          return Response.json({ output_text: JSON.stringify({ changes: [change, additional, ungrounded] }) });
+        } }) }) });
+    assert.equal(batch.settled, 1);
+    assert.deepEqual(calls, ['uploaded_appliance_care', MANUAL_REREAD_NAME]);
+    const { result } = await f.restart().read(principal, receipt.jobId);
+    const tasks = result.analysis.tasks;
+    assert.deepEqual(tasks.map(task => task.name), reviewUnavailable ? [draftTask.name] : [change.name, '発煙時の対処']);
+    assert.deepEqual(tasks[0].safetyCautions, reviewUnavailable ? draftTask.safetyCautions : change.safetyCautions);
+    assert.deepEqual(tasks[0].recommendedConditions, draftTask.recommendedConditions);
+    assert.equal((await f.store.usage(principal)).used, 1);
+    assert.equal((await f.work()).attempted, 0);
+  });
 });
 
 test('independent concurrent AI workers cannot start the same paid job twice and resends keep the same monthly charge', async () => {
@@ -81,10 +415,13 @@ test('a worker stopped before paid execution can renew its preparation lease whi
 test('an AI worker stopped after the paid start or provider response is never rerun and expires as an explicit interrupted job', async () => {
   for (const point of ['analysisStarted', 'providerReturned']) {
     const f = fixture(); const receipt = await f.admit();
+    assert.equal(receipt.deadlineAt, f.now() + 1_200_000);
     const first = await f.work({ checkpoint: async phase => { if (phase === point) throw new Error('synthetic process termination, never log this text'); } });
     assert.equal(first.failed, 1); assert.equal(f.calls(), point === 'analysisStarted' ? 0 : 1);
+    f.advance(1_199_999);
+    assert.equal((await f.store.read(principal, receipt.jobId)).done, false);
     assert.equal((await f.work()).attempted, 0);
-    f.advance(PUBLIC_API_POLICY.jobTimeoutMs); assert.equal((await f.work()).settled, 1);
+    f.advance(1); assert.equal((await f.work()).settled, 1);
     assert.equal((await f.store.read(principal, receipt.jobId)).result.code, 'ANALYSIS_INTERRUPTED');
     assert.equal((await f.store.usage(principal)).used, 1);
     assert.equal((await f.admit()).created, false);
@@ -96,10 +433,14 @@ test('an AI worker stopped after the paid start or provider response is never re
 test('a staged AI result survives termination and later settlement without rerunning analysis or losing a proved no-result refund', async () => {
   for (const output of [result, { status: 'error', code: 'AI_SERVICE_NO_RESULT', message: '合成した無応答' }]) {
     const f = fixture(); const receipt = await f.admit(); let paidCalls = 0;
-    assert.equal((await f.work({ analyze: async () => { paidCalls++; return output; }, checkpoint: async phase => {
+    assert.equal((await f.work({ analyze: async () => {
+      paidCalls++;
+      f.advance(1_199_999);
+      return output;
+    }, checkpoint: async phase => {
       if (phase === 'resultStaged') throw new Error('synthetic termination after durable result');
     } })).failed, 1);
-    f.advance(PUBLIC_API_POLICY.jobTimeoutMs + 1);
+    f.advance(2);
     const waiting = await f.restart().read(principal, receipt.jobId);
     assert.equal(waiting.done, false, 'a durable result remains pending until its usage and delivery receipt are committed');
     assert.equal(waiting.result, undefined);

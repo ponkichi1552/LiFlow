@@ -13,8 +13,11 @@ export interface PrivateCalendarPairingRequest {
   signature: string;
 }
 export function snapshotPrivateCalendarPairingReference(reference: PrivateCalendarPairingReference): PrivateCalendarPairingReference {
-  exactRecord(reference, ['anchor', 'authorityDigest', 'authorityRevision']); exactRecord(reference.anchor, ['ownerUserId', 'accountGeneration', 'rootDigest']);
-  assertSharedIdentifier(reference.anchor.ownerUserId); hexBytes(reference.anchor.accountGeneration, 32); hexBytes(reference.anchor.rootDigest, 32);
+  exactRecord(reference, ['anchor', 'authorityDigest', 'authorityRevision']);
+  exactRecord(reference.anchor, ['ownerUserId', 'accountGeneration', 'rootDigest']);
+  assertSharedIdentifier(reference.anchor.ownerUserId);
+  hexBytes(reference.anchor.accountGeneration, 32);
+  hexBytes(reference.anchor.rootDigest, 32);
   hexBytes(reference.authorityDigest, 32); positiveInteger(reference.authorityRevision);
   return { anchor: { ...reference.anchor }, authorityDigest: reference.authorityDigest, authorityRevision: reference.authorityRevision };
 }
@@ -25,15 +28,20 @@ export function privateCalendarPairingReference(authority: VerifiedPrivateCalend
 export function verifyPrivateCalendarPairingRequest(request: PrivateCalendarPairingRequest): PrivateCalendarPairingRequest {
   exactRecord(request, ['body', 'signature']);
   exactRecord(request.body, ['schemaVersion', 'suite', 'ownerUserId', 'accountGeneration', 'rootDigest', 'authorityDigest', 'authorityRevision', 'requestNonce', 'device']);
-  const body = request.body; if (body.schemaVersion !== 1 || body.suite !== SUITE) throw new Error('本人端末の確認依頼の形式が異なります。');
+  const body = request.body;
+  if (body.schemaVersion !== 1 || body.suite !== SUITE) throw new Error('本人端末の確認依頼の形式が異なります。');
   const reference = snapshotPrivateCalendarPairingReference({ anchor: { ownerUserId: body.ownerUserId, accountGeneration: body.accountGeneration, rootDigest: body.rootDigest },
     authorityDigest: body.authorityDigest, authorityRevision: body.authorityRevision });
-  hexBytes(body.requestNonce, 32); hexBytes(request.signature, 64); exactRecord(body.device, ['deviceId', 'signingPublicKey', 'agreementPublicKey']);
-  const device = validateDevicePublicIdentity(body.device); const signed = { body: { ...body, ...reference.anchor, device }, signature: request.signature };
+  hexBytes(body.requestNonce, 32);
+  hexBytes(request.signature, 64);
+  exactRecord(body.device, ['deviceId', 'signingPublicKey', 'agreementPublicKey']);
+  const device = validateDevicePublicIdentity(body.device);
+  const signed = { body: { ...body, ...reference.anchor, device }, signature: request.signature };
   verifySharedDocument(signed.body, signed.signature, device); return signed;
 }
 export async function createPrivateCalendarPairingRequest(crypto: SharingCryptoGateway, reference: PrivateCalendarPairingReference, identity: DeviceSecretIdentity): Promise<PrivateCalendarPairingRequest> {
-  const owned = snapshotPrivateCalendarPairingReference(reference); identity = validateDeviceSecretIdentity(identity);
+  const owned = snapshotPrivateCalendarPairingReference(reference);
+  identity = validateDeviceSecretIdentity(identity);
   const nonce = await crypto.randomBytes(32); if (nonce.length !== 32) throw new Error('本人端末の確認用の乱数を生成できません。');
   const body: PrivateCalendarPairingRequest['body'] = { schemaVersion: 1, suite: SUITE, ...owned.anchor, authorityDigest: owned.authorityDigest,
     authorityRevision: owned.authorityRevision, requestNonce: bytesToHex(nonce), device: validateDevicePublicIdentity(identity) };

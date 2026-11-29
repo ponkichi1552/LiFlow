@@ -3,7 +3,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { wasteCalendarLabels } from '../src/features/waste/calendar-labels.ts';
-import { calendarWasteLabel, wasteTypeColor } from '../src/features/waste/type-appearance.ts';
+import { calendarWasteLabel, wasteTypeColor, wasteTypeIcon } from '../src/features/waste/type-appearance.ts';
 import { WASTE_TYPES } from '../src/features/waste/waste-types.ts';
 import { localDateFromDate, weekdayOf } from '../src/domain/scheduling/local-date.ts';
 import { DEFAULT_CALENDAR_COUNT_COLORS } from '../src/domain/calendar/count-colors.ts';
@@ -20,6 +20,21 @@ test('waste appearance: each standard type has a stable readable color and alias
   assert.equal(wasteTypeColor(' 可燃ゴミ '), wasteTypeColor('可燃ごみ'));
   assert.equal(wasteTypeColor('独自ゴミ'), wasteTypeColor('独自ごみ'));
   assert.equal(calendarWasteLabel('容器包装プラスチック'), '容器プラ');
+});
+
+test('waste appearance: compact labels and recognizable icons cover every standard collection type', () => {
+  for (const { label, aliases } of WASTE_TYPES) {
+    assert.ok(Array.from(calendarWasteLabel(label, true)).length <= 4, label);
+    for (const alias of aliases) assert.equal(wasteTypeIcon(alias), wasteTypeIcon(label));
+    if (label !== '不燃ごみ') assert.notEqual(wasteTypeIcon(label), 'trash', label);
+  }
+  assert.equal(calendarWasteLabel('陶器・ガラス', true), '割れ物');
+  assert.equal(calendarWasteLabel('びん・缶', true), 'びん・缶');
+  for (const [label, icon] of [['陶器・ガラス', 'ceramicGlass'], ['古布・衣類', 'clothing'], ['蛍光灯', 'tube'],
+    ['スプレー缶', 'sprayCan'], ['金属類', 'metal'], ['発泡スチロール', 'foamTray'], ['紙パック', 'carton']]) {
+    assert.equal(wasteTypeIcon(label), icon);
+  }
+  assert.equal(wasteTypeIcon('未登録の種類'), 'trash');
 });
 
 test('waste appearance: only hidden weekly collection dates get grey-date information', () => {

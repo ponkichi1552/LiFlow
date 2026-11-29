@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from '@/components/screen-safe-area';
 import { navigationHeaderMetrics, palette, typography } from '../../components/planner-ui';
 import { FormTextInput } from '../../components/form-text-input';
@@ -7,6 +7,7 @@ import { SettingsHeader } from '../../components/settings-header';
 import { SettingsSegments } from '../../components/settings-controls';
 import { WeekdayChoices } from '../../components/weekday-choices';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
+import { plannerColorsForScheme } from '../../components/planner-theme';
 import { Chevron } from '../../components/chevron';
 import { parseLocalDate } from '../../domain/scheduling/local-date';
 import type { LocalDate } from '../../domain/shared/types';
@@ -18,9 +19,15 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
   date: LocalDate; initial?: CustomRecurrence; onBack: () => void; onSave: (rule: CustomRecurrence) => Promise<void>;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
+  const { accentIndicator } = plannerColorsForScheme(useColorScheme());
+  const selectedDot = <View style={[styles.radioDot, { backgroundColor: accentIndicator }]} />;
   const { fontScale } = useWindowDimensions();
-  const [rule, setRule] = useState(() => initial ?? defaultCustomRecurrence(date)); const [interval, setInterval] = useState(String(rule.interval));
-  const latest = useRef({ rule, interval }); const lock = useRef(false); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [rule, setRule] = useState(() => initial ?? defaultCustomRecurrence(date));
+  const [interval, setInterval] = useState(String(rule.interval));
+  const latest = useRef({ rule, interval });
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState<'ordinal' | 'weekday' | null>(null);
   const update = (next: CustomRecurrence) => { latest.current.rule = next; setRule(next); setError(null); };
   const count = (text: string) => /^\d{1,3}$/.test(text.normalize('NFKC').trim()) ? Number(text.normalize('NFKC').trim()) : NaN;
@@ -58,18 +65,18 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
         <View style={styles.monthChoices}>
           <Pressable accessibilityRole="radio" accessibilityLabel={`${parseLocalDate(date).getUTCDate()}日`} accessibilityState={{ selected: rule.on === 'date', checked: rule.on === 'date', disabled: busy }} disabled={busy}
             onPress={() => update({ unit: 'month', interval: rule.interval, on: 'date' })} style={styles.monthChoice}>
-            <View aria-hidden style={[styles.radio, rule.on === 'date' && styles.radioSelected]}>{rule.on === 'date' ? <View style={styles.radioDot} /> : null}</View><Text style={styles.value}>{parseLocalDate(date).getUTCDate()}日</Text>
+            <View aria-hidden style={[styles.radio, rule.on === 'date' && styles.radioSelected]}>{rule.on === 'date' ? selectedDot : null}</View><Text style={styles.value}>{parseLocalDate(date).getUTCDate()}日</Text>
           </Pressable>
           <View style={[styles.monthChoice, styles.monthWeekday]}>
             <Pressable accessibilityRole="radio" accessibilityLabel="曜日を指定" accessibilityState={{ selected: rule.on === 'weekday', checked: rule.on === 'weekday', disabled: busy }} disabled={busy} onPress={chooseMonthlyWeekday} style={styles.radioTarget}>
-              <View aria-hidden style={[styles.radio, rule.on === 'weekday' && styles.radioSelected]}>{rule.on === 'weekday' ? <View style={styles.radioDot} /> : null}</View>
+              <View aria-hidden style={[styles.radio, rule.on === 'weekday' && styles.radioSelected]}>{rule.on === 'weekday' ? selectedDot : null}</View>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="月の週を選択" disabled={busy} onPress={() => { chooseMonthlyWeekday(); setPicker('ordinal'); }} style={styles.select}><Text style={styles.value}>{monthOrdinal === -1 ? '最後' : `第${monthOrdinal}`}</Text><Chevron direction="down" /></Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="月の曜日を選択" disabled={busy} onPress={() => { chooseMonthlyWeekday(); setPicker('weekday'); }} style={styles.select}><Text style={styles.value}>{WEEKDAY_NAMES[monthWeekday]}曜日</Text><Chevron direction="down" /></Pressable>
           </View>
           <Pressable accessibilityRole="radio" accessibilityLabel="複数の日付を指定" accessibilityState={{ selected: rule.on === 'dates', checked: rule.on === 'dates', disabled: busy }} disabled={busy}
             onPress={() => update({ unit: 'month', interval: rule.interval, on: 'dates', days: rule.on === 'dates' ? rule.days : [parseLocalDate(date).getUTCDate()] })} style={[styles.monthChoice, styles.multipleChoice]}>
-            <View aria-hidden style={[styles.radio, rule.on === 'dates' && styles.radioSelected]}>{rule.on === 'dates' ? <View style={styles.radioDot} /> : null}</View><Text style={styles.value}>複数の日付</Text>
+            <View aria-hidden style={[styles.radio, rule.on === 'dates' && styles.radioSelected]}>{rule.on === 'dates' ? selectedDot : null}</View><Text style={styles.value}>複数の日付</Text>
           </Pressable>
         </View>
         {rule.on === 'dates' ? <View style={styles.monthDays}>{Array.from({ length: 31 }, (_, index) => index + 1).map(day => <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${day}日に繰り返す`}
@@ -89,7 +96,7 @@ const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background }, header: { ...navigationHeaderMetrics, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   body: { padding: 16, gap: 24 }, field: { gap: 12 }, intervalGroup: { gap: 20 }, label: { ...typography.label, color: palette.ink, fontWeight: '600' },
   intervalRow: { flexDirection: 'row', alignItems: 'center', gap: 10 }, number: { width: 64, minHeight: 46, paddingHorizontal: 4, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.inputBorder, borderRadius: 10, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  monthChoices: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border }, monthChoice: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 6 }, monthWeekday: { paddingLeft: 0, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border }, radioTarget: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: palette.inputBorder, alignItems: 'center', justifyContent: 'center' }, radioSelected: { borderColor: palette.accent }, radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: palette.accent },
+  monthChoices: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border }, monthChoice: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 6 }, monthWeekday: { paddingLeft: 0, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border }, radioTarget: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: palette.inputBorder, alignItems: 'center', justifyContent: 'center' }, radioSelected: { borderColor: palette.accent }, radioDot: { width: 12, height: 12, borderRadius: 6 },
   multipleChoice: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border }, monthDays: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   monthDay: { minHeight: 44, borderWidth: 1, borderColor: palette.inputBorder, borderRadius: 20, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
   monthDaySelected: { borderColor: palette.accent, backgroundColor: palette.accentSoft }, dayNumber: { ...typography.body, color: palette.accent },

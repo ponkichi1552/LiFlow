@@ -98,21 +98,26 @@ export function createLiveLegacyMigration(deps: LiveLegacyMigrationDependencies)
     resumeReview: () => serial(async () => { const job = await readJob(); return job ? checkedReview(job) : null; }),
     prepare: (kind: GroupKind) => serial(async () => {
       createGroupPolicy(kind); await deps.catchUp(); deps.assertAccess();
-      const record = await deps.readRecord(); const archive = [...deps.archive()]; const previous = archive.at(-1)!;
+      const record = await deps.readRecord();
+      const archive = [...deps.archive()];
+      const previous = archive.at(-1)!;
       if (record.status !== 'active' || previous.body.schemaVersion !== 1 || previous.body.ownerUserId !== deps.userId
         || previous.body.ownerDeviceId !== deps.identity.deviceId) throw new Error('旧グループの管理者端末で移行してください。');
       const checkpoint = await readSharingCheckpoint(deps.database, deps.groupId);
       const metadata = await deps.cloud.readGroup(deps.groupId); deps.assertAccess();
       if (checkpoint.pendingCount || !checkpoint.lastSuccessfulSyncAt || checkpoint.sequence !== metadata.group.headSequence
         || sharedRosterDigest(previous) !== sharedRosterDigest(metadata.roster) || metadata.group.rotationRequired) throw new Error('未送信の変更・参加状態を同期してから移行してください。');
-      const replica = await loadPublishedSharedReplica(deps.database, deps.groupId); const facts = await loadSharedFacts(deps.database, deps.groupId);
+      const replica = await loadPublishedSharedReplica(deps.database, deps.groupId);
+      const facts = await loadSharedFacts(deps.database, deps.groupId);
       const key = await deps.readKey(previous.body.keyVersion); if (!key) throw new Error('元の共有鍵を確認してください。');
-      const id = `migration.${deps.makeId()}`; const author = (user: string, device: string, version: number) => sharedAuthorIdentity(archive[version - 1], user, device, version);
+      const id = `migration.${deps.makeId()}`;
+      const author = (user: string, device: string, version: number) => sharedAuthorIdentity(archive[version - 1], user, device, version);
       try {
         const source = await createEncryptedSharedSnapshot(deps.crypto, replica, facts, previous, deps.identity, key, `${id}.source`, checkpoint.sequence, author);
         const verified = await verifyLegacyMigrationSource({ crypto: deps.crypto, encrypted: source, key, anchor: archive[0], archive,
           expectedSnapshotDigest: sharedDocumentDigest(source.manifest), expectedThroughSequence: checkpoint.sequence, pendingLocalOperationIds: [] });
-        const target = upgradeSharedRoster(previous, deps.identity); const bound = bindLegacyMigrationWitness(verified, target, deps.identity, kind);
+        const target = upgradeSharedRoster(previous, deps.identity);
+        const bound = bindLegacyMigrationWitness(verified, target, deps.identity, kind);
         const choices = legacyMigrationChoices(replica, target);
         const plan = prepareLegacyMigrationPlan(bound.checkpoint, { id, userId: deps.userId, groupPolicy: createGroupPolicy(kind), choices, now: new Date((deps.now ?? Date.now)()) });
         const nextKey = await deps.crypto.randomBytes(32);
@@ -122,14 +127,17 @@ export function createLiveLegacyMigration(deps: LiveLegacyMigrationDependencies)
           const keys = [];
           for (const member of target.body.members) for (const device of member.devices) keys.push(await wrapGroupKey(deps.crypto, deps.groupId, target.body.keyVersion, nextKey, deps.identity, device.identity, member.userId));
           const job: Job = { id, source, sourceArchive: archive, target, plan, snapshot, keys };
-          await initialize(); await deps.database.runAsync('INSERT INTO sharing_v2_upgrade_journal (id,job_json) VALUES (?,?)', id, canonicalJson(job));
+          await initialize();
+          await deps.database.runAsync('INSERT INTO sharing_v2_upgrade_journal (id,job_json) VALUES (?,?)', id, canonicalJson(job));
           deps.assertAccess(); return checkedReview(job);
         } finally { nextKey.fill(0); }
       } finally { key.fill(0); }
     }),
     commit: (id: string) => serial(async () => {
       const job = await readJob(id); if (!job) throw new Error('移行の確認内容を開き直してください。');
-      const bound = await bind(job); const archive = [...job.sourceArchive, job.target]; const generation = generationFor(job.target, (await deps.readRecord()).localGeneration);
+      const bound = await bind(job);
+      const archive = [...job.sourceArchive, job.target];
+      const generation = generationFor(job.target, (await deps.readRecord()).localGeneration);
       const key = await deps.readPreparedKey(id); deps.assertAccess();
       if (!key || key.length !== 32) throw new Error('この端末の移行鍵を確認できません。元のデータは保持しています。');
       try {
@@ -158,7 +166,8 @@ export function createLiveLegacyMigration(deps: LiveLegacyMigrationDependencies)
         }
         // If the commit response was lost, a retry confirms the exact signed target before using this prepared key.
         await deps.saveKey(job.target.body.keyVersion, key); deps.assertAccess();
-        await deps.activate(archive, { databaseGeneration: generation, ...job.plan.sourcePin }); deps.assertAccess();
+        await deps.activate(archive, { databaseGeneration: generation, ...job.plan.sourcePin });
+        deps.assertAccess();
       } finally { key.fill(0); }
     }),
   };
@@ -197,7 +206,8 @@ export async function verifyKnownLegacyHistory(database: SQLiteDatabase, groupId
     }
     const saved = await transaction.getFirstAsync<{ snapshot_json: string }>('SELECT snapshot_json FROM sharing_snapshot_state WHERE group_id=?', groupId);
     if (saved) {
-      const old = JSON.parse(saved.snapshot_json) as VerifiedSharedSnapshot; const index = new Map(snapshot.base.operationIndex.map(value => [value.operationId, canonicalJson(value)]));
+      const old = JSON.parse(saved.snapshot_json) as VerifiedSharedSnapshot;
+      const index = new Map(snapshot.base.operationIndex.map(value => [value.operationId, canonicalJson(value)]));
       for (const entry of old.base.operationIndex) if (index.get(entry.operationId) !== canonicalJson(entry)) throw new Error('保存済みの履歴番号が移行後の履歴と一致しません。');
     }
   });

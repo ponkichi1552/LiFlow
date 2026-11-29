@@ -1,4 +1,4 @@
-import { SettingsSwitch as Switch } from '@/components/settings-switch';
+import { SettingsCheckbox } from '@/components/settings-checkbox';
 import { FormTextInput as TextInput } from '../../components/form-text-input';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -106,7 +106,8 @@ export default function ChoresScreen() {
             <AppButton title="個別設定" onPress={() => router.push({ pathname: '/settings/chore/[id]', params: { id: chore.id } })} variant="secondary" compact />
             <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>{chore.enabled ? '有効' : '無効'}</Text>
-              <Switch
+              <SettingsCheckbox
+                accessibilityLabel={`${chore.name}を有効にする`}
                 value={chore.enabled}
                 disabled={workingId === chore.id || (!chore.enabled && Boolean(chore.requiresCycleSelection))}
                 onValueChange={(value) => void toggle(chore, value)}

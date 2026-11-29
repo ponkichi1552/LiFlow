@@ -39,7 +39,7 @@ const weekdayOptions: { id: Weekday; label: string }[] = [
   { id: 5, label: '金' }, { id: 6, label: '土' }, { id: 7, label: '日' },
 ];
 const setupStepCount = 2;
-const budgetOptions = [{ id: '15', label: '15分' }, { id: '30', label: '30分' }, { id: '60', label: '60分' }, { id: 'none', label: '上限なし' }];
+const budgetOptions = [{ id: '15', label: '15分' }, { id: '30', label: '30分' }, { id: '60', label: '60分' }, { id: 'none', label: 'なし' }];
 const timeOptions = {
   workday: [{ id: '1080-1200', label: '18–20時' }, { id: '1140-1260', label: '19–21時' }, { id: '1200-1320', label: '20–22時' }],
   holiday: [{ id: '540-720', label: '9–12時' }, { id: '540-1140', label: '9–19時' }, { id: '780-1080', label: '13–18時' }],
@@ -63,6 +63,9 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
   const { width, fontScale } = useWindowDimensions();
   const capacityLabelWidth = Math.ceil(70 * Math.max(1, fontScale));
   const stackCapacity = (width - 40) / Math.max(1, fontScale) < 250;
+  const bulkActionsWidth = Math.min(width, 820) - 64;
+  const bulkLabelsWidth = 10 * typography.label.fontSize * Math.max(1, fontScale); // Two five-character labels.
+  const stackBulkActions = bulkActionsWidth < bulkLabelsWidth + 52;
   const wasteTypeColor = useWasteTypeColor();
 
   const availableChores = personalOnboardingChores(snapshot.chores);
@@ -95,14 +98,6 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
     setOptional(page);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [optional]);
-  useEffect(() => {
-    if (Platform.OS !== 'android' || optional !== 'capacity') return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      go(1);
-      return true;
-    });
-    return () => subscription.remove();
-  }, [go, optional]);
   const [saving, setSaving] = useState(false);
   const [committed, setCommitted] = useState(false);
   const [openingHome, setOpeningHome] = useState(false);
@@ -121,6 +116,15 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
   const [wasteSchedules, setWasteSchedules] = useState<WasteScheduleInput[]>(() => [...snapshot.wasteSchedules]);
   const [editingWaste, setEditingWaste] = useState<WasteScheduleInput | undefined>();
   const [wasteStatus, setWasteStatus] = useState<WasteSetupStatus>('idle');
+  const backFromStep = useCallback(() => go(optional ? 1 : 0), [go, optional]);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || (!optional && step !== 1)) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!saving && !committed && !(optional === 'waste' && wasteStatus === 'saving')) backFromStep();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backFromStep, committed, optional, saving, step, wasteStatus]);
   const wasteSubmit = useRef<() => Promise<boolean>>(undefined);
   const [wasteEditor] = useState<WasteSetupEditor>(() => ({
     drafts: new Map(), setStatus: setWasteStatus,
@@ -202,8 +206,11 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
   if (committed) return <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']} onLayout={finishStartupDisplay}>
     {onExit ? <SettingsHeader title="初回設定" onBack={onExit} backAccessibilityLabel="UI確認用データ一覧へ戻る" /> : null}
     <View style={styles.content}>
-      {homeUnavailable || loadError && !openingHome
-        ? <Text accessibilityRole="alert" style={styles.error}>端末に保存した家事を表示できませんでした。</Text>
+      {!openingHome && (homeUnavailable || loadError)
+        ? <>
+          <Text accessibilityRole="alert" style={styles.error}>端末に保存した家事を表示できませんでした。</Text>
+          <SettingsAction title="家事を読み込む" onPress={() => setOpeningHome(true)} />
+        </>
         : <Text style={styles.body}>家事を読み込んでいます。</Text>}
     </View>
   </SafeAreaView>;
@@ -211,7 +218,7 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
   return <KeyboardAvoidingView style={styles.scroll} enabled={optional === 'weather'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']} onLayout={finishStartupDisplay}>
       <SettingsHeader backAccessibilityLabel={!optional && step === 0 && onExit ? exitAccessibilityLabel : '戻る'} title={optional ? optionalTitles[optional] : '初回設定'}
-        onBack={!optional && step === 0 && onExit ? onExit : () => go(optional ? 1 : 0)}
+        onBack={!optional && step === 0 && onExit ? onExit : backFromStep}
         backDisabled={saving || optional === 'waste' && wasteStatus === 'saving'} hideBack={!onExit && !optional && step === 0} />
       <ScrollView ref={scroll}
         style={styles.scroll}
@@ -222,13 +229,16 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
           <Text accessibilityRole="header" style={styles.title}>{step === 0 ? '普段行う家事を選ぶ' : '生活リズム'}</Text>
           <Text style={styles.stepNumber}>{step + 1} / {setupStepCount}</Text>
         </View> : null}
-        {!optional && step === 0 ? <>
-          <SettingsPanel>{availableChores.map(chore => <SetupChoreRow key={chore.id} chore={chore} selected={enabledChoreIds.has(chore.id)} onPress={() => toggleChore(chore.id)} />)}</SettingsPanel>
-          <View style={styles.chipRow}>
-            <SettingsAction title="すべて選択" compact intent="auxiliary" onPress={() => setEnabledChoreIds(new Set(availableChores.map(chore => chore.id)))} disabled={enabledChoreIds.size === availableChores.length} />
-            <SettingsAction title="選択をすべて外す" compact intent="auxiliary" onPress={() => setEnabledChoreIds(new Set())} disabled={!enabledChoreIds.size} />
+        {!optional && step === 0 ? <SettingsPanel>
+          {availableChores.map(chore => <SetupChoreRow key={chore.id} chore={chore} selected={enabledChoreIds.has(chore.id)} onPress={() => toggleChore(chore.id)} />)}
+          <View style={stackBulkActions ? styles.bulkActionsStacked : styles.bulkActions}>
+            <AppButton title="すべて選択" variant="quiet" compact style={!stackBulkActions && styles.bulkAction}
+              onPress={() => setEnabledChoreIds(new Set(availableChores.map(chore => chore.id)))}
+              disabled={enabledChoreIds.size === availableChores.length} />
+            <AppButton title="すべて外す" accessibilityLabel="選択をすべて外す" variant="quiet" compact style={!stackBulkActions && styles.bulkAction}
+              onPress={() => setEnabledChoreIds(new Set())} disabled={!enabledChoreIds.size} />
           </View>
-        </> : null}
+        </SettingsPanel> : null}
         {!optional && step === 1 ? <>
           <View style={styles.rhythmSection}>
             <SettingsLabel>休日</SettingsLabel>
@@ -340,7 +350,7 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
                     wasteEditor.drafts.delete(schedule.id ?? '');
                     setWasteSchedules((current) => current.filter((item) => item.id !== schedule.id));
                     if (editingWaste?.id === schedule.id) setEditingWaste(undefined);
-                  }} variant="danger" compact />
+                  }} variant="dangerText" compact />
                 </View>
               </Card>
             ))}
@@ -398,6 +408,9 @@ const styles = StyleSheet.create({
   capacityValue: { ...typography.caption, color: palette.ink, flexShrink: 1 },
   presetSection: { gap: 8, paddingVertical: 4 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  bulkActions: { flexDirection: 'row', alignItems: 'stretch' },
+  bulkActionsStacked: { alignItems: 'stretch' },
+  bulkAction: { flex: 1 },
   hint: { ...typography.caption, color: palette.muted },
   choreList: { gap: 7 },
   choreRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border, paddingVertical: 4 },

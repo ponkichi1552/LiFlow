@@ -37,6 +37,9 @@ test('group fixtures expose the member’s date reply and only the management de
   const member = open(t, 'group-review', 'GroupReview', 'group-member');
   assert.ok(!member.nodes().some(node => node.props.accessibilityLabel === '要確認'));
   await member.press('日時・担当変更の申請');
+  const headings = member.nodes().filter(node => node.props.accessibilityRole === 'header').map(node => node.children.join(''));
+  assert.deepEqual(headings.filter(label => ['日時変更', '担当変更'].includes(label)), ['日時変更', '担当変更']);
+  assert.ok(headings.includes('日時・担当変更の申請'));
   await member.press('日時変更を承認');
   assert.match(member.text(), /回答を端末に保存/u);
 

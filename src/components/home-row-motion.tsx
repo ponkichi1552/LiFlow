@@ -12,6 +12,6 @@ export function HomeMotionRow({ children }: PropsWithChildren<{ index: number }>
   return <Animated.View layout={reorder}>{children}</Animated.View>;
 }
 
-export function HomeMotionList<Item>(props: Omit<FlatListProps<Item>, 'CellRendererComponent'>) {
-  return <Animated.FlatList {...props} itemLayoutAnimation={reorder} />;
+export function HomeMotionList<Item>({ animateLayout = true, ...props }: Omit<FlatListProps<Item>, 'CellRendererComponent'> & { animateLayout?: boolean }) {
+  return <Animated.FlatList {...props} itemLayoutAnimation={animateLayout ? reorder : undefined} />;
 }

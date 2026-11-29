@@ -28,12 +28,14 @@ const TABLE = `CREATE TABLE IF NOT EXISTS private_calendar_key_outbox (
 
 /** Keeps the exact signed ciphertext across retries; only obsolete transport copies are retired. */
 export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPort) {
-  const { ownerUserId, crypto, exclusive, assertOwner, readProtected } = port; assertSharedIdentifier(ownerUserId);
+  const { ownerUserId, crypto, exclusive, assertOwner, readProtected } = port;
+  assertSharedIdentifier(ownerUserId);
   function decode(row: Row, authority: VerifiedPrivateCalendarAuthority): PrivateCalendarKeyOutboxEntry {
     if (typeof row.envelope_json !== 'string' || row.envelope_json.length > 8_000 || row.authority_digest !== authority.digest
       || ![0, 1].includes(row.pending) || !Number.isSafeInteger(row.attempts) || row.attempts < 0
       || row.retry_at !== null && (!Number.isSafeInteger(row.retry_at) || row.retry_at < 0)) throw new Error('保存した本人用の配布鍵を確認できません。');
-    hexBytes(row.envelope_digest, 32); if (row.failure_code !== null) assertPrivateCalendarDeliveryFailure(row.failure_code as PrivateCalendarDeliveryFailure);
+    hexBytes(row.envelope_digest, 32);
+    if (row.failure_code !== null) assertPrivateCalendarDeliveryFailure(row.failure_code as PrivateCalendarDeliveryFailure);
     const wrapped = verifyPrivateCalendarWrappedKey(JSON.parse(row.envelope_json), authority, row.recipient_id);
     if (sharedDocumentDigest(wrapped) !== row.envelope_digest) throw new Error('準備済みの配布鍵の内容が異なります。');
     return { authorityDigest: row.authority_digest, recipientDeviceId: row.recipient_id, envelopeDigest: row.envelope_digest, wrapped,
@@ -45,7 +47,10 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
       await assertOwner(ownerUserId); const state = await readProtected(); await assertOwner(ownerUserId);
       if (!state.authority || state.authority.digest !== expectedDigest || state.authority.signed.body.ownerUserId !== ownerUserId
         || !state.authority.signed.body.devices.some(device => device.deviceId === state.identity.deviceId)) throw new Error('本人端末の承認・鍵世代が変わりました。');
-      await db.execAsync(TABLE); const value = await work(db, state); await assertOwner(ownerUserId); return value;
+      await db.execAsync(TABLE);
+      const value = await work(db, state);
+      await assertOwner(ownerUserId);
+      return value;
     });
     await assertOwner(ownerUserId); return result;
   }
@@ -61,7 +66,9 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
       });
     },
     async prepare(authority: VerifiedPrivateCalendarAuthority, recipient: string, identity: DeviceSecretIdentity, accountKey: Uint8Array) {
-      const digest = authority.digest; assertSharedIdentifier(recipient); identity = validateDeviceSecretIdentity(identity);
+      const digest = authority.digest;
+      assertSharedIdentifier(recipient);
+      identity = validateDeviceSecretIdentity(identity);
       if (!(accountKey instanceof Uint8Array) || accountKey.length !== 32) throw new Error('本人用の保存鍵が必要です。');
       const ownedKey = accountKey.slice();
       try {
@@ -92,8 +99,10 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
     acknowledge(authority: VerifiedPrivateCalendarAuthority, recipient: string, envelopeDigest: string) {
       const digest = authority.digest; assertSharedIdentifier(recipient); hexBytes(envelopeDigest, 32);
       return locked(digest, async (db, state) => {
-        const row = await record(db, digest, recipient); if (!row || decode(row, state.authority!).envelopeDigest !== envelopeDigest) return false;
-        await db.runAsync('UPDATE private_calendar_key_outbox SET pending = 0, attempts = 0, retry_at = NULL, failure_code = NULL WHERE authority_digest = ? AND recipient_id = ?', digest, recipient); return true;
+        const row = await record(db, digest, recipient);
+        if (!row || decode(row, state.authority!).envelopeDigest !== envelopeDigest) return false;
+        await db.runAsync('UPDATE private_calendar_key_outbox SET pending = 0, attempts = 0, retry_at = NULL, failure_code = NULL WHERE authority_digest = ? AND recipient_id = ?', digest, recipient);
+        return true;
       });
     },
     /** A server-read envelope from another approved sender satisfies delivery, without claiming our candidate was uploaded.
@@ -102,7 +111,9 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
       const digest = authority.digest; assertSharedIdentifier(recipient); hexBytes(candidateDigest, 32);
       const owned = snapshotPrivateCalendarWrappedKey(incoming);
       return locked(digest, async (db, state) => {
-        const row = await record(db, digest, recipient); if (!row) return false; const saved = decode(row, state.authority!);
+        const row = await record(db, digest, recipient);
+        if (!row) return false;
+        const saved = decode(row, state.authority!);
         if (saved.envelopeDigest !== candidateDigest) return false;
         const available = verifyPrivateCalendarWrappedKey(owned, state.authority!, recipient);
         if (sharedDocumentDigest(available) !== saved.envelopeDigest && available.body.senderDeviceId === saved.wrapped.body.senderDeviceId) throw new Error('同じ送信端末の配布鍵が準備済みの内容と異なります。');
@@ -111,11 +122,17 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
       });
     },
     fail(authority: VerifiedPrivateCalendarAuthority, recipient: string, envelopeDigest: string, now: number, code: PrivateCalendarDeliveryFailure, randomFraction: number) {
-      const digest = authority.digest; assertSharedIdentifier(recipient); hexBytes(envelopeDigest, 32); assertPrivateCalendarDeliveryFailure(code); privateCalendarDeliveryRetry(0, now, randomFraction);
+      const digest = authority.digest;
+      assertSharedIdentifier(recipient);
+      hexBytes(envelopeDigest, 32);
+      assertPrivateCalendarDeliveryFailure(code);
+      privateCalendarDeliveryRetry(0, now, randomFraction);
       return locked(digest, async (db, state) => {
-        const row = await record(db, digest, recipient); if (!row || decode(row, state.authority!).envelopeDigest !== envelopeDigest || !row.pending) return false;
+        const row = await record(db, digest, recipient);
+        if (!row || decode(row, state.authority!).envelopeDigest !== envelopeDigest || !row.pending) return false;
         const retry = privateCalendarDeliveryRetry(row.attempts, now, randomFraction);
-        await db.runAsync('UPDATE private_calendar_key_outbox SET attempts = ?, retry_at = ?, failure_code = ? WHERE authority_digest = ? AND recipient_id = ?', retry.attempts, retry.retryAt, code, digest, recipient); return true;
+        await db.runAsync('UPDATE private_calendar_key_outbox SET attempts = ?, retry_at = ?, failure_code = ? WHERE authority_digest = ? AND recipient_id = ?', retry.attempts, retry.retryAt, code, digest, recipient);
+        return true;
       });
     },
   };

@@ -49,3 +49,7 @@ example
 # generated native folders
 /ios
 /android
+/modules/*/android/build/
+
+# Local verification output may contain snapshots and saved app data.
+/artifacts/

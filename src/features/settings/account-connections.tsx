@@ -19,7 +19,8 @@ export function AccountConnections({ database, settings, personalTasks, calendar
   database: SQLiteDatabase; settings: Pick<PlannerSettings, 'restDays' | 'heavyDailyLimit' | 'normalDailyLimit'>;
   personalTasks: ReactNode; calendarOptions: ReactNode; onTasksOpen(): void;
 }) {
-  const workspace = useContext(WorkspaceContext); const shared = workspace?.active?.protocol === 2 && workspace.active.userId === workspace.userId;
+  const workspace = useContext(WorkspaceContext);
+  const shared = workspace?.active?.protocol === 2 && workspace.active.userId === workspace.userId;
   const scope = `${workspace?.userId ?? 'local'}:${shared ? workspace?.active?.groupId : ''}`;
   // Hydrate saved Google controls after display without changing their connection settings.
   useEffect(() => { onTasksOpen(); }, [onTasksOpen]);
@@ -44,7 +45,9 @@ function AccountCalendarSource({ userId }: { userId: string }) {
   useLayoutEffect(() => { current.current = workspace?.userId; return () => { current.current = undefined; }; }, [workspace?.userId]);
   const load = useCallback(async () => {
     const guard = () => { if (current.current !== userId) throw new Error('設定を開くアカウントが変わりました。'); };
-    guard(); const { openPrivateCalendarRuntime } = await import('../../platform/sharing/private-calendar-runtime'); guard();
+    guard();
+    const { openPrivateCalendarRuntime } = await import('../../platform/sharing/private-calendar-runtime');
+    guard();
     return openPrivateCalendarRuntime(userId);
   }, [userId]);
   return <PrivateCalendarSourceScreen embedded key={userId} loadRuntime={load} onBack={() => {}} onDevices={() => {}} />;
@@ -61,7 +64,9 @@ function AccountDeviceSync({ userId, settings }: {
   }, [workspace?.userId, settings]);
   const guard = useCallback(() => { if (current.current.userId !== userId) throw new Error('設定を開くアカウントが変わりました。'); }, [userId]);
   const loadDevices = useCallback(async (): Promise<PrivateCalendarDeviceSession> => {
-    guard(); const { openPrivateCalendarDevices } = await import('../../platform/sharing/private-calendar-devices'); guard();
+    guard();
+    const { openPrivateCalendarDevices } = await import('../../platform/sharing/private-calendar-devices');
+    guard();
     const session = openPrivateCalendarDevices(userId);
     const checked = <A extends unknown[], R>(work: (...args: A) => Promise<R>) => async (...args: A) => {
       guard(); const value = await work(...args); guard(); return value;

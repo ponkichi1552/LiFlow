@@ -23,6 +23,7 @@ import { searchTerms } from '../../domain/search/normalized-search';
 
 type HistorySearchState = { events: CalendarEvent[]; exceptions: CalendarException[]; loading: boolean; error?: boolean };
 const EMPTY_HISTORY: Pick<HistorySearchState, 'events' | 'exceptions'> = { events: [], exceptions: [] };
+const HISTORY_RETRY_DELAYS = [250, 750] as const;
 
 function indexSearchData(input: { historyEvents: CalendarEvent[]; historyExceptions: CalendarException[];
   localEvents: readonly CalendarEvent[]; localExceptions: readonly CalendarException[]; focusDate: LocalDate }) {
@@ -50,29 +51,40 @@ export function CalendarSearch(props: CalendarSearchProps) {
 
 export function CalendarSearchContent({ local, chores = [], choresIncomplete, focusDate = localDateFromDate(new Date()), displayTimeZone,
   onClose, onSelect, resolveSelection, shortenTitles, initialQuery = '' }: CalendarSearchProps & { shortenTitles: boolean; initialQuery?: string }) {
-  const scheme = useColorScheme(); const colors = plannerColorsForScheme(scheme); const [query, setQuery] = useState(initialQuery); const [selectionError, setSelectionError] = useState<string | null>(null);
+  const scheme = useColorScheme();
+  const colors = plannerColorsForScheme(scheme);
+  const [query, setQuery] = useState(initialQuery);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(60);
-  const [historyAttempt, setHistoryAttempt] = useState(0);
-  const [historyState, setHistoryState] = useState<HistorySearchState & { key: string }>({ key: '', events: [], exceptions: [], loading: false });
-  const [visible, setVisible] = useState(true); const closing = useRef(false); const finished = useRef(false); const pending = useRef<CalendarSearchDestination | null>(null);
+  const [visible, setVisible] = useState(true);
+  const closing = useRef(false);
+  const finished = useRef(false);
+  const pending = useRef<CalendarSearchDestination | null>(null);
   const finish = () => { if (finished.current) return; finished.current = true; if (pending.current) onSelect(pending.current); else onClose(); };
   const close = () => { if (closing.current) return; closing.current = true; setVisible(false); if (Platform.OS !== 'ios') finish(); };
   const hasSearchTerms = searchTerms(query).length > 0;
   const readHistoryPage = local.readHistoryPage;
   const historyGeneration = local.historyGeneration ?? 0;
-  const historyKey = JSON.stringify([historyGeneration, focusDate, query, historyAttempt]);
   const searchHistory = local.historyLimited === true && hasSearchTerms && Boolean(readHistoryPage);
-  const history: HistorySearchState = searchHistory && historyState.key === historyKey ? historyState
+  const historyRequest = useMemo(() => ({ searchHistory, readHistoryPage, historyGeneration, focusDate, query }),
+    [searchHistory, readHistoryPage, historyGeneration, focusDate, query]);
+  const [historyState, setHistoryState] = useState<(HistorySearchState & { request: typeof historyRequest }) | null>(null);
+  const history: HistorySearchState = searchHistory && historyState?.request === historyRequest ? historyState
     : { ...EMPTY_HISTORY, loading: searchHistory };
   useEffect(() => {
-    if (!searchHistory || !readHistoryPage) return;
+    const { searchHistory, readHistoryPage, historyGeneration, focusDate, query } = historyRequest;
+    if (!visible || !searchHistory || !readHistoryPage) return;
     let live = true; let afterId: string | undefined;
+    let retryCount = 0;
+    let timer: ReturnType<typeof setTimeout>;
     const events = new Map<string, CalendarEvent>(); const exceptions = new Map<string, CalendarException>();
+    const active = () => live && !closing.current;
     const run = async () => {
+      if (!active()) return;
       try {
         do {
           const page = await readHistoryPage(afterId, historyGeneration);
-          if (!live) return;
+          if (!active()) return;
           const matching = searchCalendarIndex(calendarSearchIndex(page.events, page.exceptions, focusDate), query, Infinity).matches;
           const matchingSeries = new Set(matching.filter(row => row.draft.scope === 'series').map(row => row.draft.eventId).filter((id): id is string => Boolean(id)));
           const matchingOverrides = new Set(matching.filter(row => row.draft.scope === 'one' && row.draft.eventId && row.draft.anchorDate)
@@ -82,19 +94,25 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
             for (const event of page.events) if (included.has(event.id)) events.set(event.id, event);
             for (const exception of page.exceptions) if (matchingSeries.has(exception.eventId) || matchingOverrides.has(`${exception.eventId}:${exception.anchorDate}`))
               exceptions.set(`${exception.eventId}:${exception.anchorDate}`, exception);
-            setHistoryState({ key: historyKey, events: [...events.values()], exceptions: [...exceptions.values()], loading: Boolean(page.nextAfterId) });
+            setHistoryState({ request: historyRequest, events: [...events.values()], exceptions: [...exceptions.values()], loading: Boolean(page.nextAfterId) });
           }
           afterId = page.nextAfterId;
-        } while (live && afterId);
-        if (live) setHistoryState({ key: historyKey, events: [...events.values()], exceptions: [...exceptions.values()], loading: false });
+          retryCount = 0;
+        } while (afterId);
+        setHistoryState({ request: historyRequest, events: [...events.values()], exceptions: [...exceptions.values()], loading: false });
       } catch {
-        if (live) setHistoryState({ key: historyKey, events: [...events.values()], exceptions: [...exceptions.values()],
-          loading: false, error: true });
+        if (!active()) return;
+        const delay = HISTORY_RETRY_DELAYS[retryCount++];
+        if (delay !== undefined) {
+          timer = setTimeout(() => { void run(); }, delay);
+          return;
+        }
+        setHistoryState({ request: historyRequest, events: [...events.values()], exceptions: [...exceptions.values()], loading: false, error: true });
       }
     };
-    const timer = setTimeout(() => { void run(); }, 160);
+    timer = setTimeout(() => { void run(); }, 160);
     return () => { live = false; clearTimeout(timer); };
-  }, [searchHistory, readHistoryPage, historyGeneration, historyKey, focusDate, query]);
+  }, [visible, historyRequest]);
   const input = useMemo(() => ({ historyEvents: history.events, historyExceptions: history.exceptions,
     localEvents: local.snapshot.events, localExceptions: local.snapshot.exceptions, focusDate }),
   [history.events, history.exceptions, local.snapshot.events, local.snapshot.exceptions, focusDate]);
@@ -120,12 +138,9 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
       onChangeText={value => { setQuery(value); setVisibleCount(60); setSelectionError(null); }}
       autoFocus={!initialQuery} style={{ marginHorizontal: 12 }} />
     {history.loading ? <Text accessibilityLiveRegion="polite" style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>保存済みの予定を検索中</Text> : null}
-    {history.error ? <View style={{ paddingHorizontal: 14 }}>
-      <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>
-        一部の予定を検索できませんでした。
-      </Text>
-      <SettingsAction title="検索を再試行" onPress={() => setHistoryAttempt(attempt => attempt + 1)} />
-    </View> : null}
+    {history.error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>
+      一部の予定を検索できませんでした。
+    </Text> : null}
     {choresIncomplete ? <Text style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>家事は取得済みの期間から検索します</Text> : null}
     {local.error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>{local.error}</Text> : null}
     {selectionError ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>{selectionError}</Text> : null}
@@ -142,7 +157,8 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
             <Text style={{ ...typography.caption, color: colors.muted }}>{detail}</Text>
           </View><Chevron color={colors.accent} /></Pressable>;
         }
-        const value = item.draft.value; const appearance = calendarEventAppearance(categories.get(value.categoryId) ?? colors.muted, scheme === 'dark');
+        const value = item.draft.value;
+        const appearance = calendarEventAppearance(categories.get(value.categoryId) ?? colors.muted, scheme === 'dark');
         const title = calendarTitleDisplay.label(value.title, focusDate, shortenTitles);
         const repeat = value.recurrence !== 'none' && item.draft.scope === 'series';
         const dateTime = searchResultDateTime(item.draft, displayTimeZone);

@@ -38,7 +38,32 @@ class LiFlowPdfInspectionModule : Module() {
         }
       }
     }
+
+    AsyncFunction("renderPagePreview") Coroutine { uri: String, pageNumber: Int ->
+      val context = appContext.reactContext?.applicationContext ?: return@Coroutine false
+      withContext(Dispatchers.IO) {
+        val file = cachedPdf(context, uri) ?: return@withContext false
+        if (pageNumber !in 1..100 || !previewFileName.matches(file.name)) return@withContext false
+        val image = File(file.parentFile, file.nameWithoutExtension + ".jpg")
+        if (!image.createNewFile()) return@withContext false
+        var complete = false
+        try {
+          ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pdf ->
+            ParcelFileDescriptor.open(image, ParcelFileDescriptor.MODE_WRITE_ONLY).use { destination ->
+              complete = withTimeoutOrNull(5_000L) {
+                withContext(Dispatchers.Main.immediate) { inspect(context, pdf, pageNumber, destination) }
+              } == 1
+            }
+          }
+          complete
+        } finally {
+          if (!complete) image.delete()
+        }
+      }
+    }
   }
+
+  private val previewFileName = Regex("liflow-manual-[a-f0-9]{64}-[0-9]+-[0-9]+\\.pdf")
 
   private fun cachedPdf(context: Context, value: String): File? {
     val uri = Uri.parse(value)
@@ -53,7 +78,8 @@ class LiFlowPdfInspectionModule : Module() {
     }
   }
 
-  private suspend fun inspect(context: Context, pdf: ParcelFileDescriptor): Int? {
+  private suspend fun inspect(context: Context, pdf: ParcelFileDescriptor, pageNumber: Int = 0,
+    destination: ParcelFileDescriptor? = null): Int? {
     val count = CompletableDeferred<Int?>()
     val reply = Messenger(Handler(Looper.getMainLooper()) { message ->
       count.complete(message.arg1)
@@ -62,7 +88,11 @@ class LiFlowPdfInspectionModule : Module() {
     val connection = object : ServiceConnection {
       override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         val request = Message.obtain().apply {
-          data = Bundle().apply { putParcelable(PdfPageCountService.PDF_DESCRIPTOR, pdf) }
+          arg1 = pageNumber
+          data = Bundle().apply {
+            putParcelable(PdfPageCountService.PDF_DESCRIPTOR, pdf)
+            if (destination != null) putParcelable(PdfPageCountService.IMAGE_DESCRIPTOR, destination)
+          }
           replyTo = reply
         }
         try {

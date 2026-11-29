@@ -8,6 +8,14 @@ import { newEventDraft } from '../src/features/calendar/events.ts';
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
 const { readLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
 const day = '2026-11-14';
+
+test('an empty chore library shows its empty state without a search field', t => {
+  const ui = screenHarness('src/features/chores/chore-library.tsx', { exportName: 'ChoreLibrary', props: { chores: [], onOpen() {} } });
+  t.after(() => ui.unmount());
+  assert.match(ui.text(), /家事がまだ登録されていません/);
+  assert.ok(!ui.nodes().some(node => node.props.accessibilityLabel === '家事名を検索'));
+});
+
 test('a device review build opens review cases from the main settings menu and starts on the regular home', async () => {
   const key = 'EXPO_PUBLIC_LIFLOW_UI_REVIEW';
   const previous = process.env[key];

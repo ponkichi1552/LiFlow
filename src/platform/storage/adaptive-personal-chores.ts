@@ -183,7 +183,9 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   if (plan) {
     for (const date of [plan.originalBaseDate, plan.placedBaseDate, plan.recommendedDate]) parseLocalDate(date);
     for (const window of [plan.basicWindow, plan.displayedWindow]) if (window) {
-      parseLocalDate(window.from); parseLocalDate(window.through); if (window.from > window.through) throw new Error('家事の実施期間を確認してください。');
+      parseLocalDate(window.from);
+      parseLocalDate(window.through);
+      if (window.from > window.through) throw new Error('家事の実施期間を確認してください。');
     }
     if (plan.slot && (!Number.isFinite(plan.slot.start) || !Number.isFinite(plan.slot.end) || plan.slot.start >= plan.slot.end)) throw new Error('家事の実施時間を確認してください。');
   }
@@ -223,7 +225,8 @@ export async function initializeAdaptivePersonalChoreInside(database: SQLiteData
 export async function replanAdaptivePersonalInside(database: SQLiteDatabase, choreId: string,
   planning: AdaptivePersonalPlanning, fingerprint: Fingerprint): Promise<AdaptivePersonalView> {
   checkedScope(choreId); await requireTransaction(database);
-  const current = await readAdaptivePersonalInside(database, choreId); if (!current) throw new Error('個人家事を初期化してください。');
+  const current = await readAdaptivePersonalInside(database, choreId);
+  if (!current) throw new Error('個人家事を初期化してください。');
   if (current.inputRevision === planning.inputRevision) return current;
   await publishInside(database, choreId, current.state, current, planning, 'replan', fingerprint);
   return (await readAdaptivePersonalInside(database, choreId))!;
@@ -242,7 +245,8 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     if (receiptRow.chore_id !== choreId || receiptRow.request_digest !== digest) throw new Error('同じ操作の内容が異なります。');
     return JSON.parse(receiptRow.receipt_json) as AdaptivePersonalReceipt;
   }
-  const current = await readAdaptivePersonalInside(database, choreId); if (!current) throw new Error('個人家事を初期化してください。');
+  const current = await readAdaptivePersonalInside(database, choreId);
+  if (!current) throw new Error('個人家事を初期化してください。');
   async function finishWithoutEvent(kind: AdaptivePersonalReceipt['kind'], completionId?: string) {
     const receipt: AdaptivePersonalReceipt = { operationId: operation.operationId, revision: current!.revision, kind,
       activeRoundId: current!.plan?.id ?? null, ...(completionId ? { completionId } : {}) };

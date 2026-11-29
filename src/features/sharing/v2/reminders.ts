@@ -17,11 +17,14 @@ export function validateV2ReminderPreferences(value: V2ReminderPreferences): V2R
 /** Own reminders only. Shared completion, tentative claims and per-member subjects keep their actual identity. */
 export function createV2ReminderRequests(input: { model: V2GroupScreenModel; userId: string; groupId: string;
   preferences: V2ReminderPreferences; personal?: V2PersonalPlan; now: Date }) {
-  const { model, userId, groupId, now, personal } = input; const preferences = validateV2ReminderPreferences(input.preferences); const { plan } = model;
+  const { model, userId, groupId, now, personal } = input;
+  const preferences = validateV2ReminderPreferences(input.preferences);
+  const { plan } = model;
   if (model.viewerUserId !== userId || plan.groupId !== groupId || !Number.isFinite(now.getTime())
     || !plan.members.some(member => member.userId === userId && member.active)) throw new Error('通知する本人・共有グループを確認してください。');
   if (personal && (personal.viewerUserId !== userId || personal.groupId !== groupId || personal.commonPlanHash !== plan.planHash)) throw new Error('本人の推奨日を読み直してください。');
-  const namespace = v2NativeWorkspaceNamespace(userId, groupId); const prefix = v2NotificationPrefix(userId, groupId);
+  const namespace = v2NativeWorkspaceNamespace(userId, groupId);
+  const prefix = v2NotificationPrefix(userId, groupId);
   const today = sharedLocalDate(now, plan.timeZone); const through = addDays(today, 30);
   if (plan.range.from > today || plan.range.through < through || plan.range.asOfDate !== today) throw new Error('通知に必要な予定期間を読み直してください。');
   if (!preferences.enabled || !plan.initialized || !plan.policy) return { requests: [] as LocalNotificationRequest[], skippedDates: [] as LocalDate[] };
@@ -32,7 +35,9 @@ export function createV2ReminderRequests(input: { model: V2GroupScreenModel; use
       for (const candidate of new Set(candidates)) {
         parseLocalDate(candidate);
         if (candidate < today || candidate > through) continue;
-        const bucket = dates.get(candidate) ?? new Map(); bucket.set(subject.id, chore.name); dates.set(candidate, bucket);
+        const bucket = dates.get(candidate) ?? new Map();
+        bucket.set(subject.id, chore.name);
+        dates.set(candidate, bucket);
       }
   }
   const requests: LocalNotificationRequest[] = []; const skippedDates: LocalDate[] = [];

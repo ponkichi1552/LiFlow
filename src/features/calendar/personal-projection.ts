@@ -12,8 +12,12 @@ export function personalCalendarTasks(snapshot: PlannerSnapshot, today: LocalDat
   const select = createDateTaskSelector(snapshot.scheduleEntries, snapshot.completions, snapshot.chores);
   return (date: LocalDate) => {
     let tasks = cache.get(date);
-    if (!tasks) { tasks = orderDateTasks(project(select(date), snapshot.completions)
-      .filter(task => (task.completed && task.completion ? completionRecordedDate(task.completion) : task.suggestedDate) === date), date, snapshot.chores, today); cache.set(date, tasks); }
+    if (!tasks) {
+      tasks = orderDateTasks(project(select(date), snapshot.completions)
+        .filter(task => (task.completed && task.completion ? completionRecordedDate(task.completion) : task.suggestedDate) === date), date, snapshot.chores, today);
+      cache.set(date, tasks);
+      if (cache.size > 128) cache.delete(cache.keys().next().value!);
+    }
     return tasks;
   };
 }

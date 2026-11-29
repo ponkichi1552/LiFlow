@@ -75,7 +75,9 @@ export function adaptiveModeConversionDays(model: AdaptiveModel, completed: Loca
   return model.days;
 }
 function checkedEvents(events: readonly AdaptiveHistoryEvent[], fingerprint: (value: unknown) => string): AdaptiveHistoryEvent[] {
-  const operations = new Map<string, string>(); const sequences = new Set<number>(); const ordered: AdaptiveHistoryEvent[] = [];
+  const operations = new Map<string, string>();
+  const sequences = new Set<number>();
+  const ordered: AdaptiveHistoryEvent[] = [];
   for (const event of [...events].sort((a, b) => a.sequence - b.sequence)) {
     if (!event.operationId || !Number.isSafeInteger(event.sequence) || event.sequence < 1 || !Number.isFinite(Date.parse(event.recordedAt))
       || !['settings', 'complete', 'undo'].includes(event.type)) throw new Error('家事の操作記録を確認してください。');
@@ -143,8 +145,12 @@ export function replayAdaptiveHistory(input: {
       while (low < high) { const mid = (low + high) >>> 1; if (rows[mid].date < unit.date) low = mid + 1; else high = mid; }
       rows.splice(low, 0, unit); return low;
     };
-    const all = generationUnits.get(unit.generation) ?? []; const position = insert(all); generationUnits.set(unit.generation, all);
-    const current = segmentUnits.get(unit.segment) ?? []; insert(current); segmentUnits.set(unit.segment, current);
+    const all = generationUnits.get(unit.generation) ?? [];
+    const position = insert(all);
+    generationUnits.set(unit.generation, all);
+    const current = segmentUnits.get(unit.segment) ?? [];
+    insert(current);
+    segmentUnits.set(unit.segment, current);
     const before = all[position - 1]; const after = all[position + 1];
     function remove(end: Unit | undefined) {
       if (end && intervalByEnd.delete(end.operationId)) edgeCounts.set(unit.generation, (edgeCounts.get(unit.generation) ?? 0) - 1);
@@ -235,12 +241,18 @@ export function replayAdaptiveHistory(input: {
       if (basisChanged) {
         if (event.initialDays) policy.initialDays = { ...event.initialDays };
         if (event.policyVersion) policy.version = event.policyVersion;
-        model = initialModel(policy); modeBasis = null; generation = `basis:${event.operationId}`; lastUnitOperationId = null;
+        model = initialModel(policy);
+        modeBasis = null;
+        generation = `basis:${event.operationId}`;
+        lastUnitOperationId = null;
       }
       if (scheduleChanged) {
         policy.schedule = schedule;
         if (onceChanged || monthlyChanged || schedule?.monthlyDay !== undefined) {
-          model = initialModel(policy); modeBasis = null; generation = `schedule:${event.operationId}`; lastUnitOperationId = null;
+          model = initialModel(policy);
+          modeBasis = null;
+          generation = `schedule:${event.operationId}`;
+          lastUnitOperationId = null;
         }
       }
       if (modeChanged || fixedChanged || enabledChanged || basisChanged || scheduleChanged) {

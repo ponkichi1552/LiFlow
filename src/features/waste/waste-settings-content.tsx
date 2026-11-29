@@ -147,7 +147,7 @@ export function WasteSettingsContent({ snapshot, header, refresh, saveSchedule, 
             <Text style={styles.occurrenceDate}>{formatJapaneseDate(occurrence.date, { weekday: true })}</Text>
             <View style={styles.nameRow}><WasteTypeIcon label={occurrence.label} size={16} /><Text style={[styles.occurrenceLabel, { color: wasteTypeColor(occurrence.label) }]}>{occurrence.label}</Text></View>
           </View>
-          <WasteSettingsAction title="今回は非表示" accessibilityLabel="今回は表示しない" quiet surface onPress={() => void setOccurrenceHidden(occurrence.scheduleId, occurrence.date, true)} disabled={busy || stale} />
+          <WasteSettingsAction title="今回は非表示" accessibilityLabel="今回は表示しない" quiet onPress={() => void setOccurrenceHidden(occurrence.scheduleId, occurrence.date, true)} disabled={busy || stale} />
         </View></WasteSettingsItem>
       ))}
       </SettingsGroup> : null}

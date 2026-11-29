@@ -76,6 +76,49 @@ test('personal waste settings open from SQLite when the full planner is unavaila
   assert.ok(!upcoming.includes(formatJapaneseDate(hidden.date, { weekday: true })));
 });
 
+test('personal waste settings recover a temporary local read without manual retry or planner refresh', async t => {
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await repository.initializeLocalDatabase(h.database);
+  await repository.saveWeeklyWasteSchedule(h.database, { id: 'local-calendar', label: 'びん・缶', collectionWeekdays: [6] });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  let focused = true;
+  let locked = true;
+  let foreground;
+  const screen = screenHarness('src/app/waste.tsx', { database: h.database, isFocused: () => focused, effectDependencies: true,
+    effect: callback => callback(), appStateListener: listener => { foreground = listener; }, mocks: {
+      '@/hooks/use-planner-data': { usePlannerData: () => ({ snapshot: null, database: h.database, error: '全体データの取得エラー',
+        refresh: async () => assert.fail('recovery must only read the saved collection rules') }) },
+      '@/platform/storage/repository': { ...repository, async readWasteScheduleSettings(...args) {
+        reads++;
+        if (locked) throw new Error('SQLITE_BUSY: database is locked');
+        return repository.readWasteScheduleSettings(...args);
+      } },
+    } });
+  t.after(() => screen.unmount());
+  await screen.flush();
+  assert.equal(reads, 1);
+  assert.match(screen.text(), /曜日設定を読み込んでいます/);
+  assert.doesNotMatch(screen.text(), /もう一度読み込む|データを開けません/);
+  focused = false; screen.render();
+  t.mock.timers.tick(500); await screen.flush();
+  assert.equal(reads, 1, 'leaving cancels the queued attempt');
+
+  focused = true; screen.render(); await screen.flush();
+  assert.equal(reads, 2);
+  locked = false; t.mock.timers.tick(400); await screen.flush();
+  screen.button('「びん・缶」の収集日を編集');
+  assert.equal(reads, 3);
+  foreground('background');
+  locked = true;
+  foreground('active'); await screen.flush();
+  screen.button('「びん・缶」の収集日を編集');
+  assert.doesNotMatch(screen.text(), /もう一度読み込む|データを開けません/);
+  locked = false; t.mock.timers.tick(400); await screen.flush();
+  assert.equal(reads, 5);
+});
+
 test('personal waste edits preserve newer untouched fields and never resurrect a deleted edited schedule', async () => {
   const h = createDatabase();
   try {

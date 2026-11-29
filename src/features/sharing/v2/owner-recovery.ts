@@ -66,7 +66,7 @@ export function createV2OwnerRecovery(deps: Omit<SharedSyncDependencies, 'v2' | 
     }
     const receipts = [];
     for (let offset = 0; offset < events.length; offset += 1000) {
-      receipts.push(...await deps.cloud.readReceipts(deps.groupId, events.slice(offset, offset + 1000).map(raw => raw.operationId))); guard();
+      receipts.push(...await deps.cloud.readReceipts(deps.groupId, events.slice(offset, offset + 1000).map(raw => raw.operationId), { requireComplete: true })); guard();
     }
     return { events, receipts };
   }

@@ -30,8 +30,8 @@ export function signInSharingWithGoogle(options: { selectAccount?: boolean } = {
   if (selectAccount && (signingIn || signingOut)) return Promise.reject(new Error('アカウントの操作が終わってから再試行してください。'));
   return oneSignIn(async () => {
     const { auth } = getSharingServices();
-    if (!selectAccount) await sharingSecureVault.removeItem('active-workspace');
     const { idToken } = await authorizeGoogleSharingIdentity(selectAccount ? { selectAccount: true } : undefined);
+    if (!selectAccount) await sharingSecureVault.removeItem('active-workspace');
     const guard = selectAccount ? auth.beforeAuthStateChanged(async user => {
       if (user?.uid !== auth.currentUser?.uid) await sharingSecureVault.removeItem('active-workspace');
     }) : undefined;

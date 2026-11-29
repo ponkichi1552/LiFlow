@@ -180,6 +180,11 @@ test('real Firestore queues a maximum PDF atomically and independent workers cla
   const claims = await Promise.all(stores.map(store => store.claimAnalysis(receipt.jobId))); assert.equal(claims.filter(Boolean).length, 1);
   const claim = claims.find(Boolean); const decoded = await stores[1].readAnalysisInput(claim); assert.deepEqual(decoded.manual.bytes, bytes);
   assert.equal(await stores[1].startAnalysis(claim.admission), true); assert.equal(await stores[0].startAnalysis(claim.admission), false);
+  const executing = (await firestore.doc(`applianceApi/v1/jobs/${receipt.jobId}`).get()).data();
+  assert.equal(executing.executionState, 'executing');
+  assert.equal(executing.inputManifest, null);
+  assert.equal(executing.inputRequestKey, null);
+  assert.equal((await firestore.collection('applianceApi/v1/analysisInputChunks').get()).size, 0);
   const largeResult = { status: 'verified', synthetic: 'x'.repeat(690 * 1024) };
   assert.equal(await stores[1].stageAnalysisResult(claim.admission, largeResult), true);
   await stores[0].finish(claim.admission, { status: 'error', code: 'AI_SERVICE_NO_RESULT' });

@@ -101,7 +101,9 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
       controller: { ...active.session.controller, sync: () => active.sync({ force: true }) },
       readPreferences: async () => {
         await active.record();
-        const calendar = await openCalendar(); const own = await calendar.readPlannerPreferences?.(); await assertWorkspaceAccess();
+        const calendar = await openCalendar();
+        const own = await calendar.readPlannerPreferences?.();
+        await assertWorkspaceAccess();
         const settings = await readPersonalScheduleSettings(personalDatabase); await assertWorkspaceAccess();
         return v2OwnerScheduleSettings(active.userId, settings, own);
       } });
@@ -161,8 +163,11 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     if (!context.ready || !active || active.userId !== context.userId || !personalSnapshot) return;
     let preparation = 0;
-    let stopped = false; let timer: ReturnType<typeof setTimeout> | undefined; let midnight: ReturnType<typeof setTimeout> | undefined;
-    let idle: ReturnType<typeof requestIdleCallback> | undefined; let fallback: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let midnight: ReturnType<typeof setTimeout> | undefined;
+    let idle: ReturnType<typeof requestIdleCallback> | undefined;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
     const cancelPreparation = () => { if (idle !== undefined) cancelIdleCallback(idle); idle = undefined; clearTimeout(fallback); };
     const prepare = () => {
       const revision = ++preparation;
@@ -174,14 +179,15 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
         void store.read().then(value => {
           if (stopped || revision !== preparation) return;
           const zones = [value.model.plan.timeZone, ...(value.model.privateOverlay?.status === 'ready' ? [value.model.privateOverlay.timeZone] : [])];
-          clearTimeout(midnight); midnight = setTimeout(changed, Math.min(...zones.map(zone => millisecondsUntilNextSharedDay(new Date(), zone))) + 50);
+          clearTimeout(midnight);
+          midnight = setTimeout(changed, Math.min(...zones.map(zone => millisecondsUntilNextSharedDay(new Date(), zone))) + 50);
           const warm = () => {
             if (stopped || revision !== preparation || AppState.currentState !== 'active') return;
             idle = undefined;
             // Persist only a verified result, encrypted separately from the live
             // database. A cache never supplies authority or a writable session.
             const persist = async (model: typeof value.model) => {
-              if (model.privateOverlay?.status === 'unavailable' && model.privateOverlay.retryable) return;
+              if (model.privateOverlay?.status === 'unavailable') return;
               const record = await active.record();
               if (!stopped && revision === preparation && AppState.currentState === 'active') await startupDisplayCache.write(record, model);
             };

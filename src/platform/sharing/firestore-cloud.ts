@@ -43,7 +43,8 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
     return parsed;
   };
   const confirmRemoval = async (groupId: string) => {
-    const membership = await getDocFromServer(doc(firestore, 'sharingUsers', userId, 'memberships', 'current')); checkAccount();
+    const membership = await getDocFromServer(doc(firestore, 'sharingUsers', userId, 'memberships', 'current'));
+    checkAccount();
     if (!membership.exists() || membership.data().groupId !== groupId) return;
     // A stale index can remain after a signed removal. This empty-document probe
     // is readable only when Rules confirm paid access AND this user's revocation.
@@ -54,7 +55,8 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
   const management = createSharingManagement(context);
   async function verifiedPeerEvents(groupId: string, events: readonly SharedCloudEvent[], after: number) {
     if (!events.length || events.some((event, index) => event.uploadSequence !== after + index + 1)) throw new Error('Invalid peer delivery sequence');
-    const receipts = await getDocsFromServer(query(collection(reference(groupId), 'receipts'), where(documentId(), 'in', events.map(event => event.operationId)))); checkAccount();
+    const receipts = await getDocsFromServer(query(collection(reference(groupId), 'receipts'), where(documentId(), 'in', events.map(event => event.operationId))));
+    checkAccount();
     const committed = new Map(receipts.docs.map(item => [item.id, parseV2FirestoreReceipt(item.data(), groupId, item.id)]));
     return events.map(event => {
       const parsed = parseSharedCloudEvent(event.operationId, { schemaVersion: event.envelope.schemaVersion,
@@ -85,9 +87,10 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
     await verify?.(restored);
     return restored;
   }
+  const { ensureSnapshotArchived, ...publicManagement } = management;
   return sharingCloudWithDeadline({
     ...createSharingAccountDevices({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled }),
-    ...management,
+    ...publicManagement,
     ...createSharingHistoryRetention({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled }),
     ...createSharingRecovery({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled }),
     ownerRecoveryEnabled: recoveryEnabled,
@@ -123,18 +126,14 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
         const authority = deliveryProof.resolve(groupId, policy, group);
         const checkpoint = await deliveryCheckpoint(); checkAccount();
         if (!authority || checkpoint.snapshotId !== group.snapshotId || checkpoint.sequence < sequence || sequence > group.headSequence) return;
+        const withinBudget = sharingSequenceGuard(checkAccount);
         let archived = seed?.snapshotId === group.snapshotId ? seed : undefined;
         if (!archived && group.snapshotId) {
-          const manifest = await management.readSnapshotManifest(groupId, group.snapshotId, deliveryArchiveRosters());
-          const chunks = await Promise.all(manifest.body.chunks.map(part => delivery!.archive.chunk(part.id)));
-          if (chunks.some((chunk, index) => !chunk || sharedDocumentDigest(chunk) !== manifest.body.chunks[index].digest)) {
-            await management.readSnapshot(groupId, group.snapshotId, deliveryArchiveRosters());
-          }
+          const manifest = await ensureSnapshotArchived(groupId, group.snapshotId, deliveryArchiveRosters(), withinBudget);
           archived = { snapshotId: group.snapshotId, digest: sharedDocumentDigest(manifest), sequence: group.snapshotThroughSequence };
         }
         if (!archived) archived = { snapshotId: null, digest: null, sequence: group.snapshotThroughSequence };
         seed = archived;
-        const withinBudget = sharingSequenceGuard(checkAccount);
         if (archived.sequence < sequence) archived.sequence = await delivery.archive.seedPosition(archived.sequence);
         while (archived.sequence < sequence) {
           if (!verifyApplied) throw new SharedDeliveryPendingError();
@@ -142,7 +141,9 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
           const page = await getDocsFromServer(query(collection(root, 'events'), where('uploadSequence', '>', position),
             where('uploadSequence', '<=', sequence), orderBy('uploadSequence'), limit(100))); withinBudget();
           const events = page.docs.map(item => {
-            const data = item.data(); const event = parseSharedCloudEvent(item.id, data, groupId); const { envelopeJson: _wire, ...receipt } = data;
+            const data = item.data();
+            const event = parseSharedCloudEvent(item.id, data, groupId);
+            const { envelopeJson: _wire, ...receipt } = data;
             return { ...event, serverReceipt: parseV2FirestoreReceipt(receipt, groupId, item.id) };
           });
           const firstGap = events.findIndex((event, index) => event.uploadSequence !== position + index + 1);
@@ -163,12 +164,15 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
     },
     readGroup: async (groupId: string) => { const value = await readGroup(groupId); delivery?.request(groupId, value.group); return value; },
     async readMembership(): Promise<string | null> {
-      checkAccount(); const result = await getDocFromServer(doc(firestore, 'sharingUsers', userId, 'memberships', 'current')); checkAccount();
+      checkAccount();
+      const result = await getDocFromServer(doc(firestore, 'sharingUsers', userId, 'memberships', 'current'));
+      checkAccount();
       if (!result.exists()) return null;
       const value = result.data(); const groupId = value.groupId; assertSharedIdentifier(groupId);
       if (value.invitationId !== null) {
         assertSharedIdentifier(value.invitationId);
-        const invitation = await getDocFromServer(doc(firestore, 'sharingInvites', value.invitationId)); checkAccount();
+        const invitation = await getDocFromServer(doc(firestore, 'sharingInvites', value.invitationId));
+        checkAccount();
         if (invitation.data()?.status === 'open' && invitation.data()?.expiresAt?.toMillis() > Date.now()) return groupId;
       }
       try { await readGroup(groupId); return groupId; }
@@ -193,7 +197,8 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
         const old = await transaction.get(membershipRef);
         if (old.exists() && old.data().groupId !== groupId) throw new SharingAccessError('別のグループへの所属が確定しています。参加状態を確認してください。');
         if (old.exists() && old.data().invitationId === null) return;
-        const { group } = parseSharedCloudGroup((await transaction.get(reference(groupId))).data(), groupId); assertSharedCloudAccess(group, userId);
+        const { group } = parseSharedCloudGroup((await transaction.get(reference(groupId))).data(), groupId);
+        assertSharedCloudAccess(group, userId);
         transaction.set(membershipRef, { groupId, invitationId: null, createdAt: serverTimestamp() });
       }); checkAccount();
     },
@@ -203,7 +208,8 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
       if (!result.exists()) return null;
       const origin = validateWorkspaceCopyOrigin(result.data() as WorkspaceCopyOrigin, groupId);
       if (!origin.userIds.includes(userId)) throw new SharingAccessError('元グループから引き継げるメンバーを確認してください。');
-      const saved = await getDocFromServer(doc(reference(origin.groupId), 'rosters', String(origin.revision))); checkAccount();
+      const saved = await getDocFromServer(doc(reference(origin.groupId), 'rosters', String(origin.revision)));
+      checkAccount();
       const original = saved.data()?.rosterJson;
       if (typeof original !== 'string' || original.length > 60_000
         || sharedRosterDigest(validateSharedRoster(JSON.parse(original))) !== origin.rosterDigest) {
@@ -241,7 +247,8 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
       checkAccount();
     },
     async readRoster(groupId: string, revision: number) {
-      checkAccount(); if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('Invalid roster revision');
+      checkAccount();
+      if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('Invalid roster revision');
       const result = await getDocFromServer(doc(reference(groupId), 'rosters', String(revision))); checkAccount();
       const encoded = result.data()?.rosterJson;
       if (typeof encoded !== 'string' || encoded.length > 60_000) throw new Error('Missing membership history');
@@ -250,21 +257,29 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
     async readGroupKey(groupId: string, version: number, deviceId: string): Promise<WrappedGroupKey> {
       checkAccount(); assertSharedIdentifier(deviceId);
       if (!Number.isSafeInteger(version) || version < 1) throw new Error('Invalid key epoch');
-      const result = await getDocFromServer(doc(reference(groupId), 'keyEnvelopes', `${version}_${deviceId}`)); checkAccount();
+      const result = await getDocFromServer(doc(reference(groupId), 'keyEnvelopes', `${version}_${deviceId}`));
+      checkAccount();
       const data = result.data();
       if (data?.userId !== userId || data?.deviceId !== deviceId || data?.keyVersion !== version
         || typeof data?.wrappedKeyJson !== 'string' || data.wrappedKeyJson.length > 10_000) throw new Error('Missing device key envelope');
       return JSON.parse(data.wrappedKeyJson) as WrappedGroupKey;
     },
-    async readReceipts(groupId: string, operationIds: readonly string[], options?: { deadlineAtMs: number }): Promise<V2ServerReceipt[]> {
-      checkAccount(); if (operationIds.length > 1000) throw new Error('Receipt recovery page exceeds 1000 operations');
-      if (options && !Number.isSafeInteger(options.deadlineAtMs)) throw new Error('Invalid receipt recovery deadline');
+    async readReceipts(groupId: string, operationIds: readonly string[], options?: { deadlineAtMs?: number; requireComplete?: boolean }): Promise<V2ServerReceipt[]> {
+      checkAccount();
+      if (operationIds.length > 1000) throw new Error('Receipt recovery page exceeds 1000 operations');
+      if (options?.deadlineAtMs !== undefined && !Number.isSafeInteger(options.deadlineAtMs)) throw new Error('Invalid receipt recovery deadline');
       const deadline = Math.min(options?.deadlineAtMs ?? Number.MAX_SAFE_INTEGER, Date.now() + 25_000);
-      const ids = [...new Set(operationIds)]; ids.forEach(assertSharedIdentifier); const result: V2ServerReceipt[] = [];
+      const ids = [...new Set(operationIds)];
+      ids.forEach(assertSharedIdentifier);
+      const result: V2ServerReceipt[] = [];
       for (let offset = 0; offset < ids.length; offset += 30) {
-        if (Date.now() >= deadline) return result;
+        if (Date.now() >= deadline) {
+          if (options?.requireComplete) throw new Error('受付記録をすべて確認できませんでした。通信が安定してから復旧を確認してください。');
+          return result;
+        }
         const page = await getDocsFromServer(query(collection(reference(groupId), 'receipts'), where(documentId(), 'in', ids.slice(offset, offset + 30))));
-        checkAccount(); result.push(...page.docs.map((item) => parseV2FirestoreReceipt(item.data(), groupId, item.id)));
+        checkAccount();
+        result.push(...page.docs.map((item) => parseV2FirestoreReceipt(item.data(), groupId, item.id)));
       }
       return result;
     },
@@ -333,7 +348,8 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
       confirmed?: Awaited<ReturnType<typeof readGroup>>, localAcceptances?: ReadonlyMap<number, SharedCloudEvent>) {
       if (!Number.isSafeInteger(afterSequence) || afterSequence < 0) throw new Error('Invalid shared receive position');
       checkAccount();
-      const metadata = confirmed?.roster.body.groupId === groupId ? confirmed : await readGroup(groupId); const { group } = metadata;
+      const metadata = confirmed?.roster.body.groupId === groupId ? confirmed : await readGroup(groupId);
+      const { group } = metadata;
       if (afterSequence > group.headSequence) throw new SharingSnapshotRequiredError('共有履歴が保存位置より前に戻っています。');
       if (afterSequence < group.snapshotThroughSequence) throw new SharingSnapshotRequiredError('共有データのSnapshotを取得します。');
       if (afterSequence === group.headSequence) {
@@ -384,5 +400,6 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
       const stopRelay = delivery?.watch(groupId, changed, failed);
       return () => { unsubscribe(); stopRelay?.(); };
     },
-  });
+  }, 30_000, (method, args) => method === 'prepareSnapshot' && typeof args[3] === 'number'
+    ? Math.max(1, Math.min(args[3], 120_000)) : undefined);
 }

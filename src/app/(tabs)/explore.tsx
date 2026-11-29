@@ -3,7 +3,6 @@ import { WorkspaceTab } from '@/components/workspace-tab';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from '@/components/screen-safe-area';
-import Animated, { LinearTransition } from 'react-native-reanimated';
 import { AppButton, palette, typography } from '@/components/planner-ui';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { TaskCheckboxRow } from '@/components/task-checkbox-row';
@@ -39,7 +38,10 @@ function PersonalCalendarScreen() {
   const longDates = useMemo(() => new Set(longPreviews.map(row => row.entry.suggestedDate)), [longPreviews]);
   const longChores = useMemo(() => new Set(longPreviews.map(row => row.chore.id)), [longPreviews]);
   const nextEntries = useMemo(() => new Set(longPreviews.filter(row => !row.provisional).map(row => row.entry.id)), [longPreviews]);
-  const tasksFor = snapshot ? personalCalendarTasks(snapshot, today, completion.project) : () => [] as DateTask[];
+  const tasksFor = useMemo(() => snapshot ? personalCalendarTasks(snapshot, today, completion.project) : () => [] as DateTask[],
+    // The compatibility completion controller keeps one projector while its optimistic revision changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [snapshot, today, completion.project, completion.overrides]);
   if (!snapshot) return <PlannerLoadState title="カレンダー" message="予定を読み込んでいます。" error={error} retry={refresh} />;
   const chores = new Map(snapshot.chores.map(chore => [chore.id, chore]));
   const displayThrough = calendarChoreDisplayThrough(today);
@@ -50,12 +52,12 @@ function PersonalCalendarScreen() {
   const navigate = (tab: 'home' | 'calendar' | 'chores' | 'appliances') => router.navigate(({ home: '/(tabs)', calendar: '/(tabs)/explore', chores: '/(tabs)/guide', appliances: '/(tabs)/manual' } as const)[tab]);
   const choreSource = snapshot.sharing ? 'shared' as const : 'personal' as const;
   const open = (choreId: string) => router.navigate({ pathname: '/(tabs)/guide', params: { choreId, returnTo: 'calendar' } });
+  const timeZone = snapshot.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const renderTask = (task: DateTask, date: LocalDate, view: CalendarView) => {
     const chore = chores.get(task.choreId); if (!chore) return null;
-    return <Animated.View key={`${dateTaskKey(task)}:${date}`} layout={LinearTransition.duration(240)}><TaskCheckboxRow compact narrowCalendar={view === 'three' || view === 'week' ? view : undefined} calendarTimeLabel={view === 'list' ? calendarChoreTimeLabel(task.entry?.calendarTime, snapshot.timeZone ?? 'Asia/Tokyo') : undefined} contextLabel={task.entry?.calendarTimeIssue ? '時刻を確認' : undefined} chore={chore} completed={task.completed} source={choreSource} seasonalWork={task.entry?.seasonalWork ?? task.completion?.seasonalWork} executionWindow={task.entry ? { start: task.entry.windowStart, end: task.entry.windowEnd } : task.completion?.scheduledWindowStart && task.completion?.scheduledWindowEnd ? { start: task.completion.scheduledWindowStart, end: task.completion.scheduledWindowEnd } : undefined}
-      onOpen={() => open(chore.id)} onChangeDate={choreSource === 'personal' && !task.completed && task.entry ? () => router.navigate({ pathname: '/calendar-chore-date', params: { choreId: chore.id, entryId: task.entry!.id } }) : undefined} onToggle={completion.canToggle(task) ? () => void completion.toggle(task) : undefined} /></Animated.View>;
+    return <TaskCheckboxRow key={`${dateTaskKey(task)}:${date}`} compact narrowCalendar={view === 'three' || view === 'week' ? view : undefined} calendarTimeLabel={view === 'list' ? calendarChoreTimeLabel(task.entry?.calendarTime, timeZone) : undefined} contextLabel={task.entry?.calendarTimeIssue ? '時刻を確認' : undefined} chore={chore} completed={task.completed} source={choreSource} seasonalWork={task.entry?.seasonalWork ?? task.completion?.seasonalWork} executionWindow={task.entry ? { start: task.entry.windowStart, end: task.entry.windowEnd } : task.completion?.scheduledWindowStart && task.completion?.scheduledWindowEnd ? { start: task.completion.scheduledWindowStart, end: task.completion.scheduledWindowEnd } : undefined}
+      onOpen={() => open(chore.id)} onChangeDate={choreSource === 'personal' && !task.completed && task.entry ? () => router.navigate({ pathname: '/calendar-chore-date', params: { choreId: chore.id, entryId: task.entry!.id } }) : undefined} onToggle={completion.canToggle(task) ? () => void completion.toggle(task) : undefined} />;
   };
-  const timeZone = snapshot.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   return <SafeAreaView edges={['top']} style={styles.safe} onLayout={finishStartupDisplay}>
     <PlannerCalendar today={today} timeZone={timeZone} selectedDate={selectedDate} onSelectDate={setSelectedDate} local={local}
       timedChores={snapshot.scheduleEntries.flatMap(entry => entry.calendarTime && chores.has(entry.choreId) ? [{ id: entry.id, name: chores.get(entry.choreId)!.name, ...entry.calendarTime, onOpen: () => choreSource === 'personal' ? router.navigate({ pathname: '/calendar-chore-date', params: { choreId: entry.choreId, entryId: entry.id } }) : open(entry.choreId) }] : [])}

@@ -29,7 +29,8 @@ export function createPrivateCalendarRootSetupStorage(port: PrivateCalendarRootS
   assertSharedIdentifier(port.ownerUserId);
   function decode(row: Row, state: ProtectedPrivateCalendarDeviceState): PrivateCalendarRootSetupIntent {
     if (row.schema_version !== 1 || !['pending', 'ready'].includes(row.status) || typeof row.authority_json !== 'string' || row.authority_json.length > 16_000) throw new Error('本人端末の初回設定を確認できません。');
-    hexBytes(row.intent_digest, 32); const signed = snapshotPrivateCalendarAuthority(JSON.parse(row.authority_json));
+    hexBytes(row.intent_digest, 32);
+    const signed = snapshotPrivateCalendarAuthority(JSON.parse(row.authority_json));
     const root = verifyPrivateCalendarRoot(signed, { ownerUserId: port.ownerUserId, accountGeneration: signed.body.accountGeneration, rootDigest: row.intent_digest });
     if (root.signed.body.signerDeviceId !== state.identity.deviceId) throw new Error('初回設定を準備した本人端末の鍵が異なります。復旧を確認してください。');
     verifySharedDocument(root.signed.body, root.signed.signature, state.identity);
@@ -39,8 +40,13 @@ export function createPrivateCalendarRootSetupStorage(port: PrivateCalendarRootS
   async function locked<T>(work: (db: SQLiteDatabase, state: ProtectedPrivateCalendarDeviceState) => Promise<T>): Promise<T> {
     await port.assertOwner(port.ownerUserId);
     const result = await port.exclusive(port.ownerUserId, async (db) => {
-      await port.assertOwner(port.ownerUserId); const state = await port.readProtected(); await port.assertOwner(port.ownerUserId);
-      await db.execAsync(TABLE); const value = await work(db, state); await port.assertOwner(port.ownerUserId); return value;
+      await port.assertOwner(port.ownerUserId);
+      const state = await port.readProtected();
+      await port.assertOwner(port.ownerUserId);
+      await db.execAsync(TABLE);
+      const value = await work(db, state);
+      await port.assertOwner(port.ownerUserId);
+      return value;
     });
     await port.assertOwner(port.ownerUserId); return result;
   }
@@ -55,7 +61,8 @@ export function createPrivateCalendarRootSetupStorage(port: PrivateCalendarRootS
         if (state.authority || state.hasStoredKeys) throw new Error('本人端末の設定が既にあります。既存の設定を確認してください。');
         const table = await db.getFirstAsync('SELECT name FROM sqlite_master WHERE type = ? AND name = ?', 'table', 'private_calendar_cache');
         if (table && await db.getFirstAsync('SELECT id FROM private_calendar_cache LIMIT 1')) throw new Error('以前の本人用データがあります。鍵の復旧を確認してください。');
-        const root = await createPrivateCalendarRoot(port.crypto, port.ownerUserId, identity); const json = canonicalJson(root.signed);
+        const root = await createPrivateCalendarRoot(port.crypto, port.ownerUserId, identity);
+        const json = canonicalJson(root.signed);
         if (json.length > 16_000 || sharedDocumentDigest(root.signed) !== root.digest) throw new Error('本人端末の初回設定を保存できません。');
         await db.runAsync("INSERT INTO private_calendar_root_setup (id, schema_version, intent_digest, authority_json, status) VALUES ('root', 1, ?, ?, 'pending')", root.digest, json);
         return Object.freeze({ digest: root.digest, signed: root.signed, status: 'pending' as const });
@@ -67,7 +74,8 @@ export function createPrivateCalendarRootSetupStorage(port: PrivateCalendarRootS
         const row = await record(db); if (!row || row.intent_digest !== digest) return false;
         const intent = decode(row, state); if (intent.status === 'ready') return true;
         if (state.authority?.anchor.rootDigest !== digest || !state.hasCurrentKey) return false;
-        await db.runAsync("UPDATE private_calendar_root_setup SET status = 'ready' WHERE id = ? AND intent_digest = ?", 'root', digest); return true;
+        await db.runAsync("UPDATE private_calendar_root_setup SET status = 'ready' WHERE id = ? AND intent_digest = ?", 'root', digest);
+        return true;
       });
     },
     /** Public, unaccepted proposal only. Protected trust, keys and cached ciphertext are never removed. */

@@ -80,7 +80,49 @@ test('uploaded analysis sends only submitted bytes with no search or URL fetch a
   assert.equal(bad.status, 'error'); assert.equal(bad.code, 'ANALYSIS_FAILED');
 });
 
-test('public paid analysis cannot enable search external file URLs or a second upstream call', async () => {
+test('uploaded analysis keeps the work and safety cautions but does not schedule a cycle without a matching written source', async () => {
+  const source = 'Clean and regenerate the filter every two months, or more often for heavy use.';
+  const conditional = 'Coils may need to be cleaned as often as every other month.';
+  const rareUse = 'If the dishwasher is rarely used, run a fill and drain cycle each week.';
+  const bytes = syntheticPdf(3, { textByPage: ['12M 24M 24h Drying', source.replace('regenerate', 're-\ngenerate'), `${conditional}\n${rareUse}`] });
+  const manual = decodeUploadedManual({ base64: bytes.toString('base64'), rightsConfirmed: true });
+  manual.pages = 3;
+  const steps = ['外したフィルターを清掃する。'];
+  const safetyCautions = ['先に電源を切る。', '乾いてから付け直す。'];
+  const recommendedConditions = ['メーカーの案内に従う。'];
+  const task = (name, intervalEvidence) => ({
+    name, intervalEvidence, recommendedIntervalDays: 60, recommendedConditions,
+    steps, tools: [], safetyCautions, estimatedMinutes: null, evidence: [{ pageOrSection: '2ページ' }],
+  });
+  let paidCalls = 0;
+  const result = await analyzeUploadedManual({
+    manufacturer: '検査メーカー', productName: '検査製品', modelNumber: 'QA', manual,
+  }, { analyzeUploaded: async () => {
+    paidCalls += 1;
+    return { value: { tasks: [
+      task('記載が明確な清掃', { page: 2, passage: source }),
+      task('図の数字のみ', { page: 1, passage: '12M 24M 24h Drying' }),
+      task('ページが違う清掃', { page: 1, passage: source }),
+      task('書かれていない手順', { page: 2, passage: 'Replace the filter every two months.' }),
+      { ...task('周期の数字が根拠と異なる', { page: 2, passage: source }), recommendedIntervalDays: 7 },
+      task('根拠が分からない作業', null),
+      task('状況により頻度が変わる作業', { page: 3, passage: conditional }),
+      task('使用頻度が低いときだけ行う作業', { page: 3, passage: rareUse }),
+    ] } };
+  } }, undefined, { releaseInput: true });
+  assert.equal(paidCalls, 1);
+  assert.equal(result.status, 'verified');
+  assert.equal(manual.bytes, undefined);
+  assert.deepEqual(result.analysis.tasks.map(item => item.recommendedIntervalDays), [60, undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+  for (const item of result.analysis.tasks) {
+    assert.deepEqual(item.steps, steps);
+    assert.deepEqual(item.safetyCautions, safetyCautions);
+    assert.deepEqual(item.recommendedConditions, recommendedConditions);
+    assert.equal(Object.hasOwn(item, 'intervalEvidence'), false);
+  }
+});
+
+test('public paid analysis blocks search and external file URLs and stays at one call with original review disabled', async () => {
   let calls = 0;
   const deps = createPublicAnalysisDependencies(new AbortController().signal, { createAi: () => ({ createStructured: async () => { calls++; return { value: {} }; } }) });
   for (const request of [{ tools: [{ type: 'web_search' }], input: [] }, { input: [{ content: [{ type: 'input_file', file_url: 'https://attacker.invalid/' }] }] }]) {

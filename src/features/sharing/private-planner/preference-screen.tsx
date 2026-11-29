@@ -48,7 +48,8 @@ function PrivatePreferenceLoader({ load, onBack, onReload, notice, footer, syncO
 function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, footer, syncOnly, embedded }: { session: Session; saved: SavedPrivatePlannerPreferences | null; onBack(): void; onReload(): void; notice?: ReactNode; footer?: ReactNode; syncOnly?: boolean; embedded: boolean }) {
   const accountOperation = useAccountOperation();
   const [store] = useState(() => createPrivatePreferenceEditor({ store: session.store, saved, defaults: session.defaults }));
-  const { snapshot: state, navigateAfterSave } = useV2DraftLifecycle(store); const [reloadReview, setReloadReview] = useState(false);
+  const { snapshot: state, navigateAfterSave } = useV2DraftLifecycle(store);
+  const [reloadReview, setReloadReview] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false); const [syncError, setSyncError] = useState(false);
   const [syncStatus, setSyncStatus] = useState<Awaited<ReturnType<PrivatePreferenceSync['readStatus']>> | null>(null);
   useEffect(() => {
@@ -59,7 +60,9 @@ function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, foo
     const stop = session.store.subscribe(read); read(); return () => { live = false; stop(); };
   }, [session]);
   const syncAction = async (work: () => Promise<unknown>) => {
-    if (syncBusy || accountOperation && !accountOperation.acquire()) return; setSyncBusy(true); setSyncError(false);
+    if (syncBusy || accountOperation && !accountOperation.acquire()) return;
+    setSyncBusy(true);
+    setSyncError(false);
     try {
       // Freeze edits for the whole action; a late sync reply must not discard fresh input during reload.
       if (!await store.flush()) return;
@@ -68,7 +71,9 @@ function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, foo
     catch { setSyncError(true); store.resumeNavigation(); }
     finally { accountOperation?.release(); setSyncBusy(false); }
   };
-  const raw = state.raw; const [regionSearch, setRegionSearch] = useState(''); const regions = v2RegionChoices(regionSearch, raw.timeZone);
+  const raw = state.raw;
+  const [regionSearch, setRegionSearch] = useState('');
+  const regions = v2RegionChoices(regionSearch, raw.timeZone);
   const change = (patch: Partial<typeof raw>) => store.change(value => ({ ...value, ...patch }));
   const back = () => { void navigateAfterSave(onBack); };
   const disabled = syncBusy || accountOperation?.busy === true;
@@ -98,7 +103,7 @@ function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, foo
         <PreferenceComparison local={syncStatus.local} remote={syncStatus.review.preferences} />
         <SettingsAction placement={embedded ? 'panel' : 'page'} title="この端末の設定を使う" compact={embedded} disabled={disabled} onPress={() => { void syncAction(() => session.sync!.engine.resolve(syncStatus.local!.revision, syncStatus.review!.cursor, 'local')); }} />
         <SettingsAction placement={embedded ? 'panel' : 'page'} title="別の本人端末の設定を使う" compact={embedded} disabled={disabled} onPress={() => { void syncAction(() => session.sync!.engine.resolve(syncStatus.local!.revision, syncStatus.review!.cursor, 'remote')); }} />
-      </> : !embedded || syncStatus?.configured ? <SettingsAction placement={embedded ? 'panel' : 'page'} title={syncBusy ? '本人設定を同期中…' : embedded ? '今すぐ同期' : '本人設定を今すぐ同期'} compact={embedded} disabled={disabled || !syncStatus?.configured}
+      </> : !embedded || syncStatus?.configured ? <SettingsAction intent="auxiliary" placement={embedded ? 'panel' : 'page'} title={syncBusy ? '本人設定を同期中…' : embedded ? '今すぐ同期' : '本人設定を今すぐ同期'} compact={embedded} disabled={disabled || !syncStatus?.configured}
         onPress={() => { void syncAction(session.sync!.synchronize); }} /> : null}
     </Container> : null}
     {!syncOnly ? <Card><SectionHeading title="本人の地域" />

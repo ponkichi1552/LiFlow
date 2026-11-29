@@ -17,9 +17,11 @@ export function V2GoogleTasksScreen({ load, onBack, notice, embedded = false }: 
   return <Loader key={attempt} load={load} onBack={onBack} notice={notice} embedded={embedded} retry={() => setAttempt(value => value + 1)} />;
 }
 function Loader({ load, onBack, notice, retry, embedded }: { load(): Promise<V2GoogleTaskUiRuntime>; onBack(): void; notice?: ReactNode; retry(): void; embedded: boolean }) {
-  const [value, setValue] = useState<{ runtime: V2GoogleTaskUiRuntime; control: V2GoogleControl } | null>(null); const [failed, setFailed] = useState(false);
+  const [value, setValue] = useState<{ runtime: V2GoogleTaskUiRuntime; control: V2GoogleControl } | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let active = true; void load().then(async runtime => { if (!active) return; const control = await runtime.readControl(); if (active) setValue({ runtime, control }); })
+    let active = true;
+    void load().then(async runtime => { if (!active) return; const control = await runtime.readControl(); if (active) setValue({ runtime, control }); })
       .catch(() => { if (active) setFailed(true); }); return () => { active = false; };
   }, [load]);
   if (value) return <Connection {...value} onBack={onBack} notice={notice} embedded={embedded} />;
@@ -40,10 +42,14 @@ function resultMessage(result: GoogleSyncRunResult) {
 function Connection({ runtime, control: initial, onBack, notice, embedded }: { runtime: V2GoogleTaskUiRuntime; control: V2GoogleControl; onBack(): void; notice?: ReactNode; embedded: boolean }) {
   const accountOperation = useAccountOperation(), colors = plannerColorsForScheme(useColorScheme());
   const connection = useGoogleConnection();
-  const [control, setControl] = useState(initial); const [review, setReview] = useState<V2GoogleConnectionReview | null>(null);
-  const [busy, setBusy] = useState<'review' | 'connect' | 'sync' | 'pause' | null>(null); const working = useRef<typeof busy>(null);
+  const [control, setControl] = useState(initial);
+  const [review, setReview] = useState<V2GoogleConnectionReview | null>(null);
+  const [busy, setBusy] = useState<'review' | 'connect' | 'sync' | 'pause' | null>(null);
+  const working = useRef<typeof busy>(null);
   const accountLease = useRef<{ version: number; release(): void } | null>(null);
-  const alive = useRef(true); const generation = useRef(0); const [message, setMessage] = useState<string | null>(null);
+  const alive = useRef(true);
+  const generation = useRef(0);
+  const [message, setMessage] = useState<string | null>(null);
   useEffect(() => { const epoch = generation; alive.current = true; return () => { alive.current = false; epoch.current++; }; }, []);
   async function perform(kind: NonNullable<typeof busy>, work: () => Promise<string>, allowDuringSync = false) {
     if (working.current && !(allowDuringSync && working.current === 'sync')) return;
@@ -71,7 +77,8 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
     const version = generation.current;
     void runtime.synchronize({ force: true }).then(async () => {
       if (!alive.current || generation.current !== version) return;
-      const next = await runtime.readControl(); if (alive.current && generation.current === version) setControl(next);
+      const next = await runtime.readControl();
+      if (alive.current && generation.current === version) setControl(next);
     }).catch(() => { if (alive.current && generation.current === version) setMessage('同期は未完了です。保存した変更は次の機会に再試行します。'); });
   };
   const Container = embedded ? View : Card;
@@ -99,9 +106,11 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
         if (alive.current) setReview(selected); return '表示したアカウントを確認して、連携を開始してください。';
       }); }} /> : null}
       {review ? <Card><Text style={typography.label}>{review.label}</Text><SettingsAction placement={embedded ? 'panel' : 'page'} title="このアカウントで連携" compact={embedded} disabled={disabled} onPress={() => { const selected = { ...review }; void perform('connect', async () => {
-        await runtime.connect(selected); if (alive.current) setReview(null); return resultMessage(await runtime.synchronize({ force: true }));
+        await runtime.connect(selected);
+        if (alive.current) setReview(null);
+        return resultMessage(await runtime.synchronize({ force: true }));
       }); }} /></Card> : null}
-      {state && !needsAuth ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="共有家事を今すぐ同期" compact={embedded} disabled={!connected || disabled} onPress={() => { void perform('sync', async () => resultMessage(await runtime.synchronize({ force: true }))); }} /> : null}
+      {state && !needsAuth ? <SettingsAction intent="auxiliary" placement={embedded ? 'panel' : 'page'} title="共有家事を今すぐ同期" compact={embedded} disabled={!connected || disabled} onPress={() => { void perform('sync', async () => resultMessage(await runtime.synchronize({ force: true }))); }} /> : null}
       {connected && !connection ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="Google連携を一時停止" compact={embedded} disabled={blocked || busy !== null && busy !== 'sync'} onPress={() => { void perform('pause', async () => {
         await runtime.pause(control.revision); return 'このグループのGoogle連携を一時停止しました。対応するタスクと履歴は保持しています。';
       }, true); }} /> : null}

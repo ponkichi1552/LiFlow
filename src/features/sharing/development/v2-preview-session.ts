@@ -19,10 +19,15 @@ export async function createV2DevelopmentPreview(input: {
   openPrivateDatabase?: (userId: string, groupId: string) => Promise<{ database: SQLiteDatabase; close: () => Promise<void> }>;
 }) {
   if (!input.development) throw new Error('Development preview is unavailable');
-  const token = input.makeId(); const groupId = `qa-v2-${token}`; const userId = `qa-v2-owner-${token}`; const householdId = 'qa-v2-isolated';
-  const identity = await createDeviceIdentity(input.crypto); const roster = createSharedRoster(groupId, userId, identity, { schemaVersion: 2 });
+  const token = input.makeId();
+  const groupId = `qa-v2-${token}`;
+  const userId = `qa-v2-owner-${token}`;
+  const householdId = 'qa-v2-isolated';
+  const identity = await createDeviceIdentity(input.crypto);
+  const roster = createSharedRoster(groupId, userId, identity, { schemaVersion: 2 });
   const opened = await input.openDatabase(userId, groupId); const database = opened.database;
-  let privateOpened: Awaited<ReturnType<NonNullable<typeof input.openPrivateDatabase>>> | undefined; let closed = false;
+  let privateOpened: Awaited<ReturnType<NonNullable<typeof input.openPrivateDatabase>>> | undefined;
+  let closed = false;
   const close = async () => { closed = true; try { await privateOpened?.close(); } finally { await opened.close(); } };
   try {
     await initializeV2EventStore(database, { groupId, userId, householdId });
@@ -37,7 +42,8 @@ export async function createV2DevelopmentPreview(input: {
     for (const [id, preset, anchorDate, intervalDays] of [
       ['liflow-catalog-6.001', 'common', today, 7], ['liflow-catalog-6.004', 'eachMember', today, 7], ['liflow-catalog-6.002', 'common', addDays(today, -7), 30],
     ] as const) {
-      const chore = plan.chores.find((entry) => entry.id === `${groupId}.${id}`); if (!chore) throw new Error('開発用の家事を準備できませんでした。');
+      const chore = plan.chores.find((entry) => entry.id === `${groupId}.${id}`);
+      if (!chore) throw new Error('開発用の家事を準備できませんでした。');
       await controller.actions.configureChore(chore.id, { policy: chorePolicyFromPreset(preset), anchorDate, intervalDays,
         windowBeforeDays: 2, windowAfterDays: 2, effectiveFrom: anchorDate, active: true });
     }

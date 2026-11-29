@@ -56,7 +56,11 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
       || !expected.signed.body.devices.some(device => device.deviceId === state.identity.deviceId)) throw new PrivateCalendarCloudConflict();
     authority = expected;
     if (!relay || identity?.deviceId !== state.identity.deviceId) {
-      stopRelay?.(); stopRelay = undefined; last = undefined; checkedPolicy = undefined; identity = state.identity;
+      stopRelay?.();
+      stopRelay = undefined;
+      last = undefined;
+      checkedPolicy = undefined;
+      identity = state.identity;
       const deviceId = identity.deviceId;
       proof = createDeliveryProofClient({ firestore, kind: 'private', userId, deviceId, check: port.assertOwner,
         authority(raw) {
@@ -98,7 +102,8 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
       if (!scope || scope.authorityDigest !== expected.digest) throw new PrivateCalendarCloudConflict();
       let progress = last?.scopeKey === scopeKey ? { ...last.progress } : undefined;
       if (!progress) {
-        const saved = (await getDocFromServer(doc(root, DELIVERY_PROOF_COLLECTION, device.deviceId))).data(); port.assertOwner();
+        const saved = (await getDocFromServer(doc(root, DELIVERY_PROOF_COLLECTION, device.deviceId))).data();
+        port.assertOwner();
         const previous = readSignedDeliveryProgress(scope, userId, device, saved) as PrivateDeliveryProgress | null;
         const calendarDigest = previous?.calendarDigest && await archive.chunk(`calendar.${previous.calendarDigest}`) ? previous.calendarDigest : null;
         const preferencesDigest = previous?.preferencesDigest && await archive.chunk(`preferences.${previous.preferencesDigest}`) ? previous.preferencesDigest : null;
@@ -107,7 +112,8 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
       }
       if (confirmation) progress[field] = confirmation.digest;
       if (!progress.ready) {
-        const preferences = (await getDocFromServer(doc(root, 'plannerPreferences', 'current'))).data(); port.assertOwner();
+        const preferences = (await getDocFromServer(doc(root, 'plannerPreferences', 'current'))).data();
+        port.assertOwner();
         const wantedCalendar = head?.cacheHead?.authorityDigest === expected.digest ? head.cacheHead.manifestDigest : null;
         const wantedPreferences = preferences?.digest ?? null;
         progress.ready = wantedCalendar === progress.calendarDigest && wantedPreferences === progress.preferencesDigest;

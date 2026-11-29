@@ -1,4 +1,3 @@
-import { CalendarNotificationSettings } from '@/features/calendar/calendar-notification-settings';
 import { NotificationPermissionRecovery, useDeviceNotificationPermission } from '@/features/notifications/notification-permission-recovery';
 import { useSettingsAutosave } from '@/features/settings/use-settings-autosave';
 import { BackgroundSyncDiagnostics } from '@/features/google-sync/background-diagnostics';
@@ -20,6 +19,7 @@ import type { FrequencyMode } from '@/domain/chores/types';
 import type { Weekday } from '@/domain/shared/types';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { usePersonalSettingsData } from '@/hooks/use-personal-settings-data';
+import { useHomeWeatherDisplay } from '@/hooks/use-home-display';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { FirstRunSetupForm } from '@/features/onboarding/first-run-setup';
 import { WorkspaceContext } from '@/contexts/workspace-context';
@@ -63,6 +63,7 @@ import { AccountSignOut, GoogleAccountSwitch } from '@/features/settings/google-
 import { AccountConnections } from '@/features/settings/account-connections';
 import { AccountPersonalGoogleTasks } from '@/features/settings/personal-google-tasks-settings';
 import { AccountOperationContext } from '@/features/settings/account-operation';
+import { HomeWeatherModeSetting } from '@/features/weather/home-forecast-row';
 import { AppearanceControls, SettingsHeader, SettingsList, SettingsNavigationScreen, SettingsRow, SettingsSection, returnFromSettings, settingsCategory, settingsTitles, type SettingsCategory } from '@/features/settings/settings-navigation';
 
 const modeOptions: { id: FrequencyMode; label: string }[] = [
@@ -75,8 +76,18 @@ const weekdays: { id: Weekday; label: string }[] = [
   { id: 5, label: '金' }, { id: 6, label: '土' }, { id: 7, label: '日' },
 ];
 const notificationGateway = new ExpoLocalNotificationGateway();
-const readNotificationPermission = () => notificationGateway.hasPermission();
+const readNotificationPermission = () => notificationGateway.hasPermissionForChannel?.('housework') ?? notificationGateway.hasPermission();
 const weatherSearchDrafts = new WeakMap<SQLiteDatabase, { base: string; query: string }>();
+
+function HomeWeatherSetting({ onEnabled }: { onEnabled(): void }) {
+  const display = useHomeWeatherDisplay();
+  return <>
+    <HomeWeatherModeSetting mode={display.mode} onChange={mode => {
+      if (display.setMode(mode) && mode !== 'off' && display.mode === 'off') onEnabled();
+    }} />
+    {display.error ? <Text accessibilityRole="alert" style={styles.error}>{display.error}</Text> : null}
+  </>;
+}
 
 export default function SettingsScreen() {
   const params = useLocalSearchParams<{ section?: string }>();
@@ -131,7 +142,8 @@ function AccountSettings(props: { section: SettingsCategory; userId: string; sna
   const initial = useRef(props.snapshot); const { database, userId } = props; const focused = useRef(false);
   const [source, setSource] = useState<{ value: ReturnType<typeof createOwnerRhythmSettings>; formVersion: number } | null>(null);
   const [error, setError] = useState<string | null>(null); const [attempt, setAttempt] = useState(0);
-  const unsettled = useRef(false); const onDraftChange = useCallback((value: boolean) => { unsettled.current = value; }, []);
+  const unsettled = useRef(false);
+  const onDraftChange = useCallback((value: boolean) => { unsettled.current = value; }, []);
   useLayoutEffect(() => { initial.current = props.snapshot; }, [props.snapshot]);
   useFocusEffect(useCallback(() => { if (focused.current && !unsettled.current) setAttempt(value => value + 1); else focused.current = true; }, []));
   useEffect(() => { let current = true;
@@ -204,9 +216,15 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
   const [weatherMessage, setWeatherMessage] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
   const [notificationUpdating, setNotificationUpdating] = useState(false);
   const [notificationPermissionDenied, setNotificationPermissionDenied] = useState(false);
+  const [notificationSettingsRequest, setNotificationSettingsRequest] = useState<SQLiteDatabase | null>(null);
+  const notificationScope = useRef<SQLiteDatabase | null>(database);
+  useLayoutEffect(() => {
+    notificationScope.current = database; return () => { notificationScope.current = null; };
+  }, [database]);
   const [notificationMessage, setNotificationMessage] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
   const notificationSettingsVisible = section === 'notifications' || section === 'general';
   const deviceNotificationPermission = useDeviceNotificationPermission(database, notificationSettingsVisible && snapshot.settings.notificationsEnabled, readNotificationPermission);
+  const showsDeviceNotificationRecovery = notificationPermissionDenied || deviceNotificationPermission === false;
   const [accountTasksOpened, setAccountTasksOpened] = useState(false);
   const [googleSyncState, setGoogleSyncState] = useState<GoogleSyncState | null>(null);
   const [googleConnected, setGoogleConnected] = useState(false);
@@ -418,12 +436,16 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     await refresh();
   });
   useLayoutEffect(() => {
-    draftParts.current.rhythm = !['idle', 'saved'].includes(autosave.status.phase); onDraftChange?.(draftParts.current.rhythm || draftParts.current.capacity);
+    draftParts.current.rhythm = !['idle', 'saved'].includes(autosave.status.phase);
+    onDraftChange?.(draftParts.current.rhythm || draftParts.current.capacity);
   }, [onDraftChange, autosave.status.phase]);
   const changeSettings = (patch: Partial<Rhythm>) => {
     currentDraft.current = { ...currentDraft.current, ...patch };
     const value = currentDraft.current;
-    setMode(value.frequencyMode); setRestDays(value.restDays as Weekday[]); setHeavyLimit(value.heavyDailyLimit); setNormalLimit(value.normalDailyLimit);
+    setMode(value.frequencyMode);
+    setRestDays(value.restDays as Weekday[]);
+    setHeavyLimit(value.heavyDailyLimit);
+    setNormalLimit(value.normalDailyLimit);
     autosave.enqueue(patch);
   };
   const accountActions = { database, disabled: googleBusy, acquire: () => {
@@ -483,11 +505,15 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     setNotificationUpdating(true);
     setNotificationMessage(null);
     try {
-      if (enabled && !(await notificationGateway.requestPermission())) {
+      if (enabled && !(await notificationGateway.requestPermission(() => {
+        if (notificationScope.current === database) setNotificationSettingsRequest(database);
+      }))) {
+        if (notificationScope.current !== database) return;
         setNotificationPermissionDenied(true);
         setNotificationMessage({ text: '通知は有効になりませんでした。端末の設定から許可できます。', kind: 'error' });
         return;
       }
+      if (notificationScope.current !== database) return;
       await setNotificationsEnabled(database, enabled);
       setNotificationPermissionDenied(false);
       await refresh();
@@ -562,7 +588,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
             />
             {calendarAvailabilityForm}
             <View style={styles.googleActions}>
-              <SettingsAction placement="page" title={googleBusy ? '同期中…' : googleSyncState?.status === 'authRequired' ? '再接続して同期' : '今すぐ同期'} onPress={() => void syncGoogleNow()} disabled={googleBusy || !googleSyncState?.enabled} />
+              <SettingsAction intent={googleSyncState?.status === 'authRequired' ? 'normal' : 'auxiliary'} placement="page" title={googleBusy ? '同期中…' : googleSyncState?.status === 'authRequired' ? '再接続して同期' : '今すぐ同期'} onPress={() => void syncGoogleNow()} disabled={googleBusy || !googleSyncState?.enabled} />
               <SettingsAction intent="destructive" title="接続解除" onPress={() => void disconnectGoogle()} disabled={googleBusy} />
             </View>
           </>
@@ -628,16 +654,22 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
           onMinute={minute => { void changeNotificationTime(minute); }} /> : null}
         {notificationMessage ? <Text accessibilityLiveRegion="polite" style={notificationMessage.kind === 'success' ? styles.success : styles.error}>{notificationMessage.text}</Text> : null}
         {deviceNotificationPermission === false && !notificationPermissionDenied ? <Text accessibilityLiveRegion="polite" style={styles.error}>端末の通知がオフです。</Text> : null}
-        {notificationPermissionDenied || deviceNotificationPermission === false ? <NotificationPermissionRecovery scope={database} disabled={notificationUpdating}
-          checkPermission={readNotificationPermission} onGranted={notificationPermissionDenied ? () => toggleNotifications(true) : undefined} /> : null}
-        <CalendarNotificationSettings database={database} />
-        {v2 ? <><View style={[styles.divider, { backgroundColor: colors.border }]} /><GeneralGroupNotifications /></> : null}
+        {showsDeviceNotificationRecovery ? <NotificationPermissionRecovery scope={database} disabled={notificationUpdating}
+          checkPermission={readNotificationPermission}
+          onAutomaticOpen={notificationSettingsRequest === database ? () => setNotificationSettingsRequest(null) : undefined}
+          onGranted={notificationPermissionDenied ? () => toggleNotifications(true) : undefined} /> : null}
+        <SettingsRow title="カレンダー通知" onPress={() => router.push('/settings/calendar')} />
+        {v2 ? <><View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <GeneralGroupNotifications devicePermissionNoticeShown={showsDeviceNotificationRecovery} /></> : null}
       </SettingsSection>
 
       {!snapshot.sharing ? <SettingsSection section={section} id="weather">
+        <HomeWeatherSetting onEnabled={() => {
+          if (snapshot.settings.weatherLocation) void refresh().catch(() => {});
+        }} />
         <Text style={styles.hint}>{snapshot.settings.weatherLocation
           ? section === 'general' ? `対象地域：${snapshot.settings.weatherLocation.displayName}` : `対象地域：${snapshot.settings.weatherLocation.displayName}。予報更新時に、サーバー経由でMET Norwayへ地域の代表座標を送信します。`
-          : '市区町村を選ぶと、天気に合わせて洗濯予定を調整します。端末の位置情報は使いません。'}</Text>
+          : '市区町村を選ぶと、天気予報の表示と洗濯予定の調整に使えます。端末の位置情報は使いません。'}</Text>
         <TextInput
           value={weatherRegion}
           editable={!weatherUpdating}

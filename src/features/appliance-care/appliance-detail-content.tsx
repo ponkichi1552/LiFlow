@@ -15,7 +15,8 @@ import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } f
 import { ApplianceTaskBook } from './appliance-task-book';
 import { manualModelPageLabel } from './manual-model-pages';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { ApplianceManualAction } from './appliance-manual-action';
+import { ApplianceManualAction, useLocalManualPages, type ApplianceManualAccess } from './appliance-manual-action';
+import { manualEvidencePages } from './manual-page-evidence';
 import { ApplianceCycleEditor } from './appliance-cycle-editor';
 import { applianceTaskCadenceKey, findApplianceTaskChore } from './persistence-policy';
 
@@ -34,13 +35,15 @@ export function ApplianceDetailContent({ context, returnTo, error, database, onS
   const primaryName = appliancePrimaryName(appliance, productName);
   const secondaryName = applianceSecondaryLabel(primaryName, [productName, ...(appliance.productName ? [applianceDisplayName(appliance)] : [])]);
   const modelPage = appliance.analysis?.manualSource && manualModelPageLabel(appliance.modelNumber, appliance.analysis.modelPages);
+  const manual = database && manualDigest ? { database, digest: manualDigest, label: primaryName, accessKey: appliance.id } : undefined;
+  const manualPages = useLocalManualPages(manual);
   const goBack = () => returnTo ? router.dismissTo(returnTo) : router.back();
   const reanalyze = () => router.push({ pathname: '/manual/appliance-care', params: { applianceId: appliance.id, returnTo: returnTo ?? '/manual' } });
   if (!isRenderableApplianceAnalysis(appliance.analysis)) return <SafeAreaView style={styles.safeArea} edges={['top']}>
     <NavigationHeader><SettingsHeader title="お手入れ方法" backAccessibilityLabel="一覧へ戻る" onBack={goBack} /></NavigationHeader><View style={styles.listContent}>
       {error ? <Text style={styles.invalidLink}>{error}</Text> : null}
       <Card><Text accessibilityRole="alert" style={styles.body}>解析結果に確認が必要な項目があります。保存された内容は保持しています。再解析して内容を確認してください。</Text>
-        {database && manualDigest ? <ApplianceManualAction database={database} digest={manualDigest} label={primaryName} accessKey={appliance.id} /> : null}
+        {manual ? <ApplianceManualAction {...manual} /> : null}
         <AppButton title="この家電を再解析" variant="secondary" onPress={reanalyze} /></Card>
     </View>
   </SafeAreaView>;
@@ -50,7 +53,7 @@ export function ApplianceDetailContent({ context, returnTo, error, database, onS
         <Text accessibilityRole="header" style={styles.modelTitle}>{primaryName}</Text>
         {secondaryName ? <Text style={styles.note}>{secondaryName}</Text> : null}
         {modelPage ? <Text style={styles.note}>{modelPage}</Text> : null}
-        {database && manualDigest ? <ApplianceManualAction database={database} digest={manualDigest} label={primaryName} accessKey={appliance.id} /> : null}
+        {manual ? <ApplianceManualAction {...manual} /> : null}
         <Text style={styles.note}>お手入れ {appliance.analysis.tasks.length}項目</Text>
         </View>}
         renderTask={task => {
@@ -61,7 +64,7 @@ export function ApplianceDetailContent({ context, returnTo, error, database, onS
             } else setEditing({ change: { taskName: task.name, analysisUpdatedAt: appliance.updatedAt, expectedCadence: applianceTaskCadenceKey(chore) },
               initialDays: chore ? registeredChoreCycleDays(chore, frequencyMode) : undefined });
           } : undefined;
-          return <MaintenanceTaskCard task={task} chore={chore} frequencyMode={frequencyMode} onCycleEdit={edit} />;
+          return <MaintenanceTaskCard task={task} chore={chore} manual={manualPages} frequencyMode={frequencyMode} onCycleEdit={edit} />;
         }}
         footer={<View style={styles.listHeader}>
           <AppButton title="この家電を再解析" onPress={reanalyze} variant="quiet" />
@@ -70,14 +73,16 @@ export function ApplianceDetailContent({ context, returnTo, error, database, onS
         onSave={days => onSaveCycle({ ...editing.change, days })} onReload={onReload} onClose={() => setEditing(undefined)} /> : null}</>;
 }
 
-export function MaintenanceTaskCard({ task, chore, schedule, frequencyMode = 'balanced', onCycleEdit }: {
+export function MaintenanceTaskCard({ task, chore, manual, schedule, frequencyMode = 'balanced', onCycleEdit }: {
   task: ApplianceCareReviewContext['appliance']['analysis']['tasks'][number];
   chore?: ChoreDefinition;
+  manual?: ApplianceManualAccess;
   /** Shared workspaces supply their own cadence status; a maker interval is not a shared schedule. */
   schedule?: ReactNode;
   frequencyMode?: FrequencyMode;
   onCycleEdit?(): void;
 }) {
+  const pages = manual ? manualEvidencePages(task.evidence, manual.digest) : [];
   const manufacturerDays = task.recommendedIntervalDays;
   const actualDays = chore ? registeredChoreCycleDays(chore, frequencyMode) : undefined;
   const scheduled = chore && (actualDays !== undefined || chore.personalSchedule?.once || chore.personalSchedule?.monthlyDay !== undefined);
@@ -101,6 +106,10 @@ export function MaintenanceTaskCard({ task, chore, schedule, frequencyMode = 'ba
           {task.safetyCautions.map((caution) => <Text key={caution} style={styles.cautionText}>• {caution}</Text>)}
         </View>
       ) : null}
+      {manual && pages.length > 0 ? <View style={styles.manualPages}>
+        {pages.length > 1 ? <Text style={styles.note}>説明書</Text> : null}
+        {pages.map(page => <ApplianceManualAction key={page} {...manual} page={page} shortPageLabel={pages.length > 1} />)}
+      </View> : null}
       {task.estimatedMinutes !== undefined ? <Text style={styles.note}>メーカー記載の所要時間：約{task.estimatedMinutes}分</Text> : null}
       {schedule}
     </Card>
@@ -122,5 +131,6 @@ const styles = StyleSheet.create({
   cautionBox: { gap: 4, padding: 12, borderRadius: 12, backgroundColor: palette.warningSoft },
   cautionTitle: { ...typography.label, color: palette.warning, fontWeight: '800' },
   cautionText: { ...typography.body, color: palette.warning },
+  manualPages: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 },
   invalidLink: { ...typography.caption, color: palette.muted },
 });

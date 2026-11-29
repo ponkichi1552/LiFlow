@@ -5,7 +5,7 @@ import { initializeGoogleTaskReadCacheInside } from './google-task-read-cache.ts
 import { initializePlanningInputRevisionInside } from './planning-input-revision.ts';
 
 const INITIAL_SCHEMA_VERSION = 1;
-const CURRENT_SCHEMA_VERSION = 32;
+const CURRENT_SCHEMA_VERSION = 34;
 
 function assertReadableVersion(version: number) {
   if (!Number.isSafeInteger(version) || version < 0 || version > CURRENT_SCHEMA_VERSION) throw new Error('新しいバージョンで保存されたデータです。LiFlowを更新してください。');
@@ -497,7 +497,7 @@ async function migrateSchema(database: SQLiteDatabase): Promise<void> {
   if (version < 31) {
     await database.execAsync(`
       CREATE TABLE IF NOT EXISTS calendar_notification_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL DEFAULT 0);
-      INSERT OR IGNORE INTO calendar_notification_settings VALUES(1,0);
+      INSERT OR IGNORE INTO calendar_notification_settings(singleton,enabled) VALUES(1,0);
       CREATE TABLE IF NOT EXISTS calendar_notification_rules (scope TEXT NOT NULL, event_id TEXT NOT NULL, anchor_date TEXT NOT NULL DEFAULT '', minutes INTEGER,
         PRIMARY KEY(scope,event_id,anchor_date));
     `);
@@ -513,6 +513,20 @@ async function migrateSchema(database: SQLiteDatabase): Promise<void> {
     if (queued.length && !queued.some(column => column.name === 'first_attempt_at')) {
       await database.execAsync('ALTER TABLE appliance_analysis_work ADD COLUMN first_attempt_at INTEGER');
     }
+  }
+  if (version < 33) {
+    await addColumnIfMissing(database, 'calendar_notification_settings', 'default_minutes', 'INTEGER CHECK(default_minutes IN (0, 10, 60, 1440))');
+  }
+  if (version < 34) {
+    await database.execAsync(`
+      CREATE TABLE calendar_notification_settings_v34 (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL DEFAULT 0,
+        default_minutes INTEGER CHECK(default_minutes IS NULL OR (typeof(default_minutes)='integer' AND default_minutes BETWEEN 0 AND 43200))
+      );
+      INSERT INTO calendar_notification_settings_v34 SELECT singleton, enabled, default_minutes FROM calendar_notification_settings;
+      DROP TABLE calendar_notification_settings;
+      ALTER TABLE calendar_notification_settings_v34 RENAME TO calendar_notification_settings;
+    `);
   }
 
   if (startingVersion < CURRENT_SCHEMA_VERSION) {

@@ -64,7 +64,10 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
   const recommendedDate = recommendation?.date ?? subject.suggestedDate;
   const assignmentPending = model.assignmentRequests.some((request) => !request.cancelled && request.proposal.occurrenceId === round.id && request.proposal.requesterUserId === viewer
     && ['pendingDelivery', 'awaiting'].includes(request.kind));
-  const canClaim = round.configuration.policy.completion === 'one' && !round.assigneeIds.length && !subject.completed && !round.assignmentConflictIds.length;
+  const canClaim = round.activeInPeriod && round.configuration.policy.completion === 'one' && !round.assigneeIds.length && !subject.completed && !displayedValue && !round.assignmentConflictIds.length;
+  const canRelease = !subject.completed && !displayedValue && round.claimantUserIds.includes(viewer) && !round.assignmentFixed;
+  const assignmentAction = home && round.activeInPeriod && canRelease ? { label: '担当を外す', apply: () => actions.releaseClaim(ref) }
+    : canClaim ? { label: '担う', apply: () => actions.claim(ref) } : undefined;
   const cooldown = showStatus && subject.cooldownSuppressed ? subject.minimumNextExecutionDay : null;
   const showCooldown = !home && cooldown;
   const showManualDate = formal.kind === 'manual' && !home && !cooldown;
@@ -88,7 +91,7 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
         {showActions && onDate ? <AppButton title="日時を変更" compact variant="secondary" disabled={busy || !round.activeInPeriod || Boolean(round.assignmentConflictIds.length)} onPress={onDate} /> : null}
         {showActions && onPast && !subject.completed ? <AppButton title={owns ? '以前の実施を記録' : model.plan.policy?.allowSubstitution ? '代行を記録' : '代行を記録（承認が必要）'} compact variant="quiet" disabled={busy || Boolean(round.assignmentConflictIds.length)} onPress={onPast} /> : null}
         {showActions && onAssignment && admin ? <AppButton title={round.assignmentConflictIds.length ? '担当の競合を解決' : round.claimState === 'provisional' ? '暫定担当を確認' : '担当を変更'} compact variant="quiet" disabled={busy} onPress={onAssignment} /> : null}
-        {showActions && !subject.completed && round.claimantUserIds.includes(viewer) && !round.assignmentFixed
+        {showActions && canRelease
           ? <AppButton title="担当を外す" compact variant="quiet" disabled={busy} onPress={() => run(() => actions.releaseClaim(ref))} /> : null}
         {showActions && !admin && round.assignmentFixed && owns && !subject.completed ? <AppButton title={assignmentPending ? '担当変更を申請中' : onAssignmentRequest ? '担当の変更を申請' : '自分の担当解除を申請'} compact variant="quiet" disabled={busy || assignmentPending}
           onPress={onAssignmentRequest ?? (() => run(() => { const remaining = round.assigneeIds.filter((uid) => uid !== viewer); return actions.requestAssignment(ref,
@@ -102,21 +105,23 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
       calendarTimeLabel={showCalendarTime && formal.kind === 'manual' && formal.mode === 'fixed' && formal.target.precision === 'interval'
         ? calendarChoreTimeLabel({ start: Date.parse(formal.target.start), end: Date.parse(formal.target.end) }, model.plan.timeZone) : undefined}
       footer={footer}
-      action={canClaim ? <Pressable accessibilityRole="button" accessibilityLabel="担う" accessibilityHint="この家事を引き受けます"
-        disabled={busy} onPress={() => run(() => actions.claim(ref))} style={styles.claimTarget}>
-        {({ pressed }) => <View style={[styles.claim, pressed && styles.claimPressed, busy && styles.claimDisabled]}><Text style={styles.claimText}>担う</Text></View>}
+      action={assignmentAction ? <Pressable accessibilityRole="button" accessibilityLabel={assignmentAction.label}
+        accessibilityHint={canRelease ? `${chore.name}の担当から外れます` : `${chore.name}を自分の担当にします`}
+        accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void run(assignmentAction.apply)}
+        style={({ pressed }) => [styles.claimTarget, pressed && styles.claimPressed]}>
+        <Text style={[styles.claimText, busy && styles.claimDisabled]}>{assignmentAction.label}</Text>
       </Pressable> : undefined}
       source={formal.kind === 'manual' ? 'instructed' : 'shared'}
       executionWindow={{ start: recordedWindow?.windowStart ?? subject.executionWindowStart, end: recordedWindow?.windowEnd ?? subject.executionWindowEnd }}
       urgent={isTaskUrgent({ completed: displayCompleted, load: chore.load, recommendedDate, windowStart: subject.executionWindowStart, windowEnd: subject.executionWindowEnd }, model.plan.range.asOfDate)}
-      deemphasized={subject.cooldownSuppressed || subject.virtuallyConsumed} onOpen={onOpen} onToggle={onToggle} immediateCheckbox={Boolean(queuedToggle)}
+      deemphasized={subject.cooldownSuppressed || subject.virtuallyConsumed && !(home && overdue && canComplete)}
+      onOpen={onOpen} onToggle={onToggle} immediateCheckbox={Boolean(queuedToggle)}
       onChangeDate={compact && !displayCompleted ? onDate : undefined} />;
 }
 const styles = StyleSheet.create({
-  claimTarget: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  claim: { borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, borderRadius: 7, paddingHorizontal: 6, paddingVertical: 3 },
+  claimTarget: { minWidth: 44, minHeight: 44, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   claimText: { ...typography.caption, color: palette.accent, fontWeight: '600' },
-  claimPressed: { backgroundColor: palette.accentSoft }, claimDisabled: { opacity: .5 },
+  claimPressed: { backgroundColor: palette.accentSoft }, claimDisabled: { color: palette.muted },
   details: { gap: 5 },
   date: { ...typography.label, color: palette.ink, fontWeight: '600' }, caption: { ...typography.caption, color: palette.muted },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

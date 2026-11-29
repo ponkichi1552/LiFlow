@@ -3,8 +3,14 @@ export function createGoogleOperationBudget(milliseconds: number, now: () => num
   const validate = (value: number) => { if (!Number.isSafeInteger(value) || value < 1 || value > 110_000) throw new Error('Google同期の時間枠を確認してください。'); };
   validate(milliseconds); let highWater = now();
   if (!Number.isFinite(highWater)) throw new Error('Google同期の時計を確認してください。');
-  let deadline = highWater + milliseconds; let expired = false; let closed = false; let timer: ReturnType<typeof setTimeout>;
-  let notify!: () => void; const expiration = new Promise<void>(resolve => { notify = resolve; }); const controller = new AbortController(); const cleanup = new Set<() => void>();
+  let deadline = highWater + milliseconds;
+  let expired = false;
+  let closed = false;
+  let timer: ReturnType<typeof setTimeout>;
+  let notify!: () => void;
+  const expiration = new Promise<void>(resolve => { notify = resolve; });
+  const controller = new AbortController();
+  const cleanup = new Set<() => void>();
   const expire = () => { if (closed || expired) return; expired = true; controller.abort(); notify(); };
   const clock = () => { const value = now(); if (!Number.isFinite(value)) { expire(); return highWater; } highWater = Math.max(highWater, value); return highWater; };
   const remaining = () => { const value = deadline - clock(); if (expired || closed || value < 1) { expire(); throw Object.assign(new Error('Google同期の時間を超えました。送信待ちは保持しています。'), { name: 'AbortError', code: 'timeout' }); } return value; };

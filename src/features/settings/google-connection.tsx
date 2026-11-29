@@ -27,7 +27,13 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
         const { readGoogleSyncConnection } = await import('../../platform/google-tasks/google-sign-in-gateway');
         const value = await readGoogleSyncConnection();
         if (current && id === version.current) { setAccount(value); setError(null); }
-      } catch { if (current && id === version.current) { setAccount(null); setError('Googleとの接続を確認できませんでした。'); } }
+      } catch (cause) {
+        if (current && id === version.current) {
+          setAccount(null);
+          setError(cause instanceof Error && cause.name === 'GoogleOAuthConfigurationError'
+            ? cause.message : 'Googleとの接続を確認できませんでした。');
+        }
+      }
       finally { if (current && id === version.current) setLoading(false); }
     };
     void read();
@@ -50,7 +56,10 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
     } catch (cause) {
       if (isCurrent()) {
         setAccount(null);
-        if (!(cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError')) setError('Googleとの接続を完了できませんでした。権限を確認して再接続してください。');
+        if (!(cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError')) {
+          setError(cause instanceof Error && cause.name === 'GoogleOAuthConfigurationError'
+            ? cause.message : 'Googleとの接続を完了できませんでした。権限を確認して再接続してください。');
+        }
       }
       return null;
     } finally { running.current = false; operation?.release(); if (isCurrent()) { setLoading(false); setBusy(false); } }
@@ -60,7 +69,7 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
     <View style={{ gap: 10 }}>
       {account ? <View style={{ gap: 4 }}><Text style={{ ...typography.body, color: palette.ink }}>{account.label}</Text>
         <SettingsStatus>{ready ? 'Googleと接続済み' : 'Googleの追加認証が必要です'}</SettingsStatus></View> : null}
-      {!ready ? <SettingsAction placement="page" title={busy ? 'Googleと接続中…' : loading ? 'Googleの接続を確認中…' : account ? 'Googleに再接続' : 'Googleと接続'}
+      {!ready ? <SettingsAction intent="primary" placement="page" compact={false} title={busy ? 'Googleと接続中…' : loading ? 'Googleの接続を確認中…' : account ? 'Googleに再接続' : 'Googleと接続'}
         disabled={busy || loading || operation?.busy === true} onPress={() => void reconnect()} /> : null}
       {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error}</Text> : null}
     </View>

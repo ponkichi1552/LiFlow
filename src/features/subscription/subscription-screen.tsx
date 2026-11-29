@@ -79,7 +79,8 @@ export function SubscriptionScreen({ onBack }: { onBack?: () => void }) {
     {subscription.userId ? <AppButton title="ログアウト" variant="quiet" disabled={loginBusy || store.busy} onPress={() => {
       if (loginBusy || store.busy) return;
       setLoginBusy(true);
-      void import('../../platform/sharing/auth').then(module => module.signOutSharing())
+      const expectedUserId = subscription.userId!;
+      void import('../google-sync/account-switch').then(module => module.signOutGoogleAccountFromSubscription(expectedUserId))
         .catch(() => setMessage('ログアウトを完了できませんでした。')).finally(() => setLoginBusy(false));
     }} /> : null}
   </Page>;

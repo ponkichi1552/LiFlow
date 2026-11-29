@@ -16,10 +16,14 @@ export function personalLongCalendarPreviews(snapshot: PlannerSnapshot, today: L
   const entriesByChore = new Map<string, ChoreScheduleEntry[]>();
   const completionsByChore = new Map<string, typeof snapshot.completions>();
   for (const entry of snapshot.scheduleEntries) {
-    const rows = entriesByChore.get(entry.choreId) ?? []; rows.push(entry); entriesByChore.set(entry.choreId, rows);
+    const rows = entriesByChore.get(entry.choreId) ?? [];
+    rows.push(entry);
+    entriesByChore.set(entry.choreId, rows);
   }
   for (const completion of snapshot.completions) if (completion.outcome === 'completed') {
-    const rows = completionsByChore.get(completion.choreId) ?? []; rows.push(completion); completionsByChore.set(completion.choreId, rows);
+    const rows = completionsByChore.get(completion.choreId) ?? [];
+    rows.push(completion);
+    completionsByChore.set(completion.choreId, rows);
   }
   for (const chore of snapshot.chores) {
     if (!chore.enabled || chore.archived || chore.personalSchedulingKind === 'seasonal') continue;

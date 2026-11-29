@@ -6,6 +6,7 @@ import { addDays, parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock.ts';
 import { v2WallTimeCandidates } from '../sharing/v2/local-time.ts';
 import type { CalendarReminderSettings } from './reminder-preferences.ts';
+import { calendarReminderDuration } from './reminder-preferences.ts';
 import type { LocalNotificationRequest } from '../notifications/contracts';
 import { sharedDocumentDigest } from '../sharing/crypto.ts';
 import { localDayBoundary } from './local-day-boundary.ts';
@@ -20,15 +21,15 @@ function occurrenceFireAt(row: CalendarOccurrence, minutes: number) {
   const localTime = (date: LocalDate) => v2WallTimeCandidates({ date, hour: Math.floor(row.startMinute / 60), minute: row.startMinute % 60, timeZone: row.timeZone });
   const start = row.allDay ? localDayBoundary(row.startDate, row.timeZone) : localTime(row.startDate)[0];
   if (start === undefined || row.allDay && pinnedClockAt(start, row.timeZone).date !== row.startDate) return NaN;
-  if (minutes !== 1440) return start - minutes * 60_000;
-  const date = addDays(row.startDate, -1);
+  if (minutes === 0 || minutes % 1440 !== 0) return start - minutes * 60_000;
+  const days = minutes / 1440;
+  const date = addDays(row.startDate, -days);
   if (row.allDay) {
     const boundary = localDayBoundary(date, row.timeZone);
     return pinnedClockAt(boundary, row.timeZone).date === date ? boundary : NaN;
   }
-  const candidates = localTime(date); const elapsed = start - dayMilliseconds;
-  // Keep the prior civil date. If its clock jumps or repeats, use the
-  // 24-hour offset to choose the closest available interpretation.
+  const candidates = localTime(date); const elapsed = start - days * dayMilliseconds;
+  // Keep the target civil date and resolve clock changes using the elapsed offset.
   if (!candidates.length) return pinnedClockAt(elapsed, row.timeZone).date === date ? elapsed : NaN;
   return candidates.reduce((nearest, candidate) => Math.abs(candidate - elapsed) < Math.abs(nearest - elapsed) ? candidate : nearest);
 }
@@ -45,7 +46,12 @@ export function calendarNotificationRequests(settings: CalendarReminderSettings,
     rulesByScope.set(rule.scope, events);
   }
   const daysByZone = new Map<string, LocalDate>();
-  const work: { scope: string; event: CalendarEvent; exceptions: CalendarException[]; day: LocalDate; rules: Map<LocalDate | null, number | null> }[] = [];
+  const todayInZone = (zone: string) => {
+    const day = daysByZone.get(zone) ?? pinnedClockAt(now, zone).date;
+    daysByZone.set(zone, day);
+    return day;
+  };
+  const work: { scope: string; event: CalendarEvent; exceptions: CalendarException[]; day: LocalDate; rules: Map<LocalDate | null, number | null>; leadDays: number }[] = [];
   for (const source of sources) {
     const selected = rulesByScope.get(source.scope);
     if (!selected) continue;
@@ -57,19 +63,31 @@ export function calendarNotificationRequests(settings: CalendarReminderSettings,
     }
     for (const event of source.events) {
       const rules = selected.get(event.id);
-      if (!rules || ![...rules.values()].some(minutes => minutes !== null) || event.holiday || event.birthday) continue;
-      const day = daysByZone.get(event.timeZone) ?? pinnedClockAt(now, event.timeZone).date;
-      daysByZone.set(event.timeZone, day);
-      work.push({ scope: source.scope, event, exceptions: exceptions.get(event.id) ?? [], day, rules });
+      if (!rules || event.holiday || event.birthday) continue;
+      let maxMinutes = -1;
+      for (const minutes of rules.values()) if (minutes !== null) maxMinutes = Math.max(maxMinutes, minutes);
+      if (maxMinutes < 0) continue;
+      const overrides = exceptions.get(event.id) ?? [];
+      const day = overrides.reduce((earliest, row) => {
+        if (!row.override) return earliest;
+        const localDay = todayInZone(row.override.timeZone);
+        return localDay < earliest ? localDay : earliest;
+      }, todayInZone(event.timeZone));
+      const leadDays = Math.ceil(maxMinutes / 1440);
+      work.push({ scope: source.scope, event, exceptions: overrides, day, rules, leadDays });
     }
   }
   if (!work.length) return [];
   const earliestDay = work.reduce((earliest, entry) => entry.day < earliest ? entry.day : earliest, work[0].day);
+  const maxLeadDays = work.reduce((maximum, entry) => Math.max(maximum, entry.leadDays), 1);
+  const horizon = horizonDays + maxLeadDays - 1;
   const result: { at: number; key: string; scope: string; row: CalendarOccurrence; minutes: number }[] = [];
-  for (let offset = 0, edge = 4; offset < horizonDays; offset = edge, edge = Math.min(horizonDays, edge * 2)) {
+  for (let offset = 0, edge = 4; offset < horizon; offset = edge, edge = Math.min(horizon, edge * 2)) {
     for (const input of work) {
+      const end = Math.min(edge, horizonDays + Math.max(0, input.leadDays - 1));
+      if (offset >= end) continue;
       const from = addDays(input.day, offset);
-      const through = addDays(input.day, edge - 1);
+      const through = addDays(input.day, end - 1);
       if (input.event.startDate > through && !input.exceptions.length) continue;
       for (const row of projectPrivateCalendarEvents([input.event], input.exceptions, from, through)) {
         if (row.timeIssue || (offset > 0 && row.startDate < from)) continue;
@@ -84,13 +102,12 @@ export function calendarNotificationRequests(settings: CalendarReminderSettings,
         if (result.length > noticeLimit) result.pop();
       }
     }
-    // Unseen civil start dates can move earlier by a day of reminder lead plus
-    // less than a day of IANA UTC offset. Keep ties until every contender is seen.
-    const earliestUnseen = parseLocalDate(addDays(earliestDay, edge)).getTime() - 2 * dayMilliseconds;
+    // Account for both the longest reminder lead and the event zone's UTC offset.
+    const earliestUnseen = parseLocalDate(addDays(earliestDay, edge)).getTime() - (maxLeadDays + 1) * dayMilliseconds;
     if (result.length === noticeLimit && result[noticeLimit - 1].at < earliestUnseen) break;
   }
   return result.map(({ at, key, scope, row, minutes }) => ({ key, title: row.title,
-    body: minutes === 0 ? '予定の開始時刻です' : minutes === 1440 ? '明日の予定です' : `${minutes === 60 ? '1時間' : `${minutes}分`}後に始まります`,
+    body: minutes === 0 ? '予定の開始時刻です' : minutes === 1440 ? '明日の予定です' : `${calendarReminderDuration(minutes)}後に始まります`,
     fireAt: new Date(at).toISOString() as LocalNotificationRequest['fireAt'],
     data: { kind: 'calendar-event', scope, eventId: row.eventId, anchorDate: row.anchorDate, date: row.startDate, minute: row.allDay ? -1 : row.startMinute } }));
 }

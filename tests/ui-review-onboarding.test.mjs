@@ -28,7 +28,25 @@ for (const platform of ['ios', 'android']) test(`${platform} first run finishes 
     props: { snapshot, onComplete: async () => { completed++; } }, mocks: {
       '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { requestPermission() { permission++; return Promise.resolve(true); } } },
     } }); t.after(() => ui.unmount());
-  await ui.press('選択をすべて外す'); await ui.press('次へ');
+  const choreRows = () => ui.nodes().filter(node => node.props.accessibilityRole === 'checkbox' && !node.props.accessibilityLabel);
+  const selection = () => choreRows().map(node => node.props.accessibilityState.checked);
+  const clear = '選択をすべて外す';
+  const selectAll = 'すべて選択';
+  await ui.press(clear);
+  assert.ok(selection().length && selection().every(checked => !checked));
+  assert.equal(ui.button(clear).props.disabled, true);
+  choreRows()[0].props.onPress(); await ui.flush();
+  assert.equal(selection().filter(Boolean).length, 1);
+  assert.equal(ui.button(clear).props.disabled, false);
+  assert.equal(ui.button(selectAll).props.disabled, false);
+  await ui.press(selectAll);
+  assert.ok(selection().every(Boolean));
+  assert.equal(ui.button(selectAll).props.disabled, true);
+  choreRows()[0].props.onPress(); await ui.flush();
+  const partialSelection = selection();
+  await ui.press('次へ'); await ui.press('戻る');
+  assert.deepEqual(selection(), partialSelection);
+  await ui.press(clear); await ui.press('次へ');
   assert.match(ui.button('時間帯・上限を変更').props.accessibilityValue.text, /休日以外、19–21時・1日の上限なし/u);
   assert.match(ui.button('時間帯・上限を変更').props.accessibilityValue.text, /休日、9–19時・1日の上限なし/u);
   await ui.press('時間帯・上限を変更');

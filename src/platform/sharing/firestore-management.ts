@@ -23,7 +23,8 @@ import { sharingSequenceGuard } from './network-deadline.ts';
 async function boundedReads<T, R>(values: readonly T[], read: (value: T) => Promise<R>, guard: () => void): Promise<R[]> {
   const result: R[] = [];
   for (let offset = 0; offset < values.length; offset += 4) {
-    guard(); result.push(...await Promise.all(values.slice(offset, offset + 4).map(async value => { guard(); const result = await read(value); guard(); return result; })));
+    guard();
+    result.push(...await Promise.all(values.slice(offset, offset + 4).map(async value => { guard(); const result = await read(value); guard(); return result; })));
   }
   return result;
 }
@@ -41,7 +42,8 @@ function snapshotFields(manifest: SignedSharedSnapshotManifest) {
     manifestJson: canonicalJson(manifest), createdAt: serverTimestamp() };
 }
 function retentionFields(manifest: SignedSharedSnapshotManifest) {
-  const body = manifest.body; return body.retentionCutoff === undefined ? {} : { retentionCutoff: body.retentionCutoff,
+  const body = manifest.body;
+  return body.retentionCutoff === undefined ? {} : { retentionCutoff: body.retentionCutoff,
     retentionThroughSequence: body.retentionThroughSequence!, retentionKeyVersion: body.retentionKeyVersion! };
 }
 function assertRetentionAdvance(current: ReturnType<typeof parseSharedCloudGroup>['group'], manifest: SignedSharedSnapshotManifest) {
@@ -76,6 +78,31 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       verifySharedSnapshotManifest(manifest, roster);
       return manifest;
   };
+  async function readSnapshotChunk(manifest: SignedSharedSnapshotManifest, descriptor: SignedSharedSnapshotManifest['body']['chunks'][number],
+    guard: () => void): Promise<EncryptedSharedSnapshotChunk> {
+    const { groupId, snapshotId, keyVersion, throughSequence } = manifest.body;
+    const relay = deliveryRelay?.();
+    const matches = (chunk: EncryptedSharedSnapshotChunk) => sharedDocumentDigest(chunk) === descriptor.digest
+      && new TextEncoder().encode(canonicalJson(chunk)).length === descriptor.bytes;
+    assertSharedIdentifier(descriptor.id); guard();
+    const saved = await relay?.archive.chunk(descriptor.id); guard();
+    if (saved && matches(saved)) return saved;
+    const result = await getDocFromServer(doc(reference(groupId), 'snapshotChunks', descriptor.id)); guard();
+    const data = result.data();
+    let chunk: EncryptedSharedSnapshotChunk;
+    if (relay && !result.exists()) {
+      chunk = await relay.snapshotChunk(groupId, descriptor.id, throughSequence); guard();
+      if (!matches(chunk)) throw new Error('Peer snapshot chunk hash mismatch');
+    } else {
+      if (typeof data?.envelopeJson !== 'string' || data.envelopeJson.length > 800_000
+        || new TextEncoder().encode(data.envelopeJson).length !== descriptor.bytes
+        || data.snapshotId !== snapshotId || data.keyVersion !== keyVersion) throw new Error('共有データを取得できませんでした。');
+      chunk = JSON.parse(data.envelopeJson) as EncryptedSharedSnapshotChunk;
+      if (sharedDocumentDigest(chunk) !== descriptor.digest) throw new Error('Snapshot chunk hash mismatch');
+    }
+    await relay?.archive.saveChunk(descriptor.id, chunk); guard();
+    return chunk;
+  }
   return {
     readInvitation,
     watchPendingJoin(invitation: SignedSharedInvitation, changed: () => void, failed: (error: unknown) => void) {
@@ -149,9 +176,12 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
     async listInvitations(groupId: string, options: { activeAtMs?: number } = {}) {
       const activeAt = options.activeAtMs;
       if (activeAt !== undefined && (!Number.isSafeInteger(activeAt) || activeAt < 0 || activeAt > 253402300799999)) throw new Error('Invalid invitation query time');
-      const guard = sharingSequenceGuard(checkAccount); const invitations = []; let after: QueryDocumentSnapshot<DocumentData> | undefined;
+      const guard = sharingSequenceGuard(checkAccount);
+      const invitations = [];
+      let after: QueryDocumentSnapshot<DocumentData> | undefined;
       for (;;) {
-        guard(); const result = await getDocsFromServer(query(collection(firestore, 'sharingInvites'), where('groupId', '==', groupId),
+        guard();
+        const result = await getDocsFromServer(query(collection(firestore, 'sharingInvites'), where('groupId', '==', groupId),
           ...(activeAt === undefined ? [] : [where('status', '==', 'open'), where('expiresAt', '>', Timestamp.fromMillis(activeAt)), orderBy('expiresAt')]),
           orderBy(documentId()), ...(after ? [startAfter(after)] : []), limit(100))); guard();
         invitations.push(...result.docs.map(item => {
@@ -164,7 +194,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
     },
     async listJoinRequests(invitation: SignedSharedInvitation, after?: string) {
       if (after !== undefined) assertSharedIdentifier(after);
-      checkAccount(); const result = await getDocsFromServer(query(collection(inviteRef(invitation.body.inviteId), 'requests'),
+      checkAccount();
+      const result = await getDocsFromServer(query(collection(inviteRef(invitation.body.inviteId), 'requests'),
         orderBy(documentId()), ...(after ? [startAfter(after)] : []), limit(100)));
       checkAccount(); const requests: SharedJoinRequest[] = []; const invalidUserIds: string[] = [];
       for (const item of result.docs) {
@@ -189,7 +220,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         }); checkAccount(); return;
       }
       await runTransaction(firestore, async transaction => {
-        checkAccount(); const membershipRef = doc(firestore, 'sharingUsers', requestUserId, 'memberships', 'current');
+        checkAccount();
+        const membershipRef = doc(firestore, 'sharingUsers', requestUserId, 'memberships', 'current');
         const membership = await transaction.get(membershipRef);
         transaction.delete(doc(inviteRef(inviteId), 'requests', requestUserId));
         if (membership.data()?.invitationId === inviteId) transaction.delete(membershipRef);
@@ -215,8 +247,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       checkAccount(); await updateDoc(inviteRef(inviteId), { status: 'revoked', usedBy: null }); checkAccount();
     },
     /** Pre-upload encrypted future-epoch chunks. Only the final transaction makes them authoritative. */
-    async prepareSnapshot(input: EncryptedSharedSnapshot, roster: VerifiedSharedRoster, checkBudget: () => void = () => {}): Promise<void> {
-      const guard = sharingSequenceGuard(() => { checkAccount(); checkBudget(); });
+    async prepareSnapshot(input: EncryptedSharedSnapshot, roster: VerifiedSharedRoster, checkBudget: () => void = () => {}, budgetMs = 25_000): Promise<void> {
+      const guard = sharingSequenceGuard(() => { checkAccount(); checkBudget(); }, budgetMs);
       verifySharedSnapshotManifest(input.manifest, roster); const { body } = input.manifest;
       if (input.chunks.length !== body.chunks.length) throw new Error('Snapshot chunk count mismatch');
       guard();
@@ -244,7 +276,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
           if (existing.exists()) {
             if (existing.data().envelopeJson !== envelopeJson) throw new Error('Immutable snapshot chunk collision');
           } else {
-            batch.set(ref, { snapshotId: body.snapshotId, keyVersion: body.keyVersion, envelopeJson, createdAt: serverTimestamp() }); count++;
+            batch.set(ref, { snapshotId: body.snapshotId, keyVersion: body.keyVersion, envelopeJson, createdAt: serverTimestamp() });
+            count++;
           }
         }
         guard(); if (count) await batch.commit(); guard();
@@ -254,7 +287,10 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       const guard = () => { checkAccount(); checkBudget(); };
       verifySharedSnapshotManifest(manifest, roster); const { body } = manifest; guard();
       await runTransaction(firestore, async (transaction) => {
-        guard(); const ref = reference(body.groupId); const current = parseSharedCloudGroup((await transaction.get(ref)).data(), body.groupId); guard();
+        guard();
+        const ref = reference(body.groupId);
+        const current = parseSharedCloudGroup((await transaction.get(ref)).data(), body.groupId);
+        guard();
         if (current.group.snapshotId === body.snapshotId) return;
         if (current.group.rosterJson !== canonicalJson(roster) || current.group.headSequence !== body.throughSequence
           || current.group.rotationRequired) throw new SharingCloudChangedError('共有状態が更新されたためSnapshotを作り直します。');
@@ -284,7 +320,9 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         if (manifest.body.throughSequence !== expectedHead) throw new Error('Membership snapshot delivery position mismatch');
       }
       await runTransaction(firestore, async (transaction) => {
-        checkAccount(); const ref = reference(groupId); const current = parseSharedCloudGroup((await transaction.get(ref)).data(), groupId);
+        checkAccount();
+        const ref = reference(groupId);
+        const current = parseSharedCloudGroup((await transaction.get(ref)).data(), groupId);
         if (current.group.rosterJson === canonicalJson(next)) {
           // The signed roster does not commit to a randomly generated group key.
           // A timed-out earlier attempt may have committed the same roster using
@@ -293,7 +331,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
             const own = keys.find(key => key.recipientUserId === userId);
             if (!own || !manifest || current.group.snapshotId !== manifest.body.snapshotId) throw new SharingCloudChangedError('共有鍵の更新結果を受信してから再試行してください。');
             const savedKey = await transaction.get(doc(ref, 'keyEnvelopes', `${own.keyVersion}_${own.recipientDeviceId}`));
-            const savedSnapshot = await transaction.get(doc(ref, 'snapshots', manifest.body.snapshotId)); checkAccount();
+            const savedSnapshot = await transaction.get(doc(ref, 'snapshots', manifest.body.snapshotId));
+            checkAccount();
             if (savedKey.data()?.wrappedKeyJson !== canonicalJson(own) || savedSnapshot.data()?.manifestJson !== canonicalJson(manifest)) {
               throw new SharingCloudChangedError('別の試行で共有鍵が更新されています。最新の共有状態を受信してください。');
             }
@@ -309,7 +348,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
           const locked = await transaction.get(lockRef); checkAccount();
           if (recovery) {
             const prepared = await transaction.get(doc(ref, 'recoveries', recovery.record.snapshotId));
-            const cancelled = await transaction.get(doc(ref, 'recoveryCancellations', recovery.lock.body.id)); checkAccount();
+            const cancelled = await transaction.get(doc(ref, 'recoveryCancellations', recovery.lock.body.id));
+            checkAccount();
             if (!locked.exists() || cancelled.exists() || canonicalJson(parseFirestoreRecoveryLock(locked.data())) !== canonicalJson(recovery.lock)
               || !prepared.exists() || canonicalJson(parseFirestoreRecoveryRecord(prepared.data(), groupId)) !== canonicalJson(recovery.record)) {
               throw new SharingCloudChangedError('復旧確認が中断または変更されています。');
@@ -341,9 +381,12 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
     async leaveGroup(groupId: string): Promise<void> {
       checkAccount();
       await runTransaction(firestore, async (transaction) => {
-        checkAccount(); const ref = reference(groupId); const { group } = parseSharedCloudGroup((await transaction.get(ref)).data(), groupId);
+        checkAccount();
+        const ref = reference(groupId);
+        const { group } = parseSharedCloudGroup((await transaction.get(ref)).data(), groupId);
         if (group.ownerUserId === userId) throw new Error('退出する前に管理者権限を引き継いでください。');
-        const membershipRef = doc(firestore, 'sharingUsers', userId, 'memberships', 'current'); const membership = await transaction.get(membershipRef);
+        const membershipRef = doc(firestore, 'sharingUsers', userId, 'memberships', 'current');
+        const membership = await transaction.get(membershipRef);
         transaction.update(ref, { revokedUserIds: [...new Set([...group.revokedUserIds, userId])], rotationRequired: true, updatedAt: serverTimestamp() });
         if (membership.data()?.groupId === groupId) transaction.delete(membershipRef);
       }); checkAccount();
@@ -352,30 +395,26 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       assertSharedIdentifier(deviceId); checkAccount();
       if (!Number.isSafeInteger(sequence) || sequence < 0) throw new Error('Invalid acknowledgement position');
       await runTransaction(firestore, async (transaction) => {
-        checkAccount(); const ref = doc(reference(groupId), 'acknowledgements', deviceId); const old = (await transaction.get(ref)).data();
+        checkAccount();
+        const ref = doc(reference(groupId), 'acknowledgements', deviceId);
+        const old = (await transaction.get(ref)).data();
         if (old && old.sequence >= sequence && old.updatedAt instanceof Timestamp && Date.now() - old.updatedAt.toMillis() < 24 * 60 * 60_000) return;
         transaction.set(ref, { userId, sequence: Math.max(sequence, old?.sequence ?? 0), updatedAt: serverTimestamp() });
       }); checkAccount();
     },
     readSnapshotManifest,
+    async ensureSnapshotArchived(groupId: string, snapshotId: string, trustedArchive: readonly VerifiedSharedRoster[], guard: () => void) {
+      const manifest = await readSnapshotManifest(groupId, snapshotId, trustedArchive); guard();
+      // The proof only needs verified chunks on disk. Discard each batch as it finishes.
+      for (let offset = 0; offset < manifest.body.chunks.length; offset += 4) {
+        await Promise.all(manifest.body.chunks.slice(offset, offset + 4).map(part => readSnapshotChunk(manifest, part, guard)));
+      }
+      return manifest;
+    },
     async readSnapshot(groupId: string, snapshotId: string, trustedArchive: readonly VerifiedSharedRoster[]): Promise<EncryptedSharedSnapshot> {
       const guard = sharingSequenceGuard(checkAccount); guard();
       const manifest = await readSnapshotManifest(groupId, snapshotId, trustedArchive); guard();
-      const chunks: EncryptedSharedSnapshotChunk[] = await boundedReads(manifest.body.chunks, async descriptor => {
-        assertSharedIdentifier(descriptor.id); const result = await getDocFromServer(doc(reference(groupId), 'snapshotChunks', descriptor.id)); guard();
-        const data = result.data();
-        const relay = deliveryRelay?.();
-        if (relay && !result.exists()) {
-          const chunk = await relay.snapshotChunk(groupId, descriptor.id, manifest.body.throughSequence); guard();
-          if (sharedDocumentDigest(chunk) !== descriptor.digest || new TextEncoder().encode(canonicalJson(chunk)).length !== descriptor.bytes) throw new Error('Peer snapshot chunk hash mismatch');
-          await relay.archive.saveChunk(descriptor.id, chunk); guard(); return chunk;
-        }
-        if (typeof data?.envelopeJson !== 'string' || data.envelopeJson.length > 800_000 || new TextEncoder().encode(data.envelopeJson).length !== descriptor.bytes
-          || data.snapshotId !== snapshotId || data.keyVersion !== manifest.body.keyVersion) throw new Error('共有データを取得できませんでした。');
-        const chunk = JSON.parse(data.envelopeJson) as EncryptedSharedSnapshotChunk;
-        if (sharedDocumentDigest(chunk) !== descriptor.digest) throw new Error('Snapshot chunk hash mismatch');
-        await deliveryRelay?.()?.archive.saveChunk(descriptor.id, chunk); guard(); return chunk;
-      }, guard);
+      const chunks = await boundedReads(manifest.body.chunks, part => readSnapshotChunk(manifest, part, guard), guard);
       return { manifest, chunks };
     },
     /** Bounded retention: offline devices recover from the current snapshot after a seven-day grace period. */
@@ -392,7 +431,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       const acknowledged = Object.keys(group.deviceOwners).every((device) => received.get(device)?.sequence >= group.snapshotThroughSequence);
       const grace = 7 * 24 * 60 * 60_000;
       const oldEnough = (data: Record<string, unknown>) => data.createdAt instanceof Timestamp && now - data.createdAt.toMillis() >= grace;
-      const snapshots = await getDocsFromServer(query(collection(ref, 'snapshots'), orderBy('createdAt', 'desc'), limit(100))); guard();
+      const snapshots = await getDocsFromServer(query(collection(ref, 'snapshots'), orderBy('createdAt', 'desc'), limit(100)));
+      guard();
       const keepIds = new Set([group.snapshotId]);
       const fallback = snapshots.docs.find((item) => item.id !== group.snapshotId);
       if (fallback) keepIds.add(fallback.id);
@@ -446,7 +486,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         if (actual.group.snapshotId !== group.snapshotId || actual.group.keyVersion !== group.keyVersion) return { deleted: 0, waitingForDevices: false };
         const pageSize = group.schemaVersion === 2 ? 10 : 100;
         for (let offset = 0; offset < removals.length; offset += pageSize) {
-          const batch = writeBatch(firestore); for (const item of removals.slice(offset, offset + pageSize)) batch.delete(item);
+          const batch = writeBatch(firestore);
+          for (const item of removals.slice(offset, offset + pageSize)) batch.delete(item);
           if (nextKeyProgress !== undefined && offset + pageSize >= removals.length) batch.set(maintenanceRef, { throughKeyVersion: nextKeyProgress });
           guard(); await batch.commit(); guard();
         }

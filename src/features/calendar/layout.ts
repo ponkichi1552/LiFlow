@@ -54,10 +54,12 @@ export function timelineGroups(events: readonly CalendarOccurrence[], date: Loca
     }
     return row;
   }).filter(row => row.end > row.start).map(row => {
-    // At the day boundary, leave room for the title above the start when needed.
-    // The duration still begins at start, and only a continuation extends below midnight.
-    const bottom = Math.max(row.end, Math.min(timelineDayMinutes, row.start + minimumVisibleMinutes));
-    return { ...row, top: Math.max(0, Math.min(row.start, bottom - minimumVisibleMinutes)), bottom };
+    // The rail ends at the actual time. The label may need extra space below it, up to 00:30.
+    const continues = showOvernight && row.end > timelineDayMinutes && row.row.endDate > date;
+    const limit = timelineDayMinutes + (continues ? overnightPreviewMinutes : 0);
+    const bottom = Math.max(row.end, Math.min(limit, row.start + minimumVisibleMinutes));
+    const top = continues ? row.start : Math.max(0, Math.min(row.start, bottom - minimumVisibleMinutes));
+    return { ...row, top, bottom };
   }).sort((a, b) => a.top - b.top || b.bottom - a.bottom || a.start - b.start || b.end - a.end || a.row.id.localeCompare(b.row.id));
   return assignTimelineLanes(rows);
 }

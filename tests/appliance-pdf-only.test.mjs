@@ -2,7 +2,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { once } from 'node:events';
-import { syntheticManual } from './helpers/synthetic-pdf.mjs';
+import { syntheticManual, syntheticPdf } from './helpers/synthetic-pdf.mjs';
 import { publicStoreFixture, syntheticAnalysisQueueKeys } from './helpers/appliance-public-store.mjs';
 import { validateApplianceCareRequest } from '../server/appliance-care-api/src/service.mjs';
 import { analyzeUploadedManual, decodeUploadedManual, UPLOADED_MANUAL_SCHEMA } from '../server/appliance-care-api/src/uploaded-manual.mjs';
@@ -17,7 +17,8 @@ import { createFirestoreUsageStore } from '../server/appliance-care-api/src/fire
 import { isVerifiedApplianceAnalysis } from '../src/features/appliance-care/analysis-validation.ts';
 
 const product = { manufacturer: 'Dyson', productName: 'V12 Detect Slim', modelNumbers: ['SV20'], category: 'vacuum_cleaner' };
-const automatic = () => ({ identifyFromManual: true, manual: decodeUploadedManual(syntheticManual()) });
+const automatic = (pages = 1) => ({ identifyFromManual: true,
+  manual: decodeUploadedManual({ base64: syntheticPdf(pages).toString('base64'), rightsConfirmed: true }) });
 const task = manual => ({ name: 'フィルターのお手入れ', recommendedIntervalDays: 30, recommendedConditions: [],
   steps: ['電源を切り、フィルターを外す。'], tools: [], safetyCautions: ['十分に乾燥させる。'], estimatedMinutes: null,
   evidence: [{ url: manual.reference, pageOrSection: '1ページ' }] });
@@ -55,12 +56,36 @@ test('PDF-only product extraction does not invent missing identity or choose one
   const combined = { ...product, modelNumbers: ['SV21', 'SV20', 'SV20'] };
   assert.equal(productFromUploadedManual(combined).modelNumber, 'SV20 / SV21');
   assert.deepEqual(productFromUploadedManual({ ...combined, modelNumbers: ['SV20', 'SV21'] }), productFromUploadedManual(combined));
-  for (const invalid of [undefined, { ...product, manufacturer: null }, { ...product, productName: '' },
+  for (const invalid of [undefined, { ...product, manufacturer: undefined }, { ...product, productName: '' },
     { ...product, modelNumbers: ['x\nforged'] }, { ...product, modelNumbers: ['x'.repeat(121)] }, { ...product, category: 'invented_category' }]) {
     const input = automatic(); let calls = 0;
     const result = await analyzeUploadedManual(input, { analyzeUploaded: async () => { calls++; return { value: { product: invalid, tasks: [task(input.manual)], providerNoResult: true } }; } });
     assert.equal(calls, 1); assert.equal(result.code, 'ANALYSIS_FAILED'); assert.equal(result.product, undefined);
     assert.doesNotMatch(result.message, /入力/);
+  }
+});
+
+test('an uploaded manual with unprinted product fields returns its care with null identity', async () => {
+  const input = automatic();
+  input.manual.pages = 1;
+  for (const reported of [
+    { manufacturer: null, productName: '空気清浄機', modelNumbers: ['AP580H'], category: 'air_purifier' },
+    { manufacturer: null, productName: null, modelNumbers: [], category: null },
+  ]) {
+    let calls = 0;
+    const result = await analyzeUploadedManual(input, { analyzeUploaded: async () => {
+      calls++;
+      return { value: { product: reported, tasks: [task(input.manual)] } };
+    } });
+    assert.equal(calls, 1);
+    assert.equal(result.status, 'verified');
+    assert.equal(result.product.manufacturer, null);
+    assert.equal(result.product.productName, reported.productName);
+    assert.equal(result.product.modelNumber, reported.modelNumbers[0] ?? null);
+    assert.equal(result.analysis.manufacturer, null);
+    assert.equal(isVerifiedApplianceAnalysis(result.analysis, null), true);
+    assert.equal(isVerifiedApplianceAnalysis({ ...result.analysis, manualSource: undefined }, null), false);
+    assert.equal(result.analysis.tasks[0].evidence[0].url, input.manual.reference);
   }
 });
 
@@ -87,8 +112,7 @@ test('a manual with a maker and product but no model produces a verified null mo
 
 test('automatic reanalysis validates PDF identity before preserving a saved name and never overwrites another product', async () => {
   const expected = { manufacturer: 'ダイソン', productName: '保存した元の製品名', modelNumber: 'SV20' };
-  const request = { ...automatic(), ...expected };
-  request.manual.pages = 2;
+  const request = { ...automatic(2), ...expected };
   const output = async actual => analyzeUploadedManual(request, { analyzeUploaded: async () => ({ value: { product: actual, tasks: [task(request.manual)] } }) });
   assert.deepEqual((await output(product)).product, { ...expected, category: 'vacuum_cleaner' });
   assert.deepEqual((await output({ ...product, category: null })).product, expected, 'unknown kind does not invent a type');
@@ -98,11 +122,11 @@ test('automatic reanalysis validates PDF identity before preserving a saved name
     modelEvidence: [{ modelNumber: 'SV46', page: 1 }, { modelNumber: 'SV20', page: 2 }] });
   assert.deepEqual(combined.product.modelPages, [2]);
   assert.equal((await output({ ...product, manufacturer: '別メーカー' })).code, 'ANALYSIS_FAILED');
+  assert.equal((await output({ ...product, manufacturer: null })).code, 'ANALYSIS_FAILED');
 });
 
 test('uploaded model page references only cite confirmed models within the PDF', async () => {
   const input = automatic();
-  input.manual.pages = 1;
   const actual = { ...product, modelNumbers: ['SV46'], modelEvidence: [
     { modelNumber: 'SV20', page: 1 }, { modelNumber: 'SV46', page: 2 }, { modelNumber: 'SV46', page: 1 },
   ] };

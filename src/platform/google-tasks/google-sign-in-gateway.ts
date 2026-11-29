@@ -1,6 +1,6 @@
 import { AppState, Platform } from 'react-native';
 
-import { getGoogleSyncOAuthConfig } from '@/features/google-sync/google-oauth-config';
+import { getGoogleSyncOAuthConfig, hasEmbeddedGoogleOAuthConfig } from '@/features/google-sync/google-oauth-config';
 import { GOOGLE_TASKS_SCOPE } from './google-tasks-api';
 import { CalendarPermissionRequiredError, GOOGLE_CALENDAR_FREEBUSY_SCOPE } from '@/features/google-sync/calendar-availability';
 import { authorizeCalendarAvailability } from '@/features/google-sync/calendar-authorization';
@@ -9,7 +9,7 @@ import { GOOGLE_CALENDAR_EVENT_SCOPES } from '../google-calendar/calendar-api';
 
 export class GoogleOAuthConfigurationError extends Error {
   constructor() {
-    super('Google OAuth client IDs are not configured');
+    super('このアプリにはGoogle接続の設定がありません。');
     this.name = 'GoogleOAuthConfigurationError';
   }
 }
@@ -75,8 +75,11 @@ let restoringSession: Promise<GoogleUser> | null = null;
 let signingOutGoogle: Promise<void> | null = null;
 
 async function loadGoogleSignIn(): Promise<GoogleSignInModule> {
-  const { configured, webClientId, iosClientId } = getGoogleSyncOAuthConfig();
-  if (!configured || !webClientId || !iosClientId) throw new GoogleOAuthConfigurationError();
+  const config = getGoogleSyncOAuthConfig();
+  const { configured, webClientId, iosClientId } = config;
+  if (!configured || !webClientId || !iosClientId || Platform.OS === 'ios' && !hasEmbeddedGoogleOAuthConfig(config)) {
+    throw new GoogleOAuthConfigurationError();
+  }
   const module = await authStep('load-module', () => {
     // Use the package's CommonJS entry: Metro's dynamic import loses its named exports.
     // Keep loading lazy so web and non-native consumers do not initialize Nitro.

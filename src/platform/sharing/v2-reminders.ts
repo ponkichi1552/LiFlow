@@ -22,7 +22,9 @@ export function createNativeV2Reminders(input: { database: SQLiteDatabase; userI
         try {
         const session = createV2ScreenSession({ controller: input.controller, userId: input.userId, groupId: input.groupId, now: () => now,
           readPreferences: () => local.preferences, privateTasks: local.privateTasks, calendar: local.calendar, localCalendar: local.localCalendar });
-        const model = await session.readModel({ reminders: true }); await input.assertAccess(); return { ...model, assertPlanningCurrent: local.assertCurrent, dispose: local.dispose };
+        const model = await session.readModel({ reminders: true });
+        await input.assertAccess();
+        return { ...model, assertPlanningCurrent: local.assertCurrent, dispose: local.dispose };
         } catch (error) { local.dispose(); throw error; }
     };
   return createV2ReminderRuntime({ ...input, store, gateway: expoLocalNotificationGateway, readModel,
@@ -36,7 +38,8 @@ export async function clearInactiveV2Reminders(allowed: readonly { userId: strin
   const scheduled = await expoLocalNotificationGateway.getScheduledRequests();
   await assertCurrent();
   const prefixes = new Set(scheduled.flatMap(request => {
-    const match = /^liflow-v2-digest:[a-f0-9]{64}:/u.exec(request.key); return match && !keep.has(match[0]) ? [match[0]] : [];
+    const match = /^liflow-v2-digest:[a-f0-9]{64}:/u.exec(request.key);
+    return match && !keep.has(match[0]) ? [match[0]] : [];
   }));
   const failures: unknown[] = [];
   for (const prefix of prefixes) try { await reconcileLocalNotifications(expoLocalNotificationGateway, { prefix, enabled: false, desired: [], assertCurrent }); }
@@ -48,5 +51,6 @@ export async function clearInactiveV2Reminders(allowed: readonly { userId: strin
 export async function clearV2RemindersForScope(userId: string, groupId: string) {
   const results = await Promise.allSettled([reconcileLocalNotifications(expoLocalNotificationGateway, { prefix: v2NotificationPrefix(userId, groupId), enabled: false, desired: [] }),
     clearV2ImmediateNotices(id => id.startsWith(v2CompletionNoticePrefix(userId, groupId)) || id.startsWith(`liflow-v2-load:${v2NativeWorkspaceNamespace(userId, groupId)}:`), () => {})]);
-  const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason;
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed?.status === 'rejected') throw failed.reason;
 }

@@ -56,10 +56,13 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
   }
   for (const entry of snapshot.scheduleEntries) buckets.get(entry.choreId)?.entries.push(entry);
   for (const completion of snapshot.completions) buckets.get(completion.choreId)?.completions.push(completion);
-  const home: V2PrivateTaskRow[] = []; const byDate = new Map<LocalDate, V2PrivateTaskRow[]>(); const counts = new Map<LocalDate, number>();
+  const home: V2PrivateTaskRow[] = [];
+  const byDate = new Map<LocalDate, V2PrivateTaskRow[]>();
+  const counts = new Map<LocalDate, number>();
   const dailyLoad: V2PrivateOverlay['dailyLoad'] = {};
   if (snapshot.settings.setupCompleted) for (const { chore, entries, completions } of buckets.values()) {
-    const from = range.from < today ? range.from : today; const through = range.through > today ? range.through : today;
+    const from = range.from < today ? range.from : today;
+    const through = range.through > today ? range.through : today;
     // Keep the original selector and completion ordering. Index once so each calendar cell need not scan unrelated history.
     const firstByEntry = new Map<string, ChoreCompletion>(); const legacy: ChoreCompletion[] = [];
     const needed = new Set<ChoreCompletion>();
@@ -85,11 +88,13 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
       seasonalWork: task.entry?.seasonalWork ?? task.completion?.seasonalWork, ...(task.entry?.calendarTime ? { calendarTime: task.entry.calendarTime } : {}), ...(task.entry?.calendarTimeIssue ? { calendarTimeIssue: true } : {}),
       completed: task.completed, completedDate: task.completion ? completionRecordedDate(task.completion) : undefined,
       suggestedDate: task.completion?.scheduledDate ?? task.suggestedDate,
-      windowStart: task.completion?.scheduledWindowStart ?? task.entry?.windowStart, windowEnd: task.completion?.scheduledWindowEnd ?? task.entry?.windowEnd,
+      windowStart: task.completion?.scheduledWindowStart ?? task.entry?.windowStart ?? task.completion?.scheduledDate,
+      windowEnd: task.completion?.scheduledWindowEnd ?? task.entry?.windowEnd ?? task.completion?.scheduledDate,
     }));
     home.push(...rows(today, 3));
     for (let date = range.from; date <= range.through; date = addDays(date, 1)) {
-      const selected = rows(date, date === today ? 3 : 0); if (selected.length) byDate.set(date, [...(byDate.get(date) ?? []), ...selected]);
+      const selected = rows(date, date === today ? 3 : 0);
+      if (selected.length) byDate.set(date, [...(byDate.get(date) ?? []), ...selected]);
     }
     for (const [date, count] of calendarPendingCountsByDate(entries, relevant)) {
       if (date < range.from || date > range.through) continue;
@@ -159,7 +164,8 @@ export function createV2PrivateTaskSource(input: { ownerUserId: string; assertAc
       if (generation === reading) {
         for (const row of [...value.home, ...[...value.byDate.values()].flat(), ...value.calendarLongRows ?? []]) {
           if (row.provisional) continue;
-          selected.delete(row.key); selected.set(row.key, { date: row.date, graceDays: row.graceDays, choreId: row.chore.id, revision: row.revision, completed: row.completed });
+          selected.delete(row.key);
+          selected.set(row.key, { date: row.date, graceDays: row.graceDays, choreId: row.chore.id, revision: row.revision, completed: row.completed });
         }
         // Cached visible months can still issue their exact, CAS-checked command after a different month is read.
         while (selected.size > 25_000) selected.delete(selected.keys().next().value!);
@@ -173,7 +179,8 @@ export function createV2PrivateTaskSource(input: { ownerUserId: string; assertAc
       if (displayed.completed === completed) return false;
       pending.add(key);
       try {
-        await input.assertAccess(); const changed = await input.save({ ...displayed, completed }, input.assertAccess);
+        await input.assertAccess();
+        const changed = await input.save({ ...displayed, completed }, input.assertAccess);
         if (changed) { selected.delete(key); await input.afterChange?.(); } return changed;
       } finally { pending.delete(key); }
     },

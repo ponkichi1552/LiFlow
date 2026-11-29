@@ -12,6 +12,7 @@ export function AccountPersonalGoogleTasks({ state, busy, loaded, error, shared,
   const connection = useGoogleConnection();
   const enabled = state?.enabled === true && !state.disconnected;
   const connected = connection?.ready && connection.account?.subject === state?.accountSubject;
+  const needsReconnect = !connected || state?.status === 'authRequired';
   const disabled = busy || connection?.busy || !loaded;
   return <View style={{ gap: 10 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -23,9 +24,9 @@ export function AccountPersonalGoogleTasks({ state, busy, loaded, error, shared,
     {enabled ? <><SettingsStatus>{!connected || state.status === 'authRequired' ? 'Googleの再接続が必要です' : state.status === 'syncing' ? '同期中…'
       : state.status === 'retryPending' ? '再試行待ち' : state.status === 'error' ? '同期エラー' : '有効'}
     </SettingsStatus>
-      <SettingsAction placement="panel" title={connected && state.status !== 'authRequired' ? '今すぐ同期' : 'Googleに再接続'} disabled={disabled}
+      <SettingsAction intent={needsReconnect ? 'normal' : 'auxiliary'} placement="panel" title={needsReconnect ? 'Googleに再接続' : '今すぐ同期'} disabled={disabled}
         onPress={() => {
-          if (!connected || state.status === 'authRequired') void connection?.reconnect().then(account => { if (account) onToggle(true, account.subject); });
+          if (needsReconnect) void connection?.reconnect().then(account => { if (account) onToggle(true, account.subject); });
           else onSync();
         }} />
     </> : null}

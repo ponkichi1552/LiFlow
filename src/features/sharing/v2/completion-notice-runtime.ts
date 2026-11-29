@@ -7,13 +7,17 @@ export interface V2CompletionNotice { key: string; title: string; body: string; 
 export function createV2CompletionNoticeRuntime(input: { userId: string; groupId: string; store: V2CompletionNoticeStore;
   hasPermission(): Promise<boolean>; present(notice: V2CompletionNotice, assertCurrent: () => Promise<void>, beforePresent: () => Promise<boolean>): Promise<void | boolean>; assertAccess(): void | Promise<void>; now?: () => Date; budgetNow?: () => number }) {
   if (input.store.scope.userId !== input.userId || input.store.scope.groupId !== input.groupId) throw new Error('完了通知する本人とグループを確認してください。');
-  let running: Promise<void> | null = null; let requested = false; let deadline = 0; const clock = input.budgetNow ?? Date.now;
+  let running: Promise<void> | null = null;
+  let requested = false;
+  let deadline = 0;
+  const clock = input.budgetNow ?? Date.now;
   const guard = async () => { if (clock() >= deadline) throw new Error('完了通知は次の同期で確認します。'); await input.assertAccess(); if (clock() >= deadline) throw new Error('完了通知は次の同期で確認します。'); };
   async function execute() {
     for (let pass = 0; pass < 3; pass++) {
       requested = false; await guard(); if (!await input.store.enabled()) return; await guard();
       const permitted = await input.hasPermission(); await guard();
-      const batch = await input.store.collect(permitted, (input.now ?? (() => new Date()))(), guard); await guard();
+      const batch = await input.store.collect(permitted, (input.now ?? (() => new Date()))(), guard);
+      await guard();
       if (batch && await input.store.current(batch)) {
         await guard(); if (!await input.hasPermission()) return; await guard();
         if (!await input.store.current(batch)) continue; await guard();
@@ -21,7 +25,9 @@ export function createV2CompletionNoticeRuntime(input: { userId: string; groupId
         let issued = false;
         try { const sent = await input.present({ key: v2CompletionNoticePrefix(input.userId, input.groupId) + sharedDocumentDigest(batch.keys.join('')), title: '共有家事が完了しました',
           body: `${values.join('、')}${batch.names.length > 4 ? `、ほか${batch.names.length - 4}件` : ''}`, count: batch.names.length }, async () => {
-          await guard(); if (!await input.store.current(batch)) throw new Error('通知前に完了状態が変わりました。'); await guard();
+          await guard();
+          if (!await input.store.current(batch)) throw new Error('通知前に完了状態が変わりました。');
+          await guard();
         }, async () => { await guard(); issued = await input.store.issue(batch, guard); return issued; });
         if (sent === false && issued) await input.store.notIssued(batch);
         } catch (error) { if (error instanceof NoticeNotIssuedError && issued) await input.store.notIssued(batch); throw error; }

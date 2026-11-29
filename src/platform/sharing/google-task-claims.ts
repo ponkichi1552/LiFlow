@@ -19,7 +19,8 @@ export function createSharedGoogleTaskClaims(input: { firestore: Firestore; user
   function body(snapshot: DocumentSnapshot<DocumentData>, identity: GoogleTaskCreateIdentity): SharedTaskClaim | null {
     if (!snapshot.exists()) return null; const data = snapshot.data();
     if (!(data.createdAt instanceof Timestamp) || !(data.updatedAt instanceof Timestamp)) throw new Error('Google家事のサーバー受付を確認してください。');
-    const { createdAt: _createdAt, updatedAt: _updatedAt, ...value } = data; return checkedSharedTaskClaim(value, key(identity));
+    const { createdAt: _createdAt, updatedAt: _updatedAt, ...value } = data;
+    return checkedSharedTaskClaim(value, key(identity));
   }
   function write(transaction: Transaction, before: DocumentSnapshot<DocumentData>, next: SharedTaskClaim) {
     transaction.set(before.ref, { ...next, createdAt: before.exists() ? before.data()!.createdAt : serverTimestamp(), updatedAt: serverTimestamp() });
@@ -35,12 +36,14 @@ export function createSharedGoogleTaskClaims(input: { firestore: Firestore; user
   const rejectBatch = async (requests: readonly GoogleTaskCreateIntent[]) => {
     const intents = requests.map(intent => ({ ...intent }));
     if (!intents.length || intents.length > 100) throw new Error('Google家事は100件以内に分けて送信してください。');
-    const refs = intents.map(reference); if (new Set(refs.map(ref => ref.path)).size !== refs.length) throw new Error('同じGoogle家事の作成記録が重複しています。');
+    const refs = intents.map(reference);
+    if (new Set(refs.map(ref => ref.path)).size !== refs.length) throw new Error('同じGoogle家事の作成記録が重複しています。');
     await check();
     await runTransaction(input.firestore, async transaction => {
       await check(); const before = await Promise.all(refs.map(ref => transaction.get(ref))); await check();
       for (const [index, snapshot] of before.entries()) {
-        const intent = intents[index]; const next = releaseSharedTaskClaim(body(snapshot, intent), { attemptId: intent.attemptId });
+        const intent = intents[index];
+        const next = releaseSharedTaskClaim(body(snapshot, intent), { attemptId: intent.attemptId });
         if (next) write(transaction, snapshot, next);
       }
     }, { maxAttempts: 3 });
@@ -61,7 +64,8 @@ export function createSharedGoogleTaskClaims(input: { firestore: Firestore; user
       const accepted = await runTransaction(input.firestore, async transaction => {
         await check(); const before = await Promise.all(refs.map(ref => transaction.get(ref))); await check();
         return before.map((snapshot, index) => {
-          const intent = intents[index]; const next = reserveSharedTaskClaim(body(snapshot, intent), key(intent), intent);
+          const intent = intents[index];
+          const next = reserveSharedTaskClaim(body(snapshot, intent), key(intent), intent);
           if (next) write(transaction, snapshot, next); return Boolean(next);
         });
       }, { maxAttempts: 3 });

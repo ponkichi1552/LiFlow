@@ -19,6 +19,7 @@ for (const [platform, snapshot, name] of [
       const controller = { getSnapshot: () => ({ snapshot: currentSnapshot }), subscribe: () => () => {}, invalidate() { invalidated++; } };
       const { PlannerDataProvider } = loadNativeModule('src/hooks/use-planner-data.ts', {
         'expo-sqlite': { useSQLiteContext: () => ({}) },
+        './use-home-display': { homeWeatherDisplayEnabled: () => false },
         react: { createContext: () => ({}), useContext: () => null, useState: initializer => [initializer()],
           useMemo: (callback) => callback(),
           useEffect: (callback) => effects.push(callback), createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),

@@ -12,8 +12,8 @@ export interface HomeTaskRow {
 }
 export type HomeWeekScope = 'current' | 'next';
 /** Today includes the final execution day. Undo uses the original window even before the refreshed plan arrives. */
-export function isHomeTaskExpired(completed: boolean, windowEnd: LocalDate | undefined, today: LocalDate): boolean {
-  return !completed && windowEnd !== undefined && windowEnd < today;
+export function isHomeTaskExpired(windowEnd: LocalDate | undefined, today: LocalDate): boolean {
+  return windowEnd !== undefined && windowEnd < today;
 }
 export function homeUpcomingRange(today: LocalDate, scope: HomeWeekScope) {
   const end = addDays(today, 7 - weekdayOf(today));

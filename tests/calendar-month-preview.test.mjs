@@ -5,7 +5,19 @@ import { calendarMonthContentHeight, calendarMonthExpandedTitles, calendarMonthP
   MONTH_CELL_GAP, MONTH_EVENT_ROW_HEIGHT, MONTH_MAX_EVENT_ROWS, MONTH_MORE_HEIGHT, MONTH_WASTE_HEIGHT } from '../src/features/calendar/month-density.ts';
 import { calendarColorContrast, calendarEventAppearance, calendarMonthTitleColor } from '../src/features/calendar/event-appearance.ts';
 import { calendarMonthTitleText } from '../src/features/calendar/month-title-text.ts';
+import { calendarPreviewTitleLayout } from '../src/features/calendar/event-preview-title-layout.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
+
+test('narrow calendar previews fit the opening seven Japanese characters without shrinking wider labels', () => {
+  const title = '洗濯乾燥機のフィルター点検';
+  for (const [width, height] of [[29, 18], [32, 20], [53, 24], [100, 20]]) {
+    const layout = calendarPreviewTitleLayout(title, width, height, 11, 14);
+    assert.equal(layout.fits, true);
+    assert.ok(Math.floor(width / layout.fontSize) * layout.lines >= 7);
+    assert.ok(layout.lineHeight * layout.lines <= height);
+  }
+  assert.deepEqual(calendarPreviewTitleLayout(title, 125, 30, 12, 16), { lines: 1, fontSize: 12, lineHeight: 16, fits: true });
+});
 
 test('month previews account for every hidden appointment without covering day labels or sacrificing appointments for extra title lines', () => {
   for (const base of [0, 96, 120, 170, 240]) for (const summary of [false, true]) for (const waste of [false, true]) for (const total of [0, 1, 2, 3, 4, 5, 9, 100]) {
@@ -68,7 +80,7 @@ test('a last fitting month appointment replaces plus one without taking room fro
   }
 });
 
-test('a wrapped collection label reduces event rows in its own cell and keeps the existing week height', t => {
+test('a single-line collection label preserves appointments and a taller measured label stays within its own cell', t => {
   const day = '2026-11-25';
   const events = ['家族の旅行', '昼休みの散歩', '夕食の相談'].map((title, i) => ({
     id: String(i), title, startDate: day, startMinute: i * 60, allDay: false,
@@ -84,7 +96,9 @@ test('a wrapped collection label reduces event rows in its own cell and keeps th
     metadata.props.onLayout({ nativeEvent: { layout: { height: measured } } });
     ui.render();
   };
-  assert.match(ui.text(), /\+2/u, 'the initial estimate leaves space for wrapped metadata');
+  assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === 'びん・缶')?.props.numberOfLines, 1);
+  assert.match(ui.text(), /夕食の相談/u, 'the initial estimate reserves a single collection line');
+  assert.doesNotMatch(ui.text(), /\+2/u);
   report(MONTH_WASTE_HEIGHT);
   assert.match(ui.text(), /夕食の相談/u);
   assert.doesNotMatch(ui.text(), /\+2/u);

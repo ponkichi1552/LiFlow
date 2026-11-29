@@ -80,7 +80,8 @@ export function V2DateForm(props: Props) {
 function DateEditor(props: Props) {
   const colors = plannerColorsForScheme(useColorScheme());
   const { model, round, subject, actions, busy, run, readOwnCalendar } = props;
-  const initialCalendarValue = props.calendarInput?.value ?? props.calendarValue; const initialClocks = props.calendarInput?.clocks ?? props.calendarClocks ?? emptyChoreClocks();
+  const initialCalendarValue = props.calendarInput?.value ?? props.calendarValue;
+  const initialClocks = props.calendarInput?.clocks ?? props.calendarClocks ?? emptyChoreClocks();
   const [displayed] = useState(() => displayedState(props));
   const [draft, setDraft] = useState(() => ({ mode: displayed.mode, fields: props.initialDate ? fieldsOnDate(displayed.fields, props.initialDate) : displayed.fields,
     ...(initialCalendarValue ? calendarInputFields(initialCalendarValue, initialClocks) : {}), validity: 'once' as V2ValidityChoice,
@@ -89,7 +90,8 @@ function DateEditor(props: Props) {
   const [calendarValue, setCalendarValue] = useState(initialCalendarValue);
   const calendarInput = useRef(calendarValue);
   const [clocks, setClocks] = useState(initialClocks); const clockInput = useRef(clocks);
-  const [assigneeIds, setAssigneeIds] = useState(props.calendarInput?.group?.onceAssigneeIds ?? displayed.assignees); const assigneeInput = useRef(assigneeIds);
+  const [assigneeIds, setAssigneeIds] = useState(props.calendarInput?.group?.onceAssigneeIds ?? displayed.assignees);
+  const assigneeInput = useRef(assigneeIds);
   const { mode, fields, validity, through, extension, options, reviewed } = draft;
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{ kind: ConfirmationKind; revision: number } | null>(null);
@@ -103,7 +105,9 @@ function DateEditor(props: Props) {
   };
   const askConfirmation = (kind: ConfirmationKind) => setConfirmation({ kind, revision: inputRevision.current });
   const [calendarStatus, setCalendarStatus] = useState<'unknown' | 'clear' | 'conflict'>('unknown');
-  const [success, setSuccess] = useState<string | null>(null); const [saving, setSaving] = useState(false); const inFlight = useRef(false);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
   const confirmed = useRef({ recentWork: false, highLoad: false, calendar: false });
   const zoneChanged = displayed.timeZone !== model.plan.timeZone;
   const staleAssignment = !sameIds(displayed.assignees, subject.assigneeIds) || !sameIds(displayed.assignmentIds, round.assignmentOperationIds) || !sameIds(displayed.conflictIds, round.assignmentConflictIds)
@@ -121,7 +125,10 @@ function DateEditor(props: Props) {
   const edit = (patch: Partial<typeof draft>) => {
     if (inFlight.current) return;
     inputRevision.current++; input.current = { ...input.current, ...patch }; setDraft(input.current);
-    setCalendarStatus('unknown'); setConfirmation(null); setError(null); confirmed.current = { recentWork: false, highLoad: false, calendar: false };
+    setCalendarStatus('unknown');
+    setConfirmation(null);
+    setError(null);
+    confirmed.current = { recentWork: false, highLoad: false, calendar: false };
   };
   const field = (name: keyof typeof fields, value: string) => {
     const returnedToSourceDate = name === 'day' && value === displayed.fields.day;
@@ -194,7 +201,8 @@ function DateEditor(props: Props) {
   };
   const clockMinute = (clock: string, fallback: number) => /^\d{2}:\d{2}$/u.test(clock) ? Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3)) : fallback;
   const readInput = (): CalendarChoreInput => {
-    const chore = model.plan.chores.find(row => row.id === round.choreId); const cfg = model.configurations.find(row => row.choreId === round.choreId)?.configuration;
+    const chore = model.plan.chores.find(row => row.id === round.choreId);
+    const cfg = model.configurations.find(row => row.choreId === round.choreId)?.configuration;
     const policy = cfg?.policy;
     return { ...props.calendarInput, value: { ...(calendarInput.current ?? newEventDraft(input.current.fields.day as LocalDate, displayed.timeZone)), title: chore?.name ?? '' },
       clocks: { ...clockInput.current }, repeat: false, interval: props.calendarInput?.interval ?? String(cfg?.intervalDays ?? 7), monthly: props.calendarInput?.monthly ?? cfg?.monthly === true,
@@ -211,7 +219,10 @@ function DateEditor(props: Props) {
     clocks: { ...clocks, onChange: (field: 'start' | 'end', minute: number) => {
       if (inFlight.current || !calendarInput.current) return;
       const next = changeChoreClock(calendarInput.current, clockInput.current, field, minute);
-      clockInput.current = next.clocks; setClocks(next.clocks); calendarInput.current = next.value; setCalendarValue(next.value);
+      clockInput.current = next.clocks;
+      setClocks(next.clocks);
+      calendarInput.current = next.value;
+      setCalendarValue(next.value);
       edit(calendarInputFields(next.value, next.clocks));
     } },
     details: <View style={{ gap: 12 }}><View style={{ gap: 8, paddingBottom: 12, borderBottomWidth: props.onRepeatChange ? 1 : 0, borderBottomColor: colors.border }}><Text style={styles.label}>担当</Text>

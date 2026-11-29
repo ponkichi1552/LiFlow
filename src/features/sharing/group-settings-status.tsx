@@ -46,7 +46,7 @@ export function GroupSyncStatus({ pending, held, lastSyncAt, disabled, onSync }:
     {pending ? <Text style={styles.body}>未送信：{pending}件</Text> : null}
     {held ? <Text accessibilityRole="alert" style={styles.error}>確認待ちの変更が{held}件あります。</Text> : null}
     {lastSyncAt ? <Text style={styles.caption}>最終同期：{new Date(lastSyncAt).toLocaleString('ja-JP')}</Text> : null}
-    <SettingsAction title="今すぐ同期" compact disabled={disabled} onPress={onSync} />
+    <SettingsAction title="今すぐ同期" intent="auxiliary" compact disabled={disabled} onPress={onSync} />
   </View>;
 }
 

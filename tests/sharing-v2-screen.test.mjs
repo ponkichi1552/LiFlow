@@ -209,5 +209,8 @@ for (const platform of ['ios', 'android']) test(`${platform} compact shared rows
     const pending = props.model.pendingChanges; await screen.press(`${props.model.plan.chores[0].name}の説明を開く`);
     assert.equal(opened, 1); assert.equal(props.model.pendingChanges, pending);
     assert.equal(props.subject.completed, false);
+    await screen.press('担当を外す');
+    assert.deepEqual(props.round.assigneeIds, []); assert.equal(opened, 1);
+    screen.button('担う');
   } finally { d.connection.close(); }
 });

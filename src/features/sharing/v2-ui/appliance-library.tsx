@@ -5,7 +5,7 @@ import { AccordionSection } from '../../../components/accordion-section';
 import { AppButton, palette, typography } from '../../../components/planner-ui';
 import { ApplianceLibrary, type ApplianceLibraryItem } from '../../appliance-care/appliance-library';
 import type { Appliance } from '../../appliance-care/contracts';
-import { applianceProductIdentity } from '../../appliance-care/product-identity';
+import { applianceManualIdentity, applianceProductIdentity } from '../../appliance-care/product-identity';
 import type { V2GroupScreenModel } from '../v2/controller';
 import { AnalysisWorkRows } from '../../appliance-care/analysis-work-rows';
 import { useAnalysisWorkList } from '../../appliance-care/use-analysis-work';
@@ -20,10 +20,13 @@ export function V2ApplianceLibrary({ model, personal, personalDatabase, busy, he
   const rows = model.appliances?.rows ?? [];
   const groupRows = rows.filter(row => !row.deleted);
   const common = new Set(groupRows.flatMap(row => row.manufacturer && row.modelNumber ? [applianceProductIdentity(row.manufacturer, row.modelNumber)] : []));
-  const commonManuals = new Set(groupRows.flatMap(row => !row.modelNumber && row.manualDigest ? [row.manualDigest] : []));
+  const commonManuals = new Set(groupRows.flatMap(row => row.manualDigest
+    ? [applianceManualIdentity(row.manufacturer, row.productName, row.modelNumber, row.manualDigest)] : []));
   const items: ApplianceLibraryItem[] = [
-    ...(personal ?? []).filter(row => row.modelNumber ? !common.has(applianceProductIdentity(row.manufacturer, row.modelNumber))
-      : !commonManuals.has(row.analysis?.manualSource?.sha256 ?? '')).map(row => ({ ...row, source: 'personal' as const })),
+    ...(personal ?? []).filter(row => row.manufacturer && row.modelNumber ? !common.has(applianceProductIdentity(row.manufacturer, row.modelNumber))
+      : !row.analysis?.manualSource || !commonManuals.has(
+        applianceManualIdentity(row.manufacturer, row.productName, row.modelNumber, row.analysis.manualSource.sha256)))
+      .map(row => ({ ...row, source: 'personal' as const })),
     ...groupRows.map(row => ({ ...row, source: 'shared' as const })),
   ];
   const analysis = useAnalysisWorkList(personalDatabase, model.viewerUserId, model.plan.groupId);

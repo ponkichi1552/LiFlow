@@ -11,9 +11,10 @@ export function createSqliteWeatherStore(file, now, wake, recoveryRevision) {
     );
     CREATE INDEX IF NOT EXISTS weather_due ON weather_regions(ready_at) WHERE ready_at IS NOT NULL;
     CREATE TABLE IF NOT EXISTS weather_forecasts (key TEXT PRIMARY KEY, forecast TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS weather_bodies (key TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS weather_control (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)`);
-  const region = database.prepare(`SELECT weather_regions.state, weather_forecasts.forecast FROM weather_regions
-    LEFT JOIN weather_forecasts USING(key) WHERE weather_regions.key=?`);
+  const region = database.prepare(`SELECT weather_regions.state, weather_forecasts.forecast, weather_bodies.body FROM weather_regions
+    LEFT JOIN weather_forecasts USING(key) LEFT JOIN weather_bodies USING(key) WHERE weather_regions.key=?`);
   const control = database.prepare('SELECT state FROM weather_control WHERE id=1');
   const pending = database.prepare('SELECT key FROM weather_regions WHERE ready_at>=0 AND ready_at<=? ORDER BY ready_at LIMIT 32');
   const earliest = database.prepare('SELECT ready_at FROM weather_regions WHERE ready_at>=0 ORDER BY ready_at LIMIT 1');
@@ -23,10 +24,15 @@ export function createSqliteWeatherStore(file, now, wake, recoveryRevision) {
     ON CONFLICT(id) DO UPDATE SET state=excluded.state`);
   const putForecast = database.prepare(`INSERT INTO weather_forecasts(key,forecast) VALUES(?,?)
     ON CONFLICT(key) DO UPDATE SET forecast=excluded.forecast WHERE weather_forecasts.forecast<>excluded.forecast`);
+  const putBody = database.prepare(`INSERT INTO weather_bodies(key,body) VALUES(?,?)
+    ON CONFLICT(key) DO UPDATE SET body=excluded.body WHERE weather_bodies.body<>excluded.body`);
   const decode = row => row ? JSON.parse(row.state) : null;
   const readRegion = row => {
     const state = decode(row);
-    if (state?.cache && row.forecast) state.cache.forecast = JSON.parse(row.forecast);
+    if (state?.cache) {
+      if (row.forecast) state.cache.forecast = JSON.parse(row.forecast);
+      if (row.body) state.cache.body = JSON.parse(row.body);
+    }
     return state;
   };
   const readyAt = row => row?.nextAttemptAt == null ? null : Math.max(row.nextAttemptAt, row.lease?.until ?? 0);
@@ -60,8 +66,9 @@ export function createSqliteWeatherStore(file, now, wake, recoveryRevision) {
         if (result.region) {
           const state = result.region;
           if (state.cache) {
-            const { forecast, ...metadata } = state.cache;
+            const { forecast, body, ...metadata } = state.cache;
             if (!stored?.forecast || !result.cacheMetadata && forecast !== current?.cache?.forecast) putForecast.run(key, JSON.stringify(forecast));
+            if (body !== undefined && (!stored?.body || body !== current?.cache?.body)) putBody.run(key, JSON.stringify(body));
             putRegion.run(key, readyAt(state), JSON.stringify({ ...state, cache: metadata }));
           } else putRegion.run(key, readyAt(state), JSON.stringify(state));
         }

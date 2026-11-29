@@ -18,9 +18,12 @@ import { plannerColorsForScheme } from '../../components/planner-theme';
 type CapacityProps = { load(): Promise<PersonalCapacitySource>; today: LocalDate; restDays?: readonly Weekday[];
   limits?: ReactNode; onDraftChange(value: boolean): void; onBlocked?(): void; children?(content: ReactNode): ReactNode };
 export function PersonalCapacitySettings({ load, today, restDays = [], limits, onDraftChange, onBlocked, children = content => content }: CapacityProps) {
-  const [source, setSource] = useState<PersonalCapacitySource | null>(null); const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0);
+  const [source, setSource] = useState<PersonalCapacitySource | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let live = true; void load().then(value => { if (live) { setSource(value); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
+    let live = true;
+    void load().then(value => { if (live) { setSource(value); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [load, attempt]);
   if (source) return <CapacityForm source={source} today={today} restDays={restDays} limits={limits} onDraftChange={onDraftChange} onBlocked={onBlocked} render={children} />;
@@ -33,7 +36,8 @@ function CapacityForm({ source, today, restDays, limits, onDraftChange, onBlocke
   source: PersonalCapacitySource; today: LocalDate; restDays: readonly Weekday[]; limits?: ReactNode;
   onDraftChange(value: boolean): void; onBlocked?(): void; render(content: ReactNode): ReactNode;
 }) {
-  const [editor] = useState(() => createPersonalCapacityEditor(source)); const { snapshot } = useV2DraftLifecycle(editor);
+  const [editor] = useState(() => createPersonalCapacityEditor(source));
+  const { snapshot } = useV2DraftLifecycle(editor);
   const [selectedDate, selectDate] = useState<LocalDate | null>(null);
   const unsettled = snapshot.hasDraft || ['pending', 'saving', 'error'].includes(snapshot.status.phase);
   useEffect(() => { onDraftChange(unsettled); return () => onDraftChange(false); }, [onDraftChange, unsettled]);

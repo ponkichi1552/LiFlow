@@ -24,7 +24,7 @@ export const homeReviewScenarios = [
   { id: 'conditions', label: '承認待ち・実施条件・競合' },
   { id: 'empty', label: '家事がない日' },
   { id: 'empty-shared', label: '共有家事なし・個人の初期設定前' },
-  { id: 'private-unavailable', label: '個人家事を取得できない日' },
+  { id: 'private-unavailable', label: '個人の家事の自動復旧' },
   { id: 'time-zones', label: '個人・共有で日付が違う日' },
   { id: 'overflow', label: '長い名前・多数の家事' },
   { id: 'birthday', label: '誕生日と家事' },
@@ -210,9 +210,10 @@ function sharedModel(rows: readonly Sample[], edits: HomeReviewEdits) {
   return model;
 }
 
-export function homeReviewData(id: string, edits: HomeReviewEdits = noEdits) {
+export function homeReviewData(id: string, edits: HomeReviewEdits = noEdits, recovered = false) {
   const scenario = homeReviewScenarios.find(item => item.id === id)?.id ?? 'mixed';
-  const rows = samples[scenario];
+  const recoveringPrivate = scenario === 'private-unavailable';
+  const rows = recoveringPrivate && recovered ? samples.personal : samples[scenario];
   const shared = !(['personal', 'empty', 'weather', 'weather-unavailable'] as readonly Scenario[]).includes(scenario);
   const differentZone = scenario === 'time-zones';
   const privateDate = differentZone ? addDays(homeReviewToday, -1) : homeReviewToday;
@@ -233,7 +234,7 @@ export function homeReviewData(id: string, edits: HomeReviewEdits = noEdits) {
   if (scenario === 'overflow') model.plan.members = members.map(member => member.userId === 'review-minato'
     ? { ...member, displayName: 'みなと（ひより荘の共用スペース・備品管理担当）' } : member);
   const common = new Set(commonChoreLinks(snapshot.chores, model.plan.chores).map(link => link.personalChoreId));
-  const overlay: V2PrivateOverlayState = scenario === 'private-unavailable' ? { status: 'unavailable', message: '個人の家事を読み込めませんでした。保存したデータは保持しています。' }
+  const overlay: V2PrivateOverlayState = recoveringPrivate && !recovered ? { status: 'unavailable', message: '個人の家事を表示できません。', retryable: true }
     : projectV2PrivateTasks({ ownerUserId: homeReviewViewer, today: privateDate, timeZone: privateZone,
       snapshot: { ...snapshot, chores: snapshot.chores.filter(chore => !common.has(chore.id)) } }, homeReviewViewer, range);
   const personal = buildV2PersonalPlan(model.plan, { viewerUserId: homeReviewViewer, settings: { frequencyMode: 'balanced', restDays: [],

@@ -47,7 +47,9 @@ async function chunkDigest(crypto: PrivateCalendarCryptoGateway, chunk: Pick<Pri
   // needlessly encodes megabytes of text on the mobile JS thread.
   const context = utf8({ suite: `${PRIVATE_CALENDAR_CACHE_SUITE}:part`, index: chunk.index, salt: chunk.salt, nonce: chunk.nonce, bytes: ciphertext.length });
   if (!crypto.digestSha256) return bytesToHex(sha256.create().update(context).update(ciphertext).digest());
-  const bytes = new Uint8Array(context.length + ciphertext.length); bytes.set(context); bytes.set(ciphertext, context.length);
+  const bytes = new Uint8Array(context.length + ciphertext.length);
+  bytes.set(context);
+  bytes.set(ciphertext, context.length);
   const digest = await crypto.digestSha256(bytes);
   if (digest.length !== 32) throw new Error('本人用Calendarの暗号文を検証できません。');
   return bytesToHex(digest);
@@ -93,7 +95,8 @@ export async function sealPrivateCalendarCache(crypto: PrivateCalendarCryptoGate
     for (let index = 0; index < header.chunkCount; index++) {
       const salt = await crypto.randomBytes(32); const nonce = await crypto.randomBytes(12);
       if (salt.length !== 32 || nonce.length !== 12) throw new Error('安全な乱数を生成できません。');
-      const part = { index, salt: bytesToHex(salt), nonce: bytesToHex(nonce) }; const aad = chunkAad(header, part);
+      const part = { index, salt: bytesToHex(salt), nonce: bytesToHex(nonce) };
+      const aad = chunkAad(header, part);
       const key = hkdf(sha256, input.accountKey, salt, aad, 32);
       try {
         const piece = plain.subarray(index * PRIVATE_CALENDAR_CHUNK_BYTES, (index + 1) * PRIVATE_CALENDAR_CHUNK_BYTES);
@@ -132,7 +135,8 @@ async function inspectCiphertext(crypto: PrivateCalendarCryptoGateway, encrypted
   for (const chunk of encrypted.chunks) {
     const ciphertext = hexBytes(chunk.encryptedPayload, chunk.encryptedPayload.length / 2);
     if (await chunkDigest(crypto, chunk, ciphertext) !== encrypted.manifest.body.chunkDigests[chunk.index]) throw new Error('本人用Calendarの改ざんを検出しました。');
-    total += ciphertext.length - 16; if (total > MAX_PRIVATE_CALENDAR_CACHE_BYTES) throw new Error('本人用Calendar情報が保存上限を超えています。');
+    total += ciphertext.length - 16;
+    if (total > MAX_PRIVATE_CALENDAR_CACHE_BYTES) throw new Error('本人用Calendar情報が保存上限を超えています。');
     parts[chunk.index] = { chunk, encrypted: ciphertext, salt: hexBytes(chunk.salt, 32), nonce: hexBytes(chunk.nonce, 12) };
   }
   return { parts, total };
@@ -140,7 +144,9 @@ async function inspectCiphertext(crypto: PrivateCalendarCryptoGateway, encrypted
 /** Returns the same owned bytes that passed signature and all-part digest verification; no decryption key is needed. */
 export async function verifyPrivateCalendarCacheCiphertext(crypto: PrivateCalendarCryptoGateway, encrypted: EncryptedPrivateCalendarCache,
   authority: VerifiedPrivateCalendarAuthority): Promise<EncryptedPrivateCalendarCache> {
-  const owned = snapshotEncryptedPrivateCalendarCache(encrypted, authority); await inspectCiphertext(crypto, owned); return owned;
+  const owned = snapshotEncryptedPrivateCalendarCache(encrypted, authority);
+  await inspectCiphertext(crypto, owned);
+  return owned;
 }
 /** Verify every part before exposing any plaintext or replacing the last complete local cache. */
 export async function openPrivateCalendarCache(crypto: PrivateCalendarCryptoGateway, encrypted: EncryptedPrivateCalendarCache, input: {

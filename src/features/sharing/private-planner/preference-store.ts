@@ -23,16 +23,22 @@ export class PrivatePlannerPreferenceConflict extends Error {
 }
 /** Local value, accepted baseline and exact pending envelope share one protected publication. */
 export function createPrivatePlannerPreferenceStore(port: PrivatePlannerPreferencePort) {
-  const { ownerUserId, vault } = port; assertSharedIdentifier(ownerUserId); const key = `private-planner-preferences:${ownerUserId}`;
+  const { ownerUserId, vault } = port;
+  assertSharedIdentifier(ownerUserId);
+  const key = `private-planner-preferences:${ownerUserId}`;
   const projectionKey = `${key}:local-projection`;
   const readProjectionInside = async () => {
-    await port.assertOwner(ownerUserId); const raw = await vault.getItem(projectionKey); await port.assertOwner(ownerUserId);
+    await port.assertOwner(ownerUserId);
+    const raw = await vault.getItem(projectionKey);
+    await port.assertOwner(ownerUserId);
     if (raw === null || raw === 'null') return null;
     if (raw.length > 16 * 1024) throw new Error('生活リズムの未反映データを確認してください。');
     return snapshotLocalPreferenceProjection(JSON.parse(raw));
   };
   async function saved(): Promise<PrivatePreferenceSyncState> {
-    await port.assertOwner(ownerUserId); const raw = await vault.getItem(key); await port.assertOwner(ownerUserId);
+    await port.assertOwner(ownerUserId);
+    const raw = await vault.getItem(key);
+    await port.assertOwner(ownerUserId);
     if (raw === null) return emptyPrivatePreferenceSyncState(ownerUserId);
     if (typeof raw !== 'string' || raw.length > 64 * 1024) throw new Error('本人の保存済み設定を確認できません。');
     const value = JSON.parse(raw);
@@ -41,15 +47,24 @@ export function createPrivatePlannerPreferenceStore(port: PrivatePlannerPreferen
       : snapshotPrivatePreferenceSyncState(value, ownerUserId);
   }
   async function readSyncState() {
-    await port.assertOwner(ownerUserId); const value = await port.exclusive(ownerUserId, saved); await port.assertOwner(ownerUserId); return value;
+    await port.assertOwner(ownerUserId);
+    const value = await port.exclusive(ownerUserId, saved);
+    await port.assertOwner(ownerUserId);
+    return value;
   }
   async function change(work: (state: PrivatePreferenceSyncState) => PrivatePreferenceSyncState): Promise<PrivatePreferenceSyncState> {
-    await port.assertOwner(ownerUserId); let prepared: PrivatePreferenceSyncState | null = null; let result: PrivatePreferenceSyncState;
+    await port.assertOwner(ownerUserId);
+    let prepared: PrivatePreferenceSyncState | null = null;
+    let result: PrivatePreferenceSyncState;
     try {
       result = await port.exclusive(ownerUserId, async () => {
         const before = await saved(); const after = snapshotPrivatePreferenceSyncState(work(before), ownerUserId);
         if (canonicalJson(before) === canonicalJson(after)) return before;
-        prepared = after; await port.assertOwner(ownerUserId); await vault.setItem(key, JSON.stringify(after)); await port.assertOwner(ownerUserId); return after;
+        prepared = after;
+        await port.assertOwner(ownerUserId);
+        await vault.setItem(key, JSON.stringify(after));
+        await port.assertOwner(ownerUserId);
+        return after;
       });
     } catch (error) {
       // A protected publication can outlive its reply or the surrounding SQL lock. Never replay the callback.
@@ -99,7 +114,8 @@ export function createPrivatePlannerPreferenceStore(port: PrivatePlannerPreferen
       return result.local!;
     },
     async prepareUpload(expectedRevision: number, expectedBase: PrivatePreferenceCursor | null, encrypted: EncryptedPrivatePreferences) {
-      const own = snapshotEncryptedPrivatePreferences(encrypted); const base = expectedBase === null ? null : snapshotPrivatePreferenceCursor(expectedBase);
+      const own = snapshotEncryptedPrivatePreferences(encrypted);
+      const base = expectedBase === null ? null : snapshotPrivatePreferenceCursor(expectedBase);
       return change(state => {
         if (!state.local || state.local.revision !== expectedRevision || state.review || !samePrivatePreferenceCursor(state.baseline?.cursor ?? null, base)
           || !samePrivatePreferenceCursor(own.body.parent, base) || own.body.ownerUserId !== ownerUserId) throw new PrivatePlannerPreferenceConflict();
@@ -110,7 +126,8 @@ export function createPrivatePlannerPreferenceStore(port: PrivatePlannerPreferen
     recordDeliveryFailure: (expectedRevision: number, digest: string | null, now: number, randomFraction: number) => change(state => {
       if (!Number.isSafeInteger(now) || now < 0 || !Number.isFinite(randomFraction) || randomFraction < 0 || randomFraction > 1) throw new Error('本人設定の再送時刻を確認してください。');
       if (!state.local || state.local.revision !== expectedRevision || (state.pending ? privatePreferenceCursor(state.pending.encrypted).digest : null) !== digest) return state;
-      const count = Math.min(32, (state.retry?.count ?? 0) + 1); const wait = Math.min(3600_000, 30_000 * 2 ** Math.min(count - 1, 7));
+      const count = Math.min(32, (state.retry?.count ?? 0) + 1);
+      const wait = Math.min(3600_000, 30_000 * 2 ** Math.min(count - 1, 7));
       return { ...state, retry: { localRevision: expectedRevision, digest, count, attemptedAt: now, nextAt: now + Math.round(wait * (0.8 + randomFraction * 0.4)) } };
     }),
     observeRemote: (remote: AcceptedPrivatePreferences | null) => {

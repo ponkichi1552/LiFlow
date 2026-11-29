@@ -32,14 +32,19 @@ export function createSharedGoogleCalendarExport(input: { store: SharedCalendarE
     try {
       const guard = async () => { budget.assert(); await input.assertAccess(); if (await withinGoogleOperationBudget(budget, input.currentSubject) !== account.subject) throw new GoogleAccountMismatchError(); };
       const api = input.createApi({ subject: account.subject, assertCurrent: guard, signal: budget.signal });
-      const calendars: GoogleCalendarListEntry[] = []; let page: string | undefined; const seen = new Set<string>();
+      const calendars: GoogleCalendarListEntry[] = [];
+      let page: string | undefined;
+      const seen = new Set<string>();
       do {
         await guard(); const result = await api.calendars(page); await guard();
         for (const value of result.items ?? []) if (typeof value.id === 'string' && value.id.length <= 1024 && canWriteGoogleCalendar(value)) calendars.push({ ...value });
-        page = result.nextPageToken; if (page && (seen.has(page) || seen.size >= 10)) throw new Error('カレンダー一覧を取得しきれません。'); if (page) seen.add(page);
+        page = result.nextPageToken;
+        if (page && (seen.has(page) || seen.size >= 10)) throw new Error('カレンダー一覧を取得しきれません。');
+        if (page) seen.add(page);
       } while (page);
       const review: Review = { revision: control.revision, account: { ...account }, calendars: normalizeGoogleCalendars(calendars) };
-      reviews.set(review, { revision: control.revision, subject: account.subject, label: account.label, calendars: new Map(calendars.map(value => [value.id, { ...value }])) }); return review;
+      reviews.set(review, { revision: control.revision, subject: account.subject, label: account.label, calendars: new Map(calendars.map(value => [value.id, { ...value }])) });
+      return review;
     } finally { budget.close(); }
   });
   async function assertControl(control: SharedCalendarExportControl, budget: GoogleOperationBudget) {
@@ -71,7 +76,8 @@ export function createSharedGoogleCalendarExport(input: { store: SharedCalendarE
       return running;
     }
     const limit = options.interactive ? 90_000 : 20_000;
-    const budget = createGoogleOperationBudget(Math.min(limit, options.budgetMs ?? limit)); cancel = budget.cancel;
+    const budget = createGoogleOperationBudget(Math.min(limit, options.budgetMs ?? limit));
+    cancel = budget.cancel;
     activeBudget = budget; activeInteractive = options.interactive === true;
     const work = (async () => {
       await input.assertAccess(); const control = await input.store.readControl();
@@ -84,10 +90,13 @@ export function createSharedGoogleCalendarExport(input: { store: SharedCalendarE
         const api = input.createApi({ subject: control.subject!, assertCurrent: guard, signal: budget.signal });
         const request = async <T>(fn: () => Promise<T>): Promise<T> => { if (++calls > 100) throw Object.assign(new Error('続きは次の同期で送信します。'), { code: 'batch_limit' }); await guard(); const value = await fn(); await guard(); return value; };
         try {
-          await guard(); const items = await input.store.readItems(); const links = new Map((await input.store.readLinks(control.subject!, control.calendarId!)).map(link => [link.sourceId, link]));
+          await guard();
+          const items = await input.store.readItems();
+          const links = new Map((await input.store.readLinks(control.subject!, control.calendarId!)).map(link => [link.sourceId, link]));
           const itemsById = new Map(items.map(item => [item.sourceId, item]));
           const save = async (link: SharedCalendarExportLink) => {
-            await input.store.saveLink(control.subject!, control.calendarId!, link); links.set(link.sourceId, link);
+            await input.store.saveLink(control.subject!, control.calendarId!, link);
+            links.set(link.sourceId, link);
           };
           const knownSeries = async (link: SharedCalendarExportLink, current: GoogleCalendarEvent) => {
             const marker = current.extendedProperties?.private;
@@ -128,7 +137,8 @@ export function createSharedGoogleCalendarExport(input: { store: SharedCalendarE
                 if (current.extendedProperties?.private?.liflowSource !== expected.extendedProperties?.private?.liflowSource
                   || intent.method === 'insert' && current.extendedProperties?.private?.liflowRevision !== intent.revision
                   || googleOwnedFields(current) !== googleOwnedFields(intent.payload!)) {
-                  const known = await knownSeries(link, current); if (!known) throw new GoogleCalendarHttpError(412);
+                  const known = await knownSeries(link, current);
+                  if (!known) throw new GoogleCalendarHttpError(412);
                   if (intent.revision !== itemsById.get(link.sourceId)?.revision) { await save(known); sent++; return known; }
                   const pending = { ...intent, method: 'patch' as const, etag: known.etag };
                   await save({ ...link, pending });
@@ -172,7 +182,9 @@ export function createSharedGoogleCalendarExport(input: { store: SharedCalendarE
               }
               const body = value ? googleEventBody(value, Boolean(item.parentId), input.readTitleShortening?.() ?? true) : null;
               if (body === null && (!remoteId || !etag || prior?.deleted)) {
-                await save({ sourceId: item.sourceId, googleId: remoteId ?? '', etag: etag ?? '', revision: item.revision, deleted: true }); sent++; continue;
+                await save({ sourceId: item.sourceId, googleId: remoteId ?? '', etag: etag ?? '', revision: item.revision, deleted: true });
+                sent++;
+                continue;
               }
               const payload = body === null ? null : { ...body, ...(item.reset ? { status: 'confirmed' } : {}),
                 extendedProperties: { private: { liflowSource: sourceTag, liflowShared: '1', liflowRevision: item.revision } } };
@@ -203,9 +215,12 @@ export function createSharedGoogleCalendarExport(input: { store: SharedCalendarE
   };
   return { readControl: input.store.readControl, synchronize, prepareConnection,
     async connect(review: Review, calendarId: string) {
-      await input.assertAccess(); const captured = reviews.get(review); const calendar = captured?.calendars.get(calendarId);
+      await input.assertAccess();
+      const captured = reviews.get(review);
+      const calendar = captured?.calendars.get(calendarId);
       if (!captured || !calendar || await input.currentSubject() !== captured.subject) throw new GoogleAccountMismatchError();
-      cancel?.(); const result = await input.store.configure({ enabled: true, subject: captured.subject, accountLabel: captured.label, calendarId, calendarLabel: calendar.summary }, captured.revision);
+      cancel?.();
+      const result = await input.store.configure({ enabled: true, subject: captured.subject, accountLabel: captured.label, calendarId, calendarLabel: calendar.summary }, captured.revision);
       reviews.delete(review); return result;
     },
     async disable(revision: number) { cancel?.(); await input.assertAccess(); return input.store.configure({ enabled: false }, revision); },

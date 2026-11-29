@@ -17,6 +17,8 @@ import { V2GoogleTasksScreen, type V2GoogleTaskUiRuntime } from '../../sharing/v
 import { HomeReview } from './home-review';
 import { createPlannerRefreshController } from '../../planner/refresh-controller';
 import { isTransientPlannerRead } from '../../../platform/storage/planner-read-retry';
+import { GoogleCalendarConflictPrompt } from '../../calendar/google-conflict-review';
+import { reviewGoogleCalendarConflict } from './google-conflict-example';
 
 export const failureReviewScenarios = [
   { id: 'home-read', label: 'ホームの読み込みから自動で復旧', screenTitle: 'ホーム' },
@@ -31,6 +33,7 @@ export const failureReviewScenarios = [
   { id: 'sync-auth', label: 'Googleの再認証が必要', screenTitle: 'Google連携' },
   { id: 'sync-unlinked', label: 'Google Tasksを未接続', screenTitle: 'Google連携' },
   { id: 'sync-paused', label: 'Google Tasksを一時停止', screenTitle: 'Google連携' },
+  { id: 'google-calendar-conflict', label: 'ホームでGoogle予定の変更を選ぶ', screenTitle: 'ホーム' },
 ] as const;
 
 type Scenario = typeof failureReviewScenarios[number]['id'];
@@ -42,6 +45,8 @@ export function FailureReview({ scenario, onExit }: { scenario: string; onExit?(
     case 'home-read':
     case 'home-loading':
       return <WorkspaceContext.Provider value={null}><HomeLoadReview key={scenario} loading={scenario === 'home-loading'} /></WorkspaceContext.Provider>;
+    case 'google-calendar-conflict':
+      return <GoogleConflictReview />;
     case 'search-history':
     case 'search-partial':
     case 'search-empty':
@@ -60,6 +65,13 @@ export function FailureReview({ scenario, onExit }: { scenario: string; onExit?(
     default:
       return null;
   }
+}
+
+function GoogleConflictReview() {
+  const [open, setOpen] = useState(true);
+  return <><HomeReview scenario="mixed" />
+    {open ? <GoogleCalendarConflictPrompt row={reviewGoogleCalendarConflict} onLater={() => setOpen(false)} onChoose={() => setOpen(false)} /> : null}
+  </>;
 }
 
 function HomeLoadReview({ loading }: { loading: boolean }) {
@@ -153,7 +165,6 @@ function PermissionReview({ initiallyAllowed = false, initiallyEnabled = true }:
         <Text accessibilityRole="alert" style={[typography.caption, { color: colors.warning }]}>端末の通知がオフです。</Text>
         <NotificationPermissionRecovery checkPermission={async () => allowed} openSettings={async () => setSettingsOpen(true)} />
       </> : null}
-      {allowed ? <SettingsStatus>端末で通知が許可されています。</SettingsStatus> : null}
     </SettingsGroup>}
   </ScrollView>;
 }

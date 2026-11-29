@@ -17,7 +17,7 @@ import type {
 } from '@/features/appliance-care/api-contracts';
 
 // Retain only unfinished transport attempts. A retry after a lost acknowledgement reuses the same paid admission.
-const pendingAdmissions = new Map<string, { id: string; expiresAt: number }>();
+const pendingAdmissions = new Map<string, { id: string; jobId?: string; expiresAt: number }>();
 
 async function analysisCacheKeys(baseUrl: string, request: ApplianceCareApiRequest) {
   const text = JSON.stringify([baseUrl, request]);
@@ -98,11 +98,11 @@ export async function analyzeApplianceCareRequest(
     const previous = pendingAdmissions.get(attemptKey);
     const proposedId = work?.id ?? previous?.id ?? (await abortApplianceWait(() => session.headers(), controller.signal))['x-idempotency-key'];
     admissionId = previous?.id ?? proposedId;
-    let jobId: string | undefined;
+    let jobId = previous?.id === admissionId ? previous?.jobId : undefined;
     if (deliveries && session.userId && admissionId) {
       const saved = await deliveries.admission(session.userId, retryKey, admissionId);
       admissionId = saved.id;
-      if (isJobAccepted(saved)) jobId = saved.jobId;
+      jobId = isJobAccepted(saved) ? saved.jobId : previous?.id === admissionId ? previous.jobId : undefined;
     }
     if (admissionId) {
       if (previous?.id !== admissionId) {
@@ -162,6 +162,8 @@ export async function analyzeApplianceCareRequest(
         return temporaryError('家電解析APIに接続できません。APIサーバーの状態を確認してください。');
       }
       jobId = startPayload.jobId;
+      const pending = pendingAdmissions.get(attemptKey);
+      if (pending && pending.id === admissionId) pending.jobId = jobId;
       if (deliveries && session.userId && admissionId) {
         await deliveries.recordJob(session.userId, retryKey, admissionId, jobId);
       }
@@ -181,6 +183,7 @@ export async function analyzeApplianceCareRequest(
       }), controller.signal);
       const statusPayload: unknown = await abortApplianceWait(() => readJson(statusResponse), controller.signal);
       if (controller.signal.aborted) return temporaryError(signal?.aborted ? '解析の通信を中断しました。' : '解析がタイムアウトしました。時間をおいて再試行してください。');
+      if (statusResponse.status === 429) return temporaryError('解析結果を一時的に取得できません。時間をおいて再試行します。');
       if (isApiResponse(statusPayload)) {
         if (statusPayload.status === 'error' && statusPayload.code === 'JOB_NOT_FOUND') {
           if (deliveries && session.userId && admissionId) await deliveries.completeAdmission(session.userId, retryKey, admissionId);
@@ -321,13 +324,16 @@ function isApiResponse(value: unknown): value is ApplianceCareApiResponse {
       && isOfficialApplianceUrl(candidate.officialProductUrl, candidate.manufacturer));
   if (status !== 'verified' || !isRecord(value.product) || !isRecord(value.officialSources) || !isRecord(value.analysis)) return false;
   const { product, officialSources, analysis } = value;
-  if (!nonemptyString(product.manufacturer) || !nonemptyString(product.productName)
-    || !(nonemptyString(product.modelNumber) && analysis.model !== null || product.modelNumber === null && analysis.model === null && matchesUploadedManual(officialSources.manualUrl, analysis))
-    || (product.category !== undefined && typeof product.category !== 'string')
-    || !nonemptyString(officialSources.manualUrl) || !(isOfficialApplianceUrl(officialSources.manualUrl, product.manufacturer) || matchesUploadedManual(officialSources.manualUrl, analysis))
+  const uploaded = matchesUploadedManual(officialSources.manualUrl, analysis);
+  const { manufacturer, productName, modelNumber, category } = product;
+  if (!(nonemptyString(manufacturer) || uploaded && manufacturer === null)
+    || !(nonemptyString(productName) || uploaded && productName === null)
+    || !(nonemptyString(modelNumber) && analysis.model !== null || uploaded && modelNumber === null && analysis.model === null)
+    || (category !== undefined && typeof category !== 'string' && !(uploaded && category === null))
+    || !nonemptyString(officialSources.manualUrl) || !(uploaded || manufacturer !== null && isOfficialApplianceUrl(officialSources.manualUrl, manufacturer))
     || (officialSources.productUrl !== undefined && (typeof officialSources.productUrl !== 'string'
-      || !isOfficialApplianceUrl(officialSources.productUrl, product.manufacturer)))) return false;
-  return isVerifiedApplianceAnalysis(analysis, product.manufacturer);
+      || manufacturer === null || !isOfficialApplianceUrl(officialSources.productUrl, manufacturer)))) return false;
+  return isVerifiedApplianceAnalysis(analysis, manufacturer);
 }
 
 function isJobAccepted(value: unknown): value is { jobId: string } {

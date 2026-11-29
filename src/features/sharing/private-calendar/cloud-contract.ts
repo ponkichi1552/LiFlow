@@ -27,7 +27,11 @@ export function privateCalendarCloudFields(authority: VerifiedPrivateCalendarAut
 }
 export function snapshotPrivateCalendarCloudCacheHead(value: PrivateCalendarCloudCacheHead): PrivateCalendarCloudCacheHead {
   exactRecord(value, ['cacheId', 'manifestDigest', 'authorityDigest', 'sequence', 'chunkCount']);
-  hexBytes(value.cacheId, 32); hexBytes(value.manifestDigest, 32); hexBytes(value.authorityDigest, 32); positiveInteger(value.sequence); positiveInteger(value.chunkCount);
+  hexBytes(value.cacheId, 32);
+  hexBytes(value.manifestDigest, 32);
+  hexBytes(value.authorityDigest, 32);
+  positiveInteger(value.sequence);
+  positiveInteger(value.chunkCount);
   if (value.chunkCount > 32) throw new Error('本人用Calendarの分割数を確認できません。'); return { ...value };
 }
 export function parsePrivateCalendarCloudAuthority(json: string): SignedPrivateCalendarAuthority {
@@ -39,7 +43,9 @@ export function parsePrivateCalendarCloudHead(value: PrivateCalendarCloudHead, o
   exactRecord(value, PRIVATE_CALENDAR_CLOUD_HEAD_FIELDS); assertSharedIdentifier(ownerUserId);
   if (value.schemaVersion !== 1 || value.ownerUserId !== ownerUserId) throw new Error('本人用Calendarの所有アカウントが異なります。');
   hexBytes(value.accountGeneration, 32); hexBytes(value.rootDigest, 32); hexBytes(value.authorityDigest, 32);
-  positiveInteger(value.authorityRevision); positiveInteger(value.keyVersion); assertSharedIdentifier(value.mainDeviceId);
+  positiveInteger(value.authorityRevision);
+  positiveInteger(value.keyVersion);
+  assertSharedIdentifier(value.mainDeviceId);
   if (!Array.isArray(value.deviceIds) || !value.deviceIds.length || value.deviceIds.length > 16) throw new Error('本人用Calendarの端末数が無効です。');
   value.deviceIds.forEach(assertSharedIdentifier);
   const signed = parsePrivateCalendarCloudAuthority(value.authorityJson); const body = signed.body;

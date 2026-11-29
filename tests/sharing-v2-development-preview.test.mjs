@@ -237,8 +237,8 @@ for (const platform of ['ios', 'android']) {
       let { screen, leave } = await openRoute(f.preview, platform, 'round', { occurrenceId: round.id, subjectId: subject.id }, navigation, '実施を記録'); cleanup = leave;
       await screen.press('担当を変更'); assert.deepEqual(navigation.at(-1), ['push', { pathname: '/development/sharing-v2-preview/assignment', params: { occurrenceId: round.id, subjectId: subject.id } }]);
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'assignment', { occurrenceId: round.id, subjectId: subject.id }, navigation, '担当変更を保存')); cleanup = leave;
-      const before = await f.preview.readModel(); const control = screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：検査ユーザー');
-      assert.ok(control); control.props.onValueChange(true); await screen.flush(); assert.equal((await f.preview.readModel()).pendingChanges, before.pendingChanges);
+      const before = await f.preview.readModel(); const control = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：検査ユーザー');
+      assert.ok(control); control.props.onPress(); await screen.flush(); assert.equal((await f.preview.readModel()).pendingChanges, before.pendingChanges);
       await screen.press('担当変更を保存'); assert.ok(screen.text().includes('担当変更を端末に保存しました'));
       assert.deepEqual((await f.preview.readModel()).plan.occurrences.find((entry) => entry.id === round.id).assigneeIds, [model.viewerUserId]);
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'index', {}, navigation, '今日の家事')); cleanup = leave;

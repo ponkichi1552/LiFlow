@@ -8,35 +8,49 @@ import { calendarMonthTitleText } from './month-title-text';
 export const CalendarMonthEventTitle = memo(function CalendarMonthEventTitle({ title, color, backgroundColor, lines = 1, centerSingleLine = true, onOverflow }: {
   title: string; color: string; backgroundColor: string; lines?: 1 | 2; centerSingleLine?: boolean; onOverflow: (overflow: boolean) => void;
 }) {
-  const gradient = `month-title-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return <CalendarEventPreviewTitle title={title} color={color} backgroundColor={backgroundColor} lines={lines}
+    fontSize={10.5} lineHeight={MONTH_EVENT_ROW_HEIGHT} centerSingleLine={centerSingleLine} onOverflow={onOverflow} />;
+});
+
+export const CalendarEventPreviewTitle = memo(function CalendarEventPreviewTitle({ title, color, backgroundColor, lines, fontSize, lineHeight,
+  centerSingleLine = false, centerVertically = false, fontScale, crossedOut = false, onOverflow }: {
+  title: string; color: string; backgroundColor: string; lines: 1 | 2 | 3; fontSize: number; lineHeight: number;
+  centerSingleLine?: boolean; centerVertically?: boolean; fontScale?: number; crossedOut?: boolean; onOverflow?: (overflow: boolean) => void;
+}) {
+  const gradient = `event-title-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [measuredLines, setMeasuredLines] = useState(0);
+  const scale = fontScale ?? 1;
+  const textLayout = { fontSize: fontSize / scale, lineHeight: lineHeight / scale, includeFontPadding: fontScale === undefined };
   const wrappingText = calendarMonthTitleText(title, true);
-  return <View style={[styles.clip, { height: lines * MONTH_EVENT_ROW_HEIGHT }]}>
-    {/* The probe detects overflow for either preview without guessing character widths. */}
-    <Text numberOfLines={3} textBreakStrategy="simple" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={[styles.text, styles.measure]} onTextLayout={event => {
-        setMeasuredLines(event.nativeEvent.lines.length); onOverflow(event.nativeEvent.lines.length > 1);
-      }}>{wrappingText}</Text>
-    {/* Crop the third line instead of relying on platform-specific multiline ellipsizing. */}
-    <Text numberOfLines={lines === 1 ? 1 : 3} ellipsizeMode="clip" textBreakStrategy="simple" accessibilityLabel={title}
-      style={[styles.text, styles.visible, centerSingleLine && lines === 1 && measuredLines === 1 && styles.center, { color }]}>{lines === 2 ? wrappingText : calendarMonthTitleText(title)}</Text>
-    {measuredLines > lines ? <View pointerEvents="none" accessible={false} style={[styles.fade, { top: (lines - 1) * MONTH_EVENT_ROW_HEIGHT }]}>
-      <Svg width={12} height={MONTH_EVENT_ROW_HEIGHT} aria-hidden>
+  const fadeWidth = fontScale === undefined ? 12 : Math.min(12, fontSize);
+  return <View style={[styles.clip, { height: lines * lineHeight }]}>
+    {/* Let native text measure the extra line independently of the clipping height. */}
+    <Text numberOfLines={lines + 1} ellipsizeMode="clip" textBreakStrategy="simple"
+      accessibilityLabel={fontScale === undefined ? title : undefined} aria-hidden={fontScale !== undefined}
+      onTextLayout={event => {
+        setMeasuredLines(event.nativeEvent.lines.length); onOverflow?.(event.nativeEvent.lines.length > 1);
+      }} style={[styles.text, textLayout, styles.visible, centerSingleLine && lines === 1 && measuredLines <= 1 && styles.center,
+        centerVertically && measuredLines === 1 && { marginTop: (lines - 1) * lineHeight / 2 },
+        crossedOut && styles.crossedOut, { color }]}>
+      {wrappingText}
+    </Text>
+    {measuredLines > lines ? <View pointerEvents="none" accessible={false} style={[styles.fade, { top: (lines - 1) * lineHeight, width: fadeWidth, height: lineHeight }]}>
+      <Svg width={fadeWidth} height={lineHeight} aria-hidden>
         <Defs><LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="0%">
           <Stop offset="0%" stopColor={backgroundColor} stopOpacity={0} />
           <Stop offset="100%" stopColor={backgroundColor} stopOpacity={1} />
         </LinearGradient></Defs>
-        <Rect width={12} height={MONTH_EVENT_ROW_HEIGHT} fill={`url(#${gradient})`} />
+        <Rect width={fadeWidth} height={lineHeight} fill={`url(#${gradient})`} />
       </Svg>
     </View> : null}
   </View>;
 });
 
 const styles = StyleSheet.create({
-  clip: { width: '100%', minWidth: 0, flexDirection: 'row', overflow: 'hidden', alignItems: 'flex-start' },
-  text: { fontSize: 10.5, fontWeight: '600', lineHeight: MONTH_EVENT_ROW_HEIGHT },
-  visible: { flex: 1, minWidth: 0 },
+  clip: { flexShrink: 1, minWidth: 0, flexDirection: 'row', overflow: 'hidden', alignItems: 'flex-start' },
+  text: { fontWeight: '600' },
+  visible: { position: 'absolute', top: 0, left: 0, right: 0 },
+  crossedOut: { textDecorationLine: 'line-through' },
   center: { textAlign: 'center' },
-  measure: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 },
-  fade: { position: 'absolute', right: 0, height: MONTH_EVENT_ROW_HEIGHT, width: 12 },
+  fade: { position: 'absolute', right: 0 },
 });

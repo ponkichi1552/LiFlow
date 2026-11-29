@@ -11,6 +11,24 @@ const toggle = async (screen, label) => {
 const hook = value => ({ useGoogleConnection: () => value });
 const connected = () => ({ account, ready: true, loading: false, busy: false, reconnect: async () => assert.fail('feature toggle reopened authorization') });
 
+test('account settings distinguish a missing iOS build configuration from a Google permission failure', async t => {
+  const message = 'このアプリにはGoogle接続の設定がありません。';
+  const missingConfiguration = () => { throw Object.assign(new Error(message), { name: 'GoogleOAuthConfigurationError' }); };
+  const screen = screenHarness('src/features/settings/google-connection.tsx', { exportName: 'GoogleConnectionProvider', platform: 'ios',
+    props: { database: {} }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
+      '../../platform/google-tasks/google-sign-in-gateway': { readGoogleSyncConnection: missingConfiguration,
+        authorizeGoogleSyncConnection: missingConfiguration },
+      '../google-sync/account-switch': { activateCurrentGoogleTaskAccount: async () => assert.fail('unconfirmed account bound') },
+    } });
+  t.after(() => screen.unmount());
+  await settle(screen);
+  assert.ok(screen.text().includes(message));
+  await screen.press('Googleと接続');
+  await settle(screen);
+  assert.ok(screen.text().includes(message));
+  assert.doesNotMatch(screen.text(), /権限を確認|接続済み/u);
+});
+
 for (const platform of ['ios', 'android']) {
   test(`${platform} unified connection authorizes once without enabling features and rejects stale completion after navigation`, async t => {
     const calls = []; let resolve; let current = null;

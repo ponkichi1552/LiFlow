@@ -41,9 +41,13 @@ export function restoringDisplaySession(model: Awaited<ReturnType<V2GroupUiSessi
       readModel: async (...args) => (await load()).controller.readModel(...args) },
     readModel: async options => (await load()).readModel(options),
     privateTasks: { read: async (...args) => {
-      const source = (await load()).privateTasks; if (!source) throw new Error('本人の家事を確認してください。'); return source.read(...args);
+      const source = (await load()).privateTasks;
+      if (!source) throw new Error('本人の家事を確認してください。');
+      return source.read(...args);
     }, setCompleted: async (...args) => {
-      const source = (await load()).privateTasks; if (!source) throw new Error('本人の家事を確認してください。'); return source.setCompleted(...args);
+      const source = (await load()).privateTasks;
+      if (!source) throw new Error('本人の家事を確認してください。');
+      return source.setCompleted(...args);
     } },
   };
 }

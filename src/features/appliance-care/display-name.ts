@@ -1,12 +1,13 @@
 import { applianceCategoryFromContent, applianceCategoryLabel } from './categories.ts';
 
 interface ProductName {
-  manufacturer: string;
-  productName: string;
+  manufacturer: string | null;
+  productName: string | null;
   modelNumber?: string | null;
+  category?: string | null;
 }
 
-export function appliancePrimaryName(product: { category?: string; productName?: string; displayName?: string;
+export function appliancePrimaryName(product: { category?: string | null; productName?: string | null; displayName?: string;
   analysis?: { tasks?: readonly { name?: unknown }[] } }, fallback: string): string {
   const category = applianceCategoryFromContent(product);
   return category && category !== 'other_appliance' ? applianceCategoryLabel(category) ?? fallback : fallback;
@@ -14,17 +15,18 @@ export function appliancePrimaryName(product: { category?: string; productName?:
 
 /** Official product names sometimes already include the manufacturer. */
 export function applianceDisplayName(product: ProductName, savedDisplayName?: string): string {
-  const legacyName = `${product.manufacturer} ${product.productName}${product.modelNumber ? `（${product.modelNumber}）` : ''}`;
+  const legacyName = `${product.manufacturer ?? ''} ${product.productName ?? ''}${product.modelNumber ? `（${product.modelNumber}）` : ''}`;
   // Format old generated names on read, without rewriting source records or custom labels.
   if (savedDisplayName !== undefined && savedDisplayName !== legacyName) return savedDisplayName;
-  const manufacturer = product.manufacturer.trim();
-  const name = product.productName.trim();
+  const manufacturer = product.manufacturer?.trim() ?? '';
+  const name = product.productName?.trim() ?? '';
   const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase();
   const normalizedName = normalize(name);
   const normalizedManufacturer = normalize(manufacturer);
   const includesManufacturer = normalizedName === normalizedManufacturer
     || normalizedName.startsWith(`${normalizedManufacturer} `);
-  const title = !manufacturer || includesManufacturer ? name : `${manufacturer} ${name}`;
+  const title = !manufacturer || includesManufacturer ? name : [manufacturer, name].filter(Boolean).join(' ');
+  if (!title) return product.modelNumber || applianceCategoryLabel(product.category) || '家電';
   return `${title}${product.modelNumber ? `（${product.modelNumber}）` : ''}`;
 }
 

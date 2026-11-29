@@ -5,12 +5,13 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { parseMetForecast } from '../server/appliance-care-api/src/weather/forecast.mjs';
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
 const { MetServerForecastProvider } = await import('../src/features/weather/met-server-provider.ts');
+const { homeForecastAt, homeWeeklyForecastAt } = await import('../src/features/weather/home-forecast.ts');
 const { personalChoreUsesWeather } = await import('../src/features/weather/chore-weather.ts');
 const { searchJapaneseMunicipalities, municipalityWeatherLocation } = await import('../src/features/weather/municipality-search.ts');
 const { placeAdaptiveRounds } = await import('../src/domain/scheduling/adaptive/placement.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const repository = await import('../src/platform/storage/repository.ts');
-const { readRegionalWeatherInside, saveRegionalWeatherInside } = await import('../src/platform/storage/regional-weather.ts');
+const { readRegionalWeatherInside, saveRegionalWeatherInside, subscribeRegionalWeatherCache } = await import('../src/platform/storage/regional-weather.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
 const HOUR = 3_600_000; const start = Date.parse('2026-11-05T00:00:00Z');
@@ -94,15 +95,59 @@ test('mobile weather deadline keeps saved data when HTTP ignores abort and preve
   resolve({ status: 200, headers: new Headers(), json: async () => { jsonCalls++; return cache(); } });
   await new Promise(done => setImmediate(done)); assert.equal(jsonCalls, 0);
 });
-async function fixture(t) {
+async function fixture(t, includeLaundry = true) {
   t.mock.timers.enable({ apis: ['Date'], now: start });
   const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database);
   const chores = createPersonalChoreDefinitions(repository.LOCAL_HOUSEHOLD_ID);
-  const selected = chores.filter(chore => ['liflow-catalog-6.008', 'liflow-catalog-6.001'].includes(chore.id));
+  const selected = chores.filter(chore => chore.id === 'liflow-catalog-6.001' || includeLaundry && chore.id === 'liflow-catalog-6.008');
   await repository.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [1, 2, 3, 4, 5, 6, 7], enabledChoreIds: selected.map(chore => chore.id), previousDates: {}, weatherLocation: location });
   return { ...h, snapshot: () => repository.loadPlannerSnapshot(h.database), plans: () => h.connection.prepare('SELECT * FROM personal_adaptive_plans ORDER BY chore_id,round_id,revision').all(),
     context: () => readPersonalAdaptiveContextInside(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID, memberId: repository.LOCAL_MEMBER_ID, now: new Date(), timeZone: 'Asia/Tokyo' }) };
 }
+test('home forecast uses the shortest current interval and never substitutes past or expired measurements', () => {
+  const value = forecast();
+  value.intervals = [
+    { start, end: start + 6 * HOUR, precipitationMm: 2, precipitationProbability: 60, symbol: 'rain' },
+    { start, end: start + HOUR, precipitationMm: 0, precipitationProbability: null, symbol: 'partlycloudy_day' },
+    { start: start + 6 * HOUR, end: start + 7 * HOUR, precipitationMm: null, precipitationProbability: null, symbol: null },
+    { start: start + 73 * HOUR, end: start + 74 * HOUR, precipitationMm: 0, precipitationProbability: 0, symbol: 'clearsky_day' },
+  ];
+  const cached = cache(value);
+  assert.deepEqual(homeForecastAt(cached, start + 60_000), { forecast: { condition: '晴れ時々くもり', probability: null }, next: start + HOUR });
+  assert.deepEqual(homeForecastAt(cached, start + HOUR)?.forecast, { condition: '雨', probability: 60 });
+  assert.equal(homeForecastAt(cached, start + 6 * HOUR)?.forecast, null);
+  assert.equal(homeForecastAt(cached, start + 73 * HOUR), null);
+});
+test('weekly home forecast uses Japanese dates and preserves gaps at local noon', () => {
+  const now = Date.parse('2026-11-05T15:05:00Z');
+  const value = forecast('2026-11-05', index => index === 27);
+  const gap = Date.parse('2026-11-08T03:00:00Z');
+  value.intervals = value.intervals.filter(interval => interval.start !== gap);
+  value.intervals.unshift({ start: start + 24 * HOUR, end: start + 30 * HOUR, symbol: 'snow', precipitationMm: null, precipitationProbability: null });
+  const result = homeWeeklyForecastAt(cache(value), now);
+  assert.equal(result.days.length, 7);
+  assert.deepEqual(result.days[0], { date: '2026-11-06', condition: '雨' });
+  assert.deepEqual(result.days[2], { date: '2026-11-08', condition: null });
+  assert.deepEqual(result.days[6], { date: '2026-11-12', condition: null });
+  assert.equal(result.next, Date.parse('2026-11-06T15:00:00Z'));
+  assert.equal(homeWeeklyForecastAt(cache(value), start + 73 * HOUR), null);
+});
+test('the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged', async t => {
+  const h = await fixture(t, false);
+  const before = await h.snapshot(); const plans = h.plans();
+  const value = cache(); const published = [];
+  const unsubscribe = subscribeRegionalWeatherCache(h.database, row => published.push(row.revision)); t.after(unsubscribe);
+  let requests = 0;
+  const provider = { refresh: async () => { requests++; return value; } };
+  const clock = () => new Date(start);
+  await repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, provider, clock);
+  assert.equal(requests, 0);
+  await repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, provider, clock, true);
+  assert.equal(requests, 1);
+  assert.deepEqual(published, [value.revision]);
+  assert.deepEqual(h.plans(), plans);
+  assert.deepEqual(await readRegionalWeatherInside(h.database, location.municipalityId), value);
+});
 test('an actual provider failure keeps stale cache unavailable, then a successful retry refreshes adaptive planning input', async t => {
   const h = await fixture(t); const before = await h.snapshot(); const originalPlans = h.plans();
   const stale = cache(forecast(), start - 73 * HOUR);

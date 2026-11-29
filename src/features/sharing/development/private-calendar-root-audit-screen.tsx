@@ -8,11 +8,17 @@ import { auditPrivateCalendarRootSetup } from './private-calendar-root-audit';
 import type { PrivateCalendarRootAuditResult } from './private-calendar-root-audit';
 
 export function PrivateCalendarRootAuditScreen({ host, port }: { host: unknown; port: unknown }) {
-  const [busy, setBusy] = useState(false); const [result, setResult] = useState<PrivateCalendarRootAuditResult | null>(null); const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<PrivateCalendarRootAuditResult | null>(null);
+  const [failed, setFailed] = useState(false);
   const alive = useRef(false); const running = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const run = async (action: 'prepare' | 'resume') => {
-    if (!__DEV__ || running.current) return; running.current = true; setBusy(true); setResult(null); setFailed(false);
+    if (!__DEV__ || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setResult(null);
+    setFailed(false);
     let context: Awaited<ReturnType<typeof createPrivateCalendarRootAuditContext>> | undefined;
     try {
       context = await createPrivateCalendarRootAuditContext(Platform.OS, host, port);

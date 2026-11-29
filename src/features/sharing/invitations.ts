@@ -50,7 +50,8 @@ export async function createSharedInvitation(crypto: SharingCryptoGateway, roste
   assertSharedIdentifier(inviteId);
   if (roster.body.closed || roster.body.ownerDeviceId !== owner.deviceId || !Number.isSafeInteger(now)
     || !Number.isSafeInteger(validityMs) || validityMs < 60_000 || validityMs > 24 * 60 * 60_000) throw new Error('Invalid invitation authority or duration');
-  const secret = await crypto.randomBytes(32); if (secret.length !== 32) throw new Error('Secure random source failed');
+  const secret = await crypto.randomBytes(32);
+  if (secret.length !== 32) throw new Error('Secure random source failed');
   const body: SharedInvitationBody = { schemaVersion: 1, inviteId, groupId: roster.body.groupId,
     invitationPublicKey: bytesToHex(ed25519.getPublicKey(secret)), expiresAt: now + validityMs,
     pin: { groupId: roster.body.groupId, digest: sharedRosterDigest(roster), revision: roster.body.revision,
@@ -82,7 +83,9 @@ export function parseSharedInvitation(value: string, now: number): SharedInvitat
     result = { invitation: { body: { schemaVersion: 1, inviteId, groupId, invitationPublicKey, expiresAt,
       pin: { groupId, digest, revision, ownerUserId, ownerIdentity: { deviceId, signingPublicKey, agreementPublicKey } } }, signature }, seed };
   } else result = JSON.parse(decodeURIComponent(value.slice(PREFIX.length))) as SharedInvitationLink;
-  exact(result, ['invitation', 'seed']); validateSharedInvitation(result.invitation); encodeSharedInvitation(result);
+  exact(result, ['invitation', 'seed']);
+  validateSharedInvitation(result.invitation);
+  encodeSharedInvitation(result);
   if (result.invitation.body.expiresAt <= now) throw new Error('この招待リンクは期限が切れています。');
   return result;
 }
@@ -99,7 +102,8 @@ export function createSharedJoinRequest(link: SharedInvitationLink, userId: stri
 
 export function verifySharedJoinRequest(input: SharedJoinRequest, invitationInput: SignedSharedInvitation,
   authenticatedUserId: string, now: number): SharedJoinRequest {
-  const invitation = validateSharedInvitation(invitationInput); exact(input, ['body', 'invitationProof', 'deviceProof']);
+  const invitation = validateSharedInvitation(invitationInput);
+  exact(input, ['body', 'invitationProof', 'deviceProof']);
   exact(input.body, ['schemaVersion', 'inviteId', 'groupId', 'userId', 'identity']);
   exact(input.body.identity, ['deviceId', 'signingPublicKey', 'agreementPublicKey']);
   const { body } = input;

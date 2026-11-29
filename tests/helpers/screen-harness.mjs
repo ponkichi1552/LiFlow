@@ -20,6 +20,7 @@ export function screenHarness(filename, options = {}) {
   let current;
   let tree = [];
   let mounted;
+  const renderedKeys = new Map();
   let nextId = 0;
   const readError = options.readError ?? (() => null);
   const jsx = (type, props, key) => ({ type, props: props ?? {}, key });
@@ -214,6 +215,11 @@ export function screenHarness(filename, options = {}) {
     }
     if (typeof element.type === 'function') {
       const identity = `${path}:${element.type.name}:${element.key ?? ''}`;
+      if (element.key != null) {
+        const keys = renderedKeys.get(element.type.name) ?? [];
+        keys.push(element.key);
+        renderedKeys.set(element.type.name, keys);
+      }
       mounted.add(identity);
       if (!slots.has(identity)) slots.set(identity, []);
       const parent = current;
@@ -224,7 +230,9 @@ export function screenHarness(filename, options = {}) {
     }
     // A new key on a native host (not only a function component) remounts its
     // subtree, as React does when reopening an interactively dismissed Modal.
-    const children = expand(element.props.children, path + '/children' + (element.key == null ? '' : `/key:${element.key}`));
+    const contents = element.type === 'Pressable' && typeof element.props.children === 'function'
+      ? element.props.children({ pressed: false }) : element.props.children;
+    const children = expand(contents, path + '/children' + (element.key == null ? '' : `/key:${element.key}`));
     return [{ ...element, children }];
   };
   const component = load(resolve(root, filename))[options.exportName ?? 'default'];
@@ -233,6 +241,7 @@ export function screenHarness(filename, options = {}) {
   const nodes = (items = tree) => items.flatMap((item) => typeof item === 'string' ? [] : item.props.accessibilityElementsHidden
     ? [item] : [item, ...nodes(item.children)]);
   const render = () => {
+    renderedKeys.clear();
     mounted = new Set(); tree = expand(jsx(component, options.props ?? {}), 'root');
     // React drops state when a keyed component leaves the tree, including when
     // switching back to a key seen on an earlier screen.
@@ -252,6 +261,7 @@ export function screenHarness(filename, options = {}) {
   render();
   return {
     render, nodes, text: () => tree.map(text).join(''), button, flush,
+    componentKeys: name => renderedKeys.get(name) ?? [],
     unmount() { for (const values of slots.values()) for (const value of values) if (value?.harnessEffect) { value.cleanup?.(); value.cleanup = undefined; } slots.clear(); tree = []; },
     async press(name) {
       const node = button(name);

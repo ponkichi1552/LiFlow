@@ -185,7 +185,7 @@ for (const platform of ['ios', 'android']) {
 
 test('calendar reminder preferences survive reopen and invalid timing rolls back event creation without altering housework settings', async t => {
   const h = await setup(t);
-  await assert.rejects(store.saveCalendarEvent(h.database, { expectedRevision: 0, value: event('invalid'), reminderMinutes: 7 }), /通知/);
+  await assert.rejects(store.saveCalendarEvent(h.database, { expectedRevision: 0, value: event('invalid'), reminderMinutes: -1 }), /通知/);
   assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
   const id = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: event('面談'), reminderMinutes: 10 });
   await reminders.setCalendarNotificationsEnabled(h.database, true);
@@ -194,6 +194,126 @@ test('calendar reminder preferences survive reopen and invalid timing rolls back
   await reminders.setCalendarNotificationsEnabled(h.database, false);
   assert.equal(h.connection.prepare('SELECT notifications_enabled FROM household_settings').get().notifications_enabled, 1);
   assert.equal((await reminders.readCalendarReminders(h.database)).rules[0].minutes, 10);
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} new appointments use the saved calendar notification default and allow an explicit opt-out`, async t => {
+  const h = await setup(t);
+  const date = '2026-11-15';
+  const existing = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft(date, 'Asia/Tokyo'), title: '以前の予定' } });
+  await reminders.setCalendarNotificationsEnabled(h.database, true);
+  const settings = screenHarness('src/features/calendar/calendar-notification-settings.tsx', { platform, exportName: 'CalendarNotificationSettings',
+    effectDependencies: true, effect: fn => fn(), props: { database: h.database } });
+  t.after(() => settings.unmount());
+  await flush(settings);
+  assert.equal(settings.button('新しい予定の通知').props.accessibilityValue.text, '通知なし');
+  await settings.press('新しい予定の通知');
+  await settings.press('カスタム');
+  await settings.change('通知までの時間', '2');
+  await settings.press('時間');
+  await settings.press('カスタム');
+  assert.equal((await reminders.readCalendarReminders(h.database)).defaultMinutes, null);
+  await settings.press('カスタム');
+  await settings.change('通知までの時間', '２');
+  await settings.press('時間');
+  await settings.press('完了');
+  await flush(settings);
+  assert.equal(settings.button('新しい予定の通知').props.accessibilityValue.text, '2時間前');
+  assert.equal((await reminders.readCalendarReminders(h.database)).defaultMinutes, 120);
+  assert.ok(!settings.nodes().some(node => node.type === 'Modal'), 'the default is editable on the calendar settings page');
+
+  const open = (title, eventId = null) => screenHarness('src/features/calendar/calendar-editor.tsx', { platform, exportName: 'CalendarEditor',
+    effectDependencies: true, effect: fn => fn(), props: {
+      local: { database: h.database, snapshot: { events: [], exceptions: [], categories: [] }, loading: false, error: null, refresh: async () => {} },
+      initial: { eventId, revision: Number(Boolean(eventId)), scope: 'series', anchorDate: null, exceptionRevision: 0, value: { ...newEventDraft(date, 'Asia/Tokyo'), title } },
+      onClose() {}, onSaved() {},
+    } });
+  const old = open('以前の予定', existing); t.after(() => old.unmount());
+  await flush(old); assert.equal(old.button('予定の通知を選択').props.accessibilityValue.text, '通知なし');
+  const fresh = open('引き継ぐ予定'); t.after(() => fresh.unmount());
+  await flush(fresh); assert.equal(fresh.button('予定の通知を選択').props.accessibilityValue.text, '2時間前');
+  await fresh.press('予定を保存'); await flush(fresh);
+  const optOut = open('通知のいらない予定'); t.after(() => optOut.unmount());
+  await flush(optOut); await optOut.press('予定の通知を選択');
+  if (platform === 'ios') {
+    optOut.nodes().find(row => row.props.testID === 'calendar-option-wheel').props.onValueChange('none');
+    await optOut.flush(); await optOut.press('予定の通知の選択を完了');
+  } else await optOut.press('通知なし');
+  await optOut.press('予定を保存'); await flush(optOut);
+  await reminders.setCalendarDefaultReminder(h.database, 0);
+  const events = (await store.readLocalCalendar(h.database)).events;
+  const saved = await reminders.readCalendarReminders(h.database);
+  const minutes = title => saved.rules.find(rule => rule.eventId === events.find(row => row.title === title).id)?.minutes;
+  assert.equal(saved.defaultMinutes, 0);
+  assert.equal(minutes('引き継ぐ予定'), 120);
+  assert.equal(minutes('通知のいらない予定'), null);
+  assert.equal(minutes('以前の予定'), undefined);
+  assert.equal(h.connection.prepare('SELECT notifications_enabled FROM household_settings').get().notifications_enabled, 0);
+});
+
+test('calendar default migration preserves the v32 enabled state and per-appointment rules', async t => {
+  const h = await setup(t);
+  const id = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: event('以前の通知'), reminderMinutes: 10 });
+  await reminders.setCalendarNotificationsEnabled(h.database, true);
+  h.connection.exec('ALTER TABLE calendar_notification_settings DROP COLUMN default_minutes; PRAGMA user_version = 32;');
+  const migrated = await reminders.readCalendarReminders(h.database);
+  assert.deepEqual(migrated, { enabled: true, defaultMinutes: null, rules: [{ scope: 'personal', eventId: id, anchorDate: null, minutes: 10 }] });
+  await assert.rejects(reminders.setCalendarDefaultReminder(h.database, 43201), /通知のタイミング/);
+  assert.deepEqual(await reminders.readCalendarReminders(h.database), migrated);
+});
+test('calendar default custom migration preserves the v33 default and rejects invalid stored times', async t => {
+  const h = await setup(t);
+  h.connection.exec(`
+    DROP TABLE calendar_notification_settings;
+    CREATE TABLE calendar_notification_settings (
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL DEFAULT 0,
+      default_minutes INTEGER CHECK(default_minutes IN (0, 10, 60, 1440))
+    );
+    INSERT INTO calendar_notification_settings VALUES(1, 1, 1440);
+    PRAGMA user_version=33;
+  `);
+  assert.equal((await reminders.readCalendarReminders(h.database)).defaultMinutes, 1440);
+  await reminders.setCalendarDefaultReminder(h.database, 43200);
+  assert.deepEqual(await reminders.readCalendarReminders(h.database), { enabled: true, defaultMinutes: 43200, rules: [] });
+  assert.throws(() => h.connection.exec('UPDATE calendar_notification_settings SET default_minutes = 12.5'), /CHECK/);
+  await assert.rejects(reminders.setCalendarDefaultReminder(h.database, 43201), /通知/);
+});
+
+test('a long custom reminder is considered before the native notification capacity cuts off', () => {
+  const nearby = Array.from({ length: 32 }, (_, index) => event(`near-${index}`, {
+    startMinute: 600 + index, endMinute: 660 + index,
+    startDate: '2026-11-16', endDate: '2026-11-16',
+  }));
+  const far = event('far', { startMinute: 600, endMinute: 660, startDate: '2026-12-14', endDate: '2026-12-14' });
+  const extended = event('extended', { startMinute: 600, endMinute: 660, startDate: '2027-02-01', endDate: '2027-02-01' });
+  const notices = events => calendarNotificationRequests({
+    enabled: true,
+    rules: events.map(row => ({ scope: 'personal', eventId: row.id, anchorDate: null, minutes: row.id.startsWith('near') ? 0 : 43200 })),
+  }, [{ scope: 'personal', events, exceptions: [] }], now);
+  assert.equal(notices([...nearby, far]).length, 32);
+  assert.equal(notices([...nearby, far])[0].data.eventId, 'far');
+  assert.equal(notices([extended])[0].fireAt, '2027-01-02T01:00:00.000Z');
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} built-in calendar categories can be renamed and recolored inline without changing events`, async t => {
+  const h = await setup(t);
+  const [school] = await store.readPersonalCalendarCategories(h.database);
+  const savedId = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: event('学校の予定', { categoryId: school.id }) });
+  const actions = [];
+  const ui = screenHarness('src/app/settings/calendar.tsx', { platform, database: h.database, focusDependencies: true,
+    effectDependencies: true, effect: fn => fn(), navigate: (...args) => actions.push(args) });
+  t.after(() => ui.unmount());
+  assert.equal(ui.button('分類').props.accessibilityState.expanded, false);
+  await ui.press('分類'); await flush(ui);
+  await ui.press(school.name);
+  await ui.change('分類名', '大学');
+  await ui.press('色 #8459B3');
+  await ui.press('分類を保存'); await flush(ui);
+  assert.equal(ui.button('分類').props.accessibilityState.expanded, true);
+  ui.button('大学');
+  assert.deepEqual(actions, []);
+  const { categories, events } = await store.readLocalCalendar(h.database);
+  assert.deepEqual({ ...categories.find(row => row.id === school.id) }, { ...school, name: '大学', color: '#8459B3', revision: school.revision + 1 });
+  assert.equal(events.find(row => row.id === savedId).categoryId, school.id);
 });
 test('calendar notifications follow recurring overrides deletion timing and current account scope and exclude unselected events', () => {
   const base = event('面談', { recurrence: 'daily', startDate: '2026-11-14', endDate: '2026-11-14', startMinute: 600, endMinute: 660 });

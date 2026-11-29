@@ -18,17 +18,28 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
   let running: { force: boolean; promise: Promise<PrivatePreferenceSyncResult> } | null = null;
   async function ownedState() {
     await port.assertOwner(); const state = await store.readSyncState(); await port.assertOwner();
-    if (state.ownerUserId !== ownerUserId || state.local && state.local.ownerUserId !== ownerUserId) throw new Error('本人設定の保存先が別のアカウントです。'); return state;
+    if (state.ownerUserId !== ownerUserId || state.local && state.local.ownerUserId !== ownerUserId) throw new Error('本人設定の保存先が別のアカウントです。');
+    return state;
   }
   async function authority() {
-    await port.assertOwner(); const state = await secrets.publicState(ownerUserId); await port.assertOwner(); const current = state?.authority;
+    await port.assertOwner();
+    const state = await secrets.publicState(ownerUserId);
+    await port.assertOwner();
+    const current = state?.authority;
     return current && state.hasCurrentKey && current.signed.body.devices.some(device => device.deviceId === state.identity.deviceId) ? current : null;
   }
   async function ensureAuthority(expected: VerifiedPrivateCalendarAuthority, assertBudget: () => void) {
-    assertBudget(); await port.assertOwner(); if ((await authority())?.digest !== expected.digest) throw new Error('本人設定の承認端末・鍵の世代が更新されています。'); assertBudget();
+    assertBudget();
+    await port.assertOwner();
+    if ((await authority())?.digest !== expected.digest) throw new Error('本人設定の承認端末・鍵の世代が更新されています。');
+    assertBudget();
   }
   async function execute(force: boolean, assertBudget: () => void): Promise<PrivatePreferenceSyncResult> {
-    assertBudget(); const a = await authority(); if (!a) return { kind: 'unavailable' }; let state = await ownedState(); assertBudget();
+    assertBudget();
+    const a = await authority();
+    if (!a) return { kind: 'unavailable' };
+    let state = await ownedState();
+    assertBudget();
     if (!force && state.retry && state.retry.attemptedAt <= now() && state.retry.nextAt > now()) {
       return { kind: 'waiting', retryAt: state.retry.nextAt };
     }
@@ -50,7 +61,8 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
       const key = incoming && !known ? await secrets.currentKey(ownerUserId, a) : null;
       try {
         if (incoming && !known && !key) return { kind: 'unavailable' };
-        const preferences = known ? known.preferences : incoming ? await openPrivatePreferences(crypto, incoming, a, key!) : null; await ensureAuthority(a, assertBudget);
+        const preferences = known ? known.preferences : incoming ? await openPrivatePreferences(crypto, incoming, a, key!) : null;
+        await ensureAuthority(a, assertBudget);
         state = await store.observeRemote(incoming ? { cursor: remoteCursor!, preferences: preferences! } : null);
         void cloud.confirmDelivery?.(a, remoteCursor?.digest ?? null).catch(() => undefined);
       } finally { key?.fill(0); }
@@ -63,17 +75,21 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
       try {
         const encrypted = await sealPrivatePreferences(crypto, { preferences: preferenceValues(state.local), authority: a,
           author: await secrets.identity(ownerUserId), accountKey: key, parent: state.baseline?.cursor ?? null });
-        await ensureAuthority(a, assertBudget); state = await store.prepareUpload(state.local.revision, state.baseline?.cursor ?? null, encrypted);
+        await ensureAuthority(a, assertBudget);
+        state = await store.prepareUpload(state.local.revision, state.baseline?.cursor ?? null, encrypted);
       } catch (error) { if (error instanceof PrivatePlannerPreferenceConflict) return { kind: 'changed' }; throw error; }
       finally { key.fill(0); }
     }
     const pending = state.pending!; const digest = privatePreferenceCursor(pending.encrypted).digest;
     try {
-      await ensureAuthority(a, assertBudget); await cloud.publish(a, pending.encrypted, assertBudget); await ensureAuthority(a, assertBudget);
+      await ensureAuthority(a, assertBudget);
+      await cloud.publish(a, pending.encrypted, assertBudget);
+      await ensureAuthority(a, assertBudget);
       const key = await secrets.currentKey(ownerUserId, a);
       try {
         if (!key) return { kind: 'unavailable' };
-        const preferences = await openPrivatePreferences(crypto, pending.encrypted, a, key); await ensureAuthority(a, assertBudget);
+        const preferences = await openPrivatePreferences(crypto, pending.encrypted, a, key);
+        await ensureAuthority(a, assertBudget);
         await store.observeRemote({ cursor: privatePreferenceCursor(pending.encrypted), preferences });
         void cloud.confirmDelivery?.(a, digest).catch(() => undefined); return { kind: 'sent' };
       } finally { key?.fill(0); }
@@ -82,13 +98,15 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
         // Fetch on the next bounded pass. Preserve the exact pending operation and local value until both candidates are known.
         return { kind: 'changed' };
       }
-      await store.recordDeliveryFailure(pending.localRevision, digest, now(), randomFraction()).catch(() => undefined); throw error;
+      await store.recordDeliveryFailure(pending.localRevision, digest, now(), randomFraction()).catch(() => undefined);
+      throw error;
     }
   }
   function synchronize(force = false, assertBudget: () => void = () => {}): Promise<PrivatePreferenceSyncResult> {
       if (running) { const current = running; return force && !current.force ? current.promise.then(result => result.kind === 'waiting' ? (assertBudget(), synchronize(true, assertBudget)) : result) : current.promise; }
       const pending = execute(force, assertBudget); running = { force, promise: pending };
-      void pending.finally(() => { if (running?.promise === pending) running = null; }).catch(() => undefined); return pending;
+      void pending.finally(() => { if (running?.promise === pending) running = null; }).catch(() => undefined);
+      return pending;
   }
   return { cloud, store, synchronize,
     async readStatus() {
@@ -99,7 +117,10 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
         nextRetryAt: state.retry?.nextAt ?? null };
     },
     async resolve(expectedRevision: number, expectedRemote: Parameters<PrivatePlannerPreferenceStore['resolveReview']>[1], choice: 'local' | 'remote') {
-      await ownedState(); const result = await store.resolveReview(expectedRevision, expectedRemote, choice); await port.assertOwner(); return result;
+      await ownedState();
+      const result = await store.resolveReview(expectedRevision, expectedRemote, choice);
+      await port.assertOwner();
+      return result;
     },
   };
 }

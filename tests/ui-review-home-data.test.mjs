@@ -45,6 +45,11 @@ test('home review data exercises distinct source, period, completion and empty s
   assert.deepEqual(dates(home('upcoming', 'next')), ['2027-01-04', '2027-01-06', '2027-01-09']);
   assert.equal(home('completed').rows.summary.percent, 100);
   assert.equal(home('empty').rows.summary.showProgress, false);
+  for (const period of ['current', 'next']) {
+    for (const scenario of ['empty', 'private-unavailable', 'empty-shared']) {
+      assert.ok(!home(scenario, period).rows.listRows.some(row => row.kind === 'weeks' || row.kind === 'emptyWeek'), scenario);
+    }
+  }
   assert.equal(home('empty-shared').overlay.setupCompleted, false);
   assert.equal(home('private-unavailable').overlay.status, 'unavailable');
   assert.notEqual(home('time-zones').overlay.today, home('time-zones').model.plan.range.asOfDate);
@@ -58,10 +63,10 @@ test('home review data exercises distinct source, period, completion and empty s
   assert.equal(personalName.item.row.chore.estimatedMinutes, undefined);
 });
 
-function device(platform, scenario) {
+function device(platform, scenario, options = {}) {
   const external = () => assert.fail('the home review used a device preference, account, external destination or real birthday data');
   return screenHarness('src/features/development/ui-review/home-review.tsx', {
-    exportName: 'HomeReview', props: { scenario }, platform, navigate: external, flatListItemHeight: 55,
+    exportName: 'HomeReview', props: { scenario }, platform, navigate: external, flatListItemHeight: 55, ...options,
     mocks: { 'expo-sqlite/kv-store': { __esModule: true, default: { getItemSync: external, setItemSync: external } },
       '@/features/calendar/use-local-calendar': { useOwnBirthday: external } },
   });
@@ -88,10 +93,14 @@ for (const platform of ['ios', 'android']) {
     assert.doesNotMatch(screen.text(), /個人 ·|共有 ·|あおい/u);
     await screen.press('担う');
     assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '担う'));
+    await screen.press('担当を外す');
+    screen.button('担う');
     await screen.press('期限を過ぎた家事（1件）を開く');
     checkbox(screen, '玄関の床掃除を完了').props.onPress();
     await screen.flush();
-    assert.match(screen.text(), /5件中2件/);
+    assert.match(screen.text(), /4件中1件/);
+    assert.equal(checkbox(screen, '玄関の床掃除を未完了に戻す').props.accessibilityState.checked, true);
+    screen.button('期限を過ぎた家事（1件）を閉じる');
     await screen.press('直前の完了を元に戻す');
     assert.match(screen.text(), /4件中1件/);
     assert.equal(checkbox(screen, '玄関の床掃除を完了').props.disabled, false);
@@ -112,9 +121,38 @@ for (const platform of ['ios', 'android']) {
     fresh.button('担う');
     assert.match(fresh.text(), /4件中1件/);
   });
+
+  test(`${platform} completing several overdue chores keeps the same section and each checkbox can be undone independently`, async t => {
+    for (const scenario of ['overdue', 'expired-only']) {
+      const screen = device(platform, scenario);
+      t.after(() => screen.unmount());
+      if (scenario === 'overdue') await screen.press('期限を過ぎた家事（2件）を開く');
+      const placements = () => screen.nodes().find(node => node.type === 'FlatList').props.data
+        .filter(row => row.kind === 'today' || row.kind === 'expired').map(row => [row.kind, row.item.key]);
+      const before = new Map(placements().map(([kind, key]) => [key, kind]));
+      assert.equal([...before.values()].filter(kind => kind === 'expired').length, 2);
+      const chores = ['ベランダの清掃', '洗濯機の糸くずフィルター清掃'];
+      const verifyPlacement = () => {
+        assert.deepEqual(new Map(placements().map(([kind, key]) => [key, kind])), before);
+        if (scenario === 'overdue') assert.match(screen.text(), /3件中0件/);
+        else assert.doesNotMatch(screen.text(), /今日の家事/u);
+      };
+      for (const chore of chores) {
+        checkbox(screen, `${chore}を完了`).props.onPress();
+        await screen.flush();
+        assert.equal(checkbox(screen, `${chore}を未完了に戻す`).props.accessibilityState.checked, true);
+        verifyPlacement();
+      }
+      checkbox(screen, `${chores[0]}を未完了に戻す`).props.onPress();
+      await screen.flush();
+      assert.equal(checkbox(screen, `${chores[0]}を完了`).props.accessibilityState.checked, false);
+      assert.equal(checkbox(screen, `${chores[1]}を未完了に戻す`).props.accessibilityState.checked, true);
+      verifyPlacement();
+    }
+  });
 }
 
-test('the home review identifies a single overdue date and keeps the month when recommendations cross it', async t => {
+test('the home review omits repeated overdue dates and keeps the month when recommendations cross it', async t => {
   const expired = device('ios', 'expired-only');
   const shared = device('ios', 'overdue');
   const upcoming = device('ios', 'upcoming');
@@ -122,9 +160,9 @@ test('the home review identifies a single overdue date and keeps the month when 
   assert.match(expired.text(), /2026\/12\/30・水.*期限を過ぎた家事/u);
   assert.doesNotMatch(expired.text(), /今日の家事/u);
   assert.ok(!expired.nodes().some(node => node.props.accessibilityLabel === '期限を過ぎた家事（2件）を開く'));
-  assert.match(expired.text(), /期限 12月24日/u);
+  assert.doesNotMatch(expired.text(), /期限 12\/24|12\/26–12\/28/u);
   await shared.press('期限を過ぎた家事（2件）を開く');
-  assert.match(shared.text(), /期限 12月27日/u);
+  assert.doesNotMatch(shared.text(), /期限 12\/27/u);
   assert.match(upcoming.text(), /31日（木）のおすすめ/u);
   assert.match(upcoming.text(), /1月1日（金）のおすすめ/u);
   await upcoming.press('来週');
@@ -143,6 +181,32 @@ test('home keeps the chore list visible when weather reschedules laundry or cann
   checkbox(unavailable, '衣類・タオルの洗濯を完了');
 });
 
+test('home weather can be turned off and on without changing the chores', async t => {
+  const screen = device('ios', 'weather'); t.after(() => screen.unmount());
+  const row = () => screen.nodes().find(node => node.props.testID === 'home-forecast');
+  const week = () => screen.nodes().find(node => node.props.testID === 'home-weekly-forecast');
+  assert.equal(row()?.props.onPress, undefined);
+  assert.equal(row()?.props.accessibilityRole, undefined);
+  assert.match(screen.text(), /2026\/12\/30.*くもり・降水確率30%.*今日の家事/u);
+  await screen.press('設定を開く');
+  await screen.press('表示なし');
+  await screen.press('戻る');
+  assert.equal(row(), undefined);
+  assert.match(screen.text(), /今日の家事.*調理後の片付け/u);
+  await screen.press('設定を開く');
+  await screen.press('1週間');
+  await screen.press('戻る');
+  assert.equal(row(), undefined);
+  assert.equal(week()?.props.onPress, undefined);
+  assert.equal(screen.nodes().filter(node => node.props.accessibilityLabel?.includes('、予報なし')).length, 1);
+  assert.match(screen.text(), /週間予報・昼.*12\/30.*1\/5.*今日の家事/u);
+  await screen.press('設定を開く');
+  await screen.press('今日');
+  await screen.press('戻る');
+  assert.ok(row());
+  assert.equal(week(), undefined);
+});
+
 test('shared home review can complete personal setup and returns to the same shared home', async t => {
   const screen = device('ios', 'empty-shared');
   t.after(() => screen.unmount());
@@ -158,16 +222,29 @@ test('shared home review can complete personal setup and returns to the same sha
   assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '個人の家事を設定'), false);
 });
 
+test('UI review recovers the private home rows without requiring a button', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const screen = device('ios', 'private-unavailable', { effectDependencies: true, effect: callback => callback() });
+  t.after(() => screen.unmount());
+  assert.match(screen.text(), /今日の共有家事はありません/u);
+  assert.doesNotMatch(screen.text(), /今週の残り|来週/u);
+  assert.doesNotMatch(screen.text(), /保持しています|再試行/u);
+  t.mock.timers.tick(400);
+  await screen.flush();
+  assert.match(screen.text(), /今日の家事.*部屋の清掃/u);
+  assert.match(screen.text(), /今週の残り.*来週/u);
+});
+
 test('home review shows weekly assignments and only the dates that differ from the home date', async t => {
   const assigned = device('ios', 'assignments');
   const zones = device('ios', 'time-zones');
   t.after(() => { assigned.unmount(); zones.unmount(); });
   assert.match(assigned.text(), /15:15〜16:45/u);
-  assert.doesNotMatch(assigned.text(), /12月30日 15:15|12月30日 16:45|約5分 · 12月30日|Europe\/London|指定時の地域/u);
+  assert.doesNotMatch(assigned.text(), /12(?:月30日|\/30) 15:15|12(?:月30日|\/30) 16:45|約5分 · 12(?:月30日|\/30)|Europe\/London|指定時の地域/u);
   assert.match(assigned.text(), /31日（木）のおすすめ/u);
   await assigned.press('来週');
   assert.match(assigned.text(), /1月4日（月）のおすすめ/u);
-  assert.match(zones.text(), /約20分 · 12月29日/u);
+  assert.match(zones.text(), /約20分 · 12\/29/u);
   assert.doesNotMatch(zones.text(), /America\/Los_Angeles|Europe\/London|個人の今日|地域が異なる/u);
 });
 

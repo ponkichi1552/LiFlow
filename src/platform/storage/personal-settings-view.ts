@@ -5,6 +5,7 @@ import { comparePersonalChoreOrder } from '../../domain/chores/personal-catalog.
 import { parseCalendarCountColors } from '../../domain/calendar/count-colors';
 import { PERSONAL_HOUSEHOLD_ID } from '../../domain/chores/cycle-policy.ts';
 import type { PlannerSnapshot } from './repository';
+import { supportsSeparateSqliteConnection } from './isolated-transaction.ts';
 
 export type PersonalSettingsView = Pick<PlannerSnapshot, 'settings' | 'chores' | 'today' | 'timeZone' | 'sharing'>;
 export interface HouseholdSettingsRow {
@@ -41,7 +42,7 @@ export async function readPersonalSettingsView(database: SQLiteDatabase): Promis
       .sort((a, b) => comparePersonalChoreOrder(a, b) || compareBuiltInChoreOrder(a, b));
     return { settings: householdSettingsFromRow(PERSONAL_HOUSEHOLD_ID, rows[0]), chores };
   };
-  if (!database.withExclusiveTransactionAsync) return read(database); // Injected non-native ports own their read isolation.
+  if (!supportsSeparateSqliteConnection(database)) return read(database);
   let value!: PersonalSettingsView;
   // Expo's transaction uses a separate connection. Its deferred, read-only WAL
   // snapshot neither joins an unfinished planner write nor waits for its replay.

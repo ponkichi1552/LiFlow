@@ -35,12 +35,17 @@ export function verifyPrivateCalendarWrappedKey(wrapped: WrappedPrivateCalendarK
   if (header.schemaVersion !== 1 || header.suite !== SUITE || header.ownerUserId !== state.ownerUserId || header.accountGeneration !== state.accountGeneration
     || header.authorityDigest !== authority.digest || header.revision !== state.revision || header.keyVersion !== state.keyVersion || !sender
     || header.recipientDeviceId !== recipientDeviceId || !state.devices.some((device) => device.deviceId === recipientDeviceId)) throw new Error('本人用の鍵の宛先・承認世代が異なります。');
-  hexBytes(header.encryptedKey, 48); hexBytes(header.salt, 32); hexBytes(header.nonce, 12); hexBytes(header.ephemeralPublicKey, 32);
+  hexBytes(header.encryptedKey, 48);
+  hexBytes(header.salt, 32);
+  hexBytes(header.nonce, 12);
+  hexBytes(header.ephemeralPublicKey, 32);
   verifySharedDocument(wrapped.body, wrapped.signature, sender); return wrapped;
 }
 
 export async function createPrivateCalendarAccountKey(crypto: SharingCryptoGateway): Promise<Uint8Array> {
-  const key = await crypto.randomBytes(32); if (key.length !== 32) throw new Error('安全な本人用の鍵を生成できません。'); return key;
+  const key = await crypto.randomBytes(32);
+  if (key.length !== 32) throw new Error('安全な本人用の鍵を生成できません。');
+  return key;
 }
 /** Approval and a fresh key on revocation precede this transport step; group memberships grant no access. */
 export async function wrapPrivateCalendarKey(crypto: SharingCryptoGateway, accountKey: Uint8Array, authority: VerifiedPrivateCalendarAuthority,
@@ -57,7 +62,8 @@ export async function wrapPrivateCalendarKey(crypto: SharingCryptoGateway, accou
     const header: KeyHeader = { schemaVersion: 1, suite: SUITE, ownerUserId: state.ownerUserId, accountGeneration: state.accountGeneration,
       authorityDigest: authority.digest, keyVersion: state.keyVersion, revision: state.revision, senderDeviceId: sender.deviceId, recipientDeviceId,
       ephemeralPublicKey: bytesToHex(x25519.getPublicKey(ephemeral)), salt: bytesToHex(salt), nonce: bytesToHex(nonce) };
-    const aad = utf8(header); shared = x25519.getSharedSecret(ephemeral, hexBytes(recipient.agreementPublicKey, 32));
+    const aad = utf8(header);
+    shared = x25519.getSharedSecret(ephemeral, hexBytes(recipient.agreementPublicKey, 32));
     derived = hkdf(sha256, shared, salt, aad, 32);
     const encrypted = await crypto.encrypt(derived, nonce, privateKey, aad);
     if (encrypted.length !== 48) throw new Error('本人用の鍵を暗号化できませんでした。');
@@ -67,10 +73,15 @@ export async function wrapPrivateCalendarKey(crypto: SharingCryptoGateway, accou
 }
 export async function unwrapPrivateCalendarKey(crypto: SharingCryptoGateway, wrapped: WrappedPrivateCalendarKey,
   authority: VerifiedPrivateCalendarAuthority, recipient: DeviceSecretIdentity): Promise<Uint8Array> {
-  validateDeviceSecretIdentity(recipient); wrapped = verifyPrivateCalendarWrappedKey(wrapped, authority, recipient.deviceId);
+  validateDeviceSecretIdentity(recipient);
+  wrapped = verifyPrivateCalendarWrappedKey(wrapped, authority, recipient.deviceId);
   const { encryptedKey, ...header } = wrapped.body;
-  const ciphertext = hexBytes(encryptedKey, 48); const salt = hexBytes(header.salt, 32); const nonce = hexBytes(header.nonce, 12); hexBytes(wrapped.signature, 64);
-  const aad = utf8(header); const shared = x25519.getSharedSecret(hexBytes(recipient.agreementSecretKey, 32), hexBytes(header.ephemeralPublicKey, 32));
+  const ciphertext = hexBytes(encryptedKey, 48);
+  const salt = hexBytes(header.salt, 32);
+  const nonce = hexBytes(header.nonce, 12);
+  hexBytes(wrapped.signature, 64);
+  const aad = utf8(header);
+  const shared = x25519.getSharedSecret(hexBytes(recipient.agreementSecretKey, 32), hexBytes(header.ephemeralPublicKey, 32));
   const derived = hkdf(sha256, shared, salt, aad, 32);
   try {
     const key = await crypto.decrypt(derived, nonce, ciphertext, aad);

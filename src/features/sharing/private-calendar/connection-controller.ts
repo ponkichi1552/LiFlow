@@ -26,7 +26,8 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
   const { userId, secrets, store, cloud, pairing, authoritySync, now = Date.now } = port;
   async function readRecord(codeText: string, control: PrivateCalendarWorkControl = {}) {
     const code = decodeConnectionCode(codeText); await port.assertOwner();
-    const remote = await privateCalendarWork(() => cloud.read(code.grant.body.codeId, control.assertBudget), control); await port.assertOwner();
+    const remote = await privateCalendarWork(() => cloud.read(code.grant.body.codeId, control.assertBudget), control);
+    await port.assertOwner();
     if (remote && canonicalJson(remote.grant) !== canonicalJson(code.grant)) throw new Error('接続コードの発行元が異なります。');
     return { code, remote };
   }
@@ -69,14 +70,17 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
         codeText = await createConnectionCode(port.crypto, authority, await secrets.identity(userId), now());
         await store.save(before.revision, { ...before.state, issued: { code: codeText, acceptedRequestDigest: null } });
       }
-      await privateCalendarWork(() => cloud.create(decodeConnectionCode(codeText!).grant, control.assertBudget), control); await port.assertOwner(); return codeText;
+      await privateCalendarWork(() => cloud.create(decodeConnectionCode(codeText!).grant, control.assertBudget), control);
+      await port.assertOwner();
+      return codeText;
     },
     async connect(text: string, control: PrivateCalendarWorkControl = {}) {
       await port.assertOwner(); const code = decodeConnectionCode(text), b = code.grant.body;
       if (b.reference.anchor.ownerUserId !== userId || b.expiresAt <= now()) throw new Error('同じアカウントの有効な接続コードを使ってください。');
       const before = await store.read();
       if (before.state.joining?.code === text.trim()) {
-        await privateCalendarWork(() => cloud.claim(code.grant, connectionClaim(code, before.state.joining!.request), control.assertBudget), control); return;
+        await privateCalendarWork(() => cloud.claim(code.grant, connectionClaim(code, before.state.joining!.request), control.assertBudget), control);
+        return;
       }
       if (before.state.joining) {
         const candidate = await readRecord(before.state.joining.code, control);
@@ -91,7 +95,8 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
         await port.beforePairing?.(authority, control);
       }, control);
       await store.save(before.revision, { ...before.state, joining: { code: text.trim(), request: candidate.request } });
-      await privateCalendarWork(() => cloud.claim(code.grant, connectionClaim(code, candidate.request), control.assertBudget), control); await port.assertOwner();
+      await privateCalendarWork(() => cloud.claim(code.grant, connectionClaim(code, candidate.request), control.assertBudget), control);
+      await port.assertOwner();
     },
     async synchronize(control: PrivateCalendarWorkControl = {}) {
       assertPrivateCalendarWork(control); await port.assertOwner();
@@ -101,7 +106,9 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
         if (!issued.acceptedRequestDigest && decoded.grant.body.expiresAt <= now()) {
           saved = await store.save(saved.revision, { ...saved.state, issued: null });
         } else {
-          assertPrivateCalendarWork(control); const { code, remote } = await readRecord(issued.code, control); assertPrivateCalendarWork(control);
+          assertPrivateCalendarWork(control);
+          const { code, remote } = await readRecord(issued.code, control);
+          assertPrivateCalendarWork(control);
           if (!remote) {
             if (!issued.acceptedRequestDigest) {
               await privateCalendarWork(() => cloud.create(code.grant, control.assertBudget), control);
@@ -123,7 +130,8 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
             const result = await pairing.approve(claim.request, control, checked => authorize(code, checked,
               code.grant.body.issuedAt, claim.request)); assertPrivateCalendarWork(control);
             if (result.kind === 'approved' && result.delivery.kind === 'sent') {
-              await privateCalendarWork(() => cloud.complete(code.grant, digest, control.assertBudget), control); assertPrivateCalendarWork(control);
+              await privateCalendarWork(() => cloud.complete(code.grant, digest, control.assertBudget), control);
+              assertPrivateCalendarWork(control);
               saved = await store.save(saved.revision, { ...saved.state, issued: null });
             }
           }

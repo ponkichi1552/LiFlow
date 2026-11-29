@@ -24,19 +24,23 @@ async function fixture() {
   const body = { ...base.manifest.body, chunks: chunks.map((chunk, n) => ({ id: `snapshot.${n}`, digest: cryptography.sharedDocumentDigest(chunk), bytes: Buffer.byteLength(operations.canonicalJson(chunk)) })) };
   let manifest = { body, signature: cryptography.signSharedDocument({ domain: 'liflow-shared-snapshot-v1', body }, owner) };
   let active = 0; let maximum = 0; const reads = []; let afterRead = () => {};
+  const local = new Map();
   const api = loadNativeModule('src/platform/sharing/firestore-management.ts', {
     'firebase/firestore': { doc: (...parts) => parts.map(part => part.path ?? part).join('/'), getDocFromServer: async path => {
       if (path.includes('/snapshots/')) return { data: () => ({ manifestJson: operations.canonicalJson(manifest), keyVersion: 1, throughSequence: 0 }) };
       reads.push(path); active++; maximum = Math.max(maximum, active); await new Promise(resolve => setImmediate(resolve)); active--; afterRead();
-      return { data: () => ({ snapshotId: 'snapshot', keyVersion: 1, envelopeJson: operations.canonicalJson(chunks[Number(path.split('.').at(-1))]) }) };
+      return { exists: () => true, data: () => ({ snapshotId: 'snapshot', keyVersion: 1, envelopeJson: operations.canonicalJson(chunks[Number(path.split('.').at(-1))]) }) };
     } },
     '../../features/sharing/operations.ts': operations, '../../features/sharing/cloud-contract.ts': contracts,
     '../../features/sharing/roster.ts': rosters, '../../features/sharing/invitations.ts': invitations,
     '../../features/sharing/crypto.ts': cryptography, '../../features/sharing/snapshots.ts': snapshots,
     './firestore-recovery.ts': recovery, '../../features/sharing/v2/recovery-lock.ts': recoveryLock,
     '../../features/sharing/v2/recovery-cloud-contract.ts': recoveryCloud, './network-deadline.ts': deadlines,
-  }).createSharingManagement({ firestore: {}, userId: 'owner', checkAccount() {}, reference: () => 'sharingGroups/transport-group', readGroup: async () => ({ roster }) });
-  return { api, roster, chunks, reads, maximum: () => maximum, changeManifest: change => { manifest = change(manifest); }, after: callback => { afterRead = callback; } };
+  }).createSharingManagement({ firestore: {}, userId: 'owner', checkAccount() {}, reference: () => 'sharingGroups/transport-group',
+    readGroup: async () => ({ roster }), deliveryRelay: () => ({ archive: {
+      chunk: async id => local.get(id) ?? null, saveChunk: async (id, chunk) => local.set(id, chunk),
+    } }) });
+  return { api, roster, chunks, reads, local, maximum: () => maximum, changeManifest: change => { manifest = change(manifest); }, after: callback => { afterRead = callback; } };
 }
 test('shared snapshot transport authenticates the owner manifest before any chunk read and bounds parallel restoration', async () => {
   const f = await fixture(); const result = await f.api.readSnapshot('transport-group', 'snapshot', [f.roster]);
@@ -46,6 +50,15 @@ test('shared snapshot transport authenticates the owner manifest before any chun
   const unpinned = await fixture();
   await assert.rejects(unpinned.api.readSnapshot('transport-group', 'snapshot'));
   assert.equal(unpinned.reads.length, 0, 'a cloud roster cannot replace a caller-pinned trust anchor');
+});
+test('snapshot receipt preparation fetches only missing archived chunks', async () => {
+  const f = await fixture();
+  f.local.set('snapshot.0', f.chunks[0]);
+  const manifest = await f.api.ensureSnapshotArchived('transport-group', 'snapshot', [f.roster], () => {});
+  assert.equal(manifest.body.chunks.length, 6);
+  assert.equal(f.reads.length, 5);
+  assert.deepEqual((await f.api.readSnapshot('transport-group', 'snapshot', [f.roster])).chunks, f.chunks);
+  assert.equal(f.reads.length, 5);
 });
 test('shared snapshot transport stops issuing pages after timeout even when SDK reads complete later', async () => {
   const f = await fixture(); const original = Date.now; let clock = original(); Date.now = () => clock;

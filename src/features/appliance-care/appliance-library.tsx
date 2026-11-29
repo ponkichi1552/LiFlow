@@ -8,8 +8,8 @@ import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } f
 
 export type ApplianceAudience = 'personal' | 'shared';
 export interface ApplianceLibraryItem {
-  id: string; source: ApplianceAudience; displayName: string; manufacturer: string; modelNumber: string | null;
-  category?: string; productName?: string; analysis?: { tasks?: readonly { name?: unknown }[] }; needsReview?: boolean;
+  id: string; source: ApplianceAudience; displayName: string; manufacturer: string | null; modelNumber: string | null;
+  category?: string; productName?: string | null; analysis?: { tasks?: readonly { name?: unknown }[] }; needsReview?: boolean;
 }
 
 /** One add flow. A joined group receives the same saved appliance, not another paid analysis. */

@@ -12,8 +12,13 @@ import { v2CadenceLabel } from '../v2/cadence';
 export function V2ConfigurationConflict({ model, row, controller, onSaved, onBack }: { model: V2GroupScreenModel;
   row: V2GroupScreenModel['configurations'][number]; controller: V2GroupController; onSaved: () => Promise<void>; onBack?: () => void }) {
   const minimum = [model.plan.range.asOfDate, row.earliestEffectiveFrom, ...row.candidates.map(candidate => candidate.configuration.anchorDate)].sort().at(-1)!;
-  const [from, setFrom] = useState<string>(minimum); const input = useRef(from); const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const pending = useRef(false); const alive = useRef(true); const [busy, setBusy] = useState(false); const [saved, setSaved] = useState(false);
+  const [from, setFrom] = useState<string>(minimum);
+  const input = useRef(from);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const pending = useRef(false);
+  const alive = useRef(true);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null); const nameOf = v2MemberLabels(model.plan.members);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const choose = async (candidate: typeof row.candidates[number]) => {

@@ -23,7 +23,10 @@ export async function reviewWithPersonalApplianceRetention(review: () => Promise
 /** No paid API, credentials, private chores or settings cross this boundary. */
 export function createNativeApplianceRetention(input: { database: SQLiteDatabase; repository: ReturnType<typeof createV2EventRepository>;
   assertAccess(): void | Promise<void> }) {
-  let completed: string | undefined; let running: Promise<void> | undefined; let again = false; let deadline = Infinity;
+  let completed: string | undefined;
+  let running: Promise<void> | undefined;
+  let again = false;
+  let deadline = Infinity;
   const refresh = (budgetMs?: number): Promise<void> => {
     const requestedDeadline = budgetMs === undefined ? Infinity : Date.now() + budgetMs;
     if (running) { deadline = Math.min(deadline, requestedDeadline); again = true; return running; }
@@ -37,7 +40,8 @@ export function createNativeApplianceRetention(input: { database: SQLiteDatabase
         if (!rows.length && !snapshot) { completed = '[]'; continue; }
         const projection = await input.database.getFirstAsync<{ accepted_ids_json: string }>('SELECT accepted_ids_json FROM sharing_v2_projection WHERE singleton=1');
         const accepted = new Set<string>(JSON.parse(projection?.accepted_ids_json ?? '[]'));
-        const token = JSON.stringify([snapshot?.snapshot_id ?? null, rows.filter(row => accepted.has(row.operation_id)).map(row => row.operation_id)]); if (token === completed) continue;
+        const token = JSON.stringify([snapshot?.snapshot_id ?? null, rows.filter(row => accepted.has(row.operation_id)).map(row => row.operation_id)]);
+        if (token === completed) continue;
         const copies = await input.repository.readCurrent(async state => {
           const view = state.assessment.view; const at = v2ReadPoint(view, state.archive.at(-1)!);
           return [...new Set(view.ofType('appliance').map(op => op.entityId))].flatMap(id => {

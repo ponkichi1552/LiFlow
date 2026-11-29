@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { WorkspaceContext } from '../../contexts/workspace-context';
 import { V2ReminderScreen } from '../sharing/v2-ui/reminder-screen';
 
-export function GeneralGroupNotifications() {
+export function GeneralGroupNotifications({ devicePermissionNoticeShown }: { devicePermissionNoticeShown: boolean }) {
   const context = useContext(WorkspaceContext);
   const active = context?.active?.protocol === 2 && context.active.userId === context.userId ? context.active : null;
   const latest = useRef(active);
@@ -19,5 +19,5 @@ export function GeneralGroupNotifications() {
       synchronize: checked(runtime.synchronize), clear: checked(runtime.clear) };
   }, [active]);
   return active ? <V2ReminderScreen embedded key={`${active.userId}:${active.groupId}:${active.identity.deviceId}`}
-    load={load} onBack={() => router.back()} /> : null;
+    load={load} onBack={() => router.back()} devicePermissionNoticeShown={devicePermissionNoticeShown} /> : null;
 }

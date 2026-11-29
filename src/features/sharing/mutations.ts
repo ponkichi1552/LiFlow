@@ -77,7 +77,8 @@ export function planSharedMutation(context: SharedMutationContext, kind: SharedR
     const plans = ids.map(id => planSharedMutation(context, 'setChoreEnabled', [id, enabled]));
     return { drafts: plans.flatMap(plan => plan.drafts), result: undefined };
   }
-  const { snapshot, replica } = context; const draft = (type: SharedOperation['entityType'], id: string, fields: Record<string, JsonValue>, op?: SharedOperation['operationType']) => sharedDraft(context, type, id, fields, op);
+  const { snapshot, replica } = context;
+  const draft = (type: SharedOperation['entityType'], id: string, fields: Record<string, JsonValue>, op?: SharedOperation['operationType']) => sharedDraft(context, type, id, fields, op);
   if (kind === 'completeFirstSetup') throw new Error('初期設定は個人モードで行ってください。共有データは個人データへ上書きされません。');
   if (kind === 'setCalendarAvailabilityEnabled') {
     if (args[0]) throw new Error('共有の予定には個人のGoogle Calendarの忙しさを使用しません。');
@@ -86,6 +87,7 @@ export function planSharedMutation(context: SharedMutationContext, kind: SharedR
   if (kind === 'saveReviewedApplianceCare') {
     const product = args[0] as Omit<ApplianceCareProductIdentity, 'applianceId'> & { applianceId?: string };
     if (!product.modelNumber) throw new Error('この共有形式では型番が必要です。');
+    if (!product.manufacturer || !product.productName) throw new Error('この共有形式ではメーカー名と製品名が必要です。');
     const applianceId = product.applianceId ?? `appliance.${sharedDocumentDigest([replica.groupId,
       product.manufacturer.normalize('NFKC').trim().toLowerCase(), product.modelNumber.normalize('NFKC').trim().toLowerCase()])}`;
     const existing = snapshot.appliances.find((item) => item.id === applianceId);
@@ -149,7 +151,8 @@ export function planSharedMutation(context: SharedMutationContext, kind: SharedR
     return { drafts, result: kind === 'updateChoreSettings' ? Boolean(drafts.length) : undefined };
   }
   if (kind === 'completeChore' || kind === 'completeChoreWithReceipt' || kind === 'recordIncompleteChore') {
-    const entry = args[0] as ChoreScheduleEntry; const chore = snapshot.chores.find((item) => item.id === entry.choreId);
+    const entry = args[0] as ChoreScheduleEntry;
+    const chore = snapshot.chores.find((item) => item.id === entry.choreId);
     const existing = snapshot.completions.find((item) => item.scheduleEntryId === entry.id);
     const target = snapshot.scheduleEntries.find((item) => item.id === entry.id && item.choreId === entry.choreId);
     if (entry.householdId !== snapshot.household.id || !chore?.enabled || !target || existing?.outcome === 'completed') return { drafts: [], result: kind === 'completeChoreWithReceipt' ? undefined : false };
@@ -179,12 +182,14 @@ export function planSharedMutation(context: SharedMutationContext, kind: SharedR
     return { drafts: canonicalJson([...existing].sort()) === canonicalJson(memberIds) ? [] : [draft('assignment', chore.id, { choreId: chore.id, memberIds })], result: undefined };
   }
   if (kind === 'addHouseholdMember') {
-    const displayName = (args[0] as string).trim(); if (!displayName || displayName.length > 500) throw new Error('メンバー名を入力してください。');
+    const displayName = (args[0] as string).trim();
+    if (!displayName || displayName.length > 500) throw new Error('メンバー名を入力してください。');
     const id = `manual:${context.makeId()}`;
     return { drafts: [draft('member', `member:${id}`, { userId: id, displayName })], result: id };
   }
   if (kind === 'replaceChoreDependencies') {
-    const successor = requiredChore(context, args[0]); const predecessors = [...new Set(args[1] as string[])].sort();
+    const successor = requiredChore(context, args[0]);
+    const predecessors = [...new Set(args[1] as string[])].sort();
     const previous = snapshot.dependencies.filter((item) => item.successorChoreId === successor.id);
     const proposed = snapshot.dependencies.filter((item) => item.successorChoreId !== successor.id);
     const drafts: SharedOperationDraft[] = [];

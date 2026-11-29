@@ -32,11 +32,11 @@ export function returnFromSettings(section?: SettingsCategory) {
 }
 
 export function SettingsList({ children }: { children: ReactNode }) { return <View style={styles.list}>{children}</View>; }
-export function SettingsRow({ title, summary, onPress, disabled = false }: { title: string; summary?: string; onPress: () => void; disabled?: boolean }) {
+export function SettingsRow({ title, summary, leading, onPress, expanded, disabled = false }: { title: string; summary?: string; leading?: ReactNode; onPress: () => void; expanded?: boolean; disabled?: boolean }) {
   const colors = plannerColorsForScheme(useColorScheme());
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityValue={summary ? { text: summary } : undefined} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityValue={summary ? { text: summary } : undefined} accessibilityState={{ disabled, expanded }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.row, { borderBottomColor: colors.border }, pressed && styles.pressed, disabled && { opacity: 0.5 }]}>
-    <Text style={styles.rowTitle}>{title}</Text>{summary ? <Text style={styles.summary} numberOfLines={1}>{summary}</Text> : null}<Chevron color={colors.accent} />
+    {leading}<Text style={styles.rowTitle}>{title}</Text>{summary ? <Text style={styles.summary} numberOfLines={1}>{summary}</Text> : null}<Chevron color={colors.accent} direction={expanded === undefined ? 'right' : expanded ? 'up' : 'down'} />
   </Pressable>;
 }
 export function SettingsNavigationScreen({ section }: { section?: 'chores' | 'appearance' | 'credits' }) {
@@ -51,6 +51,7 @@ export function SettingsNavigationScreen({ section }: { section?: 'chores' | 'ap
     <SettingsList>
       <SettingsRow title={settingsTitles.chores} onPress={() => openSettingsCategory('chores')} />
       <SettingsRow title={settingsTitles.rhythm} onPress={() => openSettingsCategory('rhythm')} />
+      <SettingsRow title="カレンダー" onPress={() => router.push('/settings/calendar')} />
       <SettingsRow title="ゴミ収集日" onPress={() => router.push(workspace?.active?.protocol === 2 ? '/group-v2/waste' : '/waste')} />
       <SettingsRow title="共有グループ" onPress={() => router.push(groupDestination)} />
       <SettingsRow title={settingsTitles.account} summary="Google連携" onPress={() => openSettingsCategory('account')} />

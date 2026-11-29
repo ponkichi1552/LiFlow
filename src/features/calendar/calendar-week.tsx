@@ -68,7 +68,7 @@ export function CalendarWeek({ date, height, currentMinute, defaultMinute, endMi
     </View>
     <View style={styles.vertical}>
       {panels && renderChores ? <CalendarDayPanels layout={panels} dragging={dragging} renderChores={renderChores} renderSummary={renderSummary} /> : null}
-      <ScrollView ref={vertical} testID="calendar-week-time-scroll" style={styles.vertical} nestedScrollEnabled enabled={!dragging} scrollEnabled={!dragging}
+      <ScrollView ref={vertical} testID="calendar-week-time-scroll" style={styles.vertical} nestedScrollEnabled enabled={!dragging} scrollEnabled={!dragging} bounces={false} overScrollMode="never"
         onLayout={event => setViewportHeight(event.nativeEvent.layout.height)} onContentSizeChange={() => position()} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={styles.timeContent}>
         <View testID="calendar-week-grid" style={[styles.columns, { height: hourHeight * endMinute / 60 + 16 }]}>
           {columns.map(({ day, height }) => <View key={day} style={[styles.column, activeDay === day && { zIndex: 1 }]}>

@@ -6,10 +6,10 @@ import { applianceDisplayName } from './display-name.ts';
 
 export interface ApplianceCareProductIdentity {
   applianceId: EntityId;
-  manufacturer: string;
-  productName: string;
+  manufacturer: string | null;
+  productName: string | null;
   modelNumber: string | null;
-  category?: string;
+  category?: string | null;
   officialProductUrl?: string;
   manualUrl: string;
 }
@@ -21,9 +21,12 @@ export interface ApprovedApplianceCareTask {
   resetUserInterval?: boolean;
 }
 
-export function applianceCareChoreName(product: Pick<ApplianceCareProductIdentity, 'productName' | 'category'>, taskName: string): string {
+export function applianceCareChoreName(
+  product: Pick<ApplianceCareProductIdentity, 'productName' | 'category'> & { modelNumber?: string | null },
+  taskName: string,
+): string {
   const category = product.category?.trim() || '家電';
-  const prefix = category === '家電' ? product.productName : applianceCategoryLabel(category) ?? category;
+  const prefix = category === '家電' ? product.productName || product.modelNumber || category : applianceCategoryLabel(category) ?? category;
   return taskName.startsWith(`${prefix}の`) ? taskName : `${prefix}の${taskName}`;
 }
 
@@ -42,7 +45,9 @@ export function toApplianceCareChore(
   const cycleRequired = userCycle === undefined && manufacturerCycle === undefined;
   const fallbackCycle = manufacturerCycle ?? 30;
   const selectedUserCycle = userCycle !== undefined && userCycle !== manufacturerCycle ? userCycle : undefined;
-  const applianceLabel = product.modelNumber ? `${product.productName}（${product.modelNumber}）` : product.productName;
+  const applianceLabel = product.productName
+    ? product.modelNumber ? `${product.productName}（${product.modelNumber}）` : product.productName
+    : applianceDisplayName({ ...product, manufacturer: null });
   const choreName = applianceCareChoreName(product, approved.task.name);
 
   return {
@@ -73,8 +78,8 @@ export function toApplianceCareChore(
     // stays readable but must not create a zero-duration adaptive task.
     ...(approved.task.estimatedMinutes !== undefined && approved.task.estimatedMinutes > 0 ? { estimatedMinutes: approved.task.estimatedMinutes } : {}),
     applianceCareSource: {
-      manufacturer: product.manufacturer,
-      productName: product.productName,
+      manufacturer: product.manufacturer ?? '',
+      productName: product.productName ?? '',
       modelNumber: product.modelNumber ?? '',
       ...(product.officialProductUrl ? { productUrl: product.officialProductUrl } : {}),
       manualUrl: product.manualUrl,

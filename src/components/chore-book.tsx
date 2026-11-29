@@ -74,7 +74,11 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   const latest = useRef(ordered);
   useLayoutEffect(() => { latest.current = ordered; }, [ordered]);
   const [listEpoch, setListEpoch] = useState(0); const currentEpoch = useRef(0);
-  const offset = useRef(0); const viewport = useRef(0); const browsing = useRef(false); const prepended = useRef(false); const backwards = useRef(false);
+  const offset = useRef(0);
+  const viewport = useRef(0);
+  const browsing = useRef(false);
+  const prepended = useRef(false);
+  const backwards = useRef(false);
   const list = useRef<FlatList<T>>(null);
   const touch = useRef({ y: 0, nearStart: false, active: false });
   const prependAnchor = useRef<{ ids: string[]; heights: Map<string, number>; offset: number; originOffset: number; nativeShifted: boolean; epoch: number } | null>(null);
@@ -113,7 +117,11 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   const jump = useCallback((id: string) => {
     const index = latest.current.findIndex(row => row.id === id);
     setExpandedSplits(current => current.has(id) ? current : new Set(current).add(id));
-    setStartId(id); offset.current = 0; browsing.current = false; prepended.current = false; backwards.current = false;
+    setStartId(id);
+    offset.current = 0;
+    browsing.current = false;
+    prepended.current = false;
+    backwards.current = false;
     prependAnchor.current = null; restoringFrom.current = null;
     if (restoreFrame.current !== null) { cancelAnimationFrame(restoreFrame.current); restoreFrame.current = null; }
     currentEpoch.current++; setListEpoch(currentEpoch.current);
@@ -165,9 +173,11 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   }, [listEpoch]);
   // A visible-heading update must not rebuild the native list and its measured
   // chapters. Data, settings and theme changes still invalidate this subtree.
+  // Keep the leading-edge gesture only while earlier chapters can be loaded.
   const chapterList = useMemo(() => (
       <FlatList ref={list} key={listEpoch} data={missingStart ? [] : ordered.slice(start)} keyExtractor={chore => chore.id} initialNumToRender={renderBatchSize} maxToRenderPerBatch={renderBatchSize} windowSize={5}
         CellRendererComponent={ChoreCell} maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        bounces={start > 0} overScrollMode="never"
         removeClippedSubviews={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} contentContainerStyle={[styles.content, !showIndex && styles.withoutIndex, collapseSplits && styles.settingsContent, { paddingTop: hasCategory ? categoryInset : 8, paddingBottom: documentBottomPadding }]} ListHeaderComponent={header ? <>{header}</> : undefined}
         ListFooterComponent={footer ? <>{footer}</> : undefined}

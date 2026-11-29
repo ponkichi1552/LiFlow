@@ -17,15 +17,16 @@ export function BirthdayCake({ width = 24, height = 22 }: { width?: number; heig
 }
 
 export function BirthdayCalendarDate({ day, today, selected }: { day: number; today: boolean; selected: boolean }) {
+  const fill = selected ? palette.surface : today ? palette.calendarToday : palette.warningSoft;
   return <View pointerEvents="none" style={styles.date}>
     <Svg width={36} height={28} viewBox="0 0 40 34" aria-hidden>
       <Path d="M20 9C13 9 9 7 10 3C11-1 18 3 20 9ZM20 9C27 9 31 7 30 3C29-1 22 3 20 9Z" fill="none" stroke={palette.calendarToday} strokeWidth={1.7} strokeLinejoin="round" />
-      <Rect x={5} y={14} width={30} height={18} rx={2} fill={today ? palette.calendarToday : palette.warningSoft} stroke={palette.calendarToday} strokeWidth={1.5} />
+      <Rect x={5} y={14} width={30} height={18} rx={2} fill={fill} stroke={palette.calendarToday} strokeWidth={1.5} />
       <Rect x={3} y={9} width={34} height={5} rx={1.5} fill={palette.calendarToday} />
       <Path d="M20 9V14" stroke={palette.warningSoft} strokeWidth={2} />
     </Svg>
     <View style={styles.numberBox}>
-      <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1} style={[styles.number, selected && styles.selected, today && styles.today]}>{day}</Text>
+      <Text numberOfLines={1} allowFontScaling={false} style={[styles.number, today && styles.today, selected && styles.selected]}>{day}</Text>
     </View>
   </View>;
 }

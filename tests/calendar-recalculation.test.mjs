@@ -43,12 +43,12 @@ for (const platform of ['ios', 'android']) {
       let snapshot = await repository.loadPlannerSnapshot(h.database); const date = localDateFromDate(new Date());
       screen = screenHarness('src/app/(tabs)/explore.tsx', { platform, database: h.database, snapshot: () => snapshot });
       await openCalendarDay(screen, date);
-      const identity = () => screen.nodes().find(node => node.type === 'AnimatedView' && node.key?.endsWith(`:${date}`))?.key;
-      const original = identity(); assert.ok(original);
-      const entry = snapshot.scheduleEntries.find(row => row.choreId === h.chore.id);
+      const entry = snapshot.scheduleEntries.find(row => row.choreId === h.chore.id && row.suggestedDate === date); assert.ok(entry);
+      const identity = () => screen.componentKeys('TaskCheckboxRow').find(key => key.endsWith(`:${date}`));
+      const original = identity(); assert.equal(original, `${entry.id}:${date}`);
       const receipt = await repository.completeChoreWithReceipt(h.database, entry);
       snapshot = await repository.loadPlannerSnapshot(h.database); screen.render();
-      assert.equal(identity(), original, 'committing an optimistic check must not replace its native animated row');
+      assert.equal(identity(), original, 'committing an optimistic check must not replace its mounted row');
       await repository.undoCompletionReceipt(h.database, receipt);
       snapshot = await repository.loadPlannerSnapshot(h.database); screen.render();
       assert.equal(identity(), original, 'Undo restores the same occurrence, not a newly mounted row');

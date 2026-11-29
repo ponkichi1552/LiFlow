@@ -52,7 +52,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [showStartupDisplay]);
   const refreshSharing = useCallback(async function refresh(): Promise<void> {
     if (!isSharingConfigured()) return;
-    const current = ++revision.current; const user = await traceStartup('workspace.authentication', sharingSessionUser);
+    const current = ++revision.current;
+    const user = await traceStartup('workspace.authentication', sharingSessionUser);
     if (!alive.current || current !== revision.current) return;
     clearForeignDisplay(user?.uid ?? null);
     const check = async () => {
@@ -92,7 +93,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (next) await saveSharingSelection(next);
       else if (!record) await saveSharingSelection(null);
       if (!await check()) return;
-      activeRef.current = next; setActive(next); setGroup(record); setUserId(user?.uid ?? null); setError(null); setInitialSyncPending(false);
+      activeRef.current = next;
+      setActive(next);
+      setGroup(record);
+      setUserId(user?.uid ?? null);
+      setError(null);
+      setInitialSyncPending(false);
       authenticatedRevision.current = { revision: current, userId: user?.uid ?? null };
       if (!next) showStartupDisplay(null);
       void import('@/platform/sharing/v2-reminders').then(module => module.clearInactiveV2Reminders(record?.status === 'active' ? [record] : [], async () => {
@@ -177,7 +183,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const module = await import('@/platform/sharing/account-device-runtime');
         if (live()) {
           const update = () => { if (live()) setRestoration(module.accountDeviceRestoreStatus(userId)?.phase ?? null); };
-          subscriptions.push(module.subscribeAccountDeviceRestoreStatus(update), module.startAccountDeviceForeground(userId)); update();
+          subscriptions.push(module.subscribeAccountDeviceRestoreStatus(update), module.startAccountDeviceForeground(userId));
+          update();
         }
       } catch { /* Account restoration retries independently of the existing group. */ }
       try {
@@ -221,5 +228,7 @@ export function ActiveWorkspaceScope({ children }: { children: ReactNode }) {
   return children;
 }
 export function useWorkspace(): WorkspaceContextValue {
-  const context = useContext(WorkspaceContext); if (!context) throw new Error('WorkspaceProvider is required'); return context;
+  const context = useContext(WorkspaceContext);
+  if (!context) throw new Error('WorkspaceProvider is required');
+  return context;
 }

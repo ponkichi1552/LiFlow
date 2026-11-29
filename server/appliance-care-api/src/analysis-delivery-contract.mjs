@@ -1,4 +1,4 @@
-export const ANALYSIS_TIMEOUT_MS = 10 * 60_000;
+export const ANALYSIS_TIMEOUT_MS = 20 * 60_000;
 
 /** Portable wire canonicalization. Firestore object-key ordering is not significant. */
 export function analysisDeliveryJson(value) {

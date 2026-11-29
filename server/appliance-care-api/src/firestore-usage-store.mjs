@@ -61,7 +61,10 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     return doc.count;
   }
   async function quotaState(transaction, principal, account, device, at) {
-    const periods = usagePeriods(at); const nodes = new Map(); const additions = new Map(); const evaluated = new Map();
+    const periods = usagePeriods(at);
+    const nodes = new Map();
+    const additions = new Map();
+    const evaluated = new Map();
     const remember = (cache, id, value) => { cache.set(id, value); while (cache.size > 4096) cache.delete(cache.keys().next().value); };
     const addNode = fields => { const node = { period: periods.month, ...fields }; const id = publicKey(JSON.stringify(node)); additions.set(id, node); nodes.set(id, node); return id; };
     async function node(id) {
@@ -326,7 +329,9 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         if (active.length >= policy.maxConcurrent || active.some(item => item.owner === principal.uid || item.deviceId === principal.deviceId)) {
           return denied(new PublicApiError(429, 'RATE_LIMITED', '解析が混み合っています。実行中の解析が終わってからお試しください。'));
         }
-        const runId = randomUUID(); const deadlineAt = at + policy.jobTimeoutMs; const usage = publicUsage(count + 1, at, policy);
+        const runId = randomUUID();
+        const deadlineAt = at + policy.jobTimeoutMs;
+        const usage = publicUsage(count + 1, at, policy);
         writeQuota(transaction, principal, periods, state, id);
         transaction.create(admissionRef(id), { owner: principal.uid, requestDigest, jobRequestDigest: requestDigest, jobId: id });
         transaction.create(chargeRef(id), { period: periods.month, state: 'pending', deadlineAt, expiresAt: state.expiresAt });
@@ -449,8 +454,10 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         const ref = jobRef(admission.jobId); const job = (await transaction.get(ref)).data(); const at = now();
         if (!job || job.queueVersion !== 1 || job.done || job.executionState !== 'preparing' || job.runId !== admission.runId
           || job.claimId !== admission.claimId || job.claimExpiresAt <= at || job.deadlineAt <= at) return false;
-        // After this commit, no lease takeover is allowed to invoke paid AI.
-        transaction.update(ref, { executionState: 'executing', startedAt: at }); return true;
+        // Preparation has loaded the verified input. No claimant may send it again after this commit.
+        deleteAnalysisInput(transaction, admission.jobId, job);
+        transaction.update(ref, { executionState: 'executing', startedAt: at, inputManifest: null, inputRequestKey: null });
+        return true;
       });
     },
     async readAnalysisInput(claim) {

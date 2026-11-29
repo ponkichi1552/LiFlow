@@ -10,22 +10,28 @@ import * as manualUploadContract from '../server/appliance-care-api/src/manual-u
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} notification gateway coalesces permission requests and creates Android channels before asking`, async () => {
-    const events = []; let resolve;
+    const events = []; let resolve; let canAskAgain = true; let settingsRequests = 0;
+    const settingsRequired = () => { settingsRequests++; };
     const { ExpoLocalNotificationGateway } = load('src/platform/notifications/expo-local-notification-gateway.ts', {
       'react-native': { Platform: { OS: platform } },
       'expo-notifications': { AndroidImportance: { DEFAULT: 3 },
         setNotificationChannelAsync: async (id) => { events.push(`channel:${id}`); },
-        getPermissionsAsync: async () => { events.push('get'); return { granted: false, canAskAgain: true }; },
+        getPermissionsAsync: async () => { events.push('get'); return { granted: false, canAskAgain }; },
         requestPermissionsAsync: () => { events.push('ask'); return new Promise((done) => { resolve = done; }); },
       },
     });
     const gateway = new ExpoLocalNotificationGateway();
-    const first = gateway.requestPermission(); const second = gateway.requestPermission();
+    const first = gateway.requestPermission(settingsRequired); const second = gateway.requestPermission();
     await new Promise(setImmediate);
     assert.deepEqual(events, platform === 'android' ? ['channel:housework-reminders', 'get', 'ask'] : ['get', 'ask']);
     resolve({ granted: false }); assert.deepEqual(await Promise.all([first, second]), [false, false]);
+    assert.equal(settingsRequests, 0, 'a new denial does not reopen system settings');
     const third = gateway.requestPermission(); await new Promise(setImmediate); resolve({ granted: true });
     assert.equal(await third, true); assert.equal(events.filter((event) => event === 'ask').length, 2);
+    canAskAgain = false;
+    assert.equal(await gateway.requestPermission(settingsRequired), false);
+    assert.equal(settingsRequests, 1);
+    assert.equal(events.filter((event) => event === 'ask').length, 2);
   });
 
   test(`${platform} notification schedule round trip retains date, identity, subtitle and metadata without duplicates`, async t => {

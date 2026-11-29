@@ -15,9 +15,11 @@ export function CalendarYear({ initialYear, today, editorOpen = false, onMonth, 
   initialYear: number; today: LocalDate; editorOpen?: boolean; onMonth(date: LocalDate): void; onYear(year: number): void; onReady(scroll: YearScroller | null): void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles); const { fontScale } = useWindowDimensions();
-  const list = useRef<FlatList<YearRow>>(null); const [initial] = useState(() => Math.max(1900, Math.min(2199, initialYear)));
+  const list = useRef<FlatList<YearRow>>(null);
+  const [initial] = useState(() => Math.max(1900, Math.min(2199, initialYear)));
   const tracking = useRef(false); const reportedYear = useRef(initial);
-  const headingHeight = Math.ceil(40 * fontScale); const monthHeight = Math.ceil(Math.max(132, 34 * fontScale + 6 * Math.max(14, 12 * fontScale) + 12));
+  const headingHeight = Math.ceil(40 * fontScale);
+  const monthHeight = Math.ceil(Math.max(132, 34 * fontScale + 6 * Math.max(14, 12 * fontScale) + 12));
   const rowHeight = monthHeight + 16; const yearHeight = headingHeight + rowHeight * 4;
   const rows = useMemo(() => Array.from({ length: 300 }, (_, index) => {
     const year = 1900 + index;
@@ -68,7 +70,9 @@ export function CalendarYear({ initialYear, today, editorOpen = false, onMonth, 
     renderItem={({ item }) => item.quarter === null
       ? <View style={[styles.yearHeading, { height: headingHeight }]}><Text accessibilityRole="header" style={styles.yearTitle}>{item.year}年</Text></View>
       : <View style={[styles.monthRow, { height: rowHeight }]}>{Array.from({ length: 3 }, (_, column) => {
-        const month = item.quarter! * 3 + column; const dates = monthDates(item.year, month); const start = parseLocalDate(dates[0]).getUTCDay();
+        const month = item.quarter! * 3 + column;
+        const dates = monthDates(item.year, month);
+        const start = parseLocalDate(dates[0]).getUTCDay();
         const current = dates[0].slice(0, 7) === today.slice(0, 7);
         return <Pressable key={month} accessibilityRole="button" accessibilityLabel={`${item.year}年${month + 1}月を表示`} accessibilityHint={current ? '今月' : undefined}
           onPress={() => onMonth(dates[0])} style={[styles.month, { height: monthHeight }, current && styles.current]}>

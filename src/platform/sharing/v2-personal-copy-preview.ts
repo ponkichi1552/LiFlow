@@ -16,10 +16,12 @@ import { buildV2CommonPlan } from '../../features/sharing/v2/common-plan';
 /** Real Native identity, v2 SQLite and normal copy UI; source is synthetic and never reads a personal DB or a cloud account. */
 export async function createV2PersonalCopyPreview() {
   if (!__DEV__) throw new Error('コピーの検査は開発ビルド専用です。');
-  const userId = `qa-copy-owner-20261029.${V2_SCHEDULER_VERSION}`; const groupId = `qa-copy-group-20261029.${V2_SCHEDULER_VERSION}`;
+  const userId = `qa-copy-owner-20261029.${V2_SCHEDULER_VERSION}`;
+  const groupId = `qa-copy-group-20261029.${V2_SCHEDULER_VERSION}`;
   const identity = await loadOrCreateSharingDeviceIdentity(userId, 'development-v2-copy-20261029');
   if (!__DEV__) throw new Error('コピーの検査は開発ビルド専用です。');
-  const database = await openSharingV2Database(userId, groupId, 'development-v2-copy-20261029'); let closed = false;
+  const database = await openSharingV2Database(userId, groupId, 'development-v2-copy-20261029');
+  let closed = false;
   const guard = () => { if (!__DEV__ || closed) throw new Error('検査用のコピー画面を閉じています。'); };
   const close = async () => { if (closed) return; closed = true; await drainSharingLedger(database); await database.closeAsync(); };
   try {
@@ -37,13 +39,17 @@ export async function createV2PersonalCopyPreview() {
         requiresCycleSelection: true, manufacturerRecommendedConditions: ['汚れが目立った場合'], frequencyDaysByMode: { frequent: 1, balanced: 1, relaxed: 1 },
         windowRadiusDays: 0, maxShiftDays: 0, load: 'light', holidayPriority: false, everyday: false, instructions: ['状態を確認'], tools: [], cautions: [] },
     ] };
-    const sourceHash = sharedDocumentDigest(source); const store = createV2PersonalCopyStore({ repository, userId, groupId, assertAccess: guard, makeId: randomUUID, now: () => new Date() });
+    const sourceHash = sharedDocumentDigest(source);
+    const store = createV2PersonalCopyStore({ repository, userId, groupId, assertAccess: guard, makeId: randomUUID, now: () => new Date() });
     const runtime = createV2PersonalCopyRuntime({ userId, groupId, store, assertAccess: guard, readSource: async ids => {
       guard(); return { ...source, chores: source.chores.filter(chore => !ids || ids.includes(chore.id)) };
     } });
     return { runtime, close, async inspect() {
-      guard(); const saved = await store.read(); if (!saved.review || saved.review.records.length !== 2) throw new Error('合成2件を選んで確認してください。');
-      const state = await repository.readState(); const copied = saved.review.records.flatMap(record => [record.choreOperationId, ...(record.configuration ? [record.configurationOperationId] : [])]);
+      guard();
+      const saved = await store.read();
+      if (!saved.review || saved.review.records.length !== 2) throw new Error('合成2件を選んで確認してください。');
+      const state = await repository.readState();
+      const copied = saved.review.records.flatMap(record => [record.choreOperationId, ...(record.configuration ? [record.configurationOperationId] : [])]);
       if (sharedDocumentDigest(source) !== sourceHash || state.replica.operations.some(op => op.entityType === 'completion')) throw new Error('合成の元設定・履歴が一致しません。');
       if (saved.status === 'review' && copied.some(id => state.replica.operations.some(op => op.operationId === id))) throw new Error('確認前の追加を検出しました。');
       if (saved.status === 'committed') {

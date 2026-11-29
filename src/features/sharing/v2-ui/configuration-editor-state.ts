@@ -19,7 +19,10 @@ export interface V2EditorInput { configuration: SharedChoreConfiguration; effect
 
 /** An external store keeps remote updates and queued drafts coherent without render-time ref writes. */
 export function createV2ConfigurationEditorState(initial: V2EditorInput) {
-  let input = initial; let effectiveFrom = initial.effectiveFrom; let draft = texts(initial.configuration); let refreshError: string | null = null;
+  let input = initial;
+  let effectiveFrom = initial.effectiveFrom;
+  let draft = texts(initial.configuration);
+  let refreshError: string | null = null;
   const listeners = new Set<() => void>();
   const autosave = createV2ConfigurationAutosave({ configuration: initial.configuration, effectiveFrom: () => effectiveFrom,
     save: (edits, from) => input.save(edits, from), onSaved: async () => { refreshError = null; await input.onSaved(); },
@@ -34,7 +37,10 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
   }
   const discard = () => {
     for (const field of Object.keys(draft)) autosave.discard(field as keyof typeof draft);
-    autosave.updateDisplayed(input.configuration); draft = texts(input.configuration); effectiveFrom = input.effectiveFrom; publish();
+    autosave.updateDisplayed(input.configuration);
+    draft = texts(input.configuration);
+    effectiveFrom = input.effectiveFrom;
+    publish();
   };
   const navigation = createDraftNavigation({ flush: () => flush(), discard,
     invalid: () => Boolean(snapshot.anchorError || snapshot.policyError || Object.keys(limits).some(field => numberError(field as NumericField))),
@@ -42,11 +48,13 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
   let snapshot = state();
   function publish() {
     const next = state(); if (canonicalJson(next) === canonicalJson(snapshot)) return;
-    snapshot = next; for (const listener of listeners) try { listener(); } catch { /* Observer failures cannot discard drafts. */ }
+    snapshot = next;
+    for (const listener of listeners) try { listener(); } catch { /* Observer failures cannot discard drafts. */ }
   }
   autosave.subscribe(publish);
   const numberError = (field: NumericField) => {
-    const [min, max] = limits[field]; return parseSettingInteger(draft[field], min, max) === undefined ? `${min}〜${max}日の整数で入力してください。` : null;
+    const [min, max] = limits[field];
+    return parseSettingInteger(draft[field], min, max) === undefined ? `${min}〜${max}日の整数で入力してください。` : null;
   };
   const flush = async () => { const saved = await autosave.flush(); return saved && !snapshot.hasDraft && !snapshot.anchorError && !Object.keys(limits).some((field) => numberError(field as NumericField)); };
   return {
@@ -65,7 +73,9 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
     resumeNavigation: navigation.resumeNavigation, navigateAfterSave: navigation.navigateAfterSave,
     hasDraft: () => snapshot.hasDraft, numberError,
     changeNumber(field: NumericField, text: string) {
-      draft = { ...draft, [field]: text }; const [min, max] = limits[field]; const value = parseSettingInteger(text, min, max);
+      draft = { ...draft, [field]: text };
+      const [min, max] = limits[field];
+      const value = parseSettingInteger(text, min, max);
       if (value === undefined) autosave.invalidate(field); else autosave.enqueue(field, value); publish();
     },
     changeAnchor(text: string) {
@@ -78,7 +88,11 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
     changeMonthly(value: boolean) { draft = { ...draft, monthly: value }; autosave.enqueue('monthly', value, true); publish(); },
     changeCadence(mode: 'once' | 'interval' | 'monthly') {
       const once = mode === 'once'; const monthly = mode === 'monthly';
-      draft = { ...draft, once, monthly }; autosave.enqueue('once', once); autosave.enqueue('monthly', monthly); publish(); void autosave.flush();
+      draft = { ...draft, once, monthly };
+      autosave.enqueue('once', once);
+      autosave.enqueue('monthly', monthly);
+      publish();
+      void autosave.flush();
     },
     changePolicy(value: SharedChorePolicy) {
       const policy = cloneResponsibilityPolicy(value);

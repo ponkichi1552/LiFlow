@@ -24,8 +24,8 @@ async function form(f, who, platform, anchorDate = ref.anchorDate) {
   return { screen, props, update: async () => { await update(); screen.render(); } };
 }
 async function flag(screen, label, value) {
-  const node = screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === label); assert.ok(node, `Missing switch ${label}`);
-  assert.equal(node.props.disabled, false); node.props.onValueChange(value); await screen.flush();
+  const node = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label); assert.ok(node, `Missing switch ${label}`);
+  assert.equal(node.props.disabled, false); assert.equal(node.props.accessibilityState.checked, !value); node.props.onPress(); await screen.flush();
 }
 async function requests(f, who, platform) {
   const controller = who === 'owner' ? f.a : f.b;
@@ -39,8 +39,8 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture({ fixed: true });
     try {
       const { screen } = await form(f, 'owner', platform); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
-      screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：owner').props.onValueChange(true);
-      screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：member').props.onValueChange(false);
+      screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：owner').props.onPress();
+      screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：member').props.onPress();
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
       await screen.flush();
       await screen.press('担当変更を保存'); assert.ok(screen.text().includes('端末に保存しました'));
@@ -71,7 +71,7 @@ for (const platform of ['ios', 'android']) {
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       const next = screen.nodes().find(node => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '次回から');
       await next.props.onPress(); await screen.flush();
-      const switches = label => screen.nodes().find(node => node.type === 'Switch' && node.props.accessibilityLabel === label).props.value;
+      const switches = label => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label).props.accessibilityState.checked;
       assert.equal(switches('担当：owner'), true);
       assert.equal(switches('担当：member'), false);
       assert.equal(switches('管理者による固定担当にする'), false);
@@ -99,15 +99,15 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture({ fixed: true });
     try {
       const { screen, update } = await form(f, 'owner', platform);
-      const owner = screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：owner');
-      const member = screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：member');
-      owner.props.onValueChange(true); member.props.onValueChange(false);
+      const owner = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：owner');
+      const member = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：member');
+      owner.props.onPress(); member.props.onPress();
       await f.a.actions.assign(ref, ['owner', 'member'], 'this', true);
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await screen.button('担当変更を保存').props.onPress(); await screen.flush(); await update();
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before); assert.ok(screen.text().includes('入力は保持しています'));
-      assert.equal(screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：owner').props.value, true);
-      assert.equal(screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '担当：member').props.value, false);
+      assert.equal(screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：owner').props.accessibilityState.checked, true);
+      assert.equal(screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：member').props.accessibilityState.checked, false);
       assert.equal(screen.button('担当変更を保存').props.disabled, true);
     } finally { f.close(); }
   });
@@ -136,8 +136,8 @@ for (const platform of ['ios', 'android']) {
         windowBeforeDays: 2, windowAfterDays: 2, effectiveFrom: '2026-10-28', active: true }, { expectedRuleVersion: 1, preserveAssignments: false });
       const { screen } = await form(f, 'owner', platform, '2026-11-01');
       const previous = screen.button('担当変更を保存');
-      const choice = screen.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '2026-11-03の担当指定をこの回へ対応付ける');
-      choice.props.onValueChange(true); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
+      const choice = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '2026-11-03の担当指定をこの回へ対応付ける');
+      choice.props.onPress(); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await previous.props.onPress(); await screen.flush(); assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
       assert.ok(screen.text().includes('元の担当・競合と実施履歴を確認')); assert.ok(screen.text().includes('2026-11-03の回を解除して対応付け'));
       await flag(screen, '担当：owner', true); await flag(screen, '元の担当・競合と履歴への影響を確認した', true); await screen.press('担当変更を保存');

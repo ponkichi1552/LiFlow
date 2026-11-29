@@ -12,6 +12,25 @@ export async function scrollCalendarToDate(screen, date) {
 export async function selectCalendarView(screen, label) {
   await screen.press('カレンダーの表示を選択'); await screen.press(label);
 }
+export function calendarChoreScroll(screen, day) {
+  const column = screen.nodes().find(node => node.props.testID === `calendar-chore-column:${day}`);
+  const label = `${formatJapaneseDate(day, { year: true })}の家事一覧`;
+  const search = node => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (node.props.accessibilityLabel === label) return node;
+    for (const child of node.children ?? []) {
+      const match = search(child);
+      if (match) return match;
+    }
+  };
+  return search(column);
+}
+export async function layoutCalendarChores(screen, day, height = 396) {
+  const scroll = calendarChoreScroll(screen, day);
+  assert.ok(scroll, `missing native chore list for ${day}`);
+  scroll.props.onContentSizeChange(100, height);
+  await screen.flush();
+}
 export function scrollCalendarMonthWheel(screen, unit, value) {
   const list = screen.nodes().find(node => node.props.testID === `calendar-${unit}-wheel`);
   assert.ok(list);
@@ -35,7 +54,10 @@ export async function openCalendarDay(screen, date, { chores = true } = {}) {
   const day = screen.nodes().find(node => node.props.accessibilityRole === 'button' && (node.props.accessibilityLabel === label || node.props.accessibilityLabel?.startsWith(`${label}、`)));
   assert.ok(day, `missing visible calendar date ${date}`); await day.props.onPress(); await screen.flush();
   const expand = `${formatJapaneseDate(date, { year: true })}の家事を開く`;
-  if (chores && screen.nodes().some(node => node.props.accessibilityLabel === expand)) await screen.press(expand);
+  if (chores && screen.nodes().some(node => node.props.accessibilityLabel === expand)) {
+    await screen.press(expand);
+    if (calendarChoreScroll(screen, date)) await layoutCalendarChores(screen, date);
+  }
 }
 export async function moveCalendarMonth(screen, direction) {
   const list = screen.nodes().find(node => node.props.testID === 'calendar-weeks'); assert.ok(list);

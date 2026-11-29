@@ -31,9 +31,8 @@ export function CalendarMonthEvents<Capture>({ events, day, height, summary, was
   const colors = plannerColorsForScheme(dark ? 'dark' : 'light');
   const hasMetadata = Boolean(wasteLabel || eventError);
   const key = hasMetadata ? JSON.stringify([wasteLabel, eventError, width, fontScale]) : '';
-  // A collection label may need two lines. Start with room for both so the count
-  // stays inside the cell even before native text layout reports its height.
-  const estimated = Math.ceil(((wasteLabel ? 2 * MONTH_WASTE_HEIGHT : 0) + (eventError ? MONTH_SUMMARY_HEIGHT : 0)) * Math.max(1, fontScale))
+  // Reserve the collection line at the system's text scale before native layout.
+  const estimated = Math.ceil(((wasteLabel ? MONTH_WASTE_HEIGHT : 0) + (eventError ? MONTH_SUMMARY_HEIGHT : 0)) * Math.max(1, fontScale))
     + (wasteLabel && eventError ? MONTH_CELL_GAP : 0);
   const metadataSpace = hasMetadata ? (measurement?.key === key ? measurement.height : estimated) + MONTH_CELL_GAP : 0;
   const layout = calendarMonthPreviewLayout(height - metadataSpace, events.length, summary, false, config.maxEvents);
@@ -46,7 +45,7 @@ export function CalendarMonthEvents<Capture>({ events, day, height, summary, was
       const height = Math.ceil(event.nativeEvent.layout.height);
       if (height > 0) setMeasurement(current => current?.key === key && current.height === height ? current : { key, height });
     }}>
-      {wasteLabel ? <WasteTypeLabel label={wasteLabel} size={13} style={styles.wasteLabel} textStyle={styles.wasteText} /> : null}
+      {wasteLabel ? <WasteTypeLabel label={wasteLabel} singleLine /> : null}
       {eventError ? <Text numberOfLines={1} style={[styles.warning, { color: colors.warning }]}>予定表示不可</Text> : null}
     </View> : null}
     {shown.map(event => {
@@ -68,8 +67,6 @@ export function CalendarMonthEvents<Capture>({ events, day, height, summary, was
 
 const styles = StyleSheet.create({
   metadata: { gap: MONTH_CELL_GAP, flexShrink: 0 },
-  wasteLabel: { gap: 2 },
-  wasteText: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: MONTH_WASTE_HEIGHT },
   warning: { fontSize: 12, lineHeight: MONTH_SUMMARY_HEIGHT },
   event: { borderRadius: 3, minHeight: MONTH_EVENT_ROW_HEIGHT, flexShrink: 0, alignItems: 'stretch' },
   framedEvent: { paddingHorizontal: 2 },

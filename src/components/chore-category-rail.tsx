@@ -69,7 +69,10 @@ function createRailControl() {
       const keys = value.targets.map(target => target.key).join('\u0000');
       if (targetKeys && keys !== targetKeys) end();
       targetKeys = keys;
-      targets = value.targets; selectedId = value.selectedId; onSelect = value.onSelect; onScrubChange = value.onScrubChange;
+      targets = value.targets;
+      selectedId = value.selectedId;
+      onSelect = value.onSelect;
+      onScrubChange = value.onScrubChange;
       onPreview = value.onPreview; onWindow = value.onWindow;
       if (!active) alignSelected(); else publishWindow();
     },
@@ -77,7 +80,8 @@ function createRailControl() {
       capacity = Math.max(2, Math.floor((height - 16) / 16)); alignSelected(); },
     accessibilityAction: (event: AccessibilityActionEvent) => {
       const name = event.nativeEvent.actionName; if (name !== 'increment' && name !== 'decrement') return;
-      const chores = targets.filter(target => target.kind === 'chore'); const current = chores.findIndex(target => target.id === selectedId);
+      const chores = targets.filter(target => target.kind === 'chore');
+      const current = chores.findIndex(target => target.id === selectedId);
       const target = chores[Math.max(0, Math.min(chores.length - 1, current < 0 ? 0 : current + (name === 'increment' ? 1 : -1)))];
       if (target) { selectedId = target.id; alignSelected(); onSelect(target.id); }
     },

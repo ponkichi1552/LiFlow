@@ -15,12 +15,13 @@ export function CalendarChoreScroll({ day, height, contentHeight, enabled, simul
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const overflow = contentHeight !== undefined && contentHeight > height + 1;
+  const scrollable = enabled && overflow;
   useEffect(() => {
     if (overflow) scroll.current?.flashScrollIndicators();
   }, [overflow]);
   const date = formatJapaneseDate(day, { year: true });
-  return <ScrollView ref={scroll} simultaneousWith={simultaneousWith} disallowInterruption={false} enabled={enabled}
-    scrollEnabled={enabled} nestedScrollEnabled showsVerticalScrollIndicator={overflow} persistentScrollbar={overflow}
+  return <ScrollView ref={scroll} simultaneousWith={simultaneousWith} disallowInterruption={false} enabled={scrollable}
+    scrollEnabled={scrollable} bounces={false} overScrollMode="never" nestedScrollEnabled showsVerticalScrollIndicator={overflow} persistentScrollbar={overflow}
     contentInsetAdjustmentBehavior="never" accessibilityLabel={`${date}の家事一覧`}
     style={styles.scroll}
     onContentSizeChange={(_width, measured) => onHeight(measured)}>

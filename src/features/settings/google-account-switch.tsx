@@ -16,7 +16,9 @@ export function AccountSignOut(props: AccountActionProps) { return <AccountSessi
 /** Both account actions use the same settings lock and finish local writes first. */
 function AccountSessionAction({ prepare, database, disabled, acquire, release, onChanged, action }: AccountActionProps & { action: 'switch' | 'logout' }) {
   const workspace = useContext(WorkspaceContext);
-  const owner = useRef({ userId: workspace?.userId, active: workspace?.active, database }); const working = useRef(false); const alive = useRef(true);
+  const owner = useRef({ userId: workspace?.userId, active: workspace?.active, database });
+  const working = useRef(false);
+  const alive = useRef(true);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [nativeSession, setNativeSession] = useState(false);
   useLayoutEffect(() => { owner.current = { userId: workspace?.userId, active: workspace?.active, database }; }, [workspace?.userId, workspace?.active, database]);
@@ -32,7 +34,10 @@ function AccountSessionAction({ prepare, database, disabled, acquire, release, o
   }, [action, workspace?.userId, database, disabled, busy]);
   if (!workspace?.userId && !nativeSession) return null;
   const perform = async () => {
-    if (working.current || disabled || acquire && !acquire()) return; working.current = true; setBusy(true); setError(null);
+    if (working.current || disabled || acquire && !acquire()) return;
+    working.current = true;
+    setBusy(true);
+    setError(null);
     const expected = workspace?.userId; const expectedActive = workspace?.active;
     const current = () => alive.current && owner.current.userId === expected && owner.current.active === expectedActive && owner.current.database === database;
     try {
@@ -50,11 +55,14 @@ function AccountSessionAction({ prepare, database, disabled, acquire, release, o
       }
       await workspace?.refreshSharing();
       if (alive.current) await onChanged?.();
-    } catch { if (alive.current) setError(action === 'logout' ? 'ログアウトできませんでした。もう一度お試しください。' : 'アカウントの変更を完了できませんでした。もう一度お試しください。'); }
+    } catch (cause) {
+      if (!alive.current || action === 'switch' && cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError') return;
+      setError(action === 'logout' ? 'ログアウトできませんでした。もう一度お試しください。' : 'アカウントの変更を完了できませんでした。もう一度お試しください。');
+    }
     finally { working.current = false; release?.(); if (alive.current) setBusy(false); }
   };
   return <>
-    <SettingsAction title={action === 'logout' ? 'ログアウト' : 'Googleアカウントを変更'} intent={action === 'logout' ? 'destructive' : 'normal'} placement="page" disabled={busy || disabled} onPress={() => { void perform(); }} />
+    <SettingsAction title={action === 'logout' ? 'ログアウト' : 'Googleアカウントを変更'} intent={action === 'logout' ? 'destructive' : 'auxiliary'} placement="page" disabled={busy || disabled} onPress={() => { void perform(); }} />
     {error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}
   </>;
 }

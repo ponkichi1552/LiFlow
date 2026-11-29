@@ -5,9 +5,10 @@ import type { FlatListProps, LayoutChangeEvent, ViewProps } from 'react-native';
 const MotionAllowed = createContext<{ current: boolean } | null>(null);
 const reorderEasing = Easing.inOut(Easing.quad);
 
-export function HomeRowMotionScope({ children }: PropsWithChildren) {
+export function HomeRowMotionScope({ children, animateLayout = true }: PropsWithChildren<{ animateLayout?: boolean }>) {
   const allowed = useRef(false);
   useEffect(() => {
+    if (!animateLayout) return;
     let mounted = true;
     let updated = false;
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', reduced => {
@@ -18,8 +19,14 @@ export function HomeRowMotionScope({ children }: PropsWithChildren) {
       if (mounted && !updated) allowed.current = !reduced;
     }).catch(() => undefined);
     return () => { mounted = false; allowed.current = false; subscription.remove(); };
-  }, []);
+  }, [animateLayout]);
   return <MotionAllowed.Provider value={allowed}>{children}</MotionAllowed.Provider>;
+}
+
+export function HomeMotionList<Item>({ animateLayout = true, ...props }: FlatListProps<Item> & { animateLayout?: boolean }) {
+  return <HomeRowMotionScope animateLayout={animateLayout}>
+    <FlatList {...props} CellRendererComponent={HomeMotionRow} />
+  </HomeRowMotionScope>;
 }
 
 /** Move an existing keyed row with Android's native Animated driver on reorder. */
@@ -51,10 +58,4 @@ export function HomeMotionRow({ children, index, onLayout, onFocusCapture, style
   return <Animated.View onLayout={measure} onFocusCapture={onFocusCapture} style={[style, { transform: [{ translateY: translation }] }]}>
     {children}
   </Animated.View>;
-}
-
-export function HomeMotionList<Item>(props: FlatListProps<Item>) {
-  return <HomeRowMotionScope>
-    <FlatList {...props} CellRendererComponent={HomeMotionRow} />
-  </HomeRowMotionScope>;
 }

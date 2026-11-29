@@ -43,8 +43,20 @@ export function createV2ReminderRuntime(input: { userId: string; groupId: string
   }
   return {
     store: input.store,
-    async requestPermission() { await input.assertAccess(); const permitted = await input.gateway.requestPermission(); await input.assertAccess(); return permitted; },
-    async permissionStatus() { await input.assertAccess(); const permitted = await input.gateway.hasPermission(); await input.assertAccess(); return permitted; },
+    async requestPermission(onSettingsRequired?: () => void) {
+      await input.assertAccess();
+      let blocked = false;
+      const permitted = await input.gateway.requestPermission(() => { blocked = true; });
+      await input.assertAccess();
+      if (blocked) onSettingsRequired?.();
+      return permitted;
+    },
+    async permissionStatus() {
+      await input.assertAccess();
+      const permitted = await (input.gateway.hasPermissionForChannel?.('housework') ?? input.gateway.hasPermission());
+      await input.assertAccess();
+      return permitted;
+    },
     synchronize(budgetMs = 15_000) {
       if (!Number.isFinite(budgetMs) || budgetMs < 1 || budgetMs > 60_000) return Promise.reject(new Error('通知更新の時間枠を確認してください。'));
       if (running) { requested = true; deadline = Math.min(deadline, elapsed() + budgetMs); return running; }

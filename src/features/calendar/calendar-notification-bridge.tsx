@@ -19,12 +19,12 @@ import { readLocalCalendarEventSource, subscribeLocalCalendar } from '../../plat
 import type { LocalCalendarSnapshot } from '../../platform/storage/calendar-events';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited: boolean, enabled: boolean, tick: number) {
-  const source = useMemo(() => ({ database, historyLimited, enabled }), [database, historyLimited, enabled]);
+function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited: boolean, leadDays: number | null, tick: number) {
+  const source = useMemo(() => ({ database, historyLimited, leadDays }), [database, historyLimited, leadDays]);
   const [range, setRange] = useState<{ source: typeof source; value: Pick<LocalCalendarSnapshot, 'events' | 'exceptions'> }>();
   useEffect(() => {
-    const { database, historyLimited, enabled } = source;
-    if (!database || !historyLimited || !enabled) return;
+    const { database, historyLimited, leadDays } = source;
+    if (!database || !historyLimited || leadDays === null) return;
     let live = true, pending = false, dirty = false;
     const reload = async () => {
       if (pending) { dirty = true; return; }
@@ -34,7 +34,7 @@ function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited
           dirty = false;
           const today = new Date().toISOString().slice(0, 10) as LocalDate;
           try {
-            const value = await readLocalCalendarEventSource(database, { from: addDays(today, -2), through: addDays(today, 64) });
+            const value = await readLocalCalendarEventSource(database, { from: addDays(today, -2), through: addDays(today, 64 + Math.max(0, leadDays - 1)) });
             if (live && !dirty) setRange({ source, value });
           } catch { /* Preserve valid scheduled notices until a later read succeeds. */ }
         } while (live && dirty);
@@ -51,7 +51,7 @@ function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited
 
 /** One app-wide observer reconciles only calendar keys; housework settings and queues remain independent. */
 export function CalendarNotificationBridge() {
-  const { database } = usePlannerData({ personal: true }); const local = useLocalCalendar(database, false, true);
+  const { database, snapshot: personalPlanner } = usePlannerData({ personal: true }); const local = useLocalCalendar(database, false, true);
   const reminders = useCalendarReminders(database); const workspace = useWorkspace(); const display = useWorkspaceDisplay();
   const peek = useCallback(() => display.peek(), [display]);
   const prepared = useSyncExternalStore(display.subscribe, peek, peek);
@@ -69,10 +69,11 @@ export function CalendarNotificationBridge() {
     return () => { resume.remove(); clearInterval(timer); };
   }, []);
   const historyLimited = local.historyLimited === true;
-  const hasPersonalReminders = reminders.settings.enabled && reminders.settings.rules.some(rule => rule.scope === 'personal' && rule.minutes !== null);
-  const reminderHistory = useReminderHistory(database, historyLimited, hasPersonalReminders, tick);
+  const personalLeadDays = reminders.settings.enabled ? reminders.settings.rules.reduce<number | null>((maximum, rule) =>
+    rule.scope === 'personal' && rule.minutes !== null ? Math.max(maximum ?? 0, Math.ceil(rule.minutes / 1440)) : maximum, null) : null;
+  const reminderHistory = useReminderHistory(database, historyLimited, personalLeadDays, tick);
   const personal = historyLimited ? reminderHistory : local.snapshot;
-  const waitingForPersonal = historyLimited && hasPersonalReminders && !personal;
+  const waitingForPersonal = historyLimited && personalLeadDays !== null && !personal;
   const personalEvents = personal?.events, personalExceptions = personal?.exceptions;
   const sources = useMemo(() => {
     const result = personalEvents && personalExceptions ? [{ scope: 'personal', events: personalEvents, exceptions: personalExceptions }] : [];
@@ -117,9 +118,11 @@ export function CalendarNotificationBridge() {
   }, [sameActive, restoringScope, identity, local.loading, local.error, reminders.loading, reminders.error, reminders.settings, sources, tick, workspace.ready, historyLimited, waitingForPersonal]);
   const handled = useRef(new Set<string>());
   const groupTimeZone = sameActive && preparedModel?.plan.groupId === sameActive.groupId ? preparedModel.plan.timeZone : undefined;
+  const waitingForDestinationZone = sameActive ? !groupTimeZone : personalPlanner === null;
+  const destinationTimeZone = groupTimeZone ?? personalPlanner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const ensureLocalRead = local.ensureRead;
   useEffect(() => {
-    if (!workspace.ready) return;
+    if (!workspace.ready || waitingForDestinationZone) return;
     if (local.loading && !historyLimited) {
       if (getLastNotificationResponse()?.notification.request.content.data?.kind === 'calendar-event') ensureLocalRead?.();
       return;
@@ -131,7 +134,6 @@ export function CalendarNotificationBridge() {
       if (handled.current.has(key)) return;
       const data = response.notification.request.content.data;
       if (data?.kind !== 'calendar-event') return;
-      const timeZone = groupTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
       const open = (destination: ReturnType<typeof calendarNotificationDestination>) => {
         if (!live || !destination || handled.current.has(key)) return;
         handled.current.add(key);
@@ -140,7 +142,7 @@ export function CalendarNotificationBridge() {
         if (last?.notification.request.identifier === response.notification.request.identifier && last.actionIdentifier === response.actionIdentifier) clearLastNotificationResponse();
       };
       if (!database || !historyLimited || data.scope !== 'personal') {
-        open(calendarNotificationDestination(data, sources, timeZone)); return;
+        open(calendarNotificationDestination(data, sources, destinationTimeZone)); return;
       }
       if (typeof data.eventId !== 'string' || typeof data.anchorDate !== 'string') return;
       const anchorDate = data.anchorDate as LocalDate;
@@ -148,12 +150,12 @@ export function CalendarNotificationBridge() {
       if (resolving.has(key)) return;
       resolving.add(key);
       void readLocalCalendarEventSource(database, undefined, { eventId: data.eventId, anchorDate })
-        .then(value => open(calendarNotificationDestination(data, [{ scope: 'personal', events: value.events, exceptions: value.exceptions }], timeZone)))
+        .then(value => open(calendarNotificationDestination(data, [{ scope: 'personal', events: value.events, exceptions: value.exceptions }], destinationTimeZone)))
         .catch(() => undefined).finally(() => resolving.delete(key));
     };
     const stop = addNotificationResponseReceivedListener(receive);
     const last = getLastNotificationResponse(); if (last) receive(last);
     return () => { live = false; stop.remove(); };
-  }, [sources, groupTimeZone, workspace.ready, local.loading, database, historyLimited, ensureLocalRead]);
+  }, [sources, destinationTimeZone, waitingForDestinationZone, workspace.ready, local.loading, database, historyLimited, ensureLocalRead]);
   return null;
 }

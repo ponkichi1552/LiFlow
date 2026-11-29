@@ -31,7 +31,9 @@ export function createV2HistoryRetentionRuntime(input: {
   readOriginals(): Promise<AuthenticatedSharedOperation[]>;
   assertAccess(): Promise<void>; makeId(): string; now?: () => number;
 }) {
-  const now = input.now ?? Date.now; let running: Promise<{ kind: 'idle' | 'waiting' | 'published' }> | null = null; let deadline = 0;
+  const now = input.now ?? Date.now;
+  let running: Promise<{ kind: 'idle' | 'waiting' | 'published' }> | null = null;
+  let deadline = 0;
   const remaining = () => { const left = deadline - now(); if (left < 1000) throw new Error('履歴の整理は次の同期で続けます。'); return left; };
   const cleanState = async () => {
     remaining(); await input.assertAccess(); const state = await input.repository.readState();
@@ -57,15 +59,19 @@ export function createV2HistoryRetentionRuntime(input: {
     const work = (async (): Promise<{ kind: 'idle' | 'waiting' | 'published' }> => {
       for (let stage = 0; stage < 3; stage++) {
         const current = await cleanState(); if (!current) return { kind: 'waiting' };
-        const { state, epoch, head } = current; const view = state.assessment.view; const at = v2ReadPoint(view, epoch);
-        const zone = view.field('settings', 'settings', 'timeZone', at)?.value; if (typeof zone !== 'string') return { kind: 'waiting' };
+        const { state, epoch, head } = current;
+        const view = state.assessment.view;
+        const at = v2ReadPoint(view, epoch);
+        const zone = view.field('settings', 'settings', 'timeZone', at)?.value;
+        if (typeof zone !== 'string') return { kind: 'waiting' };
         const previous = view.retentionAt(at);
         const proposals = view.ofType('historyRetention').filter(op => op.payload.phase === 'proposal' && op.keyVersion === epoch.body.keyVersion)
           .sort((a, b) => b.logicalClock - a.logicalClock || b.operationId.localeCompare(a.operationId));
         let candidate: { proposal: SharedOperation; body: V2RetentionBody; plan: Awaited<ReturnType<typeof derive>> } | undefined;
         let serverTime: number | undefined;
         for (const proposal of proposals) {
-          const body = proposal.payload.checkpoint as unknown as V2RetentionBody; const receipt = state.receipts.get(proposal.operationId);
+          const body = proposal.payload.checkpoint as unknown as V2RetentionBody;
+          const receipt = state.receipts.get(proposal.operationId);
           if (!receipt || body.rosterDigest !== sharedRosterDigest(epoch)) continue;
           if (body.cutoff > choreHistoryCutoff(sharedLocalDate(new Date(receipt.receivedAtMs), body.timeZone))) { serverTime ??= receipt.receivedAtMs; continue; }
           if (receipt.uploadSequence <= body.throughSequence || previous && (body.cutoff < previous.cutoff || sharedDocumentDigest(body) === sharedDocumentDigest(previous))) continue;
@@ -84,7 +90,8 @@ export function createV2HistoryRetentionRuntime(input: {
           const plan = planV2HistoryRetention({ ...state, cutoff, throughSequence: head.sequence, previous });
           await input.repository.commitCurrent(async latest => {
             if (sharedRosterDigest(latest.archive.at(-1)!) !== sharedRosterDigest(epoch) || canonicalJson(latest.replica.frontier) !== canonicalJson(plan.body.frontier)) throw new Error('履歴整理の対象を再同期してください。');
-            const id = input.makeId(); return [{ operationId: id, entityType: 'historyRetention', entityId: id, operationType: 'patch',
+            const id = input.makeId();
+            return [{ operationId: id, entityType: 'historyRetention', entityId: id, operationType: 'patch',
               payload: { phase: 'proposal', checkpoint: plan.body } as unknown as SharedOperation['payload'] }];
           });
           await input.sync({ force: true, budgetMs: remaining() }); continue;
@@ -105,7 +112,8 @@ export function createV2HistoryRetentionRuntime(input: {
           await input.sync({ force: true, budgetMs: remaining() }); continue;
         }
         if (epoch.body.ownerDeviceId !== input.repository.scope.deviceId || epoch.body.members.some(member => !approvals.some(op => op.authorUserId === member.userId))) return { kind: 'waiting' };
-        const originals = new Map((await input.readOriginals()).map(fact => [fact.operation.operationId, fact])); remaining();
+        const originals = new Map((await input.readOriginals()).map(fact => [fact.operation.operationId, fact]));
+        remaining();
         const witness: V2RetentionWitness = { proposal: originals.get(proposal.operationId)!, proposalReceipt: receipt,
           approvals: epoch.body.members.map(member => originals.get(approvals.find(op => op.authorUserId === member.userId)!.operationId)!) };
         verifyV2RetentionWitness(witness, state.archive, view.groupId);
@@ -114,7 +122,9 @@ export function createV2HistoryRetentionRuntime(input: {
           if (context.group.headSequence < body.throughSequence || sharedRosterDigest(context.archive.at(-1)!) !== body.rosterDigest
             || obsolete(current, body, plan.removedIds)) throw new Error('履歴整理の対象を再同期してください。');
           const fresh = await derive(body); const ids = new Set(fresh.retained.map(op => op.operationId));
-          const base = compactSharedReplica(published); delete base.legacyMigrationWitness; delete base.recoveryWitnesses;
+          const base = compactSharedReplica(published);
+          delete base.legacyMigrationWitness;
+          delete base.recoveryWitnesses;
           return buildSharedReplica(view.groupId, [], { ...base, retention: witness,
             operations: published.operations.filter(op => !retentionCovered(op, body) || ids.has(op.operationId)) });
         });

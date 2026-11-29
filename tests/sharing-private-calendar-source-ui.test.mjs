@@ -12,6 +12,15 @@ async function open(runtime, platform, operation = null) {
   assert.equal(screen.nodes().some(node => node.type === 'ActivityIndicator'), false); return { screen, close };
 }
 for (const platform of ['ios', 'android']) {
+  test(`${platform} the account screen only introduces availability sync when the device has an action`, async t => {
+    const f = privateCalendarRuntimeFixture(t);
+    const runtime = f.open();
+    const ui = await open(runtime, platform, { busy: false, acquire: () => true, release() {} });
+    t.after(ui.close);
+    assert.doesNotMatch(ui.screen.text(), /空き時間の端末間同期|予定の時間帯だけを/u);
+    const separate = await open(runtime, platform); t.after(separate.close);
+    separate.screen.button('本人端末の承認・メイン設定');
+  });
   test(`${platform} inline private Calendar source shares the account lock and releases it after a failed action`, async t => {
     const f = privateCalendarRuntimeFixture(t); await f.devices.initializeFirstDevice(); let busy = true; let releases = 0;
     const operation = { get busy() { return busy; }, acquire() { if (busy) return false; busy = true; return true; }, release() { busy = false; releases++; } };

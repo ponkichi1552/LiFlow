@@ -111,7 +111,11 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
   }
   return {
     async read(actor, input) {
-      exact(input, ['groupId']); input = JSON.parse(canonicalJson(input)); actor = { ...actor }; identify(actor, input.groupId); const { groupId } = input;
+      exact(input, ['groupId']);
+      input = JSON.parse(canonicalJson(input));
+      actor = { ...actor };
+      identify(actor, input.groupId);
+      const { groupId } = input;
       return firestore.runTransaction(async tx => {
         const { group } = await scope(tx, actor, groupId);
         const rows = await tx.get(requests(groupId, actor.uid).where(FieldPath.documentId(), 'in', slotIds));

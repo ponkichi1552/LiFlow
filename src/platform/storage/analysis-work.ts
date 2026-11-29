@@ -68,7 +68,7 @@ export function deviceAnalysisWork(database: SQLiteDatabase) {
     if (result.changes > 0) notifyAnalysisWork();
   };
   return {
-    async begin(input: { owner: string; id: string; target: AnalysisTarget; baseUrl: string; filename?: string; request: ApplianceCareApiRequest; basis?: AnalysisWorkBasis }) {
+    async begin(input: { owner: string; id: string; target: AnalysisTarget; baseUrl: string; filename?: string; request: ApplianceCareApiRequest; basis?: AnalysisWorkBasis; requiredManualDigest?: string }) {
       const saved = await withPlannerDatabaseOperation(database, async () => {
         if (await database.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sharing_workspace_metadata'")) {
           throw new Error('解析の個人保存先を確認してください。');
@@ -90,6 +90,9 @@ export function deviceAnalysisWork(database: SQLiteDatabase) {
             'SELECT id,state,manual_digest FROM appliance_analysis_work WHERE owner=? AND target=?', input.owner, target);
           if (previous?.state === 'pending') return { id: previous.id, created: false };
           const digest = await storeApplianceManualInside(transaction, manual.base64);
+          if (input.requiredManualDigest && digest !== input.requiredManualDigest) {
+            throw new Error('別の取扱説明書は、新しい家電として登録してください。');
+          }
           await transaction.runAsync('DELETE FROM appliance_analysis_work WHERE owner=? AND target=?', input.owner, target);
           await transaction.runAsync(`INSERT INTO appliance_analysis_work
             (owner,id,target,group_id,appliance_id,base_url,filename,request_json,manual_digest,basis_json,state,created_at)

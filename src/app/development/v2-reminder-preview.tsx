@@ -10,11 +10,19 @@ export default function V2ReminderPreviewRoute() {
   return <Preview />;
 }
 function Preview() {
-  const router = useRouter(); const pending = useRef<ReturnType<typeof createV2ReminderPreview> | null>(null); const generation = useRef(0); const live = useRef(true);
-  const [proof, setProof] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [attempt, setAttempt] = useState(0);
+  const router = useRouter();
+  const pending = useRef<ReturnType<typeof createV2ReminderPreview> | null>(null);
+  const generation = useRef(0);
+  const live = useRef(true);
+  const [proof, setProof] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => { const epoch = generation; live.current = true; return () => { live.current = false; epoch.current++; const old = pending.current; pending.current = null; void old?.then(value => value.close()).catch(() => {}); }; }, []);
   const context = useCallback(async () => {
-    if (!live.current) throw new Error('検査画面を閉じています。'); pending.current ??= createV2ReminderPreview(); const current = pending.current; const version = generation.current;
+    if (!live.current) throw new Error('検査画面を閉じています。');
+    pending.current ??= createV2ReminderPreview();
+    const current = pending.current;
+    const version = generation.current;
     try { const value = await current; if (!live.current || generation.current !== version || pending.current !== current) throw new Error('検査画面を再読込しています。'); return value; }
     catch (error) { if (pending.current === current) pending.current = null; throw error; }
   }, []);

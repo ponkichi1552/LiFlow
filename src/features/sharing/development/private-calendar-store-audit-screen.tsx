@@ -10,12 +10,18 @@ import type { PrivateCalendarStoredAuditResult } from './private-calendar-store-
 import { auditPrivateCalendarCacheState } from './private-calendar-cache-audit';
 
 export function PrivateCalendarStoreAuditScreen({ cacheAudit = false }: { cacheAudit?: boolean } = {}) {
-  const [busy, setBusy] = useState(false); const [result, setResult] = useState<(PrivateCalendarStoredAuditResult & { sequence?: number; chunkCount?: number }) | null>(null); const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<(PrivateCalendarStoredAuditResult & { sequence?: number; chunkCount?: number }) | null>(null);
+  const [failed, setFailed] = useState(false);
   const label = cacheAudit ? '本人キャッシュ' : '本人保存';
   const alive = useRef(false); const running = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const run = async () => {
-    if (!__DEV__ || running.current) return; running.current = true; setBusy(true); setResult(null); setFailed(false);
+    if (!__DEV__ || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setResult(null);
+    setFailed(false);
     try {
       const options = { development: __DEV__, crypto: nativePrivateCalendarCrypto, store: developmentPrivateCalendarSecrets() };
       const value = cacheAudit ? await auditPrivateCalendarCacheState({ ...options, cache: developmentPrivateCalendarCache(PRIVATE_CALENDAR_STORE_QA_USER_ID) }) : await auditPrivateCalendarStoredState(options);

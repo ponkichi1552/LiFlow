@@ -41,10 +41,10 @@ export class OpenAIResponsesClient {
       if (this.maxToolCalls) body.max_tool_calls = this.maxToolCalls;
     }
 
-    let response;
+    let pendingResponse;
     try {
       const deadline = AbortSignal.timeout(ANALYSIS_TIMEOUT_MS);
-      response = await this.fetchImpl(RESPONSES_URL, {
+      pendingResponse = this.fetchImpl(RESPONSES_URL, {
         method: 'POST',
         redirect: 'error',
         dispatcher: openAiDispatcher,
@@ -58,7 +58,17 @@ export class OpenAIResponsesClient {
     } catch {
       throw temporaryNetworkError(!this.signal?.aborted);
     }
+    // Only the transport needs the serialized request while it is uploading.
+    return this.#readStructuredResponse(pendingResponse);
+  }
 
+  async #readStructuredResponse(pendingResponse) {
+    let response;
+    try {
+      response = await pendingResponse;
+    } catch {
+      throw temporaryNetworkError(!this.signal?.aborted);
+    }
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       if (response.status === 408 || response.status === 429 || response.status >= 500) throw temporaryNetworkError(true);

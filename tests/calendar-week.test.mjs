@@ -7,7 +7,7 @@ import { addDays, daysBetween, formatJapaneseDate } from '../src/domain/scheduli
 import { CATEGORY_PRESETS, INITIAL_CATEGORIES, UNCATEGORIZED_CALENDAR_CATEGORY, newEventDraft } from '../src/features/calendar/events.ts';
 import { calendarEventAppearance } from '../src/features/calendar/event-appearance.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { selectCalendarView } from './helpers/calendar-ui.mjs';
+import { layoutCalendarChores, selectCalendarView } from './helpers/calendar-ui.mjs';
 
 test('calendar weeks retain the month weekday order across months years leap days and DST dates', () => {
   for (const date of ['2026-11-15', '2026-11-14', '2027-01-01', '2028-02-29', '2026-03-08', '2026-11-01']) {
@@ -131,7 +131,7 @@ for (const platform of ['ios', 'android']) test(`${platform} overlapping appoint
 for (const platform of ['ios', 'android']) test(`${platform} time grids show the overnight continuation with a midnight scale and keep the real end editable`, async t => {
   const next = addDays(day, 1);
   const long = event({ id: 'night', title: '夜行列車', startMinute: 23 * 60, endDate: next, endMinute: 6 * 60 + 40 });
-  const short = event({ id: 'few-minutes-overnight', title: '洗濯', startDate: next, startMinute: 23 * 60 + 45, endDate: addDays(next, 1), endMinute: 5 });
+  const short = event({ id: 'few-minutes-overnight', title: '洗濯乾燥機のフィルターを確認する', startDate: next, startMinute: 23 * 60 + 45, endDate: addDays(next, 1), endMinute: 5 });
   const opened = [];
   const local = binding({ snapshot: { events: [long, short], exceptions: [], categories: [], drafts: [] },
     prepareDraft: draft => { opened.push(draft); return draft; } });
@@ -153,17 +153,26 @@ for (const platform of ['ios', 'android']) test(`${platform} time grids show the
       assert.match(ui.text(), /24:00/u);
     }
     assert.equal(card.top + card.height - midnight, displayedHour / 2, 'only the first half hour appears past midnight');
-    if (mode !== '1日表示') {
-      const shortCard = style(find(ui, `calendar-movable-few-minutes-overnight:${next}`));
+    if (mode === '1日表示') {
+      await ui.press(`${formatJapaneseDate(next, { year: true, weekday: true })}を表示`);
+    }
+    {
+      const shortNode = find(ui, `calendar-movable-few-minutes-overnight:${next}`);
+      const shortCard = style(shortNode);
       const duration = style(find(ui, `calendar-duration-few-minutes-overnight:${next}`));
-      assert.ok(duration.top > 0, 'the minimum height leaves room for a label above the start');
+      const inside = node => (node.children ?? []).flatMap(child => typeof child === 'object' ? [child, ...inside(child)] : []);
+      assert.equal(shortCard.overflow, 'hidden');
+      assert.ok(!inside(shortNode).some(node => node.props.testID === 'calendar-timed-label-outline'), 'the name stays inside the card anchored at its start');
+      assert.ok(inside(shortNode).some(node => node.type === 'Text' && node.children.includes(short.title)));
+      assert.equal(duration.top, 0);
       assert.equal(shortCard.borderLeftWidth, 0, 'only the duration layer paints the start');
       assert.ok(Math.abs(shortCard.top + duration.top - 23.75 * displayedHour) < 1e-6, 'the duration rail starts exactly at 23:45');
       assert.ok(Math.abs(shortCard.top + duration.top + duration.height - midnight - displayedHour / 12) < 1e-6,
         'the colored duration ends exactly at 00:05');
-      assert.ok(Math.abs(shortCard.top + shortCard.height - midnight - displayedHour / 12) < 1e-6,
-        'a five-minute continuation visibly crosses the midnight line and stops at its real end');
+      assert.ok(shortCard.top + shortCard.height >= midnight + displayedHour / 12 - 1e-6, 'the label fits past the midnight line');
+      assert.ok(shortCard.top + shortCard.height <= midnight + displayedHour / 2 + 1e-6, 'the card never extends past 00:30');
     }
+    if (mode === '1日表示') await ui.press('今日');
     assert.doesNotMatch(ui.text(), /24:30/u);
     const slot = ui.button(`2026年11月11日の空き時間に予定を追加`);
     const before = opened.length;
@@ -241,12 +250,18 @@ for (const platform of ['ios', 'android']) test(`${platform} three and seven day
   };
   for (const [mode, timeline] of [['3日表示', 'calendar-timeline'], ['7日表示', 'calendar-week-time-scroll']]) {
     await selectCalendarView(ui, mode);
+    const divider = date => ui.nodes().find(node => node.props.testID === `calendar-chore-divider:${date}`);
+    assert.equal(divider(day).props.pointerEvents, 'none');
+    assert.ok(divider(next));
+    assert.equal(divider(addDays(day, 2)), undefined);
     await ui.press(label(day, 'を開く'));
+    await layoutCalendarChores(ui, day, 4 * 44);
     const pane = find(ui, 'calendar-fixed-chores');
     assert.equal(descendants(find(ui, timeline)).some(node => node === pane), false);
     assert.equal(descendants(pane).filter(node => node.props?.accessibilityLabel?.endsWith('の家事一覧')).length, 1);
     checkColumn(day, next);
     await ui.press(label(next, 'を開く'));
+    await layoutCalendarChores(ui, next, 44);
     assert.ok(ui.text().includes(`${name} ${day}`));
     assert.ok(ui.text().includes(`${name} ${next}`));
     assert.equal(ui.button(label(day, 'を閉じる')).props.accessibilityState.expanded, true);
@@ -254,13 +269,24 @@ for (const platform of ['ios', 'android']) test(`${platform} three and seven day
     list(day).props.onContentSizeChange(105, 4 * 44);
     await ui.flush();
     assert.equal(list(day).props.showsVerticalScrollIndicator, false, 'four rows fit when the day still has room for the timeline');
+    assert.equal(list(day).props.scrollEnabled, false, 'a fully visible list does not scroll into empty space');
     list(day).props.onContentSizeChange(105, 660);
     list(next).props.onContentSizeChange(105, 44);
     await ui.flush();
+    assert.ok(divider(day), 'the boundary stays visible while that day is open');
     assert.equal(list(day).props.scrollEnabled, true);
+    assert.equal(list(day).props.bounces, false, 'a fling past the final chore keeps the list visible');
     assert.equal(list(day).props.showsVerticalScrollIndicator, true);
     assert.equal(list(next).props.showsVerticalScrollIndicator, false);
     assert.equal(ui.nodes().some(node => node.props.accessibilityLabel?.startsWith(label(day, '一覧の'))), false);
+    const visibleChoreHeight = () => Object.assign({}, ...find(ui, `calendar-chore-column:${day}`).props.style.flat().filter(Boolean)).height;
+    const dockHeight = 70;
+    const oldChoreHeight = visibleChoreHeight();
+    find(ui, 'calendar-action-dock').props.onLayout({ nativeEvent: { layout: { height: dockHeight } } });
+    await ui.flush();
+    assert.ok(visibleChoreHeight() < oldChoreHeight, 'a taller dock leaves its entire height clear of a long chore list');
+    find(ui, 'calendar-action-dock').props.onLayout({ nativeEvent: { layout: { height: 44 } } });
+    await ui.flush();
     await ui.press(label(next, 'を閉じる'));
     checkColumn(day, next);
     await ui.press(label(day, 'を閉じる'));
@@ -301,6 +327,29 @@ for (const platform of ['ios', 'android']) test(`${platform} one and two day tim
     }
     rail.props.onPress(); await ui.flush();
     assert.equal(opened.at(-1).eventId, 'continuing');
+    await ui.press('閉じる');
+  }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} adjacent timed cards share the lane boundary and keep a complete leading edge for short events`, async t => {
+  const rows = [event({ id: 'reading-hour', title: '図書館で読書会', startMinute: 540, endMinute: 600 }),
+    event({ id: 'return-books', title: '返却する本をまとめる', startMinute: 555, endMinute: 570 })];
+  const opened = [];
+  const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
+    layoutEffect: effect => effect(), props: { today: day, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null,
+      local: binding({ snapshot: { events: rows, exceptions: [], drafts: [], categories: [] }, prepareDraft: draft => { opened.push(draft); return draft; } }) } });
+  t.after(() => ui.unmount());
+  await selectCalendarView(ui, '1日表示');
+  const frame = node => Object.assign({}, ...node.props.style.flat(Infinity).filter(Boolean));
+  const [long, short] = rows.map(row => frame(find(ui, `calendar-movable-${row.id}:${day}`)));
+  assert.equal(parseFloat(long.left) + parseFloat(long.width), parseFloat(short.left));
+  assert.ok(short.borderLeftWidth > 0, 'the short card uses a single shape for its colored edge and background');
+  assert.equal(ui.nodes().some(node => node.props.testID === `calendar-duration-return-books:${day}`), false);
+  const hour = frame(find(ui, 'calendar-hour-10')).top - frame(find(ui, 'calendar-hour-9')).top;
+  assert.ok(Math.abs(short.top - long.top - hour / 4) < 1e-6, 'the second event still starts exactly 15 minutes later');
+  for (const row of rows) {
+    await ui.press(`${row.title}を編集`);
+    assert.equal(opened.at(-1).eventId, row.id);
     await ui.press('閉じる');
   }
 });
@@ -497,7 +546,7 @@ for (const platform of ['ios', 'android']) test(`${platform} compact multi-day a
       dayInfo: () => ({ loaded: true, total: 1 }), renderChores: date => `${date}の家事` } });
   t.after(() => ui.unmount());
   const style = node => Object.assign({}, ...[typeof node.props.style === 'function' ? node.props.style({ pressed: false }) : node.props.style].flat(Infinity).filter(Boolean));
-  const titleStart = title => ui.button(`${title}を編集`).children.find(node => node.children.some(child => child?.type === 'Text')).props.style.left;
+  const titleStart = title => ui.button(`${title}を編集`).children.find(node => node.props.testID === 'calendar-all-day-title').props.style.left;
   const openOrClose = (date, open) => ui.press(`${formatJapaneseDate(date, { year: true })}の家事を${open ? '開く' : '閉じる'}`);
   for (const mode of ['3日表示', '7日表示']) {
     await selectCalendarView(ui, mode);
@@ -538,7 +587,7 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows
   const style = node => Object.assign({}, ...[typeof node.props.style === 'function' ? node.props.style({ pressed: false }) : node.props.style].flat(Infinity).filter(Boolean));
   const insets = () => dates.map(date => style(find(ui, `calendar-week-time:${date}`)).transform[0].translateY);
   const band = () => ui.button('家族の旅行を編集');
-  const titleStart = () => band().children.find(node => node.children.some(child => child?.type === 'Text')).props.style.left;
+  const titleStart = () => band().children.find(node => node.props.testID === 'calendar-all-day-title').props.style.left;
   const bar = style(band()), title = titleStart();
   const before = insets();
   assert.ok(before[0] > 0);
@@ -548,6 +597,9 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows
   assert.equal(before[4], style(allDayBand).height + style(ui.button(`${label(empty)}を開く`)).minHeight);
   await ui.press(`${label(day)}を開く`);
   const body = () => find(ui, `calendar-chore-column:${day}`);
+  assert.deepEqual(insets(), before, 'the time grid does not move while the native chore height is unknown');
+  assert.equal(body().props.pointerEvents, 'none', 'an unmeasured pane cannot intercept the visible timeline');
+  await layoutCalendarChores(ui, day, 396);
   assert.equal(style(body()).top, before[1], 'the all-day band stays above the opened chores');
   assert.equal(insets()[1], before[1] + style(body()).height);
   assert.ok(insets()[1] > before[1]);
@@ -557,6 +609,7 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows
   assert.equal(titleStart(), title);
 
   await ui.press(`${label(empty)}を開く`);
+  await layoutCalendarChores(ui, empty, 396);
   const emptyChores = find(ui, `calendar-chore-column:${empty}`);
   assert.equal(style(emptyChores).top, before[4], 'a day without all-day events shares the all-day band before its own chores toggle');
   assert.equal(insets()[4], before[4] + style(emptyChores).height);
@@ -586,8 +639,7 @@ for (const platform of ['ios', 'android']) test(`${platform} a weekly timed drag
   find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 350 } } });
   const label = `${formatJapaneseDate(day, { year: true })}の家事`;
   await ui.press(`${label}を開く`);
-  ui.nodes().find(node => node.props.accessibilityLabel === `${label}一覧`).props.onContentSizeChange(50, 176);
-  await ui.flush();
+  await layoutCalendarChores(ui, day, 176);
   const surface = () => find(ui, `calendar-movable-night:${source}`);
   const timeColumn = find(ui, `calendar-week-time:${day}`);
   const hourHeight = timeColumn.children[1].props.style.at(-1).top;
@@ -640,9 +692,7 @@ for (const platform of ['ios', 'android']) test(`${platform} all-day panels alig
     assert.equal(offset(next), bandHeight);
     assert.equal(style(find(ui, 'calendar-timeline-days')).height ?? 0, 0, 'the shared all-day band must not add a second copy of its height to the scroll content');
     await ui.press(`${label}を開く`);
-    const list = ui.nodes().find(node => node.props.accessibilityLabel === `${label}一覧`);
-    list.props.onContentSizeChange(120, 396);
-    await ui.flush();
+    await layoutCalendarChores(ui, day, 396);
     assert.equal(style(find(ui, `calendar-chore-column:${day}`)).height, 396, 'space available for a full chore list must be used');
     assert.equal(offset(day), withOwnToggle + 396);
     assert.equal(offset(next), bandHeight);

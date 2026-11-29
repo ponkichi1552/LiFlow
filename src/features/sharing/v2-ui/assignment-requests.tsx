@@ -14,11 +14,15 @@ type Props = { model: V2GroupScreenModel; actions: Pick<V2GroupController['actio
 const labels = { pendingDelivery: '端末に保存済み · 申請の送信待ち', awaiting: '管理者の回答待ち', approved: '承認済み', rejected: '拒否されました',
   expired: '期限切れ', tooLate: '受付時に申請期限を過ぎていました', conflict: '回答が競合しています' };
 
+export function visibleV2AssignmentRequests(model: V2GroupScreenModel) {
+  return model.assignmentRequests.filter(request => model.viewerUserId === model.adminUserId
+    || request.proposal.requesterUserId === model.viewerUserId);
+}
+
 export function V2AssignmentRequests(props: Props) {
   const [visibleCount, setVisibleCount] = useState(8);
   const closed = (request: Props['model']['assignmentRequests'][number]) => request.cancelled || ['approved', 'rejected', 'expired', 'tooLate'].includes(request.kind);
-  const entries = props.model.assignmentRequests.filter((request) => props.model.viewerUserId === props.model.adminUserId
-    || request.proposal.requesterUserId === props.model.viewerUserId).reverse().sort((a, b) => Number(closed(a)) - Number(closed(b)));
+  const entries = visibleV2AssignmentRequests(props.model).reverse().sort((a, b) => Number(closed(a)) - Number(closed(b)));
   if (props.embedded) return <View style={{ gap: 12 }}>
     {!entries.length ? <Text style={styles.caption}>申請はありません。</Text> : entries.slice(0, visibleCount).map(request => <AssignmentRequestCard key={request.requestId} {...props} requestId={request.requestId} />)}
     {entries.length > visibleCount ? <SettingsAction placement="page" title="担当変更の申請をさらに表示" compact onPress={() => setVisibleCount(value => value + 8)} /> : null}
@@ -32,7 +36,9 @@ function AssignmentRequestCard({ model, actions, busy, run, requestId, onResolve
   const liveRequest = model.assignmentRequests.find((request) => request.requestId === requestId)!;
   const liveReview = model.assignmentReviews.find((review) => review.requestId === requestId)!;
   const [displayed, setDisplayed] = useState({ request: liveRequest, review: liveReview });
-  const [saved, setSaved] = useState(false); const [error, setError] = useState<string | null>(null); const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const inFlight = useRef(false); const { request, review } = displayed;
   const stale = review.revision !== liveReview.revision;
   const disabled = busy || saving || saved || stale || !model.plan.initialized;
@@ -67,7 +73,10 @@ function AssignmentRequestCard({ model, actions, busy, run, requestId, onResolve
     {saved ? <Text accessibilityLiveRegion="polite" style={styles.body}>回答を端末に保存しました。受付確認までは元の担当を維持します。</Text> : null}
     {stale ? <Text accessibilityRole="alert" style={styles.error}>回答・担当・日時・周期または権限が変わっています。現在の状態：{labels[liveRequest.kind]}。最新の内容を確認してください。</Text> : null}
     {stale || saved ? <SettingsAction placement="page" title="最新の担当申請を表示" disabled={busy || saving} onPress={() => {
-      if (inFlight.current) return; setDisplayed({ request: liveRequest, review: liveReview }); setSaved(false); setError(null);
+      if (inFlight.current) return;
+      setDisplayed({ request: liveRequest, review: liveReview });
+      setSaved(false);
+      setError(null);
     }} /> : null}
     {review.canVote ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <SettingsAction placement="page" title="担当変更を承認" intent="primary" disabled={disabled} onPress={() => answer('approve')} />

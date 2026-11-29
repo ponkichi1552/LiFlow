@@ -22,7 +22,9 @@ interface PersonalCompletionSource { database: SQLiteDatabase; refresh(): Promis
 
 export function useTaskCompletion(database: SQLiteDatabase, refresh: () => Promise<void>, readError?: () => string | null,
   personal?: PersonalCompletionSource, household?: Household) {
-  const personalDatabase = personal?.database; const personalRefresh = personal?.refresh; const personalReadError = personal?.readError;
+  const personalDatabase = personal?.database;
+  const personalRefresh = personal?.refresh;
+  const personalReadError = personal?.readError;
   const isCurrent = personal?.isCurrent; const assertPersonalAccess = personal?.assertAccess;
   const binding = useMemo(() => {
     const primary: PersonalCompletionSource = { database, refresh, readError };
@@ -69,23 +71,27 @@ export function useTaskCompletion(database: SQLiteDatabase, refresh: () => Promi
     runtime?.queue.retryRead();
     return () => { stop?.(); setQueuedUndo(null); };
   }, [runtime, refresh, readError]));
+  const original = useCallback((task: DateTask) => originals.get(task) ?? task, [originals]);
+  const keyFor = useCallback((task: DateTask) => personalCompletionKey(dateTaskRevision(original(task))), [original]);
+  const project = useCallback((tasks: readonly DateTask[]) => tasks.map(task => {
+    let key: string; try { key = keyFor(task); } catch { return task; }
+    const completed = intents.values.get(key);
+    if (completed === undefined || completed === task.completed) return task;
+    const projected = { ...task, completed }; originals.set(projected, original(task)); return projected;
+  }), [intents.values, keyFor, original, originals]);
   if (!runtime) return { ...state, ...binding, recoveryLabel: '表示を再読込' };
-  const original = (task: DateTask) => originals.get(task) ?? task;
-  const keyFor = (task: DateTask) => personalCompletionKey(dateTaskRevision(original(task)));
   const canToggle = (task: DateTask) => {
     try { return Boolean((original(task).entry || original(task).completion) && keyFor(task)); } catch { return false; }
   };
   return { ...state, ...binding, pending: intents.pending, reading: false, error: intents.error, requiresReload: false,
     recoveryLabel: intents.failed.size ? '保存を再試行' : '表示を再読込',
     undoAvailable: Boolean(queuedUndo), canToggle,
-    project: (tasks: readonly DateTask[]) => tasks.map(task => {
-      let key: string; try { key = keyFor(task); } catch { return task; }
-      const completed = intents.values.get(key); if (completed === undefined || completed === task.completed) return task;
-      const projected = { ...task, completed }; originals.set(projected, original(task)); return projected;
-    }),
+    project,
     async toggle(task: DateTask) {
       if (!canToggle(task)) return;
-      const source = original(task); const revision = dateTaskRevision(source); const key = personalCompletionKey(revision);
+      const source = original(task);
+      const revision = dateTaskRevision(source);
+      const key = personalCompletionKey(revision);
       const target: PersonalCompletionTarget = { kind: 'personal', command: { date: source.suggestedDate, graceDays: 3, choreId: source.choreId, revision } };
       const completed = !(runtime.queue.getSnapshot().values.get(key) ?? source.completed);
       if (runtime.queue.request(key, target, completed)) setQueuedUndo(completed ? { key, target } : null);

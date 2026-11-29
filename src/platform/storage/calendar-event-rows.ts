@@ -84,12 +84,15 @@ export async function readCalendarEventRows(database: SQLiteDatabase, range?: Ca
   const hasMoreRows = Boolean(page && rawRows.length > page.limit);
   const rows = hasMoreRows ? rawRows.slice(0, page!.limit) : rawRows;
   if (!page && rows.length > 10000) throw new CalendarHistoryLimitError();
-  const exceptionRangeSql = range ? ` AND (x.anchor_date BETWEEN ? AND ? OR (x.override_json IS NOT NULL
-    AND json_extract(x.override_json,'$.startDate')<=? AND json_extract(x.override_json,'$.endDate')>=?))` : '';
-  const exceptionRangeValues = projectionRange ? [projectionRange.from, projectionRange.through, projectionRange.through, projectionRange.from] : [];
+  // A cancellation or move can apply to a series that started before the visible range.
+  const exceptionRangeSql = range ? ` AND ((x.anchor_date BETWEEN ? AND ? AND x.anchor_date>=date(?,printf('-%d days',
+    julianday(json_extract(e.definition_json,'$.endDate'))-julianday(json_extract(e.definition_json,'$.startDate')))))
+    OR (x.override_json IS NOT NULL AND json_extract(x.override_json,'$.startDate')<=? AND json_extract(x.override_json,'$.endDate')>=?))` : '';
+  const exceptionRangeValues = projectionRange ? [addDays(projectionRange.from, -366), projectionRange.through,
+    projectionRange.from, projectionRange.through, projectionRange.from] : [];
   const exceptionTargetSql = target ? ` AND x.event_id=?${target.anchorDate ? ' AND x.anchor_date=?' : ' AND 1=0'}` : exceptionRangeSql;
   const exceptionTargetValues = target ? target.anchorDate ? [target.eventId, target.anchorDate] : [target.eventId]
-    : page ? [JSON.stringify(rows.map(row => row.id))] : exceptionRangeValues;
+    : [...exceptionRangeValues, ...(page ? [JSON.stringify(rows.map(row => row.id))] : [])];
   const exceptionPageSql = page ? ' AND x.event_id IN (SELECT value FROM json_each(?))' : '';
   const exceptions = await database.getAllAsync<{ event_id: string; anchor_date: LocalDate; override_json: string | null; revision: number }>(
     `SELECT x.* FROM calendar_event_exceptions x JOIN calendar_events e ON e.id=x.event_id WHERE e.deleted=0${visibleSql}${exceptionTargetSql}${exceptionPageSql} LIMIT 20001`, ...parameters, ...exceptionTargetValues);

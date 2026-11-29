@@ -15,7 +15,8 @@ export interface PrivateCalendarPairingStorePort extends PrivateCalendarAuthorit
 }
 /** The out-of-band pin is protected alongside the identity; mutable SQL/Cloud must not choose it on restart. */
 export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairingStorePort) {
-  const { ownerUserId, crypto, vault, exclusive, assertOwner, readProtected } = port; assertSharedIdentifier(ownerUserId);
+  const { ownerUserId, crypto, vault, exclusive, assertOwner, readProtected } = port;
+  assertSharedIdentifier(ownerUserId);
   const key = `private-calendar-pairing:${ownerUserId}`;
   function decode(raw: string, state: ProtectedPrivateCalendarDeviceState): PairingCandidate {
     if (raw.length > 16_000) throw new Error('保存した本人端末の確認依頼が大きすぎます。');
@@ -39,7 +40,8 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
   return {
     read() { return locked(async (raw, state) => raw ? decode(raw, state!) : null); },
     async prepare(reference: PrivateCalendarPairingReference, identity: DeviceSecretIdentity) {
-      const owned = snapshotPrivateCalendarPairingReference(reference); identity = validateDeviceSecretIdentity(identity);
+      const owned = snapshotPrivateCalendarPairingReference(reference);
+      identity = validateDeviceSecretIdentity(identity);
       return locked(async (raw, existingState) => {
         const state = existingState ?? await readProtected(); await assertOwner(ownerUserId);
         if (owned.anchor.ownerUserId !== ownerUserId || identity.deviceId !== state.identity.deviceId
@@ -50,7 +52,8 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
           if (saved.request.body.rootDigest !== owned.anchor.rootDigest || saved.request.body.accountGeneration !== owned.anchor.accountGeneration) throw new Error('確認済みの信頼pinを自動で置き換えません。復旧を確認してください。');
           if (saved.request.body.authorityDigest === owned.authorityDigest && saved.request.body.authorityRevision === owned.authorityRevision) return saved;
         }
-        const request = await createPrivateCalendarPairingRequest(crypto, owned, identity); const value: PairingCandidate = { schemaVersion: 1, request, status: 'prepared' };
+        const request = await createPrivateCalendarPairingRequest(crypto, owned, identity);
+        const value: PairingCandidate = { schemaVersion: 1, request, status: 'prepared' };
         // Only the public request for an older revision is renewed. No identity/key or formal pin is replaced.
         await vault.setItem(key, canonicalJson(value)); return decode(canonicalJson(value), state);
       });
@@ -60,7 +63,8 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
       return locked(async (raw, state) => {
         if (!raw) return false; const saved = decode(raw, state!); const authority = state!.authority;
         if (sharedDocumentDigest(saved.request) !== requestDigest || !authority || !authority.signed.body.devices.some(device => device.deviceId === state!.identity.deviceId)) return false;
-        if (saved.status !== 'approved') await vault.setItem(key, canonicalJson({ ...saved, status: 'approved' })); return true;
+        if (saved.status !== 'approved') await vault.setItem(key, canonicalJson({ ...saved, status: 'approved' }));
+        return true;
       });
     },
   };

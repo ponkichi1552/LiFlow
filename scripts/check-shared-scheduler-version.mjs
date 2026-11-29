@@ -33,11 +33,20 @@ const draft58Implementations = [
   { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, digest: 'cd40035ca010371d6177e6b16f28f15d793f45905d2f3aae8922c53a771f1c68' },
   // A copied workspace explicitly uses draft 59. Draft 58 continues to open the same wire records and plans.
   { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, digest: '820a51abdc12636b0d9caabd30c645250a1e22013864a01b460fda0c6a911d01' },
+  // Uploaded manuals can omit the maker or name, using the existing signed text fields.
+  // Replaying earlier facts and writing previously supported appliances yields the same digests.
+  { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1, digest: 'fb6914ea4869624901b33308cff1151c2cc0aeb486228b6e11881851158f4133' },
 ];
-const draft58ImplementationIndex = manifest => draft58Implementations.findIndex(({ storage, verifier, calendarProjection, calendarRegistration = 1, workspaceCopy = 0, digest }) =>
-  manifest.sourceSha256 === digest && (manifest.receiveStorageRevision ?? 1) === storage
-  && (manifest.signatureVerificationRevision ?? 1) === verifier && (manifest.calendarProjectionRevision ?? 1) === calendarProjection
-  && (manifest.calendarRegistrationRevision ?? 1) === calendarRegistration && (manifest.workspaceCopyRevision ?? 0) === workspaceCopy);
+function draft58ImplementationIndex(manifest) {
+  return draft58Implementations.findIndex(implementation =>
+    manifest.sourceSha256 === implementation.digest
+    && (manifest.receiveStorageRevision ?? 1) === implementation.storage
+    && (manifest.signatureVerificationRevision ?? 1) === implementation.verifier
+    && (manifest.calendarProjectionRevision ?? 1) === implementation.calendarProjection
+    && (manifest.calendarRegistrationRevision ?? 1) === (implementation.calendarRegistration ?? 1)
+    && (manifest.workspaceCopyRevision ?? 0) === (implementation.workspaceCopy ?? 0)
+    && (manifest.applianceIdentityRevision ?? 0) === (implementation.applianceIdentity ?? 0));
+}
 export function sharedSchedulerSourceDigest(files, read = (file) => readFileSync(resolve(root, file))) {
   const digest = createHash('sha256');
   for (const file of files) {

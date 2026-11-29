@@ -21,12 +21,20 @@ export function developmentV2NativePair(host: unknown, port: unknown, run: unkno
   const scope = v2PairScope(__DEV__, run, role); const endpoint = privateCalendarAuditEndpoint(host, port);
   const cacheKey = JSON.stringify([endpoint, scope]); const old = contexts.get(cacheKey); if (old) return old;
   const pending = (async () => {
-    const tag = randomUUID(); const apps: ReturnType<typeof initializeApp>[] = []; const stores: ReturnType<typeof initializeFirestore>[] = [];
-    let database: Awaited<ReturnType<typeof openSharingV2Database>> | undefined; let registry: typeof database; let pair: V2NativePair | undefined; let disposed = false;
+    const tag = randomUUID();
+    const apps: ReturnType<typeof initializeApp>[] = [];
+    const stores: ReturnType<typeof initializeFirestore>[] = [];
+    let database: Awaited<ReturnType<typeof openSharingV2Database>> | undefined;
+    let registry: typeof database;
+    let pair: V2NativePair | undefined;
+    let disposed = false;
     function client(uid: string, name: string) {
-      const app = initializeApp({ projectId: V2_PAIR_PROJECT, apiKey: 'development-only-emulator', appId: 'development-v2-native-pair' }, `v2-pair-${tag}-${name}`); apps.push(app);
-      const store = initializeFirestore(app, { experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false }); stores.push(store);
-      connectFirestoreEmulator(store, endpoint.host, endpoint.port, { mockUserToken: { sub: uid } }); return store;
+      const app = initializeApp({ projectId: V2_PAIR_PROJECT, apiKey: 'development-only-emulator', appId: 'development-v2-native-pair' }, `v2-pair-${tag}-${name}`);
+      apps.push(app);
+      const store = initializeFirestore(app, { experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false });
+      stores.push(store);
+      connectFirestoreEmulator(store, endpoint.host, endpoint.port, { mockUserToken: { sub: uid } });
+      return store;
     }
     const dispose = async () => {
       if (disposed) return; disposed = true; pair?.close(); contexts.delete(cacheKey);
@@ -34,7 +42,8 @@ export function developmentV2NativePair(host: unknown, port: unknown, run: unkno
       finally { try { await Promise.all(stores.map(store => terminate(store))); } finally { await Promise.all(apps.map(app => deleteApp(app))); } }
     };
     try {
-      const store = client(scope.userId, 'member'); const outsider = client(`${scope.groupId}-outsider`, 'outsider');
+      const store = client(scope.userId, 'member');
+      const outsider = client(`${scope.groupId}-outsider`, 'outsider');
       const identity = await loadOrCreateSharingDeviceIdentity(scope.userId, 'development-native-pair');
       database = await openSharingV2Database(scope.userId, scope.groupId, 'development-native-pair');
       const registryName = `qa-v2-pair-registry-${bytesToHex(sha256(new TextEncoder().encode(scope.userId)))}.db`;
@@ -55,5 +64,7 @@ export function developmentV2NativePair(host: unknown, port: unknown, run: unkno
         assertOutsiderDenied: () => assertReadDenied(outsider), assertOwnReadDenied: () => assertReadDenied(store) };
     } catch (error) { await dispose(); throw error; }
   })();
-  contexts.set(cacheKey, pending); void pending.catch(() => { if (contexts.get(cacheKey) === pending) contexts.delete(cacheKey); }); return pending;
+  contexts.set(cacheKey, pending);
+  void pending.catch(() => { if (contexts.get(cacheKey) === pending) contexts.delete(cacheKey); });
+  return pending;
 }

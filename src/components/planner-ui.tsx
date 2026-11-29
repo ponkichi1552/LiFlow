@@ -51,7 +51,7 @@ export function ScreenHeading({ eyebrow, title, description }: { eyebrow?: strin
   return (
     <View style={styles.heading}>
       {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-      <Text style={styles.title}>{title}</Text>
+      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
       {description ? <Text style={styles.description}>{description}</Text> : null}
     </View>
   );
@@ -65,7 +65,7 @@ export function Card({ children, style }: PropsWithChildren<{ style?: object }>)
 export function SectionHeading({ title, trailing, level = 'section' }: { title: string; trailing?: ReactNode; level?: 'section' | 'subsection' }) {
   return (
     <View style={styles.sectionHeading}>
-      <Text style={[styles.sectionTitle, level === 'subsection' && styles.subsectionTitle]}>{title}</Text>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, level === 'subsection' && styles.subsectionTitle]}>{title}</Text>
       {trailing}
     </View>
   );
@@ -107,6 +107,9 @@ export function AppButton({
   disabled = false,
   compact = false,
   accessibilityLabel,
+  accessibilityState,
+  style,
+  fitTitle = false,
 }: {
   title: string;
   onPress: () => void;
@@ -114,6 +117,9 @@ export function AppButton({
   disabled?: boolean;
   compact?: boolean;
   accessibilityLabel?: string;
+  accessibilityState?: import('react-native').AccessibilityState;
+  style?: StyleProp<ViewStyle>;
+  fitTitle?: boolean;
 }) {
   const scheme = useColorScheme();
   const colors = plannerColorsForScheme(scheme);
@@ -128,20 +134,22 @@ export function AppButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ ...accessibilityState, disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         compact && styles.buttonCompact,
         styles[`button_${variant}`],
+        style,
         (variant === 'secondary' || variant === 'outline' || variant === 'surface') && { borderColor: colors.accent, backgroundColor: colors.accentSoft },
         variant === 'neutral' && { borderColor: colors.inputBorder, backgroundColor: colors.surface },
         disabled && { backgroundColor: textOnly ? 'transparent' : colors.surface, borderColor: colors.border, ...(!textOnly ? { borderWidth: 1 } : {}) },
         pressed && !disabled && { backgroundColor: pressedBackground },
       ]}>
       {title === '‹' || title === '›' ? <Chevron direction={title === '‹' ? 'left' : 'right'} color={textColor} />
-        : <Text style={[styles.buttonText, compact && styles.buttonTextCompact, styles[`buttonText_${variant}`], { color: textColor }]}>{title}</Text>}
+        : <Text numberOfLines={fitTitle ? 1 : undefined} adjustsFontSizeToFit={fitTitle}
+          style={[styles.buttonText, compact && styles.buttonTextCompact, styles[`buttonText_${variant}`], { color: textColor }]}>{title}</Text>}
     </Pressable>
   );
 }

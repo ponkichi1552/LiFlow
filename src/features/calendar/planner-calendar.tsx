@@ -1,6 +1,6 @@
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock.ts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentRef, ReactNode } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import type { FlatListProps, ViewStyle } from 'react-native';
@@ -67,6 +67,9 @@ import { CompactAllDay } from './compact-all-day';
 import { CalendarDayPanels, CalendarTimelineShift, compactAllDayBand, layoutCalendarDayPanels } from './calendar-day-panels';
 import { calendarDragColumn, calendarTimelineInset, calendarTimelineOffset } from './timeline-origin';
 import { CalendarOverlapSheet } from './calendar-overlap-sheet';
+import { CalendarGoogleConflictReview } from './google-conflict-review';
+import { CalendarEventPreviewTitle } from './month-event-title';
+import { calendarPreviewTitleLayout } from './event-preview-title-layout';
 import { calendarWeekDays } from './week-layout';
 import { moveCalendarStart } from './event-editing';
 import { useMonthDrag } from './use-month-drag';
@@ -99,6 +102,7 @@ const timeGutter = 44;
 const timelineTopPadding = 8;
 const timelineHours = Array.from({ length: 25 }, (_, hour) => hour);
 const minimumEventHeight = 26;
+const calendarDockBottom = 13;
 const agendaViewability = { itemVisiblePercentThreshold: 10 };
 interface CalendarMoveCapture {
   draft: CalendarEditorDraft; event: CalendarOccurrence; database: NonNullable<LocalCalendarBinding['database']>;
@@ -112,12 +116,17 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const { today, timeZone, local, onMonth, monthLoaded, busy, preview } = props;
   const preferences = preview?.preferences;
   const canSearch = Boolean(local && (local.database || preview));
-  const currentContext = useRef({ local, timeZone }); useLayoutEffect(() => { currentContext.current = { local, timeZone }; }, [local, timeZone]);
+  const currentContext = useRef({ local, timeZone });
+  useLayoutEffect(() => { currentContext.current = { local, timeZone }; }, [local, timeZone]);
   const choreThrough = calendarChoreDisplayThrough(today);
   const showChores = (day: LocalDate) => day <= choreThrough || props.extendedChoreDates?.has(day) === true;
-  const source = local?.snapshot ?? EMPTY_LOCAL_CALENDAR; const scheme = useColorScheme(); const { width, fontScale } = useWindowDimensions();
+  const source = local?.snapshot ?? EMPTY_LOCAL_CALENDAR;
+  const scheme = useColorScheme();
+  const { width, fontScale } = useWindowDimensions();
   const pressColors = plannerPressColorsForScheme(scheme);
-  const display = useCalendarDisplay(preferences?.display); const view = display.view; const setView = display.select;
+  const display = useCalendarDisplay(preferences?.display);
+  const view = display.view;
+  const setView = display.select;
   const [viewMenu, setViewMenu] = useState(false); const [date, setDate] = useState(props.selectedDate ?? today);
   const [detailRangeStart, setDetailRangeStart] = useState(date);
   const detailDays = view === 'three' ? 3 : view === 'two' ? 2 : 1;
@@ -143,17 +152,24 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const agendaEventOffsets = useRef(new Map<string, number>());
   const [draftsOpen, setDraftsOpen] = useState(false);
   const preferred = useRef(Number((props.selectedDate ?? today).slice(-2)));
-  const [month, setMonth] = useState(calendarMonth(date)); const [year, setYear] = useState(Number(date.slice(0, 4)));
-  const [anchor, setAnchor] = useState(weekStart(date)); const [bounds, setBounds] = useState({ from: -260, through: 260 });
-  const monthDetail = useCalendarMonthDetail(preferences?.monthDetail); const density = monthDetailLayout(monthDetail.value);
+  const [month, setMonth] = useState(calendarMonth(date));
+  const [year, setYear] = useState(Number(date.slice(0, 4)));
+  const [anchor, setAnchor] = useState(weekStart(date));
+  const [bounds, setBounds] = useState({ from: -260, through: 260 });
+  const monthDetail = useCalendarMonthDetail(preferences?.monthDetail);
+  const density = monthDetailLayout(monthDetail.value);
   const titleDisplay = useCalendarTitleDisplay(preferences?.titleDisplay);
-  const [height, setHeight] = useState(600); const rowHeight = calendarMonthContentHeight(Math.floor(height / density.weeks), density.maxEvents);
+  const [height, setHeight] = useState(600);
+  const rowHeight = calendarMonthContentHeight(Math.floor(height / density.weeks), density.maxEvents);
+  const [dockHeight, setDockHeight] = useState(44);
   const [expanded, setExpanded] = useState(() => new Set<LocalDate>(preview?.initialExpandedDay ? [preview.initialExpandedDay] : []));
   const [listDays, setListDays] = useState(28);
   const [choreContentHeights, setChoreContentHeights] = useState<Record<string, number>>({});
   const [dayHeadingHeight, setDayHeadingHeight] = useState(0);
   const [timelineWidth, setTimelineWidth] = useState(width - timeGutter);
-  const monthViewport = useRef<CalendarMonthViewport | null>(null); const monthScrollOffset = useRef(0); const viewportHost = useRef<ComponentRef<typeof View>>(null);
+  const monthViewport = useRef<CalendarMonthViewport | null>(null);
+  const monthScrollOffset = useRef(0);
+  const viewportHost = useRef<ComponentRef<typeof View>>(null);
   const helpAdd = useRef<ComponentRef<typeof View>>(null), helpMode = useRef<ComponentRef<typeof View>>(null), helpSearch = useRef<ComponentRef<typeof View>>(null);
   const helpEventHosts = useRef(new Map<string, CalendarHelpHost>()), helpTargetListeners = useRef(new Set<() => void>());
   const refreshHelpTargets = useCallback(() => { for (const listener of helpTargetListeners.current) listener(); }, []);
@@ -165,7 +181,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     helpTargetListeners.current.add(changed); measure();
     return () => { stopped = true; clearTimeout(timer); cancel(); helpTargetListeners.current.delete(changed); };
   }, []);
-  const dragDay = useRef<LocalDate | null>(null); const [activeDragDay, setActiveDragDay] = useState<LocalDate | null>(null);
+  const dragDay = useRef<LocalDate | null>(null);
+  const [activeDragDay, setActiveDragDay] = useState<LocalDate | null>(null);
   const setDragDay = useCallback((day: LocalDate | null) => { dragDay.current = day; setActiveDragDay(day); }, []);
   const moveLock = useRef(false); const [moveError, setMoveError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -187,7 +204,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const [editor, setRawEditor] = useState<CalendarEditorDraft | null>(null);
   const [checkingChore, setCheckingChore] = useState(false);
   useFocusEffect(useCallback(() => { setCheckingChore(false); }, [setCheckingChore]));
-  const setEditor = (draft: CalendarEditorDraft | null) => setRawEditor(draft && local?.prepareDraft ? local.prepareDraft(draft) : draft); const list = useRef<FlatList<CalendarMonthRow>>(null);
+  const setEditor = (draft: CalendarEditorDraft | null) => setRawEditor(draft && local?.prepareDraft ? local.prepareDraft(draft) : draft);
+  const list = useRef<FlatList<CalendarMonthRow>>(null);
   const openNewEditor = (draft: CalendarEditorDraft) => setEditor({ ...draft, draftId: newCalendarDraftId() });
   const routeParams = useLocalSearchParams<{ calendarDraft?: string; calendarDraftVersion?: string; calendarDate?: string; calendarMinute?: string; calendarJump?: string }>();
   const returnedDraft = typeof routeParams.calendarDraft === 'string' && typeof routeParams.calendarDraftVersion === 'string'
@@ -195,7 +213,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const activeEditor = editor ?? returnedDraft;
   const calendarHelp = useCalendarHelp(!activeEditor && !searchOpen && !draftsOpen && !monthPicker && !viewMenu && !activeDragDay && !moveScopeOpen, preferences?.help);
   const closeEditor = () => { setEditor(null); if (routeParams.calendarDraft) router.setParams({ calendarDraft: undefined, calendarDraftVersion: undefined }); };
-  const scroll = useAnimatedRef<FlatList<{ key: string }>>(); const timelineTop = useRef<number | null>(null); const timelineViewport = useRef(0); const positioned = useRef('');
+  const scroll = useAnimatedRef<FlatList<{ key: string }>>();
+  const timelineTop = useRef<number | null>(null);
+  const timelineViewport = useRef(0);
+  const positioned = useRef('');
   const detailScrollY = useScrollOffset(view === 'day' || view === 'two' || view === 'three' ? scroll : null);
   const timelineOffset = useRef(0);
   const agenda = useRef<FlatList<LocalDate>>(null);
@@ -203,8 +224,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const monthPositioned = useRef(''); const [target, setTarget] = useState(date);
   const monthDragged = useRef(false);
   const [browsingMonth, setBrowsingMonth] = useState(false);
+  const [monthJump, setMonthJump] = useState(0);
   const modesTouched = useRef(false); const modeGesture = useMemo(() => createCalendarGesture(), []);
-  const recenter = useRef(() => {}); const todayTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const recenter = useRef(() => {});
+  const todayTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const yearScroll = useRef<YearScroller | null>(null);
   const weekScroll = useRef<WeekRecenter | null>(null);
   const weekReady = useCallback((recenter: WeekRecenter | null) => { weekScroll.current = recenter; }, []);
@@ -226,13 +249,23 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   }, [props.selectedDate]);
   useEffect(() => {
     if (!onMonth || month > choreThrough || busy || monthLoaded?.(month) || requestedMonth.current === month) return;
-    const timer = setTimeout(() => { requestedMonth.current = month; onMonth(month); }, 180); return () => clearTimeout(timer);
+    const timer = setTimeout(() => { requestedMonth.current = month; onMonth(month); }, 180);
+    return () => clearTimeout(timer);
   }, [month, choreThrough, busy, monthLoaded, onMonth]);
   const weeks = useMemo(() => Array.from({ length: bounds.through - bounds.from + 1 }, (_, index) => addDays(anchor, (bounds.from + index) * 7)), [anchor, bounds]);
   const range = view === 'list' ? { from: date, through: addDays(date, Math.min(listDays, 365)) }
     : { from: calendarMonth(month, -1), through: addDays(calendarMonth(month, 2), -1) };
   const requestRange = local?.requestRange; const loadRange = local?.loadRange;
-  useFocusEffect(useCallback(() => { requestRange?.(range.from, range.through, { refresh: true }); void loadRange?.(range.from, range.through); }, [requestRange, loadRange, range.from, range.through]));
+  useFocusEffect(useCallback(() => { void loadRange?.(range.from, range.through); }, [loadRange, range.from, range.through]));
+  const deferGoogleRange = view === 'month' && browsingMonth;
+  useFocusEffect(useCallback(() => {
+    if (!requestRange) return;
+    const request = () => requestRange(range.from, range.through, { refresh: true });
+    if (!deferGoogleRange) { request(); return; }
+    // Passing months should not extend/reload the Google cache individually.
+    const timer = setTimeout(request, 180);
+    return () => clearTimeout(timer);
+  }, [requestRange, range.from, range.through, deferGoogleRange]));
   const eventSources = useMemo(() => source.events.filter(event => !event.holiday), [source.events]);
   const monthEventIndex = useMemo(() => createCalendarMonthEventIndex((from, through) => {
     const candidates = visibleEventProjectionCandidates(eventSources, source.exceptions, from, through);
@@ -246,7 +279,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const used = new Set([...appearances.values(), fallbackAppearance].map(appearance => appearance.accent.toLowerCase()));
     return CATEGORY_PRESETS.map(color => calendarEventAppearance(color, scheme === 'dark')).filter(appearance => !used.has(appearance.accent.toLowerCase()));
   }, [appearances, fallbackAppearance, scheme]);
-  const timedChoreIndex = useMemo<Map<LocalDate, CalendarOccurrence[]>>(() => indexCalendarOccurrences(timedCalendarChoreEvents(props.timedChores ?? [], timeZone), range.from, range.through), [props.timedChores, timeZone, range.from, range.through]);
+  const showTimedChores = view === 'day' || view === 'two' || view === 'three' || view === 'week';
+  const timedChoreIndex = useMemo<Map<LocalDate, CalendarOccurrence[]> | null>(() => showTimedChores && props.timedChores?.length
+    ? indexCalendarOccurrences(timedCalendarChoreEvents(props.timedChores, timeZone), range.from, range.through) : null,
+  [showTimedChores, props.timedChores, timeZone, range.from, range.through]);
   const editableEventIds = useMemo(() => new Set(source.events.filter(event => !event.readOnly).map(event => event.id)), [source.events]);
   const visibleMove = pendingMove && pendingMove.capture.database === local?.database && pendingMove.capture.groupId === local?.shared?.groupId && pendingMove.capture.timeZone === timeZone
     && !(pendingMove.settled && (source.events !== pendingMove.capture.events || source.exceptions !== pendingMove.capture.exceptions)) ? pendingMove : null;
@@ -270,23 +306,40 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const eventsOn = useCallback((day: LocalDate) => {
     const rows = monthEventIndex.forDate(day);
     const ordinary = visibleMove ? [...rows.filter(row => row.eventId !== visibleMove.capture.event.eventId || visibleMove.capture.draft.scope === 'one' && row.anchorDate !== visibleMove.capture.event.anchorDate), ...movedMonthIndex?.forDate(day) ?? []] : rows;
-    return view === 'day' || view === 'two' || view === 'three' || view === 'week' ? [...ordinary, ...timedChoreIndex.get(day) ?? []].sort((a, b) => a.startMinute - b.startMinute || a.id.localeCompare(b.id)) : ordinary;
-  }, [monthEventIndex, visibleMove, movedMonthIndex, view, timedChoreIndex]);
+    return showTimedChores ? [...ordinary, ...timedChoreIndex?.get(day) ?? []].sort((a, b) => a.startMinute - b.startMinute || a.id.localeCompare(b.id)) : ordinary;
+  }, [monthEventIndex, visibleMove, movedMonthIndex, showTimedChores, timedChoreIndex]);
   const eventErrorOn = (day: LocalDate) => monthEventIndex.errorForDate(day) ?? movedMonthIndex?.errorForDate(day) ?? null;
-  const waste = useMemo(() => wasteCalendarLabels(props.wasteSchedules ?? [], range.from, range.through, props.hiddenWasteKeys), [props.wasteSchedules, props.hiddenWasteKeys, range.from, range.through]);
+  const useMonthWaste = view === 'month' || view === 'year';
+  const waste = useMemo(() => useMonthWaste ? null : wasteCalendarLabels(props.wasteSchedules ?? [], range.from, range.through, props.hiddenWasteKeys), [useMonthWaste, props.wasteSchedules, props.hiddenWasteKeys, range.from, range.through]);
   const wasteKnown = (day: LocalDate) => props.wasteLoaded?.(day) !== false;
   const wasteMonthCache = useMemo(() => createCalendarMonthCache((from, through) =>
     wasteCalendarLabels(props.wasteSchedules ?? [], from, through, props.hiddenWasteKeys)), [props.wasteSchedules, props.hiddenWasteKeys]);
   const wasteForDate = (day: LocalDate) => {
     if (!wasteKnown(day)) return null;
-    if (day >= range.from && day <= range.through) return waste;
+    if (waste && day >= range.from && day <= range.through) return waste;
     return wasteMonthCache.forDate(day);
   };
   const monthRows = useMemo(() => calendarMonthRows(weeks, rowHeight), [weeks, rowHeight]);
-  const dateLabel = (day: LocalDate, dateWaste: ReturnType<typeof wasteForDate>, events: readonly CalendarOccurrence[], eventError: string | null) => {
-    const info = showChores(day) ? props.dayInfo(day) : undefined; const labels = dateWaste?.byDate.get(day) ?? []; const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
-    const appointments = events.filter(event => !event.holiday); const holiday = japanesePublicHoliday(day);
-    return `${formatJapaneseDate(day, { year: true })}${holiday ? `、祝日：${holiday}` : ''}${info ? `、${info.accessibilityCountLabel ?? `家事${info.loaded ? `${info.total ?? info.pending ?? 0}件、未完了${info.pending ?? 0}件${info.partial ? '、一部は未取得' : ''}` : busy ? '家事は読み込み中' : '家事は未取得'}`}` : ''}${labels.length ? `、${labels.join('・')}` : ''}${hidden.length ? `、非表示の収集：${hidden.join('・')}` : ''}${eventError ? `、予定を表示できません。${eventError}` : appointments.length ? `、予定${appointments.length}件` : ''}`;
+  const monthStartIndex = useMemo(() => {
+    const targetRow = calendarRowForDate(monthRows, target);
+    const monthFirstRow = calendarRowForDate(monthRows, `${target.slice(0, 7)}-01` as LocalDate);
+    return Math.max(0, monthFirstRow, targetRow - Math.max(1, Math.floor(height / rowHeight)) + 1);
+  }, [monthRows, target, height, rowHeight]);
+  const selectMonthDetail: typeof monthDetail.select = next => {
+    if (next === monthDetail.value) return;
+    monthDetail.select(next);
+    monthPositioned.current = '';
+    if (!monthDragged.current) return;
+    const visible = monthRows.find(row => row.offset + row.height > monthScrollOffset.current);
+    const visibleDay = visible?.days.find((day): day is LocalDate => day !== null && day.slice(0, 7) === month.slice(0, 7));
+    const nextTarget = visibleDay ?? month;
+    monthDragged.current = false; setBrowsingMonth(false);
+    setTarget(nextTarget); setAnchor(weekStart(nextTarget)); setBounds({ from: -260, through: 260 });
+  };
+  const dateLabel = (day: LocalDate, dateWaste: ReturnType<typeof wasteForDate>, events: readonly CalendarOccurrence[], eventError: string | null, info: CalendarDayInfo | undefined, holiday: ReturnType<typeof japanesePublicHoliday>) => {
+    const labels = dateWaste?.byDate.get(day) ?? []; const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
+    const appointments = events.reduce((total, event) => total + Number(!event.holiday), 0);
+    return `${formatJapaneseDate(day, { year: true })}${holiday ? `、祝日：${holiday}` : ''}${info ? `、${info.accessibilityCountLabel ?? `家事${info.loaded ? `${info.total ?? info.pending ?? 0}件、未完了${info.pending ?? 0}件${info.partial ? '、一部は未取得' : ''}` : busy ? '家事は読み込み中' : '家事は未取得'}`}` : ''}${labels.length ? `、${labels.join('・')}` : ''}${hidden.length ? `、非表示の収集：${hidden.join('・')}` : ''}${eventError ? `、予定を表示できません。${eventError}` : appointments ? `、予定${appointments}件` : ''}`;
   };
   const headerWaste = wasteForDate(month)?.weeklyByColumn ?? Array.from({ length: 7 }, () => [] as string[]);
   const positionYear = useCallback(() => {
@@ -300,9 +353,16 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   }, [positionYear]);
   const navigateMonth = (next: LocalDate, day = preferred.current, destination: CalendarView = 'month', applyView = setView) => {
     searchPosition.current = null;
+    if (monthDragged.current && view === 'month' && destination === 'month') setMonthJump(value => value + 1);
     monthDragged.current = false; setBrowsingMonth(false); monthPositioned.current = '';
-    const chosen = dateInMonth(next, day); setTarget(chosen); setMonth(calendarMonth(next)); setYear(Number(next.slice(0, 4)));
-    setAnchor(weekStart(chosen)); setBounds({ from: -260, through: 260 }); setDate(chosen); setDetailRangeStart(chosen);
+    const chosen = dateInMonth(next, day);
+    setTarget(chosen);
+    setMonth(calendarMonth(next));
+    setYear(Number(next.slice(0, 4)));
+    setAnchor(weekStart(chosen));
+    setBounds({ from: -260, through: 260 });
+    setDate(chosen);
+    setDetailRangeStart(chosen);
     positioned.current = ''; timelineTop.current = null; props.onSelectDate?.(chosen); applyView(destination);
     if (destination === 'year') { yearTarget.current = next.slice(0, 7); positionYear(); }
   };
@@ -415,12 +475,14 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   useLayoutEffect(() => { modeGesture.update({ canStart: gesture => Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
     release: gesture => {
       modesTouched.current = false; if (Math.abs(gesture.dx) < 40) return;
-      const modes = ['day', 'two', 'three', 'week', 'list'] as const; const current = modes.indexOf(display.detail);
+      const modes = ['day', 'two', 'three', 'week', 'list'] as const;
+      const current = modes.indexOf(display.detail);
       chooseView(modes[current < 0 ? 0 : Math.max(0, Math.min(modes.length - 1, current + (gesture.dx < 0 ? 1 : -1)))]);
     } }); });
   const openEvent = (event?: CalendarOccurrence) => {
     if (moveLock.current) return;
-    const eventId = event?.id; const chore = eventId && props.timedChores?.find(row => `chore-time:${row.id}` === eventId);
+    const eventId = event?.id;
+    const chore = eventId && props.timedChores?.find(row => `chore-time:${row.id}` === eventId);
     if (chore) { chore.onOpen(); return; }
     if (event && preview?.onInspectEvent) { preview.onInspectEvent(event); return; }
     if (!local?.database) return;
@@ -475,7 +537,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
           series: available(() => calendarSeriesMovedDraft(capture.draft, capture.series, target, timeZone)),
         };
         const scope = await new Promise<CalendarEditScope | null>(resolve => {
-          moveScopeAnswer.current = resolve; setMoveScopeEvent({ futureDisabled: !choices.future, seriesDisabled: !choices.series, notice });
+          moveScopeAnswer.current = resolve;
+          setMoveScopeEvent({ futureDisabled: !choices.future, seriesDisabled: !choices.series, notice });
         });
         const selected = scope && choices[scope];
         if (!selected) return;
@@ -497,7 +560,9 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       committed = true;
       setPendingMove(previous => previous?.capture.event === capture.event ? { ...previous, settled: true } : previous);
       await currentLocal.refresh();
-      clearTimeout(undoTimer.current); setUndoMove(draft.scope !== 'future' || result?.undoFuture ? { capture, saved: draft, undoFuture: result?.undoFuture } : null); undoTimer.current = setTimeout(() => setUndoMove(null), 8000);
+      clearTimeout(undoTimer.current);
+      setUndoMove(draft.scope !== 'future' || result?.undoFuture ? { capture, saved: draft, undoFuture: result?.undoFuture } : null);
+      undoTimer.current = setTimeout(() => setUndoMove(null), 8000);
     } catch (cause) {
       if (!committed) setPendingMove(previous => previous?.capture.event === capture.event ? null : previous);
       setMoveError(committed ? '移動は保存済みです。表示を更新できませんでした。' : cause instanceof Error ? cause.message : '予定を移動できませんでした。もう一度お試しください。');
@@ -512,7 +577,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       if (local.canEditEvent?.(saved.eventId!, saved.anchorDate) === false) throw new Error('この予定を変更する権限がありません。');
       if (undo.undoFuture) { await undo.undoFuture(); clearTimeout(undoTimer.current); setUndoMove(null); setPendingMove(null); await local.refresh(); return; }
       if (saved.scope === 'future') throw new Error('移動した予定を読み直してください。');
-      const series = source.events.find(row => row.id === saved.eventId); const exception = source.exceptions.find(row => row.eventId === saved.eventId && row.anchorDate === saved.anchorDate);
+      const series = source.events.find(row => row.id === saved.eventId);
+      const exception = source.exceptions.find(row => row.eventId === saved.eventId && row.anchorDate === saved.anchorDate);
       const current = saved.scope === 'one' ? exception?.override : series;
       const same = (a: CalendarEvent | import('./events').EventDraft | undefined | null, b: import('./events').EventDraft) => Boolean(a && JSON.stringify(calendarEventValue(a)) === JSON.stringify(calendarEventValue(b)));
       if (!series || !same(current, saved.value) || saved.scope === 'one' && !same(series, capture.series)) throw new Error('予定が更新されています。上書きせずに停止しました。');
@@ -577,8 +643,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       {weekly ? <SymbolView name={{ ios: open ? 'chevron.up' : 'chevron.down', android: open ? 'keyboard_arrow_up' : 'keyboard_arrow_down' }} size={7} tintColor={palette.accent} /> : <Chevron direction={open ? 'up' : 'down'} />}
     </Pressable>;
   };
-  const summaryDetails = (day: LocalDate) => !showChores(day) ? null : <View>{(props.dayInfo(day).pending ?? 0) > 0 && eventsOn(day).some(event => event.allDay && !event.birthday && !event.holiday && event.blocksTime !== false)
-    ? <Text style={styles.overlapNotice}>終日予定がある日の家事です</Text> : null}{isVisibleChoreDay(day) ? <View style={styles.choreList}>{props.renderChores(day, view)}</View> : null}</View>;
+  const summaryDetails = (day: LocalDate) => isVisibleChoreDay(day) ? <View style={styles.choreList}>{props.renderChores(day, view)}</View> : null;
   const summary = (day: LocalDate, info?: CalendarDayInfo) => <View>{summaryToggle(day, info)}{summaryDetails(day)}</View>;
   const eventRow = (event: CalendarOccurrence, day: LocalDate) => <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${calendarDisplayedTitle(event)}を編集`}
     accessibilityValue={{ text: `${formatJapaneseDate(day)}、${event.allDay ? '終日' : event.startDate < day ? '前日から継続' : minuteLabel(event.startMinute)}${event.location ? `、${event.location}` : ''}` }}
@@ -593,10 +658,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       {event.timeIssue ? <Text style={styles.error} accessibilityLabel={`${event.timeZone}の夏時間により${event.timeIssue === 'gap' ? '存在しない' : '重複する'}時刻です。時刻を確認してください。`}>時刻要確認 · {event.timeZone}</Text> : event.original ? <Text style={styles.caption}>元の地域：{event.original.timeZone}</Text> : event.timeZone !== timeZone ? <Text style={styles.caption}>{event.timeZone}</Text> : null}</View><Chevron />
   </Pressable>;
   const dayHeading = (day: LocalDate, agenda = false, weekly = false, dateWaste = wasteForDate(day), events = eventsOn(day), eventError = eventErrorOn(day)) => {
-    const announcement = dateLabel(day, dateWaste, events, eventError);
-    const eventNotice = eventError ? <Text accessibilityRole="alert" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の予定を表示できません。${eventError}`} style={[weekly ? styles.weekMeta : styles.caption, { color: palette.warning }]}>{weekly ? '予定表示不可' : eventError}</Text> : null;
     const holiday = japanesePublicHoliday(day);
-    const info = showChores(day) ? props.dayInfo(day) : null;
+    const info = showChores(day) ? props.dayInfo(day) : undefined;
+    const announcement = dateLabel(day, dateWaste, events, eventError, info, holiday);
+    const eventNotice = eventError ? <Text accessibilityRole="alert" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の予定を表示できません。${eventError}`} style={[weekly ? styles.weekMeta : styles.caption, { color: palette.warning }]}>{weekly ? '予定表示不可' : eventError}</Text> : null;
     const partial = info?.loaded && info.partial && (info.total ?? info.pending ?? 0) > 0;
     const ownBirthday = events.find(event => event.birthday && event.eventId === OWN_BIRTHDAY_EVENT_ID);
     const birthdays = events.filter(event => event.birthday && event !== ownBirthday);
@@ -612,7 +677,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       <Pressable accessibilityRole="button" accessibilityLabel={`${announcement}を選択${ownBirthday ? '、自分の誕生日' : ''}`} accessibilityState={{ selected: day === date }} disabled={Boolean(activeDragDay)} onPress={() => chooseDate(day)} style={[styles.weekDate, day === date && { backgroundColor: palette.accentSoft }, !ownBirthday && day === today && { backgroundColor: palette.accent }]}>
         {birthdayDate ?? <Text style={[styles.weekNumber, day === today ? { color: palette.accentInk } : day === date ? { color: palette.accent } : holiday && { color: palette.warning }]}>{Number(day.slice(-2))}</Text>}
       </Pressable>
-      <GestureScrollView enabled={!activeDragDay} nestedScrollEnabled style={styles.weekMetadata} contentContainerStyle={styles.weekMetadataContent}>
+      <GestureScrollView enabled={!activeDragDay} nestedScrollEnabled
+        style={[styles.weekMetadata, { maxHeight: Math.ceil(46 * Math.max(1, fontScale)) }]} contentContainerStyle={styles.weekMetadataContent}>
       {eventNotice}
       {holiday ? <Text numberOfLines={1} accessibilityLabel={`祝日：${holiday}`} style={[styles.weekMeta, { color: palette.warning }]}>{holiday}</Text> : null}
       {collections}
@@ -662,7 +728,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       const groups = timelineGroups(eventsOn(day), day, minimumTimelineMinutes, true);
       columns.set(day, { groups, overrides: uncategorizedOverlapAppearances(groups, availableOverlapAppearances) });
       for (const group of groups) for (const item of group) {
-        end = Math.max(end, item.end);
+        end = Math.max(end, item.bottom);
         first = Math.min(first, item.start);
       }
     }
@@ -671,6 +737,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const timedDay = (day: LocalDate, days: readonly LocalDate[], columnWidth: number, dragColumns?: () => readonly CalendarDragColumn[]) => {
     const column = timeline.columns.get(day);
     const groups = column?.groups ?? [];
+    const previewPadding = view === 'week' ? 2 : compactTimeline ? 4 : 6;
+    const liftedLabelPadding = previewPadding + styles.timedEvent.borderLeftWidth;
+    const previewPaddingY = view === 'week' ? 0 : 2;
+    const countSize = view === 'week' ? 8.5 : styles.compactTime.fontSize;
     const timedAppearance = (event: CalendarOccurrence) => column?.overrides.get(event.id) ?? appearanceFor(event);
     const withClock = (lines: 1 | 2) => minutesAt(Math.ceil(titleHeight * lines + styles.compactTime.lineHeight * scale) + 4);
     const label = (item: TimelineEntry, available: number): TimelineLabel => {
@@ -680,35 +750,44 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       return { minutes: withClock(lines), lines, clock: true };
     };
     const railBottom = (item: TimelineEntry) => compactTimeline
-      ? Math.min(item.bottom, Math.max(item.end, item.start + stackedLabelMinutes)) : item.end;
+      && item.end <= timelineDayMinutes ? Math.min(item.bottom, Math.max(item.end, item.start + stackedLabelMinutes)) : item.end;
     const inColumns = ({ top, bottom, lane, lanes }: { top: number; bottom: number; lane: number; lanes: number }, reserve = 0): ViewStyle => {
-      const width = Math.max(0, columnWidth - reserve);
+      const width = Math.max(0, columnWidth - reserve - StyleSheet.hairlineWidth);
       return { top: y(top), height: y(bottom - top),
         left: reserve ? reserve + lane / lanes * width : `${lane / lanes * 100}%`,
-        width: reserve ? .96 / lanes * width : `${96 / lanes}%` };
+        width: reserve ? width / lanes : `${100 / lanes}%` };
     };
     const sharesEventEdge = day === today && groups.some(group => group.some(item => item.start === currentMinute || item.end === currentMinute));
     const now = day === today ? <View testID="calendar-now-rule" pointerEvents="none"
-      style={[styles.now, { top: y(currentMinute) }, sharesEventEdge && styles.nowMarkerOnly]}><View style={styles.nowDot} /></View> : null;
+      style={[styles.now, { top: y(currentMinute) }, sharesEventEdge && styles.nowMarkerOnly]}><View style={[styles.nowDot, sharesEventEdge && styles.nowEdgeDot]} /></View> : null;
     const eventSurface = (item: TimelineEntry, placement: ViewStyle, stacked: boolean, selected: boolean) => {
       const appearance = timedAppearance(item.row);
       const titleTop = typeof placement.top === 'number' ? placement.top : y(item.start);
       const titleAboveStart = titleTop < y(item.start) - 1e-6;
+      const shortContinuation = item.end > timelineDayMinutes && item.row.endDate > day
+        && titleTop + Number(placement.height) > y(item.end) + 1e-6;
+      const drawDuration = !stacked && (titleAboveStart || shortContinuation);
       const durationHeight = y(item.end - item.start);
-      const extendsShortOverlap = !compactTimeline && !stacked && !titleAboveStart && item.lanes > 1
-        && typeof placement.height === 'number' && placement.height > durationHeight + 1;
       return {
-        style: [styles.timedEvent, compactTimeline && styles.compactTimedEvent, stacked && styles.stackedTimedEvent,
-          (titleAboveStart || extendsShortOverlap) && { borderLeftWidth: 0, paddingLeft: compactTimeline ? 7 : 9 }, placement,
-          { borderLeftColor: appearance.accent, backgroundColor: titleAboveStart ? palette.background : appearance.backgroundColor },
+        style: [styles.timedEvent, compactTimeline && styles.compactTimedEvent, { paddingHorizontal: previewPadding, paddingVertical: previewPaddingY }, stacked && styles.stackedTimedEvent,
+          (titleAboveStart || drawDuration) && { borderLeftWidth: 0, paddingLeft: liftedLabelPadding }, placement,
+          { borderLeftColor: appearance.accent, backgroundColor: titleAboveStart ? palette.elevated : appearance.backgroundColor },
           selected && styles.selectedTimeline],
-        background: titleAboveStart && !stacked ? <View pointerEvents="none" testID={`calendar-duration-${item.row.id}`}
-          style={[styles.timedEventDuration, {
-            top: y(item.start) - titleTop, height: durationHeight,
-            borderLeftColor: appearance.accent, backgroundColor: appearance.backgroundColor,
-          }]} /> : extendsShortOverlap ? <View pointerEvents="none" testID={`calendar-duration-${item.row.id}`}
-            style={[styles.durationRail, { top: 0, left: 0, width: 3, height: durationHeight, backgroundColor: appearance.accent }]} /> : null,
+        background: titleAboveStart || drawDuration ? <>
+          {titleAboveStart && !selected ? <View pointerEvents="none" testID="calendar-timed-label-outline" style={styles.timedLabelOutline} /> : null}
+          {drawDuration ? <View pointerEvents="none" testID={`calendar-duration-${item.row.id}`}
+            style={[styles.timedEventDuration, {
+              top: y(item.start) - titleTop, height: durationHeight, borderLeftColor: appearance.accent,
+            }]} /> : null}
+        </> : null,
       };
+    };
+    const titleBounds = (placement: ViewStyle, stacked: boolean, upperLabel: boolean, count: number) => {
+      const width = typeof placement.width === 'number' ? placement.width : columnWidth * Number.parseFloat(String(placement.width)) / 100;
+      const left = Number(placement.paddingLeft ?? (upperLabel ? liftedLabelPadding : previewPadding));
+      const border = stacked || upperLabel ? 0 : styles.timedEvent.borderLeftWidth;
+      const badge = count <= 1 ? 0 : 2 + (String(count - 1).length + 1) * countSize * scale * .66;
+      return { width: Math.max(0, width - left - previewPadding - border - badge), height: Math.max(0, Number(placement.height) - 2 * previewPaddingY) };
     };
     const card = (item: TimelineEntry, placement: ViewStyle, content: ReactNode, stacked = false) => {
       const event = item.row;
@@ -727,10 +806,18 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       const height = y(item.end - item.start);
       const endDay = item.row.endDate;
       const through = endDay === day ? '' : endDay === addDays(day, 1) ? '翌' : `${formatJapaneseDate(endDay)} `;
+      const title = calendarDisplayedTitle(item.row) + (item.row.timeIssue ? '（時刻要確認）' : '');
+      const upperLabel = Number(position.top) < y(item.start) - 1e-6;
+      const foreground = upperLabel ? palette.ink : appearance.foregroundColor;
+      const space = titleBounds(position, false, upperLabel, 1);
+      const size = (extra: number) => calendarPreviewTitleLayout(title, space.width, space.height - extra, styles.timedTitle.fontSize * scale, styles.timedTitle.lineHeight * scale);
+      const withTime = size(Math.ceil(styles.compactTime.lineHeight * scale));
+      const showTime = item.end - item.start >= 45 && height >= (typography.label.lineHeight + styles.compactTime.lineHeight) * scale + 4 && withTime.fits;
       return card(item, position, <>
-        <Text numberOfLines={1} style={[styles.timedTitle, { color: appearance.foregroundColor }]}>{calendarDisplayedTitle(item.row)}{item.row.timeIssue ? '（時刻要確認）' : ''}</Text>
-        {item.end - item.start >= 45 && height >= (typography.label.lineHeight + styles.compactTime.lineHeight) * scale + 4
-          ? <Text numberOfLines={1} style={[styles.compactTime, { color: appearance.foregroundColor }]}>{minuteLabel(item.start)}〜{through}{minuteLabel(item.row.endMinute)}</Text> : null}
+        <CalendarEventPreviewTitle title={title} color={foreground} backgroundColor={upperLabel ? palette.elevated : appearance.backgroundColor} fontScale={fontScale}
+          {...(showTime ? withTime : size(0))} />
+        {showTime
+          ? <Text numberOfLines={1} style={[styles.compactTime, { color: foreground }]}>{minuteLabel(item.start)}〜{through}{minuteLabel(item.row.endMinute)}</Text> : null}
       </>);
     };
     const compactCard = (entries: readonly TimelineEntry[], position: ViewStyle, size: TimelineLabel, stacked = false) => {
@@ -740,12 +827,20 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       const count = entries.length;
       const title = calendarDisplayedTitle(event);
       const clock = event.startDate === day ? minuteLabel(item.start) : event.endDate > day ? '継続' : `〜${minuteLabel(event.endMinute)}`;
+      const upperLabel = Number(position.top) < y(item.start) - 1e-6;
+      const foreground = upperLabel ? palette.ink : appearance.foregroundColor;
+      const space = titleBounds(position, stacked, upperLabel, count);
+      const fit = (name: string, extra: number) => calendarPreviewTitleLayout(name, space.width, space.height - extra, compactTitle.fontSize * scale, compactTitle.lineHeight * scale);
+      const withTime = size.clock ? fit(title, Math.ceil(styles.compactTime.lineHeight * scale)) : null;
+      const showTime = withTime?.fits === true;
+      const label = title + (event.timeIssue && !showTime ? ' !' : '');
       const content = <View style={styles.timedContent}>
         <View style={styles.compactTitleRow}>
-          <Text numberOfLines={size.lines} style={[compactTitle, styles.compactTitle, { color: appearance.foregroundColor }]}>{title}{event.timeIssue && !size.clock ? ' !' : ''}</Text>
-          {count > 1 ? <Text numberOfLines={1} style={[styles.compactTime, styles.overlapCount, { color: appearance.foregroundColor }]}>+{count - 1}</Text> : null}
+          <View style={styles.compactTitle}><CalendarEventPreviewTitle title={label} color={foreground} fontScale={fontScale}
+            backgroundColor={upperLabel ? palette.elevated : appearance.backgroundColor} {...(showTime ? withTime : fit(label, 0))} /></View>
+          {count > 1 ? <Text numberOfLines={1} style={[styles.compactTime, styles.overlapCount, { fontSize: countSize, color: foreground }]}>+{count - 1}</Text> : null}
         </View>
-        {size.clock ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.85} style={[styles.compactTime, { color: event.timeIssue ? palette.warning : appearance.foregroundColor }]}>{clock}{event.timeIssue ? ' !' : ''}</Text> : null}
+        {showTime ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.85} style={[styles.compactTime, { color: event.timeIssue ? palette.warning : foreground }]}>{clock}{event.timeIssue ? ' !' : ''}</Text> : null}
       </View>;
       if (count === 1) return card(item, position, content, stacked);
       const surface = eventSurface(item, position, stacked, entries.some(entry => focusedEvent(entry.row, day)));
@@ -787,7 +882,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         const combined = new Map<(typeof blocks)[number], TimelineEntry[]>();
         if (columnWidth > 0) for (const block of blocks) {
           if (block.kind !== 'columns' || block.cards[0].lanes < 2) continue;
-          const width = .96 * (columnWidth - columnReserve(block.cards)) / block.cards[0].lanes;
+          const width = (columnWidth - columnReserve(block.cards) - StyleSheet.hairlineWidth) / block.cards[0].lanes;
           const minimumWidth = compactTimeline ? 11 + compactTitle.fontSize * scale * 2.25 : 12 + styles.timedTitle.fontSize * scale * 3;
           if (width >= minimumWidth) continue;
           // Leave readable names at their normal size. The existing overlap list
@@ -798,7 +893,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         for (const entries of combined.values()) rails.push(...entries);
         const stackedCard = ({ entries, top, size }: { entries: readonly TimelineEntry[]; top: number; size: TimelineLabel }) => {
           const cardLeft = railLeft(entries[0]) + railWidth;
-          const paddingLeft = rightOfRails(top, top + size.minutes, cardLeft) - cardLeft + 4;
+          const paddingLeft = rightOfRails(top, top + size.minutes, cardLeft) - cardLeft + (view === 'week' ? 2 : 4);
           return compactCard(entries, { top: y(top), height: y(size.minutes), left: cardLeft,
             width: Math.max(0, columnWidth - cardLeft - 2), paddingLeft }, size, true);
         };
@@ -837,19 +932,23 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const allDayLanes = useMemo(() => timedDates ? compactAllDayLanes(timedDates, eventsOn) : [], [timedDates, eventsOn]);
   const allDayRowHeight = Math.ceil(typography.caption.lineHeight * Math.max(1, fontScale) + 12);
   const isAllDaySelected = (event: CalendarOccurrence) => searchFocus ? focusedEvent(event, searchFocus.date) : false;
+  const choreHeightKey = (day: LocalDate) => `${view}:${width}:${fontScale}:${day}`;
   const layoutPanels = (days: readonly LocalDate[], bodyHeight: number) => {
     const band = compactAllDayBand(allDayLanes, bodyHeight, allDayRowHeight, (heightLimit, scrollable) => <CompactAllDay
-      days={days} lanes={allDayLanes} rowHeight={allDayRowHeight} heightLimit={heightLimit} scrollable={scrollable}
+      days={days} dayWidth={(view === 'week' ? width : width - timeGutter) / days.length} fontScale={fontScale}
+      lanes={allDayLanes} rowHeight={allDayRowHeight} heightLimit={heightLimit} scrollable={scrollable}
       dragging={Boolean(activeDragDay)} simultaneousWith={view === 'week' ? undefined : detailSwipe}
       appearanceFor={appearanceFor} isSelected={isAllDaySelected} onOpen={openEvent} />);
     return layoutCalendarDayPanels(days, bodyHeight, band, day => isVisibleChoreDay(day)
-      ? choreContentHeights[`${view}:${day}`] ?? Infinity : 0, day => choreSummary(day) ? choreSummaryHeight : 0);
+      ? choreContentHeights[choreHeightKey(day)] : 0, day => choreSummary(day) ? choreSummaryHeight : 0, dockHeight + calendarDockBottom);
   };
   const renderChorePanel = (day: LocalDate, height: number) => {
-    const key = `${view}:${day}`;
+    const key = choreHeightKey(day);
     return <CalendarChoreScroll day={day} height={height} contentHeight={choreContentHeights[key]} enabled={!activeDragDay}
       simultaneousWith={view === 'week' ? undefined : detailSwipe}
-      onHeight={measured => setChoreContentHeights(before => before[key] === measured ? before : { ...before, [key]: measured })}>
+      onHeight={measured => {
+        if (measured > 0) setChoreContentHeights(before => before[key] === measured ? before : { ...before, [key]: measured });
+      }}>
       {props.renderChores(day, view)}
     </CalendarChoreScroll>;
   };
@@ -857,7 +956,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const detailDragColumns = () => (detailPanels?.columns ?? []).map(({ height }) =>
     calendarDragColumn(height, timelineOffset.current, timelineTop.current ?? timelineTopPadding, hourHeight));
   const positionTime = () => {
-    const key = `${view}:${visibleStart}`; if (positioned.current === key || timelineTop.current === null || timelineViewport.current <= 0) return;
+    const key = `${view}:${visibleStart}`;
+    if (positioned.current === key || timelineTop.current === null || timelineViewport.current <= 0) return;
     positioned.current = key;
     const selected = searchPosition.current; searchPosition.current = null;
     if (selected?.date === date && selected.minute === null) {
@@ -870,9 +970,18 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   };
   const goToday = () => {
     searchPosition.current = null;
-    preferred.current = Number(today.slice(-2)); monthDragged.current = false; setBrowsingMonth(false); monthPositioned.current = ''; positioned.current = '';
+    if (monthDragged.current && view === 'month') setMonthJump(value => value + 1);
+    preferred.current = Number(today.slice(-2));
+    monthDragged.current = false;
+    setBrowsingMonth(false);
+    monthPositioned.current = '';
+    positioned.current = '';
     if (visibleStart !== today) timelineTop.current = null;
-    setTarget(today); setDate(today); setDetailRangeStart(today); setMonth(calendarMonth(today)); setYear(Number(today.slice(0, 4)));
+    setTarget(today);
+    setDate(today);
+    setDetailRangeStart(today);
+    setMonth(calendarMonth(today));
+    setYear(Number(today.slice(0, 4)));
     setAnchor(weekStart(today)); setBounds({ from: -260, through: 260 }); props.onSelectDate?.(today);
     if (view === 'year') yearTarget.current = today.slice(0, 7);
     clearTimeout(todayTimer.current); todayTimer.current = setTimeout(() => recenter.current(), 0);
@@ -893,15 +1002,13 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     // Native maintainVisibleContentPosition owns layout changes after browsing.
     // A notice/resize must not pull the user back to the original target date.
     if (monthDragged.current) return;
-    const row = monthRows[calendarRowForDate(monthRows, target)];
-    if (!row) return;
+    const row = monthRows[monthStartIndex];
+    const currentList = list.current;
+    if (!row || !currentList) return;
     const key = `${anchor}:${row.offset}:${row.height}:${height}`; if (monthPositioned.current === key) return;
     monthPositioned.current = key;
-    const first = calendarRowForDate(monthRows, `${target.slice(0, 7)}-01` as LocalDate);
-    const visibleRows = Math.max(1, Math.floor(height / rowHeight));
-    const start = Math.max(first, calendarRowForDate(monthRows, target) - visibleRows + 1);
-    monthScrollOffset.current = Math.max(0, monthRows[start]?.offset ?? row.offset);
-    list.current?.scrollToOffset({ offset: monthScrollOffset.current, animated: false });
+    monthScrollOffset.current = row.offset;
+    currentList.scrollToOffset({ offset: row.offset, animated: false });
   };
   useLayoutEffect(() => { recenter.current = () => { if (view === 'month') positionMonth(); else if (view === 'year') positionYear(); else if (view === 'day' || view === 'two' || view === 'three') positionTime(); else if (view === 'week') { const selected = searchPosition.current; searchPosition.current = null; weekScroll.current?.(selected?.minute); } else if (view === 'list') {
       const match = searchFocus?.date === date ? eventsOn(date).find(event => event.eventId === searchFocus.eventId && event.anchorDate === searchFocus.anchorDate && (searchFocus.minute === null || event.startMinute === searchFocus.minute)) : undefined;
@@ -913,14 +1020,20 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     </View> : null}
     <View style={[styles.week, item.monthStartColumn !== null && styles.monthFirstWeek, { height: item.height - (item.monthStartColumn === null ? 0 : MONTH_HEADING_HEIGHT) }]}>{item.days.map((day, column) => {
     if (!day) return <View key={`empty:${column}`} pointerEvents="none" style={styles.monthColumn} />;
-    const info = showChores(day) ? props.dayInfo(day) : undefined; const dailyEvents = eventsOn(day); const eventError = eventErrorOn(day); const dateWaste = wasteForDate(day); const labels = dateWaste?.byDate.get(day) ?? []; const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
+    const info = showChores(day) ? props.dayInfo(day) : undefined;
+    const dailyEvents = eventsOn(day);
+    const eventError = eventErrorOn(day);
+    const dateWaste = wasteForDate(day);
+    const labels = dateWaste?.byDate.get(day) ?? [];
+    const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
     const total = info?.total ?? info?.pending ?? 0;
     const hasSummary = Boolean(info && (!info.loaded || total > 0 || info.partial));
     const ownBirthday = dailyEvents.some(event => event.eventId === OWN_BIRTHDAY_EVENT_ID && event.birthday);
-    const holiday = japanesePublicHoliday(day); const ordinaryEvents = dailyEvents.filter(event => !event.holiday && !(event.eventId === OWN_BIRTHDAY_EVENT_ID && event.birthday));
+    const holiday = japanesePublicHoliday(day);
+    const ordinaryEvents = dailyEvents.filter(event => !event.holiday && !(event.eventId === OWN_BIRTHDAY_EVENT_ID && event.birthday));
     const openDay = () => { chooseDate(day); positioned.current = ''; timelineTop.current = null; setView(display.detail); };
     return <View key={day} style={[styles.monthColumn, styles.dayCell, (column === 0 || item.days[column - 1] === null) && styles.firstDayCell, hidden.length > 0 && styles.hiddenDay, activeDragDay === day && { zIndex: 1, overflow: 'visible' }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${dateLabel(day, dateWaste, dailyEvents, eventError)}${ownBirthday ? '、自分の誕生日' : ''}`}
+      <Pressable accessibilityRole="button" accessibilityLabel={`${dateLabel(day, dateWaste, dailyEvents, eventError, info, holiday)}${ownBirthday ? '、自分の誕生日' : ''}`}
         accessibilityState={{ selected: day === date }} onPress={openDay} style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={styles.dayNumberRow}>{ownBirthday
         ? <BirthdayCalendarDate day={Number(day.slice(-2))} today={day === today} selected={day === date} />
@@ -928,11 +1041,11 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
           <Text style={[styles.dayNumber, holiday && { color: palette.warning },
             day === today ? styles.todayNumber : day === date && styles.selectedNumber]}>{Number(day.slice(-2))}</Text>
         </View>}</View>
-      <CalendarMonthEvents events={ordinaryEvents} day={day} height={item.height - (item.monthStartColumn === null ? 0 : MONTH_HEADING_HEIGHT)}
+      {ordinaryEvents.length || labels.length || eventError ? <CalendarMonthEvents events={ordinaryEvents} day={day} height={item.height - (item.monthStartColumn === null ? 0 : MONTH_HEADING_HEIGHT)}
         summary={hasSummary} wasteLabel={labels[0]} eventError={Boolean(eventError)} width={width} fontScale={fontScale} framed={hidden.length > 0}
         detail={monthDetail.value} appearances={appearances} fallbackAppearance={fallbackAppearance} dark={scheme === 'dark'}
         drag={{ helpTarget: registerHelpTarget, canMove: event => canMove(event, true), onBegin: event => beginMove(event, true), onCommit: commitMove,
-          activeId: monthDrag.activeId, prepare: monthDrag.prepare, onOpen: openDay }} />
+          activeId: monthDrag.activeId, prepare: monthDrag.prepare, onOpen: openDay }} /> : null}
       {hasSummary ? info?.loaded ? <View pointerEvents="none" style={styles.monthCount}><Text numberOfLines={1} adjustsFontSizeToFit style={styles.monthCountText}>{total > 0 ? <>家事 <Text style={styles.monthCountNumber}>{total}</Text>件{info.partial ? '+' : ''}</> : '一部未取得'}</Text></View>
         : <Text pointerEvents="none" numberOfLines={1} style={[styles.caption, styles.monthCountText, { marginTop: 'auto' }]}>{busy ? '読込中' : '未取得'}</Text> : null}
       {hidden.length > 0 ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.hiddenOutline]} /> : null}
@@ -946,7 +1059,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const yearBody = <CalendarYear initialYear={year} today={today} editorOpen={Boolean(activeEditor)} onMonth={next => navigateMonth(next)} onYear={setYear} onReady={yearReady} />;
   const drafts = source.drafts ?? (source.draft ? [source.draft] : []);
   const auxiliaryOpen = searchOpen || draftsOpen || calendarHelp.open || moveScopeOpen || Boolean(overlap);
-  const calendarActions = <View pointerEvents="box-none" style={styles.todayDock}>
+  const calendarActions = <View pointerEvents="box-none" testID="calendar-action-dock" style={styles.todayDock}
+    onLayout={event => setDockHeight(Math.ceil(event.nativeEvent.layout.height))}>
       <Pressable accessibilityRole="button" accessibilityLabel="今日" onPress={goToday} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={styles.todayActionText}>今日</Text></Pressable>
       {undoMove && undoMove.capture.database === local?.database && undoMove.capture.groupId === local?.shared?.groupId ? <Pressable accessibilityRole="button" accessibilityLabel="移動を元に戻す" onPress={() => void undoLastMove()} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={[styles.caption, { color: palette.accent }]}>元に戻す</Text></Pressable> : null}
       <View ref={helpSearch} style={styles.searchHelpGroup}>
@@ -970,6 +1084,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         style={({ pressed }) => [styles.add, local?.database ? pressed && { backgroundColor: pressColors.tinted } : styles.actionDisabled]}><SymbolView name={{ ios: 'plus', android: 'add' }} size={23} tintColor={palette.accent} /></Pressable>
       </View>
     </View>
+    {!preview && local?.database ? <CalendarGoogleConflictReview database={local.database} /> : null}
     {props.notice}
     {view === 'day' || view === 'two' || view === 'three'
       ? <CalendarDateStrip date={date} rangeStart={visibleStart} today={today} days={detailDays} onSelect={focusDetailDate}
@@ -981,27 +1096,29 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     {source.draft && !activeEditor ? <Pressable accessibilityRole="button" accessibilityLabel="入力中の予定を再開" onPress={() => { if (drafts.length > 1) setDraftsOpen(true); else setEditor(source.draft); }} style={styles.resume}><Text style={styles.caption}>下書きを再開{drafts.length > 1 ? `（${drafts.length}件）` : ''}</Text><Chevron /></Pressable> : null}
     {view === 'month' ? <View style={styles.weekdays}>{weekdays.map((label, i) => <View key={label} style={styles.weekdayCell}><Text style={styles.weekday}>{label}</Text>
       <View style={styles.weeklyLabels} accessibilityLabel={`${label}曜日${headerWaste[i].length ? `、${headerWaste[i].join('・')}` : ''}`}>
-        <CalendarCollectionLabels labels={headerWaste[i]} narrow size={13} textStyle={styles.gridWasteText} /></View>
+        <CalendarCollectionLabels labels={headerWaste[i]} narrow /></View>
     </View>)}</View> : null}
     <GestureHandlerRootView style={styles.viewport}><GestureDetector gesture={view === 'day' || view === 'two' || view === 'three' ? detailSwipe : monthDrag.gesture}>
     <View ref={viewportHost} testID="calendar-viewport" style={styles.viewport} onLayout={event => {
-      const next = Math.round(event.nativeEvent.layout.height); if (next > 100) setHeight(next); refreshHelpTargets();
+      const next = Math.round(event.nativeEvent.layout.height);
+      if (next > 100) setHeight(next);
+      refreshHelpTargets();
       const target = viewportHost.current ?? event.currentTarget;
       if (target && typeof target !== 'number') target.measureInWindow((x, y, width, height) => { monthViewport.current = { x, y, width, height }; });
     }}>
-      {view === 'year' ? yearBody : view === 'month' ? <FlatList key={anchor} ref={list} testID="calendar-weeks" data={monthRows} renderItem={renderWeek} keyExtractor={row => row.id}
-        scrollEnabled={!activeDragDay}
+      {view === 'year' ? yearBody : view === 'month' ? <CalendarMonthList key={`${anchor}:${monthDetail.value}:${monthJump}`} ref={list} testID="calendar-weeks" data={monthRows} renderItem={renderWeek} keyExtractor={row => row.id}
+        scrollEnabled={!activeDragDay} decelerationRate="fast"
         onScroll={event => { monthScrollOffset.current = event.nativeEvent.contentOffset.y; monthDrag.observedScroll(); refreshHelpTargets(); }} scrollEventThrottle={16}
-        initialScrollIndex={Math.max(0, calendarRowForDate(monthRows, target) - 2)} initialNumToRender={9} maxToRenderPerBatch={8} windowSize={7}
+        initialScrollIndex={monthStartIndex} initialNumToRender={9} maxToRenderPerBatch={8} windowSize={7}
         getItemLayout={(_data, index) => ({ length: monthRows[index].height, offset: monthRows[index].offset, index })}
         onLayout={positionMonth} onContentSizeChange={positionMonth}
         onScrollBeginDrag={() => { monthDragged.current = true; setBrowsingMonth(true); }}
         maintainVisibleContentPosition={browsingMonth ? { minIndexForVisible: 0 } : undefined} viewabilityConfig={weekViewability} onViewableItemsChanged={visibleWeeksChanged}
-        onStartReached={() => setBounds(before => ({ ...before, from: Math.max(-20_000, before.from - 52) }))} onStartReachedThreshold={.5}
-        onEndReached={() => setBounds(before => ({ ...before, through: Math.min(20_000, before.through + 52) }))} onEndReachedThreshold={.5}
+        onStartReached={() => { if (monthDragged.current) setBounds(before => before.from <= -20_000 ? before : { ...before, from: Math.max(-20_000, before.from - 52) }); }} onStartReachedThreshold={.5}
+        onEndReached={() => { if (monthDragged.current) setBounds(before => before.through >= 20_000 ? before : { ...before, through: Math.min(20_000, before.through + 52) }); }} onEndReachedThreshold={.5}
         accessibilityLabel="月カレンダー" accessibilityActions={[{ name: 'increment', label: '次の月' }, { name: 'decrement', label: '前の月' }]}
         onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'increment' || event.nativeEvent.actionName === 'decrement') navigateMonth(calendarMonth(month, event.nativeEvent.actionName === 'increment' ? 1 : -1)); }}
-        onScrollToIndexFailed={() => { if (!monthDragged.current) list.current?.scrollToOffset({ offset: monthRows[Math.max(0, calendarRowForDate(monthRows, target) - 2)]?.offset ?? 0, animated: false }); }}
+        onScrollToIndexFailed={() => { monthPositioned.current = ''; positionMonth(); }}
         contentContainerStyle={styles.dockedBody}
       /> : view === 'list' ? <FlatList ref={agenda} key={`agenda:${date}`} testID="calendar-agenda" contentContainerStyle={styles.dockedBody} data={Array.from({ length: Math.min(listDays, 365) }, (_, i) => addDays(date, i))} keyExtractor={day => day} initialNumToRender={7}
         viewabilityConfig={agendaViewability} onViewableItemsChanged={visibleAgendaChanged}
@@ -1028,11 +1145,12 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         : <View style={styles.detailClip}><Animated.View style={[styles.viewport, detailSlide]}><View testID="calendar-fixed-day-heading" onLayout={event => setDayHeadingHeight(event.nativeEvent.layout.height)} style={[styles.dayColumns, styles.fixedDayHeader, (view === 'two' || view === 'three') && styles.alignedDayColumns]}>{dayList.map(day => <View key={day} style={[styles.dayColumn, styles.headingColumn]}>{dayHeading(day)}</View>)}</View>
           <View style={styles.timelineScroll}>
           {detailPanels ? <CalendarDayPanels layout={detailPanels} gutter={timeGutter + 1} dragging={Boolean(activeDragDay)} renderChores={renderChorePanel} renderSummary={summaryToggle} /> : null}
-          <GestureFlatList key={`timeline:${view}:${visibleStart}`} ref={scroll} simultaneousWith={detailSwipe} disallowInterruption={false} enabled={!activeDragDay} scrollEnabled={!activeDragDay} style={styles.timelineScroll} testID="calendar-timeline" data={[{ key: 'top' }, { key: 'timeline' }]} keyExtractor={item => item.key} initialNumToRender={2}
+          <GestureFlatList key={`timeline:${view}:${visibleStart}`} ref={scroll} simultaneousWith={detailSwipe} disallowInterruption={false} enabled={!activeDragDay} scrollEnabled={!activeDragDay} bounces={false} overScrollMode="never" style={styles.timelineScroll} testID="calendar-timeline" data={[{ key: 'top' }, { key: 'timeline' }]} keyExtractor={item => item.key} initialNumToRender={2}
           onScroll={event => { timelineOffset.current = event.nativeEvent.contentOffset.y; refreshHelpTargets(); }} scrollEventThrottle={16}
           onLayout={event => { timelineViewport.current = event.nativeEvent.layout.height; positionTime(); }} onContentSizeChange={positionTime} contentContainerStyle={styles.timelineBody} renderItem={({ item: section }) => section.key === 'top' ?
           <View testID="calendar-timeline-days" onLayout={event => {
-            timelineTop.current = event.nativeEvent.layout.height + timelineTopPadding; setTimeout(positionTime, 0);
+            timelineTop.current = event.nativeEvent.layout.height + timelineTopPadding;
+            setTimeout(positionTime, 0);
           }} />
           : <View style={[styles.timeline, { height: y(timeline.end) + 15 }]}>
             <CalendarTimelineShift panelHeight={detailPanels?.firstVisibleClock ?? 0} hourHeight={hourHeight} scrollOffset={detailScrollY} style={styles.clockGutter} decorative>
@@ -1072,7 +1190,9 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         setSearchFocus({ ...destination, eventId: destination.timedChoreId ?? null, anchorDate: destination.date });
         if (!destination.timedChoreId || display.detail === 'list') setExpanded(before => new Set([...before].filter(day => day !== destination.date).concat(destination.date)));
       }
-      clearTimeout(searchFocusTimer.current); searchFocusTimer.current = setTimeout(() => setSearchFocus(null), 2500); preferred.current = Number(destination.date.slice(-2));
+      clearTimeout(searchFocusTimer.current);
+      searchFocusTimer.current = setTimeout(() => setSearchFocus(null), 2500);
+      preferred.current = Number(destination.date.slice(-2));
       if (date === destination.date && view === display.detail && (view === 'day' || view === 'two' || view === 'three' || view === 'week')) positioned.current = '';
       else navigateMonth(calendarMonth(destination.date), preferred.current, display.detail);
       searchPosition.current = display.detail === 'list' ? null : destination;
@@ -1080,7 +1200,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     }} /> : null}
     {draftsOpen && local ? <View style={StyleSheet.absoluteFill}><CalendarDraftList drafts={drafts} local={local} onClose={() => setDraftsOpen(false)} onSelect={draft => { setDraftsOpen(false); setEditor(draft); }} /></View> : null}
     </View>{props.footer}
-    {viewMenu ? <CalendarViewMenu value={display.detail} overview={overview} {...(view === 'month' ? { monthDetail: monthDetail.value, onMonthDetail: monthDetail.select } : {})} titleShortening={titleDisplay.value} onTitleShortening={titleDisplay.select} onSelect={chooseView} onClose={() => setViewMenu(false)} /> : null}
+    {viewMenu ? <CalendarViewMenu value={display.detail} overview={overview} {...(view === 'month' ? { monthDetail: monthDetail.value, onMonthDetail: selectMonthDetail } : {})} onSelect={chooseView} onClose={() => setViewMenu(false)} /> : null}
     {monthPicker ? <CalendarMonthPicker month={view === 'year' ? `${year}-${month.slice(5, 7)}-01` as LocalDate : headerMonth}
       onSelect={next => navigateMonth(next, preferred.current, view)} onClose={() => setMonthPicker(false)} /> : null}
     {activeEditor && local ? <CalendarEditor key={`${calendarDraftKey(activeEditor)}:${activeEditor.anchorDate ?? ''}:${returnedDraft ? routeParams.calendarDraftVersion : ''}`} initial={activeEditor} local={local} chores={props.existingChores} onDuplicate={openNewEditor} renderChoreRegistration={sheet => sheet.audience === 'group' && props.renderChoreRegistration ? props.renderChoreRegistration(sheet) : <PersonalCalendarChoreRegistration {...sheet} local={local} />} repeatReturnTo={props.repeatReturnTo} displayTimeZone={timeZone} onClose={closeEditor}
@@ -1091,6 +1211,17 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       else if (!keepDateRange || view === 'list') focusDetailDate(day);
     }} /> : null}
   </View>;
+}
+
+function CalendarMonthList({ ref, data, initialScrollIndex, ...props }: FlatListProps<CalendarMonthRow> & {
+  ref: Ref<FlatList<CalendarMonthRow>>;
+  data: readonly CalendarMonthRow[];
+  initialScrollIndex: number;
+}) {
+  // Start the native viewport where the initial rows are rendered. Subsequent
+  // range extensions must leave an existing scroll position alone.
+  const [initialOffset] = useState(() => ({ x: 0, y: data[initialScrollIndex]?.offset ?? 0 }));
+  return <FlatList {...props} ref={ref} data={data} initialScrollIndex={initialScrollIndex} contentOffset={initialOffset} />;
 }
 
 export function CalendarFooter({ onNavigate }: { onNavigate: NonNullable<PlannerCalendarProps['onNavigate']> }) {
@@ -1107,7 +1238,7 @@ const baseStyles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   titleBlock: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 10 }, title: { ...typography.body, fontWeight: '700', color: palette.ink },
   viewChoice: { minHeight: 44, minWidth: 44, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.elevated, borderRadius: 10 }, modeText: { ...typography.caption, color: palette.accent },
-  todayDock: { position: 'absolute', left: 13, right: 13, bottom: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  todayDock: { position: 'absolute', left: 13, right: 13, bottom: calendarDockBottom, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   searchHelpGroup: { flexDirection: 'row', borderWidth: 1, borderColor: palette.border, borderRadius: 10, overflow: 'hidden', backgroundColor: palette.surface },
   searchHelpControl: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   searchHelpDivider: { width: 1, alignSelf: 'stretch', marginVertical: 9, backgroundColor: palette.border },
@@ -1127,22 +1258,21 @@ const baseStyles = StyleSheet.create({
   dayNumber: { ...typography.calendarDate, color: palette.ink, fontWeight: '500', includeFontPadding: false, textAlign: 'center' },
   todayBadge: { backgroundColor: palette.accent }, selectedBadge: { backgroundColor: palette.accentSoft },
   todayNumber: { color: palette.accentInk, fontWeight: '800' }, selectedNumber: { color: palette.accent },
-  gridWasteText: { fontSize: 12, lineHeight: 16 },
   monthCount: { marginTop: 'auto', minHeight: MONTH_SUMMARY_HEIGHT, flexShrink: 0, backgroundColor: palette.elevated, borderRadius: 4, alignItems: 'center' }, monthCountText: { fontSize: 12, lineHeight: MONTH_SUMMARY_HEIGHT, color: palette.muted }, monthCountNumber: { fontSize: 13, fontWeight: '700', color: palette.ink },
   caption: { ...typography.caption, color: palette.muted }, error: { ...typography.caption, color: palette.warning, flex: 1 }, errorRow: { paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', gap: 8, alignItems: 'center' },
   resume: { paddingHorizontal: 12, minHeight: 38, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   summary: { flexDirection: 'row', gap: 5, alignItems: 'center', minHeight: 36, paddingHorizontal: 8 }, summaryTitle: { ...typography.label, color: palette.ink, fontWeight: '500', flex: 1 }, choreList: { gap: 0, paddingHorizontal: 2, paddingBottom: 4 },
-  overlapNotice: { ...typography.small, color: palette.gold, paddingHorizontal: 10, paddingBottom: 4 },
   dayHeading: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingTop: 7, paddingBottom: 3 }, dayTitle: { ...typography.label, color: palette.ink, fontWeight: '600', textAlign: 'center' },
   agendaHeading: { justifyContent: 'flex-start', paddingHorizontal: 12 },
   dayHeadingMain: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }, agendaHeadingMain: { justifyContent: 'flex-start' },
   weekHeading: { alignItems: 'center', paddingVertical: 4, gap: 2 }, weekWeekday: { fontSize: 11, lineHeight: 14, color: palette.muted }, weekNumber: { ...typography.calendarDate, color: palette.ink }, weekMeta: { fontSize: 10, lineHeight: 14, color: palette.muted },
-  weekMetadata: { alignSelf: 'stretch', flexGrow: 0, maxHeight: 46 }, weekMetadataContent: { alignItems: 'center', gap: 2 },
+  weekMetadata: { alignSelf: 'stretch', flexGrow: 0 }, weekMetadataContent: { alignItems: 'center', gap: 2 },
   weekDate: { minHeight: 30, minWidth: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   weekSummary: { minHeight: 32, paddingHorizontal: 2, flexDirection: 'row', gap: 1, justifyContent: 'center', alignItems: 'center' }, weekSummaryText: { fontSize: 10.5, lineHeight: 16, color: palette.ink, flexShrink: 1 },
-  compactTimedEvent: { paddingHorizontal: 4, paddingVertical: 2, borderRadius: 4 },
+  compactTimedEvent: { borderRadius: 4 },
   stackedTimedEvent: { borderLeftWidth: 0, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
-  timedEventDuration: { position: 'absolute', left: 0, right: 0, borderLeftWidth: 3, borderBottomLeftRadius: 5, borderBottomRightRadius: 5 },
+  timedEventDuration: { position: 'absolute', left: 0, width: 3, borderLeftWidth: 3 },
+  timedLabelOutline: { ...StyleSheet.absoluteFill, borderWidth: 1, borderColor: palette.inputBorder, borderRadius: 4 },
   timedContent: { flex: 1 },
   compactTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 2 }, compactTitle: { flex: 1, minWidth: 0 },
   weekTimedTitle: { fontSize: 11, lineHeight: 14, fontWeight: '600', includeFontPadding: false }, threeTimedTitle: { fontSize: 13, lineHeight: 16, fontWeight: '600', includeFontPadding: false },
@@ -1172,9 +1302,10 @@ const baseStyles = StyleSheet.create({
   hourLabel: { fontSize: 12, lineHeight: 18, color: palette.muted, width: timeGutter, textAlign: 'center', transform: [{ translateY: -9 }] },
   hourRule: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: palette.border },
   timelineColumns: { marginLeft: timeGutter, flexDirection: 'row', height: '100%', borderLeftWidth: 1, borderColor: palette.border }, timelineColumn: { flex: 1, minWidth: 0, borderRightWidth: 1, borderColor: palette.border },
-  timedEvent: { position: 'absolute', borderLeftWidth: 3, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' }, timedTitle: { ...typography.label, color: palette.ink, fontWeight: '600' },
+  timedEvent: { position: 'absolute', borderLeftWidth: 3, borderRadius: 5, overflow: 'hidden' }, timedTitle: { ...typography.label, color: palette.ink, fontWeight: '600' },
   now: { position: 'absolute', left: 0, right: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.accent, height: 1 },
   nowMarkerOnly: { right: undefined, width: 0, borderTopWidth: 0 },
+  nowEdgeDot: { left: -8 },
   nowDot: { position: 'absolute', left: -4, top: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: palette.accent }, nowLabel: { position: 'absolute', right: '100%', width: timeGutter - 4, textAlign: 'center', fontSize: 11, lineHeight: 16, color: palette.accent, backgroundColor: palette.background },
   footer: { minHeight: 62, flexDirection: 'row', borderTopWidth: 1, borderColor: palette.border, backgroundColor: palette.surface }, footerTab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 56 }, footerLabel: { ...typography.tab, color: palette.muted },
 });

@@ -1,5 +1,6 @@
 import type { ApplianceCareApiRequest, ApplianceCareApiResponse } from './api-contracts';
 import type { V2ApplianceReview } from '../sharing/v2/appliance-actions';
+import type { Appliance } from './contracts';
 
 export type AnalysisTarget = { groupId?: string; applianceId?: string };
 export type SharedAnalysisBasis = Pick<V2ApplianceReview, 'selection' | 'resolveOperationIds' | 'restorePresence'>;
@@ -26,6 +27,16 @@ export interface AnalysisWork extends AnalysisWorkSummary {
 
 export function analysisTargetKey(target: AnalysisTarget): string {
   return JSON.stringify([target.groupId ?? null, target.applianceId ?? null]);
+}
+
+export function applianceReanalysisOptions(appliance?: Appliance | null) {
+  const request: Pick<ApplianceCareApiRequest, 'manufacturer' | 'productName' | 'modelNumber' | 'category' | 'forceReanalysis'> = {};
+  if (!appliance) return { request };
+  const { manufacturer, productName, modelNumber, category, analysis } = appliance;
+  if (manufacturer && productName) return { request: { manufacturer, productName, modelNumber, category, forceReanalysis: true } };
+  const requiredManualDigest = analysis.manualSource?.sha256;
+  if (!requiredManualDigest) throw new Error('取扱説明書を新しい家電として登録してください。');
+  return { request: { forceReanalysis: true }, requiredManualDigest };
 }
 
 export function analysisRetryAt(result: ApplianceCareApiResponse, attempts: number, now: number): number | null {

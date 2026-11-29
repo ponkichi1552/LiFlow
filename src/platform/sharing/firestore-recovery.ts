@@ -77,7 +77,9 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
     async startRecoveryLock(input: SignedV2RecoveryLock): Promise<void> {
       const lock = validateV2RecoveryLock(input); const { body } = lock; checkAccount();
       await runTransaction(firestore, async transaction => {
-        checkAccount(); const current = parseSharedCloudGroup((await transaction.get(reference(body.groupId))).data(), body.groupId); checkAccount();
+        checkAccount();
+        const current = parseSharedCloudGroup((await transaction.get(reference(body.groupId))).data(), body.groupId);
+        checkAccount();
         verifyV2RecoveryLock(lock, current.roster as Parameters<typeof verifyV2RecoveryLock>[1]);
         if (current.group.ownerUserId !== userId || current.group.headSequence !== body.throughSequence) throw new SharingCloudChangedError('共有の内容が変わりました。復旧内容を確認し直してください。');
         const cancelled = await transaction.get(cancelRef(body.groupId, body.id));
@@ -94,7 +96,8 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
     async cancelRecoveryLock(input: SignedV2RecoveryLock): Promise<void> {
       const lock = validateV2RecoveryLock(input); checkAccount();
       await runTransaction(firestore, async transaction => {
-        const current = parseSharedCloudGroup((await transaction.get(reference(lock.body.groupId))).data(), lock.body.groupId); checkAccount();
+        const current = parseSharedCloudGroup((await transaction.get(reference(lock.body.groupId))).data(), lock.body.groupId);
+        checkAccount();
         if (current.group.ownerUserId !== userId) throw new SharingAccessError('復旧の中断は管理者が行ってください。');
         const stored = await transaction.get(lockRef(lock.body.groupId));
         const cancellation = await transaction.get(cancelRef(lock.body.groupId, lock.body.id)); checkAccount();
@@ -117,11 +120,14 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
     },
     async readRecoveryQuarantines(groupId: string, operationIds: readonly string[], options: { deadlineAtMs?: number } = {}): Promise<V2RecoveryQuarantineRecord[]> {
       if (operationIds.length > 256 || new Set(operationIds).size !== operationIds.length) throw new Error('Invalid quarantine evidence query');
-      operationIds.forEach(assertSharedIdentifier); checkAccount(); const result: V2RecoveryQuarantineRecord[] = [];
+      operationIds.forEach(assertSharedIdentifier);
+      checkAccount();
+      const result: V2RecoveryQuarantineRecord[] = [];
       for (let offset = 0; offset < operationIds.length; offset += 30) {
         if (options.deadlineAtMs !== undefined && Date.now() >= options.deadlineAtMs) throw Object.assign(new Error('復旧証拠の取得は次の同期で続けます。'), { code: 'sharing/receipt-recovery-pending' });
         const page = await getDocsFromServer(query(collection(reference(groupId), 'quarantines'), where(documentId(), 'in', operationIds.slice(offset, offset + 30))));
-        checkAccount(); result.push(...page.docs.map(item => parseFirestoreRecoveryQuarantine(item.data(), item.id)));
+        checkAccount();
+        result.push(...page.docs.map(item => parseFirestoreRecoveryQuarantine(item.data(), item.id)));
       }
       return result;
     },
@@ -139,18 +145,25 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
       if (old.exists()) {
         if (canonicalJson(parseFirestoreRecoveryRecord(old.data(), groupId)) !== canonicalJson(record)) throw new Error('Immutable recovery record collision');
       } else {
-        const batch = writeBatch(firestore); batch.set(ref, { ...record, createdAt: serverTimestamp() }); await batch.commit(); checkAccount();
+        const batch = writeBatch(firestore);
+        batch.set(ref, { ...record, createdAt: serverTimestamp() });
+        await batch.commit();
+        checkAccount();
       }
       // Per-event Rules reads count toward Firestore's 20-access limit for a write batch.
       for (let offset = 0; offset < captured.length; offset += 10) {
         checkAccount(); const batch = writeBatch(firestore); let count = 0;
         for (const entry of captured.slice(offset, offset + 10)) {
-          const target = doc(reference(groupId), 'quarantines', entry.operationId); const prior = await getDocFromServer(target); checkAccount();
+          const target = doc(reference(groupId), 'quarantines', entry.operationId);
+          const prior = await getDocFromServer(target);
+          checkAccount();
           if (prior.exists()) {
             const known = parseFirestoreRecoveryQuarantine(prior.data(), entry.operationId);
             if (known.rawDigest !== entry.rawDigest || known.uploadSequence !== entry.uploadSequence || known.keyVersion !== entry.keyVersion) throw new Error('Original quarantine evidence changed');
           } else {
-            const { operationId: _path, ...fields } = entry; batch.set(target, { ...fields, createdAt: serverTimestamp() }); count++;
+            const { operationId: _path, ...fields } = entry;
+            batch.set(target, { ...fields, createdAt: serverTimestamp() });
+            count++;
           }
         }
         if (count) await batch.commit(); checkAccount();

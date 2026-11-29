@@ -1,7 +1,8 @@
 import { matchesUploadedManual } from '../../appliance-care/manual-source.ts';
 import type { Appliance } from '../../appliance-care/contracts';
-import { isAnalysisRecord, isVerifiedApplianceAnalysis } from '../../appliance-care/analysis-validation.ts';
-import { applianceManufacturerIdentity, isOfficialApplianceUrl } from '../../appliance-care/official-url.ts';
+import { isAnalysisRecord, isVerifiedApplianceAnalysis, nonemptyAnalysisString } from '../../appliance-care/analysis-validation.ts';
+import { applianceManufacturerKey, normalizeApplianceIdentityText } from '../../appliance-care/appliance-identity.ts';
+import { isOfficialApplianceUrl } from '../../appliance-care/official-url.ts';
 import { applianceDisplayName } from '../../appliance-care/display-name.ts';
 import { applianceCategoryFromContent } from '../../appliance-care/categories.ts';
 import { canonicalJson, compareOperationIds } from '../operations.ts';
@@ -14,32 +15,59 @@ import type { V2EditableField } from './field-edit';
 const required = ['manufacturer', 'productName', 'modelNumber', 'displayName', 'officialManualUrl', 'analysis', 'reviewed'] as const;
 const contentFields = [...required, 'category', 'officialProductUrl'] as const;
 const ids = (field: V2EditableField) => field.candidates.map(candidate => candidate.operationId);
-const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
-export const normalizedApplianceModel = (value: string) => value.normalize('NFKC').trim().toLocaleLowerCase('en-US');
 const instant = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 export interface V2ApplianceSelection { groupId: string; applianceId: string; revision: string }
-export interface V2ApplianceSummary { id: string; displayName: string; manufacturer: string; productName: string; modelNumber: string | null; category?: string;
+export interface V2ApplianceSummary { id: string; displayName: string; manufacturer: string | null; productName: string | null; modelNumber: string | null; category?: string;
   manualDigest?: string;
   deleted: boolean; needsReview: boolean; revision: string; candidateCount: number; selection: V2ApplianceSelection }
 export interface V2ApplianceCandidate { operationId: string; authorUserId: string; recordedAt: string | null; appliance: Appliance | null }
 const touchesContent = (operation: SharedOperation) => contentFields.some(field => Object.hasOwn(operation.payload, field));
+const missingManufacturer = '（メーカー記載なし）';
+const missingProduct = '（製品名記載なし）';
 
-export function normalizeV2ReviewedAppliance(value: unknown): Record<string, JsonValue> | null {
-  if (!isAnalysisRecord(value)) return null;
-  const data = value;
-  const unknownModel = (data.modelNumber === null || data.modelNumber === '') && isAnalysisRecord(data.analysis)
-    && (data.analysis.model === null || data.analysis.model === '') && matchesUploadedManual(data.officialManualUrl, data.analysis);
-  const analysis = unknownModel ? { ...data.analysis as Record<string, unknown>, model: null } : data.analysis;
-  if (!['manufacturer', 'productName', 'displayName', 'officialManualUrl'].every(field => text(data[field])) || data.reviewed !== true
-    || !unknownModel && !text(data.modelNumber) || !isVerifiedApplianceAnalysis(analysis, data.manufacturer as string)
-    || !(isOfficialApplianceUrl(data.officialManualUrl as string, data.manufacturer as string) || matchesUploadedManual(data.officialManualUrl, analysis))
-    || data.officialProductUrl != null && (typeof data.officialProductUrl !== 'string' || !isOfficialApplianceUrl(data.officialProductUrl, data.manufacturer as string))
-    || data.category != null && typeof data.category !== 'string') return null;
-  if (!unknownModel && (!analysis.model || normalizedApplianceModel(analysis.model) !== normalizedApplianceModel(data.modelNumber as string))
-    || (applianceManufacturerIdentity(analysis.manufacturer) ?? normalizedApplianceModel(analysis.manufacturer)) !== (applianceManufacturerIdentity(data.manufacturer as string) ?? normalizedApplianceModel(data.manufacturer as string))) return null;
-  // Existing signed operations require strings. Missing models use an empty wire value and null in the app.
-  const wire = unknownModel ? { ...data, modelNumber: '', analysis: { ...analysis, model: '' } } : data;
-  return JSON.parse(canonicalJson(Object.fromEntries(contentFields.map(field => [field, wire[field] ?? (field === 'category' ? '' : null)]))));
+export function normalizeV2ReviewedAppliance(data: unknown, authoring = false): Record<string, JsonValue> | null {
+  if (!isAnalysisRecord(data)) return null;
+  const uploaded = matchesUploadedManual(data.officialManualUrl, data.analysis);
+  const readIdentity = (field: unknown) => uploaded && field === '' ? null : field;
+  const validIdentity = (value: unknown): value is string | null =>
+    nonemptyAnalysisString(value) || (uploaded && value === null);
+  const { displayName, officialManualUrl, officialProductUrl } = data;
+  const manufacturer = readIdentity(data.manufacturer);
+  const productName = readIdentity(data.productName);
+  const modelNumber = readIdentity(data.modelNumber);
+  if (!nonemptyAnalysisString(displayName) || !nonemptyAnalysisString(officialManualUrl) || data.reviewed !== true
+    || !validIdentity(manufacturer) || !validIdentity(productName) || !validIdentity(modelNumber)
+    || (data.category != null && typeof data.category !== 'string')) return null;
+
+  const analysis = uploaded && isAnalysisRecord(data.analysis)
+    ? { ...data.analysis, manufacturer: readIdentity(data.analysis.manufacturer), model: readIdentity(data.analysis.model) }
+    : data.analysis;
+  if (!isVerifiedApplianceAnalysis(analysis, manufacturer)) return null;
+  if (!uploaded && (manufacturer === null || !isOfficialApplianceUrl(officialManualUrl, manufacturer))) return null;
+  if (officialProductUrl != null && (typeof officialProductUrl !== 'string' || manufacturer === null
+    || !isOfficialApplianceUrl(officialProductUrl, manufacturer))) return null;
+
+  const manufacturerKey = manufacturer === null ? null : applianceManufacturerKey(manufacturer);
+  const analysisManufacturerKey = analysis.manufacturer === null ? null : applianceManufacturerKey(analysis.manufacturer);
+  if (manufacturerKey !== analysisManufacturerKey
+    || normalizeApplianceIdentityText(analysis.model ?? '') !== normalizeApplianceIdentityText(modelNumber ?? '')) return null;
+
+  // Older readers require a nonempty maker and product, even for an uploaded PDF.
+  // The signed fields remain strings. The model's empty wire value was already supported.
+  const wireManufacturer = manufacturer ?? (authoring ? missingManufacturer : '');
+  const wireProduct = productName ?? (authoring ? missingProduct : '');
+  const { modelPages: _localModelPages, ...wireAnalysis } = analysis;
+  return JSON.parse(canonicalJson({
+    manufacturer: wireManufacturer,
+    productName: wireProduct,
+    modelNumber: modelNumber ?? '',
+    displayName,
+    officialManualUrl,
+    analysis: { ...wireAnalysis, manufacturer: analysis.manufacturer ?? wireManufacturer, model: analysis.model ?? '' },
+    reviewed: true,
+    category: data.category ?? '',
+    officialProductUrl: officialProductUrl ?? null,
+  }));
 }
 
 function fieldAtSource(view: V2HistoryView, source: SharedOperation, field: string): JsonValue | undefined {
@@ -64,8 +92,13 @@ function materialize(view: V2HistoryView, candidate: V2EditableField['candidates
     const source = view.byId(candidate.operationId)!;
     const createdAt = fieldAtSource(view, source, 'createdAt'); const updatedAt = fieldAtSource(view, source, 'updatedAt');
     if (!instant(createdAt) || !instant(updatedAt)) return null;
-    const { reviewed: _reviewed, officialProductUrl, category, modelNumber, analysis, ...content } = candidate.value;
-    return { ...content, modelNumber: modelNumber || null, analysis: modelNumber ? analysis : { ...(analysis as Record<string, JsonValue>), model: null },
+    const { reviewed: _reviewed, officialProductUrl, category, manufacturer, productName, modelNumber, analysis, ...content } = candidate.value;
+    const care = analysis as Record<string, JsonValue>;
+    const uploaded = matchesUploadedManual(content.officialManualUrl, care);
+    const maker = uploaded && manufacturer === missingManufacturer && care.manufacturer === missingManufacturer ? null : manufacturer || null;
+    const product = uploaded && productName === missingProduct ? null : productName || null;
+    return { ...content, manufacturer: maker, productName: product, modelNumber: modelNumber || null,
+      analysis: { ...care, manufacturer: maker === null ? null : care.manufacturer || null, model: care.model || null },
       ...(officialProductUrl ? { officialProductUrl } : {}), ...(category ? { category } : {}),
       id: source.entityId, householdId: `shared:${view.groupId}`, createdAt, updatedAt } as unknown as Appliance;
   } catch { return null; }
@@ -81,8 +114,10 @@ export function readV2Appliance(view: V2HistoryView, at: SharedOperation, id: st
   const category = description ? applianceCategoryFromContent(description) : undefined;
   const revision = sharedDocumentDigest([view.groupId, id, ids(alive), ids(source)]);
   const row: V2ApplianceSummary = { id, displayName: description ? applianceDisplayName(description, description.displayName) : '家電の内容を確認',
-    manufacturer: description?.manufacturer ?? '', productName: description?.productName ?? '', modelNumber: description?.modelNumber ?? null,
-    ...(category ? { category } : {}), ...(description?.modelNumber === null && description.analysis.manualSource ? { manualDigest: description.analysis.manualSource.sha256 } : {}),
+    manufacturer: description?.manufacturer ?? null, productName: description?.productName ?? null, modelNumber: description?.modelNumber ?? null,
+    ...(category ? { category } : {}),
+    ...(description && (!description.manufacturer || !description.modelNumber) && description.analysis.manualSource
+      ? { manualDigest: description.analysis.manualSource.sha256 } : {}),
     deleted: alive.kind === 'value' && alive.value === false, needsReview: !appliance, revision, candidateCount: candidates.length,
     selection: { groupId: view.groupId, applianceId: id, revision } };
   return { row, appliance, candidates, alive, source };

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { personalLongCalendarPreviews } from '../src/features/calendar/long-cycle-preview.ts';
 const { japanesePublicHoliday, JAPANESE_HOLIDAY_COVERAGE } = await import('../src/features/calendar/holiday-label.ts');
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { openCalendarDay, selectCalendarView } from './helpers/calendar-ui.mjs';
+import { layoutCalendarChores, openCalendarDay, selectCalendarView } from './helpers/calendar-ui.mjs';
 
 const day = '2026-11-07';
 const chore = (id, days) => ({ id, householdId: 'local-household', name: id, enabled: true, estimatedMinutes: 10, load: 'normal',
@@ -187,8 +187,7 @@ for (const platform of ['ios', 'android']) {
       today: day, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 4, pending: 4 }), renderChores: () => '四つの家事',
     } });
     await selectCalendarView(screen, '2日表示'); await screen.press('2026年11月7日の家事を開く');
-    const list = screen.nodes().find(node => node.props.accessibilityLabel === '2026年11月7日の家事一覧'); assert.ok(list);
-    list.props.onContentSizeChange(160, 250); await screen.flush();
+    await layoutCalendarChores(screen, day, 250);
     const pane = screen.nodes().find(node => node.props.testID === `calendar-chore-column:${day}`); const style = Object.assign({}, ...pane.props.style.flat(Infinity).filter(Boolean));
     assert.ok(style.height >= 250, 'a short measured list must fit rather than clipping its third card');
     screen.unmount();

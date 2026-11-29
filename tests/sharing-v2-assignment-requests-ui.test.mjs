@@ -52,8 +52,8 @@ for (const platform of ['ios', 'android']) {
         run: async (work) => { await work(); props.model = await f.a.readModel(range); props.round = props.model.plan.occurrences.find((round) => round.id === f.assignmentRequest.payload.occurrenceId); } };
       props.round = props.model.plan.occurrences.find((round) => round.id === f.assignmentRequest.payload.occurrenceId);
       const form = screenHarness('src/features/sharing/v2-ui/assignment-form.tsx', { exportName: 'V2AssignmentForm', props, platform });
-      const check = form.nodes().find((node) => node.type === 'Switch' && node.props.accessibilityLabel === '元の担当・競合と履歴への影響を確認した');
-      check.props.onValueChange(true); await form.flush(); await form.press('担当変更を保存');
+      const check = form.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '元の担当・競合と履歴への影響を確認した');
+      check.props.onPress(); await form.flush(); await form.press('担当変更を保存');
       await requests.update(); await requests.screen.press('最新の担当申請を表示');
       assert.ok(requests.screen.text().includes('管理者による担当指定で確認済み'));
       assert.throws(() => requests.screen.button('家事回で担当の競合を解決'), /missing button/);

@@ -28,7 +28,8 @@ export function V2PersonalCopyScreen({ load, onBack, notice }: { load(): Promise
   return <CopyLoader key={attempt} load={load} onBack={onBack} notice={notice} retry={() => setAttempt(value => value + 1)} />;
 }
 function CopyLoader({ load, onBack, notice, retry }: { load(): Promise<V2PersonalCopyRuntime>; onBack(): void; notice?: ReactNode; retry(): void }) {
-  const [loaded, setLoaded] = useState<{ runtime: V2PersonalCopyRuntime; initial: V2PersonalCopyScreenState } | null>(null); const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState<{ runtime: V2PersonalCopyRuntime; initial: V2PersonalCopyScreenState } | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => { let alive = true;
     void load().then(async runtime => { if (!alive) return; const initial = await runtime.load(); if (alive) setLoaded({ runtime, initial }); })
       .catch(() => { if (alive) setFailed(true); }); return () => { alive = false; };
@@ -39,8 +40,13 @@ function CopyLoader({ load, onBack, notice, retry }: { load(): Promise<V2Persona
       <AppButton title="コピー内容を再読込" onPress={retry} /></Card> : <ActivityIndicator />}</Page>;
 }
 function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCopyRuntime; initial: V2PersonalCopyScreenState; onBack(): void; notice?: ReactNode }) {
-  const [state, setState] = useState(initial); const [selected, setSelected] = useState<string[]>([]); const [preset, setPreset] = useState<'common' | 'eachMember'>('common');
-  const [busy, setBusy] = useState(false); const running = useRef(false); const alive = useRef(true); const [error, setError] = useState(false);
+  const [state, setState] = useState(initial);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [preset, setPreset] = useState<'common' | 'eachMember'>('common');
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const alive = useRef(true);
+  const [error, setError] = useState(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   async function perform(work: () => Promise<unknown>) {
     if (running.current) return; running.current = true; setBusy(true); setError(false);
@@ -48,7 +54,9 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
     catch { if (alive.current) setError(true); }
     finally { running.current = false; if (alive.current) setBusy(false); }
   }
-  const control = state.control; const review = control.review; const administrator = state.context?.administratorUserId === state.context?.userId && state.context !== null;
+  const control = state.control;
+  const review = control.review;
+  const administrator = state.context?.administratorUserId === state.context?.userId && state.context !== null;
   return <Page header={<BackButton disabled={busy} onPress={onBack} />}>{notice}<ScreenHeading title="個人設定から共有家事を追加"
     description="選んだ家事を新しい共有家事として追加します。個人の家事・予定・過去の履歴はそのまま残ります。" />
     <Text style={typography.caption}>共有するのは、この後に確認する設定と説明だけです。過去の完了・Googleの対応情報・個人用の予定は共有しません。</Text>

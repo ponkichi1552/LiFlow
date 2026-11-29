@@ -39,7 +39,8 @@ export function V2DateRightsEditor(props: { model: V2GroupScreenModel; choreId: 
 }
 
 function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPolicy, header, embedded, unfolded }: Parameters<typeof V2DateRightsEditor>[0] & { source: NonNullable<V2GroupScreenModel['dateRights']> }) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({}); const nameOf = v2MemberLabels(model.plan.members);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const nameOf = v2MemberLabels(model.plan.members);
   const policy = model.groupPolicy; const delegation = model.plan.policy?.delegationEnabled === true;
   const displayedPolicy = useRef<readonly string[] | null>(null);
   const blocked = source.alive.kind !== 'value' || source.alive.value !== true || policy?.kind !== 'value';
@@ -52,7 +53,8 @@ function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPo
   const targets = [...Object.keys(fields), ...Object.keys(autosave.fields).filter(key => !Object.hasOwn(fields, key) && autosave.isDirty(key))];
   const bindPolicy = () => { if (!autosave.hasDraft()) displayedPolicy.current = policy?.candidates.map(candidate => candidate.operationId) ?? []; };
   const change = (userId: string, patch: (value: V2DateRightsValue) => V2DateRightsValue) => {
-    bindPolicy(); autosave.changeWith(userId, raw => patch(raw as unknown as V2DateRightsValue) as unknown as JsonValue);
+    bindPolicy();
+    autosave.changeWith(userId, raw => patch(raw as unknown as V2DateRightsValue) as unknown as JsonValue);
   };
   const resolve = (userId: string, value: JsonValue) => { bindPolicy(); autosave.resolve(userId, value); };
   const chore = model.plan.chores.find(value => value.id === choreId);
@@ -64,7 +66,10 @@ function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPo
     {!delegation && targets.length > 0 ? <Text style={styles.caption}>グループの委譲機能はOFFです。保存済みの権限は適用されません。個別の権限を解除することはできます。</Text> : null}
     {targets.length === 0 ? embedded ? <Text style={styles.caption}>設定できるメンバーがいません。</Text> : <Card><Text style={styles.body}>権限を設定するメンバーはいません。</Text></Card> : null}
     {targets.map(key => {
-      const { userId } = targetOf(key); const field = autosave.fields[key]; const active = Object.hasOwn(fields, key); const disabled = blocked || autosave.leaving || !active;
+      const { userId } = targetOf(key);
+      const field = autosave.fields[key];
+      const active = Object.hasOwn(fields, key);
+      const disabled = blocked || autosave.leaving || !active;
       if (!field) return <Card key={key}><Text style={styles.caption}>{nameOf(userId)}の設定を読み込んでいます。</Text></Card>;
       const value = autosave.raw[key] as unknown as V2DateRightsValue;
       return <RightsMemberSection key={key} unfolded={unfolded} title={`${nameOf(userId)}の権限${active ? '' : '（以前の参加）'}`} expanded={expanded[key] === true}

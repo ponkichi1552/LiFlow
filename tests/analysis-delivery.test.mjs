@@ -120,6 +120,12 @@ test('discarded and replaced analysis PDFs are removed only after their last loc
   const begin = (account, id, manual) => work.begin({ owner: account, id, target, baseUrl, request: { identifyFromManual: true, manual } });
   const count = () => connection.prepare('SELECT count(*) AS n FROM appliance_manual_documents').get().n;
 
+  await assert.rejects(work.begin({ owner, id: 'wrong-pdf', target: { applianceId: 'unidentified-appliance' }, baseUrl,
+    requiredManualDigest: manualDocument.verifyManualContent(oldManual.base64).sha256,
+    request: { identifyFromManual: true, forceReanalysis: true, manual: newManual } }), /新しい家電/u);
+  assert.equal(count(), 0, 'a different PDF does not leave a stored input or pending paid job');
+  assert.deepEqual(await work.list(owner), []);
+
   await begin(owner, 'old', oldManual);
   await work.remove(owner, 'old');
   assert.equal((await work.read(owner, target)).state, 'pending');

@@ -11,7 +11,7 @@ const report = value => process.stderr.write(JSON.stringify(value) + '\n');
  * can be retried/taken over. No user text or upstream error is ever logged.
  */
 export async function runAnalysisQueueBatch({ store, createDependencies, authorize, analyze = analyzeUploadedManual, limit = 3,
-  now = Date.now, monitor = report, signal, checkpoint = async () => {} }) {
+  now = Date.now, monitor = report, signal, collectReviewLayout = false, checkpoint = async () => {} }) {
   if (typeof authorize !== 'function') throw new Error('Worker authorization is required');
   await store.heartbeatAnalysisWorker();
   const heartbeat = setInterval(() => { void store.heartbeatAnalysisWorker().catch(() => {
@@ -20,7 +20,13 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
   try {
     const ids = await store.listAnalysisWork(limit);
     const outcomes = await Promise.all(ids.map(async jobId => {
-    let phase = 'claim'; let timeout; let renewal; let abort; let request;
+    let phase = 'claim';
+    let timeout;
+    let renewal;
+    let abort;
+    let request;
+    let intervalTextByPage;
+    let reviewLayout;
     try {
       if (signal?.aborted) return 'deferred';
       const claim = await store.claimAnalysis(jobId);
@@ -45,7 +51,13 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
         phase = 'input';
         try {
           request = await store.readAnalysisInput(claim);
-          if (encrypted) request.manual.pages = await inspectUploadedManual(request.manual.bytes, { waitForSlot: true, verifiedReference: request.manual.reference });
+          if (encrypted) {
+            const manual = await inspectUploadedManual(request.manual.bytes, { waitForSlot: true,
+              verifiedReference: request.manual.reference, collectIntervalText: true, collectReviewLayout });
+            request.manual.pages = manual.pages;
+            intervalTextByPage = manual.intervalTextByPage;
+            if (collectReviewLayout) reviewLayout = manual.layout ?? [];
+          }
         } catch (error) {
           if (!encrypted || !(error instanceof PublicApiError) || !manualPreflightErrorCodes.includes(error.code)) throw error;
           result = { status: 'error', code: error.code, message: error.message };
@@ -66,11 +78,11 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
           clearInterval(renewal);
           phase = 'analysisStarted'; await checkpoint(phase, jobId);
           phase = 'analysis';
-          try { result = await analyze(request, createDependencies(controller.signal), stage => {
+          try { result = await analyze(request, createDependencies(controller.signal, { deadlineAt: admission.deadlineAt, now }), stage => {
             progress = progress.then(() => phase === 'analysis' ? store.progress(admission, stage) : undefined).catch(() => {
               monitor({ event: 'analysis_worker_persistence_failed', jobId, stage: 'progress' });
             });
-          }); } catch { result = failed; }
+          }, { releaseInput: true, intervalTextByPage, reviewLayout }); } catch { result = failed; }
           phase = 'providerReturned'; await checkpoint(phase, jobId);
         }
         phase = 'resultStaging';
@@ -85,7 +97,7 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
     } catch {
       monitor({ event: 'analysis_worker_failed', jobId, stage: phase });
       return 'failed';
-    } finally { request?.manual.bytes.fill(0); clearInterval(renewal); clearTimeout(timeout); if (abort) signal?.removeEventListener('abort', abort); }
+    } finally { request?.manual.bytes?.fill(0); clearInterval(renewal); clearTimeout(timeout); if (abort) signal?.removeEventListener('abort', abort); }
     }));
     return { attempted: outcomes.length, settled: outcomes.filter(value => value === 'settled').length,
       failed: outcomes.filter(value => value === 'failed').length, deferred: outcomes.filter(value => value === 'deferred').length };

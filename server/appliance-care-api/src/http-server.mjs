@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import { analyzeApplianceCare, validateApplianceCareRequest } from './service.mjs';
 import { analysisRequestKey, createAnalysisRunner } from './analysis-runner.mjs';
 import { analyzeUploadedManual, decodeUploadedManual, inspectUploadedManual, MAX_MANUAL_BYTES } from './uploaded-manual.mjs';
@@ -28,7 +29,8 @@ const STATUS_BY_ERROR = {
 };
 
 export function createApplianceCareHttpServer({ dependencies, aiConfigured = true, allowedOrigins = [], analysisLimits = {},
-  publicAccess, subscriptionAccess = publicAccess?.subscriptions, billingOnly = false, manualUploadsOnly = Boolean(publicAccess) }) {
+  publicAccess, subscriptionAccess = publicAccess?.subscriptions, billingOnly = false, manualUploadsOnly = Boolean(publicAccess),
+  trustLocalProxy = false }) {
   const production = process.env.NODE_ENV?.trim().toLowerCase() === 'production';
   const encryptedOnly = Boolean(publicAccess && (production || publicAccess.uploadKeyIds !== undefined));
   const uploadKeyIds = new Set(publicAccess?.uploadKeyIds);
@@ -107,7 +109,12 @@ export function createApplianceCareHttpServer({ dependencies, aiConfigured = tru
       sendJson(response, 404, { code: 'not_found' });
       return;
     }
-    if (publicAccess && !allowPublicAddress(request.socket.remoteAddress ?? 'unknown')) {
+    const remoteAddress = request.socket.remoteAddress ?? 'unknown';
+    const forwardedAddress = request.headers['x-forwarded-for'];
+    // This mode is only for a local reverse proxy that replaces the address sent by the client.
+    const requesterAddress = trustLocalProxy && ['127.0.0.1', '::1'].includes(remoteAddress)
+      && typeof forwardedAddress === 'string' && isIP(forwardedAddress) ? forwardedAddress : remoteAddress;
+    if (publicAccess && !allowPublicAddress(requesterAddress)) {
       throw new PublicApiError(429, 'RATE_LIMITED', 'リクエストが多すぎます。少し待って再試行してください。');
     }
     if (subscriptionAccess && await subscriptionAccess.handle(request, response, url)) return;
@@ -186,7 +193,7 @@ export function createApplianceCareHttpServer({ dependencies, aiConfigured = tru
     }
     // Cheap identity validation precedes either upload format.
     if (publicAccess) publicJobId(principal, request.headers['x-idempotency-key']);
-    if (!allowAddress(request.socket.remoteAddress ?? 'unknown')) {
+    if (!allowAddress(requesterAddress)) {
       rejectRequest(request, response, 429, { status: 'error', code: 'RATE_LIMITED', message: '短時間のリクエスト上限に達しました。少し待って再試行してください。' });
       return;
     }
@@ -318,12 +325,17 @@ export function startApplianceCareHttpServer({
   publicAccess,
   billingOnly = false,
   manualUploadsOnly,
+  trustLocalProxy = process.env.APPLIANCE_CARE_TRUST_LOCAL_PROXY === 'true',
 } = {}) {
+  if (trustLocalProxy && (!publicAccess || !['127.0.0.1', '::1'].includes(host))) {
+    throw new Error('A trusted local proxy requires a public-mode API bound to a loopback address.');
+  }
   if (!publicAccess && !['127.0.0.1', '::1', 'localhost'].includes(host)) {
     const error = new Error('Unauthenticated development APIs must bind to loopback only.');
     error.code = 'DEVELOPMENT_API_LOCALHOST_ONLY'; throw error;
   }
-  const server = createApplianceCareHttpServer({ dependencies, aiConfigured, allowedOrigins, analysisLimits, publicAccess, billingOnly, manualUploadsOnly });
+  const server = createApplianceCareHttpServer({ dependencies, aiConfigured, allowedOrigins, analysisLimits,
+    publicAccess, billingOnly, manualUploadsOnly, trustLocalProxy });
   server.listen(port, host);
   return server;
 }

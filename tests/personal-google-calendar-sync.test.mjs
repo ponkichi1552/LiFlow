@@ -48,6 +48,28 @@ test('OS Calendar wakeups skip settled state and external-only changes but resum
   assert.equal(await personalCalendarHasPendingWork(h.database), true);
 });
 
+test('Calendar sync keeps saved events and retry status when a native error contains internal details', async t => {
+  const h = await harness(t); await h.connect();
+  const event = await h.local();
+  const internal = 'NativeError: unreachable\n    at DeviceService.connect (Native.java:41)';
+  const calendars = h.api.calendars;
+  h.api.calendars = async () => { throw new Error(internal); };
+  assert.equal((await h.sync.sync({ force: true })).kind, 'error');
+  const failed = await h.sync.readControl();
+  assert.equal(failed.error, '同期できませんでした。自動で再試行します。');
+  assert.equal(failed.retryCount, 1);
+  assert.ok(failed.retryAt > 0);
+  const row = h.connection.prepare('SELECT control_json FROM calendar_google_control WHERE singleton=1').get();
+  assert.equal(JSON.parse(row.control_json).error, failed.error);
+  h.connection.prepare('UPDATE calendar_google_control SET control_json=? WHERE singleton=1')
+    .run(JSON.stringify({ ...failed, error: internal }));
+  assert.equal((await h.sync.readControl()).error, failed.error, 'existing databases need no cleanup or migration to hide native details');
+  assert.ok((await readLocalCalendar(h.database)).events.some(value => value.id === event.id));
+  h.api.calendars = calendars;
+  assert.equal((await h.sync.sync({ force: true })).kind, 'success');
+  assert.equal((await h.sync.readControl()).error, null);
+});
+
 test('Calendar connection status requires the native grant and distinguishes authentication failures from retryable network errors', async t => {
   let granted = false; const h = await harness(t, { hasSession: async () => granted });
   await h.connect(); const control = await h.sync.readControl();
@@ -781,6 +803,31 @@ test('a stale conflict review never overwrites a newer offline edit', async t =>
   const [fresh] = await h.makeSync().readConflicts(); assert.equal(fresh.local.title, '追加の編集');
   await h.sync.resolveConflict(fresh, 'google'); await h.sync.sync();
   assert.equal((await readLocalCalendar(h.database)).events[0].title, 'Google版');
+});
+
+test('Home reads saved calendar conflicts for the current native account without contacting Google', async t => {
+  const h = await harness(t);
+  const schema = () => h.connection.prepare("SELECT name FROM sqlite_master WHERE name='calendar_google_control'").get();
+  const initialSchema = schema();
+  assert.deepEqual(await h.sync.readConflicts({ currentAccountOnly: true }), []);
+  assert.deepEqual(schema(), initialSchema, 'Home does not initialize Google tables just to check for saved conflicts');
+  await h.connect();
+  const event = await h.local();
+  await h.sync.sync();
+  const id = h.links()[0].google_id;
+  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '端末版' } });
+  h.put({ ...h.events.get(id), summary: 'Google版' });
+  await h.sync.sync();
+  h.calls.length = 0;
+  const [saved] = await h.sync.readConflicts({ currentAccountOnly: true });
+  assert.equal(saved.local.title, '端末版');
+  h.subject('google-other');
+  assert.deepEqual(await h.sync.readConflicts({ currentAccountOnly: true }), []);
+  await assert.rejects(h.sync.resolveConflict(saved, 'google'), { name: 'GoogleAccountMismatchError' });
+  h.subject(saved.connection.subject);
+  await h.connect();
+  await assert.rejects(h.sync.resolveConflict(saved, 'google'), { name: 'GoogleAccountMismatchError' });
+  assert.deepEqual(h.calls, []);
 });
 
 for (const role of ['owner', 'reader']) test(`regular, expanded, then regular Google series converge without lost exceptions, false conflicts or duplicates (${role})`, async t => {

@@ -1,6 +1,7 @@
 import {
   AndroidImportance,
   cancelScheduledNotificationAsync,
+  getNotificationChannelAsync,
   getPermissionsAsync,
   getAllScheduledNotificationsAsync,
   requestPermissionsAsync,
@@ -18,21 +19,22 @@ import type {
 
 export class ExpoLocalNotificationGateway implements LocalNotificationGateway {
   readonly maximumScheduledRequests = Platform.OS === 'ios' ? 60 : undefined;
-  private permissionRequest: Promise<boolean> | null = null;
+  private permissionRequest: Promise<'granted' | 'denied' | 'settings'> | null = null;
   async schedulingDeadline(): Promise<number> { return (await import('../subscription/runtime')).subscriptionAccessDeadline(); }
 
-  async requestPermission(): Promise<boolean> {
-    if (this.permissionRequest) return this.permissionRequest;
-    const request = this.requestPermissionOnce();
+  async requestPermission(onSettingsRequired?: () => void): Promise<boolean> {
+    const request = this.permissionRequest ?? this.requestPermissionOnce();
     this.permissionRequest = request;
     try {
-      return await request;
+      const result = await request;
+      if (result === 'settings') onSettingsRequired?.();
+      return result === 'granted';
     } finally {
       if (this.permissionRequest === request) this.permissionRequest = null;
     }
   }
 
-  private async requestPermissionOnce(): Promise<boolean> {
+  private async requestPermissionOnce(): Promise<'granted' | 'denied' | 'settings'> {
     if (Platform.OS === 'android') {
       await setNotificationChannelAsync('housework-reminders', {
         name: '家事のお知らせ',
@@ -41,18 +43,25 @@ export class ExpoLocalNotificationGateway implements LocalNotificationGateway {
     }
     const current = await getPermissionsAsync();
     if (current.granted) {
-      return true;
+      return 'granted';
     }
     if (!current.canAskAgain) {
-      return false;
+      return 'settings';
     }
 
     const requested = await requestPermissionsAsync();
-    return requested.granted;
+    return requested.granted ? 'granted' : 'denied';
   }
 
   async hasPermission(): Promise<boolean> {
     return (await getPermissionsAsync()).granted;
+  }
+
+  async hasPermissionForChannel(kind: 'calendar' | 'housework'): Promise<boolean> {
+    if (!await this.hasPermission()) return false;
+    if (Platform.OS !== 'android' || Number(Platform.Version) < 26) return true;
+    const channel = await getNotificationChannelAsync(kind === 'calendar' ? 'calendar-reminders' : 'housework-reminders');
+    return channel?.importance !== AndroidImportance.NONE;
   }
 
   async getScheduledRequests(): Promise<readonly LocalNotificationRequest[]> {

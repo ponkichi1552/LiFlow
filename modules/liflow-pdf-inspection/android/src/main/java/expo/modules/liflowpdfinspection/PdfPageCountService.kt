@@ -2,6 +2,8 @@ package expo.modules.liflowpdfinspection
 
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.Handler
 import android.os.HandlerThread
@@ -11,6 +13,7 @@ import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import java.io.IOException
+import kotlin.math.roundToInt
 
 class PdfPageCountService : Service() {
   private val worker = HandlerThread("LiFlowPdfInspection")
@@ -32,7 +35,11 @@ class PdfPageCountService : Service() {
   private fun inspect(request: Message): Boolean {
     @Suppress("DEPRECATION")
     val descriptor = request.data.getParcelable<ParcelFileDescriptor>(PDF_DESCRIPTOR)
-    val count = if (descriptor == null) 0 else pageCount(descriptor)
+    @Suppress("DEPRECATION")
+    val image = request.data.getParcelable<ParcelFileDescriptor>(IMAGE_DESCRIPTOR)
+    val count = if (image != null) image.use { destination ->
+      if (descriptor != null && renderPage(descriptor, request.arg1, destination)) 1 else 0
+    } else if (descriptor == null) 0 else pageCount(descriptor)
     try {
       request.replyTo?.send(Message.obtain().apply { arg1 = count })
     } catch (_: RemoteException) {
@@ -50,7 +57,40 @@ class PdfPageCountService : Service() {
     0
   }
 
+  private fun renderPage(descriptor: ParcelFileDescriptor, number: Int, destination: ParcelFileDescriptor): Boolean {
+    return try {
+      descriptor.use { pdf ->
+        PdfRenderer(pdf).use { renderer ->
+          if (renderer.pageCount > 100 || number !in 1..renderer.pageCount) return false
+          renderer.openPage(number - 1).use { page ->
+            val longest = maxOf(page.width, page.height)
+            if (page.width < 1 || page.height < 1) return false
+            val scale = 2400.0 / longest
+            val bitmap = Bitmap.createBitmap((page.width * scale).roundToInt().coerceAtLeast(1),
+              (page.height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            try {
+              bitmap.eraseColor(Color.WHITE)
+              page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+              ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 94, output)
+              }
+            } finally {
+              bitmap.recycle()
+            }
+          }
+        }
+      }
+    } catch (_: SecurityException) {
+      false
+    } catch (_: IOException) {
+      false
+    } catch (_: IllegalArgumentException) {
+      false
+    }
+  }
+
   companion object {
     internal const val PDF_DESCRIPTOR = "pdf"
+    internal const val IMAGE_DESCRIPTOR = "image"
   }
 }

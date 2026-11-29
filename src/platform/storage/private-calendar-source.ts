@@ -17,22 +17,30 @@ export interface PrivateCalendarSourcePort extends PrivateCalendarAuthorityInten
   vault: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
 }
 function choice(value: PrivateCalendarSourceChoice): PrivateCalendarSourceChoice {
-  exactRecord(value, ['googleSubject']); if (value.googleSubject !== null) assertSharedIdentifier(value.googleSubject);
+  exactRecord(value, ['googleSubject']);
+  if (value.googleSubject !== null) assertSharedIdentifier(value.googleSubject);
   return { googleSubject: value.googleSubject };
 }
 /** Subject bindings live only in the protected per-UID vault; never in group events or plaintext SQLite. */
 export function createPrivateCalendarSourceStorage(port: PrivateCalendarSourcePort) {
-  const { ownerUserId, vault } = port; assertSharedIdentifier(ownerUserId); const key = `private-calendar-source:${ownerUserId}`;
+  const { ownerUserId, vault } = port;
+  assertSharedIdentifier(ownerUserId);
+  const key = `private-calendar-source:${ownerUserId}`;
   function decode(raw: string | null, state: ProtectedPrivateCalendarDeviceState): PrivateCalendarSourceProfile | null {
     if (raw === null) return null; if (raw.length > 24_000) throw new Error('本人用Calendarの取得元設定が大きすぎます。');
-    const value = JSON.parse(raw) as PrivateCalendarSourceProfile; exactRecord(value, ['schemaVersion', 'ownerUserId', 'rootDigest', 'active', 'pending']);
+    const value = JSON.parse(raw) as PrivateCalendarSourceProfile;
+    exactRecord(value, ['schemaVersion', 'ownerUserId', 'rootDigest', 'active', 'pending']);
     if (!state.authority || value.schemaVersion !== 1 || value.ownerUserId !== ownerUserId || value.rootDigest !== state.authority.anchor.rootDigest) throw new Error('本人用Calendarの取得元と確認済みpinが異なります。');
     if (value.active) {
-      exactRecord(value.active, ['googleSubject', 'authorityDigest', 'revision']); choice({ googleSubject: value.active.googleSubject }); hexBytes(value.active.authorityDigest, 32);
+      exactRecord(value.active, ['googleSubject', 'authorityDigest', 'revision']);
+      choice({ googleSubject: value.active.googleSubject });
+      hexBytes(value.active.authorityDigest, 32);
       if (!Number.isSafeInteger(value.active.revision) || value.active.revision < 2 || value.active.revision > state.authority.signed.body.revision) throw new Error('本人用Calendarの取得元の確定位置が異なります。');
     }
     if (value.pending) {
-      exactRecord(value.pending, ['signed', 'digest', 'choice']); choice(value.pending.choice); hexBytes(value.pending.digest, 32);
+      exactRecord(value.pending, ['signed', 'digest', 'choice']);
+      choice(value.pending.choice);
+      hexBytes(value.pending.digest, 32);
       const signed = snapshotPrivateCalendarAuthority(value.pending.signed); const body = signed.body;
       if (sharedDocumentDigest(signed) !== value.pending.digest || body.ownerUserId !== ownerUserId || body.accountGeneration !== state.authority.anchor.accountGeneration
         || body.signerDeviceId !== state.identity.deviceId || body.mainDeviceId !== state.identity.deviceId || body.revision < 2) throw new Error('本人用Calendarの準備済み取得元が異なります。');
@@ -43,8 +51,12 @@ export function createPrivateCalendarSourceStorage(port: PrivateCalendarSourcePo
   async function locked<T>(work: (profile: PrivateCalendarSourceProfile | null, state: ProtectedPrivateCalendarDeviceState) => Promise<T>) {
     await port.assertOwner(ownerUserId);
     const result = await port.exclusive(ownerUserId, async () => {
-      await port.assertOwner(ownerUserId); const state = await port.readProtected(); await port.assertOwner(ownerUserId);
-      const raw = await vault.getItem(key); await port.assertOwner(ownerUserId); const result = await work(decode(raw, state), state);
+      await port.assertOwner(ownerUserId);
+      const state = await port.readProtected();
+      await port.assertOwner(ownerUserId);
+      const raw = await vault.getItem(key);
+      await port.assertOwner(ownerUserId);
+      const result = await work(decode(raw, state), state);
       await port.assertOwner(ownerUserId); return result;
     });
     await port.assertOwner(ownerUserId); return result;
@@ -52,14 +64,19 @@ export function createPrivateCalendarSourceStorage(port: PrivateCalendarSourcePo
   return {
     read() { return locked(async profile => profile); },
     prepare(signed: SignedPrivateCalendarAuthority, selected: PrivateCalendarSourceChoice) {
-      const owned = snapshotPrivateCalendarAuthority(signed); const selectedChoice = choice(selected); const digest = sharedDocumentDigest(owned);
+      const owned = snapshotPrivateCalendarAuthority(signed);
+      const selectedChoice = choice(selected);
+      const digest = sharedDocumentDigest(owned);
       return locked(async (profile, state) => {
         const current = state.authority;
         if (!current || current.signed.body.mainDeviceId !== state.identity.deviceId) throw new Error('Calendarの取得元は現在のメイン端末で設定してください。');
-        const next = verifyPrivateCalendarAuthorityUpdate(current, owned); const before = current.signed.body; const after = next.signed.body;
+        const next = verifyPrivateCalendarAuthorityUpdate(current, owned);
+        const before = current.signed.body;
+        const after = next.signed.body;
         if (after.signerDeviceId !== state.identity.deviceId || !samePrivateCalendarAuthorityConfiguration(before, after)) throw new Error('取得元の変更と本人端末の変更を混ぜることはできません。');
         if (profile?.pending) {
-          if (profile.pending.digest !== digest || canonicalJson(profile.pending.choice) !== canonicalJson(selectedChoice)) throw new Error('別の取得元の変更が確認待ちです。元の変更を先に確認してください。'); return profile.pending;
+          if (profile.pending.digest !== digest || canonicalJson(profile.pending.choice) !== canonicalJson(selectedChoice)) throw new Error('別の取得元の変更が確認待ちです。元の変更を先に確認してください。');
+          return profile.pending;
         }
         const pending = { signed: next.signed, digest, choice: selectedChoice };
         await vault.setItem(key, canonicalJson({ schemaVersion: 1, ownerUserId, rootDigest: current.anchor.rootDigest, active: profile?.active ?? null, pending }));

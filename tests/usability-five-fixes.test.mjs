@@ -8,6 +8,7 @@ import { loadNativeModule } from './helpers/native-module.mjs';
 import { openCalendarDay, selectCalendarView } from './helpers/calendar-ui.mjs';
 import { verifyManualContent } from '../src/features/appliance-care/manual-document.ts';
 import { openSavedManual } from '../src/features/appliance-care/open-saved-manual.ts';
+import { manualEvidencePages } from '../src/features/appliance-care/manual-page-evidence.ts';
 import { calendarChoreTimeLabel } from '../src/features/calendar/chore-time-label.ts';
 import { choreCalendarSpan } from '../src/domain/chores/calendar-timing.ts';
 import { storeApplianceManualInside } from '../src/platform/storage/appliance-manual-storage.ts';
@@ -75,7 +76,8 @@ test('native manual viewing writes verified bytes locally and never presents an 
   const viewer = loadNativeModule('src/platform/appliance-care/manual-viewer.ts', { 'expo-file-system': {
     Paths: { cache: 'file:///app-cache/' }, File: class {
       constructor(root, name) { calls.push(['file', root, name]); }
-      create() {} async write(value) { assert.deepEqual(value, bytes); if (cancelDuringWrite) current = false; }
+      get exists() { return true; }
+      create() {} async write(value) { calls.push(['write']); assert.deepEqual(value, bytes); if (cancelDuringWrite) current = false; }
       async canPreview(options) { calls.push(['canPreview', options]); return true; }
       async preview(options) { calls.push(['preview', options]); }
     },
@@ -83,20 +85,108 @@ test('native manual viewing writes verified bytes locally and never presents an 
   await viewer.showManualPdf(bytes, 'a'.repeat(64), '掃除機の説明書', () => current);
   assert.equal(calls.filter(row => row[0] === 'preview').length, 1);
   assert.deepEqual(calls.find(row => row[0] === 'preview')[1], { mimeType: 'application/pdf', title: '掃除機の説明書' });
-  cancelDuringWrite = true; await viewer.showManualPdf(bytes, 'a'.repeat(64), '掃除機の説明書', () => current);
-  assert.equal(calls.filter(row => row[0] === 'preview').length, 1);
+  await viewer.showManualPdf(bytes, 'a'.repeat(64), '掃除機の説明書', () => current);
+  assert.equal(calls.filter(row => row[0] === 'write').length, 1);
+  cancelDuringWrite = true; await viewer.showManualPdf(bytes, 'b'.repeat(64), '掃除機の説明書', () => current);
+  assert.equal(calls.filter(row => row[0] === 'preview').length, 2);
+});
+
+test('manual references link only to explicit pages of the retained original', () => {
+  const digest = 'a'.repeat(64); const url = 'liflow-manual://sha256/' + digest;
+  const evidence = ['物理p.１７「給水カバー」', 'PDF p.17「清掃」', 'p.14「Maintenance」; p.8 図#21', '24, Troubleshooting',
+    'p.47–48（Steam Clean）', '1–3ページ', 'p.62–p.64', '2（図4）', '36 — TROUBLESHOOTING', 'p.6#15',
+    '第4章', '第5–6章', '3.2 設定', '12:30', 'BBZ156HF',
+    '型番SP32–SP34', '22–25 mm', 'p.12–11', 'p.99–101', 'p.1000', 'p.0', '101頁', '目次',
+    '物理PDFページ5（印刷ページ4）', 'PDF 12ページ（印刷 10ページ）'].map(pageOrSection => ({ url, pageOrSection }));
+  evidence.push({ url: 'https://example.com/manual.pdf', pageOrSection: '19ページ' },
+    { url: 'liflow-manual://sha256/' + 'b'.repeat(64), pageOrSection: '20ページ' });
+  assert.deepEqual(manualEvidencePages(evidence, digest), [1, 2, 5, 6, 8, 12, 14, 17, 24, 36, 47, 62]);
+});
+
+test('specified manual page uses a private local render and removes abandoned cache files', async () => {
+  const source = verifyManualContent(syntheticPdf().toString('base64'));
+  const files = new Map(); const rendered = [];
+  let result = true; let current = true; let cancel = false;
+  const cache = { list: () => [] };
+  const viewer = loadNativeModule('src/platform/appliance-care/manual-viewer.ts', {
+    'expo-file-system': { Paths: { cache }, File: class {
+      constructor(root, name) { assert.equal(root, cache); this.name = name; this.uri = 'file:///app-cache/' + name; }
+      get exists() { return files.has(this.uri); }
+      create() { files.set(this.uri, true); }
+      async write(bytes) { assert.deepEqual(bytes, source.bytes); }
+      delete() { files.delete(this.uri); }
+    } },
+    expo: { requireOptionalNativeModule: name => {
+      assert.equal(name, 'LiFlowPdfInspection');
+      return { renderPagePreview: async (uri, page) => {
+        assert.ok(files.has(uri)); rendered.push(page);
+        files.set(uri.replace(/\.pdf$/u, '.jpg'), true);
+        if (cancel) current = false;
+        return result;
+      } };
+    } },
+  });
+  const preview = await viewer.prepareManualPage(source.bytes, source.sha256, 17, () => current);
+  assert.deepEqual(rendered, [17]);
+  assert.deepEqual([...files.keys()], [preview.uri]);
+  preview.close();
+  assert.equal(files.size, 0);
+  result = false;
+  await assert.rejects(viewer.prepareManualPage(source.bytes, source.sha256, 24, () => current), /24ページ/);
+  assert.equal(files.size, 0);
+  result = true; cancel = true;
+  assert.equal(await viewer.prepareManualPage(source.bytes, source.sha256, 10, () => current), undefined);
+  assert.equal(files.size, 0);
+});
+
+test('manual page zoom keeps the loaded page mounted and resets panning when returning to the full page', async t => {
+  const ui = screenHarness('src/features/appliance-care/manual-page-preview.tsx', {
+    exportName: 'ManualPagePreview', platform: 'android',
+    props: { uri: 'file:///app-cache/manual-page.jpg', page: 2, onClose() {} },
+  });
+  t.after(() => ui.unmount());
+  const layout = ui.nodes().find(node => node.props.onLayout);
+  layout.props.onLayout({ nativeEvent: { layout: { width: 390, height: 700 } } }); ui.render();
+  const scrollers = () => ui.nodes().filter(node => node.type === 'ScrollView');
+  const [initial] = scrollers();
+  const panning = [];
+  initial.props.ref.current = { scrollTo: position => panning.push(position) };
+  scrollers()[1].props.ref.current = { scrollTo: position => panning.push(position) };
+  await ui.press('ページを拡大');
+  assert.equal(scrollers()[0].key, initial.key);
+  assert.equal(scrollers()[0].props.scrollEnabled, true);
+  await ui.press('ページ全体を表示');
+  assert.equal(scrollers()[0].key, initial.key);
+  assert.equal(scrollers()[0].props.scrollEnabled, false);
+  assert.deepEqual(panning, [{ x: 0, animated: false }, { y: 0, animated: false }]);
 });
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} notification recovery targets device permission settings and retains a system fallback`, async () => {
-    const calls = []; let failUrl = false;
-    const settings = loadNativeModule('src/platform/notifications/notification-settings.ts', { 'react-native': {
-      Platform: { OS: platform }, Linking: { openURL: async url => { calls.push(url); if (failUrl) throw new Error('unsupported system route'); }, openSettings: async () => { calls.push('app-settings'); } },
-    } });
+    const calls = []; let refuse = false;
+    const native = { OS: platform, Version: platform === 'android' ? 29 : '27.2' };
+    const applicationId = 'jp.liflow.test';
+    const intent = ['android.settings.APP_NOTIFICATION_SETTINGS', [{ key: 'android.provider.extra.APP_PACKAGE', value: applicationId }]];
+    const direct = platform === 'ios' ? 'app-settings:notifications' : intent;
+    const settings = loadNativeModule('src/platform/notifications/notification-settings.ts', {
+      'expo-application': { applicationId },
+      'react-native': {
+        Platform: native, Linking: {
+          openURL: async url => { calls.push(url); if (refuse) throw new Error('unsupported system route'); },
+          sendIntent: async (...args) => { calls.push(args); if (refuse) throw new Error('unsupported system route'); },
+          openSettings: async () => { calls.push('app-settings'); },
+        },
+      },
+    });
     await settings.openDeviceNotificationSettings();
-    assert.deepEqual(calls, [platform === 'ios' ? 'app-settings:notifications' : 'app-settings']);
-    calls.length = 0; failUrl = true; await settings.openDeviceNotificationSettings();
-    assert.deepEqual(calls, platform === 'ios' ? ['app-settings:notifications', 'app-settings'] : ['app-settings']);
+    assert.deepEqual(calls, [direct]);
+    calls.length = 0; refuse = true; await settings.openDeviceNotificationSettings();
+    assert.deepEqual(calls, [direct, 'app-settings']);
+    if (platform === 'android') {
+      native.Version = 25;
+      calls.length = 0; await settings.openDeviceNotificationSettings();
+      assert.deepEqual(calls, ['app-settings']);
+    }
   });
   test(`${platform} timed chore sheet edits start end and dates together only on explicit save`, async t => {
     const { database, chore, data, entry } = await fixture(t); let picker; let closed = 0;
@@ -167,6 +257,64 @@ for (const platform of ['ios', 'android']) {
     } finally { ui.unmount(); }
   });
 
+  test(`${platform} tapping a manual page shows that page and closes it when workspace access changes`, async () => {
+    const content = syntheticPdf().toString('base64'); const { sha256 } = verifyManualContent(content);
+    const pageCalls = []; let closed = 0;
+    const props = {
+      task: { name: '給水カバーのお手入れ', steps: ['給水カバーを外す'], tools: [], safetyCautions: [],
+        evidence: [{ url: 'liflow-manual://sha256/' + sha256, pageOrSection: '17ページ「給水カバー」' }] },
+      manual: { database: {}, digest: sha256, label: '加湿器', accessKey: 'account-a:appliance' },
+    };
+    const ui = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', {
+      platform, exportName: 'MaintenanceTaskCard', props, effectDependencies: true, focusDependencies: true,
+      effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
+        '../../platform/storage/appliance-manuals': { readApplianceManual: async () => content },
+        '../../platform/appliance-care/manual-viewer': { prepareManualPage: async (bytes, digest, page, guard) => {
+          assert.ok(guard()); assert.equal(digest, sha256);
+          assert.deepEqual(bytes, verifyManualContent(content).bytes);
+          pageCalls.push(page);
+          return { uri: 'file:///app-cache/manual-page.jpg', close: () => { closed++; } };
+        } },
+        './manual-page-preview': { ManualPagePreview: 'ManualPagePreview' },
+      },
+    });
+    try {
+      await ui.press('説明書の17ページを開く'); await flush(ui);
+      assert.deepEqual(pageCalls, [17]);
+      assert.equal(ui.nodes().find(node => node.type === 'ManualPagePreview')?.props.page, 17);
+      props.manual = { ...props.manual, accessKey: 'account-b:appliance' }; ui.render(); await flush(ui);
+      assert.equal(closed, 1);
+      assert.equal(ui.nodes().some(node => node.type === 'ManualPagePreview'), false);
+    } finally { ui.unmount(); }
+  });
+
+  test(`${platform} page links wait for the original locally and appear when it is saved`, async () => {
+    const digest = 'a'.repeat(64);
+    const reference = 'liflow-manual://sha256/' + digest;
+    const manualSource = { kind: 'user_upload', sha256: digest };
+    const task = { name: '水洗い', steps: ['給水カバーを外す'], tools: [], safetyCautions: [],
+      evidence: [{ url: reference, pageOrSection: 'p.17' }] };
+    const appliance = { id: 'book', manufacturer: 'メーカー', productName: '加湿器', modelNumber: null,
+      displayName: '加湿器', officialManualUrl: reference, analysis: { analyzedAt: '2026-11-21T00:00:00Z', manualSource, tasks: [task] } };
+    const props = { database: {}, context: { appliance, chores: [] } };
+    let stored = false; let onChange;
+    let probes = 0;
+    const ui = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', { platform, exportName: 'ApplianceDetailContent',
+      props, focusDependencies: true, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
+        '../../platform/storage/appliance-manuals': { hasApplianceManual: async () => { probes++; return stored; } },
+        './library-changes': { subscribeApplianceLibraryChanges: listener => { onChange = listener; return () => { onChange = undefined; }; } },
+      } });
+    try {
+      await flush(ui);
+      assert.equal(probes, 1);
+      assert.match(ui.text(), /給水カバーを外す/u);
+      assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '説明書の17ページを開く'), false);
+      stored = true; onChange(); await flush(ui);
+      ui.button('説明書の17ページを開く');
+      assert.equal(probes, 2);
+    } finally { ui.unmount(); }
+  });
+
   test(`${platform} denied notifications open device settings and finish only the pending enable request after permission is granted`, async () => {
     let listener; let opened = 0; let granted = false; let enabled = 0;
     const props = { scope: 'personal', checkPermission: async () => granted, onGranted: async () => { enabled++; } };
@@ -197,6 +345,34 @@ for (const platform of ['ios', 'android']) {
       await ui.press('端末の設定を開く'); permitted = true; listener('active'); await flush(ui);
       assert.deepEqual(writes, [true]); assert.equal(settings.enabled, true);
       assert.ok(!ui.nodes().some(row => row.props.accessibilityLabel === '端末の設定を開く'));
+    } finally { ui.unmount(); }
+  });
+
+  test(`${platform} a blocked calendar enable opens system settings once and finishes only after the permission is granted`, async () => {
+    let permitted = false; let opened = 0; const writes = []; const listeners = new Set();
+    const settings = { enabled: false, defaultMinutes: null, rules: [] };
+    const ui = screenHarness('src/features/calendar/calendar-notification-settings.tsx', { platform, exportName: 'CalendarNotificationSettings',
+      props: { database: {} }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(),
+      appStateListener: fn => listeners.add(fn), openURL: async () => { opened++; }, openSettings: async () => { opened++; }, mocks: {
+        './use-calendar-reminders': { useCalendarReminders: () => ({ settings, loading: false, error: null }) },
+        '../../platform/storage/calendar-reminders': { async setCalendarNotificationsEnabled(_db, value) { writes.push(value); settings.enabled = value; } },
+        '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: {
+          async requestPermission(onSettingsRequired) { if (!permitted) onSettingsRequired(); return permitted; },
+          hasPermission: async () => permitted,
+        } },
+      } });
+    try {
+      const checkbox = () => ui.nodes().find(row => row.props.accessibilityRole === 'checkbox');
+      assert.equal(opened, 0);
+      checkbox().props.onPress(); await flush(ui);
+      assert.equal(opened, 1); assert.deepEqual(writes, []);
+      for (const listener of [...listeners]) listener('active');
+      await flush(ui); assert.deepEqual(writes, []);
+      checkbox().props.onPress(); await flush(ui); assert.equal(opened, 2);
+      permitted = true;
+      for (const listener of [...listeners]) listener('active');
+      await flush(ui);
+      assert.deepEqual(writes, [true]); assert.equal(checkbox().props.accessibilityState.checked, true);
     } finally { ui.unmount(); }
   });
 }

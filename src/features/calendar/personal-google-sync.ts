@@ -3,9 +3,9 @@ import type { LocalDate } from '../../domain/shared/types';
 import { withGoogleSyncOperation } from '../google-sync/operation-lock.ts';
 import { createGoogleOperationBudget, withinGoogleOperationBudget } from '../google-sync/operation-budget.ts';
 import { GoogleAccountMismatchError } from '../google-sync/account-binding.ts';
-import { canReadGoogleCalendar, canWriteGoogleCalendar, GoogleCalendarHttpError, googleCalendarApiOwnsRequestAuthority, normalizeGoogleCalendars } from '../../platform/google-calendar/calendar-api.ts';
+import { canReadGoogleCalendar, canWriteGoogleCalendar, canWriteGoogleCalendarEvent, GoogleCalendarHttpError, googleCalendarApiOwnsRequestAuthority, normalizeGoogleCalendars } from '../../platform/google-calendar/calendar-api.ts';
 import type { GoogleCalendarApi, GoogleCalendarEvent, GoogleCalendarListEntry } from '../../platform/google-calendar/calendar-api';
-import { connectPersonalGoogleCalendar, disablePersonalGoogleCalendar, readPersonalGoogleCalendarControl, refreshPersonalGoogleCalendars, updatePersonalGoogleCalendarStatus, withPersonalGoogleCalendar } from '../../platform/storage/personal-google-calendar.ts';
+import { connectPersonalGoogleCalendar, disablePersonalGoogleCalendar, PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE, PERSONAL_GOOGLE_CALENDAR_RETRY_MESSAGE, readPersonalGoogleCalendarControl, refreshPersonalGoogleCalendars, updatePersonalGoogleCalendarStatus, withPersonalGoogleCalendar } from '../../platform/storage/personal-google-calendar.ts';
 import type { PersonalGoogleCalendarControl } from '../../platform/storage/personal-google-calendar';
 import { googleReadOnlyInstance, isLegacyHiddenGoogleParent, listPersonalGoogleItems, localGoogleItem, personalGoogleBody, personalGoogleComparableBaseline, personalGoogleDigest, personalGoogleLocalBaseline, receivePersonalGoogleEvent, writePersonalGoogleLink } from '../../platform/storage/personal-google-store.ts';
 import { findGoogleCalendarInstance } from './google-instance.ts';
@@ -28,26 +28,32 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
   createApi(context: { subject: string; assertCurrent(): Promise<void>; signal: AbortSignal }): GoogleCalendarApi;
   today(): LocalDate; readTitleShortening?(): boolean; now?: () => number; random?: () => number }) {
   const now = input.now ?? Date.now; const random = input.random ?? Math.random;
-  let running: Promise<Result> | null = null; let activeBudget: ReturnType<typeof createGoogleOperationBudget> | undefined;
+  let running: Promise<Result> | null = null;
+  let activeBudget: ReturnType<typeof createGoogleOperationBudget> | undefined;
   const followups = new WeakMap<Promise<Result>, { promise: Promise<Result>; budget: ReturnType<typeof createGoogleOperationBudget> }>();
   type Review = { generation: number; account: { subject: string; label: string }; calendars: GoogleCalendarListEntry[] };
   const reviews = new WeakMap<Review, Review>();
   async function prepareConnection(): Promise<Review> {
     return withGoogleSyncOperation(async () => {
-      const previous = await readPersonalGoogleCalendarControl(input.database); const account = await input.authorize();
+      const previous = await readPersonalGoogleCalendarControl(input.database);
+      const account = await input.authorize();
       const budget = createGoogleOperationBudget(20_000, now);
       try {
         const guard = async () => { budget.assert(); if (await withinGoogleOperationBudget(budget, () => input.currentSubject()) !== account.subject) throw new GoogleAccountMismatchError(); };
         const api = input.createApi({ subject: account.subject, assertCurrent: guard, signal: budget.signal });
-        const calendars: GoogleCalendarListEntry[] = []; let page: string | undefined; const seen = new Set<string>();
+        const calendars: GoogleCalendarListEntry[] = [];
+        let page: string | undefined;
+        const seen = new Set<string>();
         do {
           await guard(); const result = await api.calendars(page); await guard();
           for (const row of result.items ?? []) if (row.id && typeof row.summary === 'string' && canReadGoogleCalendar(row)) calendars.push({ ...row });
           page = result.nextPageToken;
-          if (page && (seen.has(page) || seen.size >= 10)) throw new Error('カレンダー一覧を読み直してください。'); if (page) seen.add(page);
+          if (page && (seen.has(page) || seen.size >= 10)) throw new Error('カレンダー一覧を読み直してください。');
+          if (page) seen.add(page);
         } while (page);
         const review = { generation: previous.generation, account: { ...account }, calendars: normalizeGoogleCalendars(calendars) };
-        reviews.set(review, { ...review, account: { ...account }, calendars: review.calendars.map(row => ({ ...row })) }); return review;
+        reviews.set(review, { ...review, account: { ...account }, calendars: review.calendars.map(row => ({ ...row })) });
+        return review;
       } finally { budget.close(); }
     }, 'googleCalendar.authorize');
   }
@@ -79,7 +85,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       followups.set(active,{promise,budget:retryBudget});return promise;
     }
     const limit = options.interactive ? 90_000 : 20_000;
-    const budget = createGoogleOperationBudget(Math.min(limit, options.budgetMs ?? limit), now); activeBudget = budget;
+    const budget = createGoogleOperationBudget(Math.min(limit, options.budgetMs ?? limit), now);
+    activeBudget = budget;
     const work = (async (): Promise<Result> => {
       let control = await traceStartup('googleCalendar.control', () => readPersonalGoogleCalendarControl(input.database));
       if (!control.enabled || !control.subject) return { kind: 'skipped', received: 0, sent: 0 };
@@ -87,7 +94,11 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       if (control.authRequired && !options.force && !options.interactive) return { kind: 'skipped', received: 0, sent: 0 };
       if (!options.force && !(options.interactive && control.authRequired) && control.retryAt > now()) return { kind: 'pending', received: 0, sent: 0, retryAt: control.retryAt };
       return withGoogleSyncOperation(async () => {
-        let calls = 0; let received = 0; let sent = 0; let changed = false; let localCandidates: number | null = null;
+        let calls = 0;
+        let received = 0;
+        let sent = 0;
+        let changed = false;
+        let localCandidates: number | null = null;
         let calendarChangePublished = false; let changedAfterPublish = false;
         const recordCalendarChange = (publishable = false) => {
           changed = true;
@@ -107,7 +118,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
           return result;
         };
         const guard = async () => {
-          budget.assert(); if (await withinGoogleOperationBudget(budget, () => traceStartup('googleCalendar.identity', input.currentSubject)) !== control.subject) throw new GoogleAccountMismatchError();
+          budget.assert();
+          if (await withinGoogleOperationBudget(budget, () => traceStartup('googleCalendar.identity', input.currentSubject)) !== control.subject) throw new GoogleAccountMismatchError();
           const current = await traceStartup('googleCalendar.settings', () => readPersonalGoogleCalendarControl(input.database));
           if (!current.enabled || current.generation !== control.generation || current.subject !== control.subject) throw new GoogleAccountMismatchError();
         };
@@ -124,7 +136,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
         const transact = <T>(fn: (tx: SQLiteDatabase) => Promise<T>) => withPersonalGoogleCalendar(input.database, control, async tx => {
           if (await withinGoogleOperationBudget(budget, () => input.currentSubject()) !== control.subject) throw new GoogleAccountMismatchError();
           const value = await fn(tx);
-          if (await withinGoogleOperationBudget(budget, () => input.currentSubject()) !== control.subject) throw new GoogleAccountMismatchError(); return value;
+          if (await withinGoogleOperationBudget(budget, () => input.currentSubject()) !== control.subject) throw new GoogleAccountMismatchError();
+          return value;
         });
         const outgoingReserve = Math.min(5_000, Math.ceil(budget.remaining() / 3));
         const canReceive = () => budget.remaining() > outgoingReserve;
@@ -133,7 +146,11 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
           // transaction instead of making a credential bridge round trip for each SQL row.
           const stats = await transact(async tx => {
           const transactInBatch = <T>(work: (connection: SQLiteDatabase) => Promise<T>) => work(tx);
-          let imported = 0; let processed = 0; let mutated = false; let publishable = false; let reviewedFresh = false;
+          let imported = 0;
+          let processed = 0;
+          let mutated = false;
+          let publishable = false;
+          let reviewedFresh = false;
           const canPublishFirstBatch = async () => {
             if (!publishable || calendarChangePublished) return false;
             return !await tx.getFirstAsync(`SELECT 1
@@ -183,7 +200,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
                 // Do not discard an offline local series edit to adopt an unrepresentable remote RRULE.
                 if (existing?.base_json && local && local.revision !== existing.local_revision && googleOwnedFields(personalGoogleBody({ ...local, link: existing })) !== personalGoogleComparableBaseline(existing.local_base_json ?? existing.base_json)
                   && !await isLegacyHiddenGoogleParent(tx,existing,local)) {
-                  await writePersonalGoogleLink(tx, { ...existing, remote_json: JSON.stringify(original), conflict_json: JSON.stringify({ revision: local.revision, etag: original.etag, remote: googleOwnedFields(original), readOnly: true }) }); return;
+                  await writePersonalGoogleLink(tx, { ...existing, remote_json: JSON.stringify(original), conflict_json: JSON.stringify({ revision: local.revision, etag: original.etag, remote: googleOwnedFields(original), readOnly: true }) });
+                  return;
                 }
                 // Keep the last good projection visible while Google pages the replacement.
                 // New instances are staged and become visible in the same transaction that
@@ -211,7 +229,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
                 await tx.runAsync('UPDATE calendar_google_expanded SET seen=0 WHERE subject=? AND calendar_id=? AND parent_id=?', control.subject, calendar.id, parentId);
               });
             }
-            await transactInBatch(tx => tx.runAsync('UPDATE calendar_google_inbox SET dirty=0 WHERE subject=? AND calendar_id=? AND google_id=? AND event_json=?', control.subject, calendar.id, row.google_id, row.event_json)); imported++;
+            await transactInBatch(tx => tx.runAsync('UPDATE calendar_google_inbox SET dirty=0 WHERE subject=? AND calendar_id=? AND google_id=? AND event_json=?', control.subject, calendar.id, row.google_id, row.event_json));
+            imported++;
             reviewedFresh ||= row.dirty === 1;
           }
           const unreviewed = await tx.getFirstAsync('SELECT 1 FROM calendar_google_inbox WHERE subject=? AND calendar_id=? AND dirty=1 LIMIT 1', control.subject, calendar.id);
@@ -284,7 +303,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
                   // An expired delta token gets one full-snapshot replacement.
                   // If that tokenless request also expires, let normal retry
                   // backoff handle it instead of looping on the same request.
-                  await transact(tx => tx.runAsync('DELETE FROM calendar_google_cursors WHERE subject=? AND calendar_id=?', control.subject, calendar.id)); continue;
+                  await transact(tx => tx.runAsync('DELETE FROM calendar_google_cursors WHERE subject=? AND calendar_id=?', control.subject, calendar.id));
+                  continue;
                 }
                 if (cursor?.page_token) {
                   // A persisted full-scan page can expire independently. Drop
@@ -442,13 +462,16 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
           const items = await transact(tx => listPersonalGoogleItems(tx, control));
           localCandidates = items.length;
           for (const item of items) {
-            budget.assert(); let localOwned = personalGoogleLocalBaseline(googleOwnedFields(personalGoogleBody(item)), item.link?.local_base_json);
-            let body = personalGoogleBody(item, input.readTitleShortening?.() ?? true); let owned = googleOwnedFields(body);
+            budget.assert();
+            let localOwned = personalGoogleLocalBaseline(googleOwnedFields(personalGoogleBody(item)), item.link?.local_base_json);
+            let body = personalGoogleBody(item, input.readTitleShortening?.() ?? true);
+            let owned = googleOwnedFields(body);
             if (!item.link && body.status === 'cancelled' && (!item.value || item.anchor)) continue;
             if (!item.link?.pending_json && item.link?.local_revision === item.revision) continue;
             if (!item.link?.pending_json && (item.link?.local_base_json === localOwned || item.link?.base_json === owned)) {
               // A local category-only edit needs no Google write and no repeated reprocessing next pass.
-              await transact(tx => writePersonalGoogleLink(tx, { ...item.link!, local_base_json: localOwned, local_revision: item.revision })); continue;
+              await transact(tx => writePersonalGoogleLink(tx, { ...item.link!, local_base_json: localOwned, local_revision: item.revision }));
+              continue;
             }
             let link = item.link;
             const calendarId = link?.calendar_id ?? control.targetCalendarId!;
@@ -464,7 +487,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
               link.local_base_json = null;
               // The instance can have its own availability. Build the PATCH and
               // its acknowledgement from the resolved instance, not a placeholder.
-              body = personalGoogleBody({ ...item, link }, input.readTitleShortening?.() ?? true); owned = googleOwnedFields(body);
+              body = personalGoogleBody({ ...item, link }, input.readTitleShortening?.() ?? true);
+              owned = googleOwnedFields(body);
               localOwned = personalGoogleLocalBaseline(googleOwnedFields(personalGoogleBody({ ...item, link })), link.local_base_json ?? item.link?.local_base_json);
               await transact(tx => writePersonalGoogleLink(tx, link!));
             }
@@ -500,7 +524,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
               if (payload.status === 'cancelled') {
                 if (!link.etag) try {
                   const existing = await request(() => api.get(calendarId, link!.google_id));
-                  if (existing.extendedProperties?.private?.liflowPersonal !== tag) throw new Error('Google予定の紐付けを確認してください。'); link.etag = existing.etag ?? null;
+                  if (existing.extendedProperties?.private?.liflowPersonal !== tag) throw new Error('Google予定の紐付けを確認してください。');
+                  link.etag = existing.etag ?? null;
                 } catch (cause) { if (!(cause instanceof GoogleCalendarHttpError && [404, 410].includes(cause.status))) throw cause; }
                 if (link.etag) try { await request(() => api.remove(calendarId, link!.google_id, link!.etag!)); }
                 catch (cause) { if (!(cause instanceof GoogleCalendarHttpError && [404, 410].includes(cause.status))) throw cause; }
@@ -518,7 +543,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
               let current: GoogleCalendarEvent;
               try { current = await request(() => api.get(calendarId, link!.google_id)); }
               catch (error) { if (!(error instanceof GoogleCalendarHttpError && [404, 410].includes(error.status))) throw error; current = { id: link!.google_id, status: 'cancelled' }; }
-              if (await transact(tx => receivePersonalGoogleEvent(tx, control, calendar, current)) === 'applied') recordCalendarChange(); continue;
+              if (await transact(tx => receivePersonalGoogleEvent(tx, control, calendar, current)) === 'applied') recordCalendarChange();
+              continue;
             }
             if (!remote.id || payload.status !== 'cancelled' && !remote.etag) throw new Error('Googleの保存結果を確認できません。');
             const accepted = { ...link!, google_id: remote.id, etag: remote.etag ?? link!.etag,
@@ -537,7 +563,8 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
             return tx.getFirstAsync<{ n: number }>(`SELECT count(*) n FROM calendar_google_inbox
               WHERE subject=? AND dirty=2 AND calendar_id IN (SELECT json_extract(value,'$.id') FROM json_each(?))`, control.subject, JSON.stringify(control.calendars));
           });
-          const waitingCount = waiting?.n ?? 0; const retryAt = waitingCount && !remaining.length ? now() + 60_000 : 0;
+          const waitingCount = waiting?.n ?? 0;
+          const retryAt = waitingCount && !remaining.length ? now() + 60_000 : 0;
           await updatePersonalGoogleCalendarStatus(input.database, control, { ...(!remaining.length && !waitingCount ? { lastSyncAt: new Date(now()).toISOString() } : {}),
             error: waitingCount ? `一部の繰り返し予定を受信待ちです（${waitingCount}件）。` : null, authRequired: undefined, retryAt, retryCount: 0 });
           publishCalendarChanges();
@@ -545,7 +572,9 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
         } catch (cause) {
           const pending = cause instanceof CalendarPassPending || cause instanceof Error && cause.name === 'AbortError';
           const wait = cause instanceof GoogleCalendarHttpError && cause.retryAfterMs || Math.min(6 * 3600_000, 30_000 * 2 ** Math.min(control.retryCount, 9)) * (.75 + random() * .5);
-          try { await updatePersonalGoogleCalendarStatus(input.database, control, { error: pending ? null : cause instanceof Error ? cause.message.slice(0, 1000) : 'Googleカレンダーと同期できません。', authRequired: isGoogleAuthenticationError(cause) ? true : control.authRequired, retryAt: pending ? 0 : now() + Math.ceil(wait), retryCount: pending ? 0 : control.retryCount + 1 }); }
+          const authRequired = isGoogleAuthenticationError(cause) ? true : control.authRequired;
+          const error = pending ? null : authRequired ? PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE : PERSONAL_GOOGLE_CALENDAR_RETRY_MESSAGE;
+          try { await updatePersonalGoogleCalendarStatus(input.database, control, { error, authRequired, retryAt: pending ? 0 : now() + Math.ceil(wait), retryCount: pending ? 0 : control.retryCount + 1 }); }
           catch { /* A disconnected account cannot write status or data into its replacement. */ }
           publishCalendarChanges(); return finish({ kind: pending ? 'pending' : 'error', received, sent });
         }
@@ -564,30 +593,42 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       const control = await readPersonalGoogleCalendarControl(input.database); if (!control.enabled) return false;
       return withPersonalGoogleCalendar(input.database, control, tx => retainGoogleDisplayRange(tx, control.subject, from, through));
     },
-    async readConflicts() {
+    async readConflicts({ currentAccountOnly = false }: { currentAccountOnly?: boolean } = {}) {
+      if (currentAccountOnly && !await input.database.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='calendar_google_control'")) return [];
       const control = await readPersonalGoogleCalendarControl(input.database); if (!control.enabled) return [];
-      return withPersonalGoogleCalendar(input.database, control, async tx => {
+      if (currentAccountOnly && control.authRequired) return [];
+      const conflicts = await withPersonalGoogleCalendar(input.database, control, async tx => {
         const rows = await tx.getAllAsync<PersonalGoogleLink>('SELECT * FROM calendar_google_links WHERE subject=? AND conflict_json IS NOT NULL AND active=1', control.subject);
-        return Promise.all(rows.map(async row => { const local = await localGoogleItem(tx, row.event_id, row.anchor_date); return ({ eventId: row.event_id, googleId: row.google_id, calendarId: row.calendar_id,
+        const calendars = new Map(control.calendars.map(calendar => [calendar.id, calendar]));
+        return Promise.all(rows.map(async row => {
+          const local = await localGoogleItem(tx, row.event_id, row.anchor_date);
+          const calendar = calendars.get(row.calendar_id);
+          const remote = JSON.parse(row.remote_json ?? '{}') as GoogleCalendarEvent;
+          return ({ eventId: row.event_id, googleId: row.google_id, calendarId: row.calendar_id,
+          connection: { subject: control.subject, generation: control.generation },
           version: JSON.stringify({ conflict: row.conflict_json, revision: local?.revision ?? null }),
           local: local?.value ?? null,
-          remote: JSON.parse(row.remote_json ?? '{}') as GoogleCalendarEvent,
-          canKeepLocal: control.calendars.some(calendar => calendar.id === row.calendar_id && canWriteGoogleCalendar(calendar)) && JSON.parse(row.remote_json ?? '{}').locked !== true }); }));
+          remote,
+          canKeepLocal: !row.read_only && !!calendar && canWriteGoogleCalendarEvent(calendar, remote) }); }));
       });
+      return currentAccountOnly && conflicts.length > 0 && await input.currentSubject() !== control.subject ? [] : conflicts;
     },
-    async resolveConflict(review: { eventId: string; googleId: string; calendarId: string; version: string }, choice: 'local' | 'google') {
+    async resolveConflict(review: { eventId: string; googleId: string; calendarId: string; version: string;
+      connection?: Pick<PersonalGoogleCalendarControl, 'subject' | 'generation'> }, choice: 'local' | 'google') {
       const control = await readPersonalGoogleCalendarControl(input.database);
+      if (review.connection && (review.connection.subject !== control.subject || review.connection.generation !== control.generation)) throw new GoogleAccountMismatchError();
       await withPersonalGoogleCalendar(input.database, control, async tx => {
         if (await input.currentSubject() !== control.subject) throw new GoogleAccountMismatchError();
         const link = await tx.getFirstAsync<PersonalGoogleLink>('SELECT * FROM calendar_google_links WHERE subject=? AND calendar_id=? AND google_id=?', control.subject, review.calendarId, review.googleId);
         const reviewed = JSON.parse(review.version);
         if (!link || link.event_id !== review.eventId || !link.conflict_json || link.conflict_json !== reviewed.conflict) throw new Error('予定が再び変更されています。内容を確認してください。');
-        const local = await localGoogleItem(tx, link.event_id, link.anchor_date); const conflict = JSON.parse(review.version);
+        const local = await localGoogleItem(tx, link.event_id, link.anchor_date);
+        const conflict = JSON.parse(review.version);
         if (!local || local.revision !== conflict.revision) throw new Error('端末の予定が再び変更されています。内容を確認してください。');
-        const calendar = control.calendars.find(row => row.id === link.calendar_id); if (!calendar) throw new Error('Googleの接続先を確認してください。');
-        if (choice === 'local' && !canWriteGoogleCalendar(calendar)) throw new Error('このカレンダーはGoogle側で変更してください。');
+        const calendar = control.calendars.find(row => row.id === link.calendar_id);
+        if (!calendar) throw new Error('Googleの接続先を確認してください。');
         const remote = JSON.parse(link.remote_json!) as GoogleCalendarEvent;
-        if (choice === 'local' && remote.locked === true) throw new Error('この予定はGoogle側で変更してください。');
+        if (choice === 'local' && (link.read_only || !canWriteGoogleCalendarEvent(calendar, remote))) throw new Error('この予定はGoogle側で変更してください。');
         const intent = link.pending_json ? JSON.parse(link.pending_json) as PersonalGoogleWriteIntent : null;
         const googleLocalBase = intent ? personalGoogleLocalBaseline(intent.localOwned ?? intent.owned, link.local_base_json) : link.local_base_json;
         await writePersonalGoogleLink(tx, { ...link, pending_json: null, conflict_json: null, read_only: choice === 'local' ? 0 : link.read_only,
@@ -602,10 +643,13 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       });
     },
     async connect(review: Review) {
-      const captured = reviews.get(review); if (!captured || await input.currentSubject() !== captured.account.subject) throw new GoogleAccountMismatchError();
+      const captured = reviews.get(review);
+      if (!captured || await input.currentSubject() !== captured.account.subject) throw new GoogleAccountMismatchError();
       const primary = captured.calendars.find(row => row.primary && canWriteGoogleCalendar(row));
       if (!primary) throw new Error('Googleのメインカレンダーを確認できません。'); activeBudget?.cancel();
-      const value = await connectPersonalGoogleCalendar(input.database, captured.generation, captured.account.subject, captured.calendars, primary.id); reviews.delete(review); return value;
+      const value = await connectPersonalGoogleCalendar(input.database, captured.generation, captured.account.subject, captured.calendars, primary.id);
+      reviews.delete(review);
+      return value;
     },
     async disable(expected: PersonalGoogleCalendarControl) { activeBudget?.cancel(); return disablePersonalGoogleCalendar(input.database, expected); },
   };

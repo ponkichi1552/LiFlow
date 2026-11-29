@@ -45,7 +45,8 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
   const administrator = Boolean(model && model.viewerUserId === model.adminUserId);
   const members = model?.plan.members.filter(member => member.active) ?? [];
   const singleSupported = Boolean(model && supportsOneOffChores(model.plan.algorithm));
-  const incomingValue = calendarInput?.value ?? calendarValue; const incomingClocks = calendarInput?.clocks ?? calendarClocks;
+  const incomingValue = calendarInput?.value ?? calendarValue;
+  const incomingClocks = calendarInput?.clocks ?? calendarClocks;
   const selections = useRef({ ...calendarInput?.selections });
   const [draft, setDraft] = useState(() => {
     const configuration = model?.configurations.find(row => row.choreId === initialChore?.id)?.configuration;
@@ -58,13 +59,16 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
       ...(initialChore ? { before: String(configuration?.windowBeforeDays ?? 0), after: String(configuration?.windowAfterDays ?? 0), minutes: String(initialChore.estimatedMinutes ?? 15), load: initialChore.load, steps: initialChore.instructions?.join('\n') ?? '' } : {}),
       ...calendarInput?.options, ...(calendarInput?.group ? { preset: calendarInput.group.preset, memberIds: [...calendarInput.group.memberIds], advanceOn: calendarInput.group.advanceOn } : {}) };
   });
-  const [repeat, setRepeat] = useState(calendarInput?.repeat ?? (Boolean(initialChore) || !calendarDate)); const repeatInput = useRef(repeat);
+  const [repeat, setRepeat] = useState(calendarInput?.repeat ?? (Boolean(initialChore) || !calendarDate));
+  const repeatInput = useRef(repeat);
   const [atOpen] = useState(() => ({ draft, repeat }));
   const [pickerOpen, setPickerOpen] = useState(Boolean(calendarDate && !initialChore && !calendarInput));
-  const [existing, setExisting] = useState<CalendarChoreChoice | null>(initialChore ?? null); const existingInput = useRef(existing);
+  const [existing, setExisting] = useState<CalendarChoreChoice | null>(initialChore ?? null);
+  const existingInput = useRef(existing);
   const hasChoice = useRef(Boolean(calendarInput));
   const input = useRef(draft); const pending = useRef(false); const alive = useRef(true);
-  const durable = useRef<SavedChore | null>(null); const [createdId, setCreatedId] = useState<string | null>(null);
+  const durable = useRef<SavedChore | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null); const [saving, setSaving] = useState(false);
   const changed = repeat !== atOpen.repeat || (draft !== atOpen.draft && JSON.stringify(draft) !== JSON.stringify(atOpen.draft));
   const allowSavedExit = useChoreDraftExit(!renderCalendarForm && !createdId && changed, !renderCalendarForm && saving, pending);
@@ -76,7 +80,11 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     onCreated(saved.id, date, saved.needsDateApproval);
   };
   const create = async () => {
-    if (pending.current || busy) return; pending.current = true; setSaving(true); onBusyChange?.(true); setError(null);
+    if (pending.current || busy) return;
+    pending.current = true;
+    setSaving(true);
+    onBusyChange?.(true);
+    setError(null);
     try {
       if (durable.current) {
         openSaved(durable.current, input.current.startDate as LocalDate);
@@ -119,7 +127,8 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     const config = model?.configurations.find(row => row.choreId === chore.id);
     if (!config?.configuration && config?.candidates.length) { setPickerOpen(false); setError('この家事の設定が競合しています。先に共通設定を確認してください。'); return; }
     if (chore.enabled && config?.configuration?.active !== false && config?.configuration && (!config.configuration.once || config.configuration.anchorDate === input.current.startDate)) {
-      if (onOpenScheduled?.(chore.id, input.current.startDate as LocalDate, { ...readInput(), selections: { group: chore.id }, recipeId: model ? sharedRecipeId(model.plan.groupId, chore.id) : undefined }) !== false) setPickerOpen(false); return;
+      if (onOpenScheduled?.(chore.id, input.current.startDate as LocalDate, { ...readInput(), selections: { group: chore.id }, recipeId: model ? sharedRecipeId(model.plan.groupId, chore.id) : undefined }) !== false) setPickerOpen(false);
+      return;
     }
     hasChoice.current = true; existingInput.current = chore; setExisting(chore); setPickerOpen(false);
     selections.current = { group: chore.id };
@@ -191,7 +200,8 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
         {model && !calendarDate ? <V2ConfigurationDates today={model.plan.range.asOfDate} anchor={draft.startDate} monthly={draft.monthly} onAnchor={startDate => edit({ startDate })} disabled={busy || Boolean(createdId)} /> : null}
         {draft.preset === 'rotation' ? <V2RotationSettings members={members} value={{ sequence: draft.memberIds, advanceOn: draft.advanceOn }} disabled={busy || Boolean(createdId)}
           onChange={update => { if (input.current.preset !== 'rotation') return;
-            const value = update({ sequence: input.current.memberIds, advanceOn: input.current.advanceOn }); edit({ memberIds: value.sequence, advanceOn: value.advanceOn }); }} /> : null}
+            const value = update({ sequence: input.current.memberIds, advanceOn: input.current.advanceOn });
+            edit({ memberIds: value.sequence, advanceOn: value.advanceOn }); }} /> : null}
         {!existing ? <CustomChoreStepsField value={draft.steps} onChange={steps=>edit({steps})} disabled={busy || Boolean(createdId)} /> : null}
         </SettingsPanel></> : null}
       </> : <><SectionHeading title="必須" level="subsection" /><SettingsPanel>

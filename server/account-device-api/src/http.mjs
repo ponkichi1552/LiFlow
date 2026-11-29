@@ -34,7 +34,9 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
       const actor = { uid: claims.uid, provider: claims.firebase?.sign_in_provider, authTime: claims.auth_time * 1000 };
       let length = 0; const chunks = [];
       for await (const chunk of request) {
-        length += chunk.length; if (length > 256000) throw new AccountDeviceApiError(413, 'request_too_large'); chunks.push(chunk);
+        length += chunk.length;
+        if (length > 256000) throw new AccountDeviceApiError(413, 'request_too_large');
+        chunks.push(chunk);
       }
       let input;
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new AccountDeviceApiError(400, 'invalid_json'); }
@@ -45,6 +47,9 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
       reply(response, known ? error.status : 503, { code: known ? error.code : 'retry_later' });
     } finally { active--; }
   });
-  server.requestTimeout = 15000; server.headersTimeout = 10000; server.keepAliveTimeout = 5000; server.maxRequestsPerSocket = 100;
+  server.requestTimeout = 15000;
+  server.headersTimeout = 10000;
+  server.keepAliveTimeout = 5000;
+  server.maxRequestsPerSocket = 100;
   return server;
 }

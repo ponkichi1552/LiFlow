@@ -48,7 +48,8 @@ export function createPrivateCalendarSourceController(port: { userId: string; se
       }
     }
     // Includes a crash after SQL receipt but before the protected source commit, or a later device change.
-    const verified = await authoritySync.refresh(control); const accepted = verified.history[pending.signed.body.revision - 1];
+    const verified = await authoritySync.refresh(control);
+    const accepted = verified.history[pending.signed.body.revision - 1];
     if (!accepted || sharedDocumentDigest(accepted) !== pending.digest) return { kind: 'review' as const, targetDigest: pending.digest, observedCurrentDigest: verified.authority.digest };
     const leftover = await intents.readPending();
     assertPrivateCalendarWork(control);
@@ -59,7 +60,10 @@ export function createPrivateCalendarSourceController(port: { userId: string; se
   let flight: Promise<unknown> | null = null;
   function exclusive<T>(work: () => Promise<T>) {
     if (flight) return Promise.reject(new Error('取得元の操作が終わってから再試行してください。'));
-    const pending = work(); flight = pending; void pending.finally(() => { if (flight === pending) flight = null; }).catch(() => {}); return pending;
+    const pending = work();
+    flight = pending;
+    void pending.finally(() => { if (flight === pending) flight = null; }).catch(() => {});
+    return pending;
   }
   return {
     read: source.read,
@@ -69,7 +73,9 @@ export function createPrivateCalendarSourceController(port: { userId: string; se
       const profile = await source.read(); const current = await secrets.publicState(userId);
       if (!profile?.active || profile.pending || !current?.authority || current.authority.signed.body.mainDeviceId !== current.identity.deviceId) return false;
       if (profile.active.authorityDigest === current.authority.digest) return true;
-      const verified = await authoritySync.refresh(control); const after = await source.read(); const state = await secrets.publicState(userId);
+      const verified = await authoritySync.refresh(control);
+      const after = await source.read();
+      const state = await secrets.publicState(userId);
       assertPrivateCalendarWork(control);
       return !after?.pending && after?.active?.authorityDigest === latestSourceDigest(verified.history)
         && state?.authority?.digest === verified.authority.digest && verified.authority.signed.body.mainDeviceId === state.identity.deviceId;
@@ -78,7 +84,8 @@ export function createPrivateCalendarSourceController(port: { userId: string; se
     change(selected: PrivateCalendarSourceChoice, expectedAuthorityDigest: string) {
       // Never infer a Google subject from Firebase UID or any personal/group database.
       exactRecord(selected, ['googleSubject']);
-      if (selected.googleSubject !== null) assertSharedIdentifier(selected.googleSubject); const owned = { googleSubject: selected.googleSubject };
+      if (selected.googleSubject !== null) assertSharedIdentifier(selected.googleSubject);
+      const owned = { googleSubject: selected.googleSubject };
       hexBytes(expectedAuthorityDigest, 32);
       return exclusive(async () => {
         if ((await source.read())?.pending) throw new Error('取得元の変更が確認待ちです。元の変更を再開してください。');

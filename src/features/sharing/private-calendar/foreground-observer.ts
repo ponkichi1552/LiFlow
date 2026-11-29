@@ -50,7 +50,13 @@ export function observePrivateCalendarForeground(port: {
         let failed = false;
         const unsubscribe = port.watchRemote(synchronize, () => {
           failed = true;
-          if (stopped) return; failedAt = now(); const old = remote; remote = null; old?.(); retryListener(); synchronize();
+          if (stopped) return;
+          failedAt = now();
+          const old = remote;
+          remote = null;
+          old?.();
+          retryListener();
+          synchronize();
         });
         if (stopped || failed) unsubscribe(); else { remote = unsubscribe; failedAt = null; listenerFailures = 0; clearTimeout(listenerRetry); listenerRetry = undefined; synchronize(); }
       } catch { failedAt = now(); retryListener(); synchronize(); }

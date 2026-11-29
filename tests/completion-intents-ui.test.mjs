@@ -75,7 +75,7 @@ for (const platform of ['ios', 'android']) {
         effectDependencies: true, focusDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
         props: { purpose: 'workspace', view: 'home', lifecycleManaged: true, initialDisplay: { session, model: await session.readModel() }, loadSession: async () => session,
           sharedCompletion: runtime, onBack() {}, onConfiguration() {}, onHistory() {} } });
-      await screen.flush(); await screen.press('期限を過ぎた家事（1件）を開く');
+      await screen.flush();
       const undo = screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '床を掃除するを未完了に戻す');
       assert.ok(undo?.props.onPress); undo.props.onPress(); screen.render();
       const placement = () => screen.nodes().find(node => node.type === 'FlatList').props.data

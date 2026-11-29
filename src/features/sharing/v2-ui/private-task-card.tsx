@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { AppButton, Card } from '../../../components/planner-ui';
 import { TaskCheckboxRow } from '../../../components/task-checkbox-row';
 import { formatJapaneseDate } from '../../../domain/scheduling/local-date';
+import { formatNumericDate } from '../../../domain/scheduling/date-display';
 import type { V2PrivateOverlayState, V2PrivateTaskRow, V2PrivateTaskSource } from './private-overlay';
 import { v2FormStyles as styles } from './form-controls';
 import { V2ChoreProcedures } from './chore-procedures';
@@ -13,10 +14,9 @@ import type { LocalDate } from '../../../domain/shared/types';
 import { sameOccurrenceAfterCompletion } from '../../../domain/scheduling/date-task-reference';
 import { calendarChoreTimeLabel } from '../../calendar/chore-time-label';
 
-export function V2PrivateTaskNotice({ overlay, sharedTimeZone, home = false }: { overlay?: V2PrivateOverlayState; sharedTimeZone: string; date?: string; home?: boolean }) {
+export function V2PrivateTaskNotice({ overlay, sharedTimeZone }: { overlay?: V2PrivateOverlayState; sharedTimeZone: string; date?: string }) {
   if (!overlay) return null;
   if (overlay.status === 'unavailable') return <Text accessibilityRole="alert" style={styles.caption}>{overlay.message}</Text>;
-  if (home) return null;
   if (overlay.timeZone === sharedTimeZone && overlay.setupCompleted) return null;
   return <View style={{ gap: 4 }}>
     {overlay.timeZone !== sharedTimeZone ? <Text style={styles.caption}>個人家事：本人のみ · {overlay.timeZone}</Text> : null}
@@ -33,7 +33,7 @@ export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = ro
   const queueable = !row.provisional && feedback?.supports?.('personal') && feedback.request;
   return <View style={{ gap: 6 }}>
     <TaskCheckboxRow chore={{ ...chore, category: `本人のみ${chore.category ? ` · ${chore.category}` : ''}` }} completed={completed} source="personal" home={home} compact={compact} narrowCalendar={narrowCalendar} mixedSources={mixedSources} detailsExpanded={onOpen ? undefined : open} homeSourceLabel={showHomeSource ? '個人' : undefined}
-      detail={homeDate && row.date !== homeDate ? formatJapaneseDate(row.date, { year: row.date.slice(0, 4) !== homeDate.slice(0, 4) }) : undefined}
+      detail={homeDate && row.date !== homeDate ? formatNumericDate(row.date, row.date.slice(0, 4) !== homeDate.slice(0, 4)) : undefined}
       calendarTimeLabel={showCalendarTime ? calendarChoreTimeLabel(row.calendarTime, timeZone) : undefined}
       provisional={row.provisional} contextLabel={row.calendarTimeIssue ? '時刻を確認' : row.provisional ? '次回の仮予定' : undefined}
       seasonalWork={row.seasonalWork} overdue={overdue}

@@ -10,7 +10,7 @@ import { GoogleEventExpansionRequired, googleImportedEvent } from '../../feature
 import { googleOwnedFields } from '../../features/calendar/google-owned-fields.ts';
 import { googleCalendarInstant, googleSourceTimeZone } from '../../features/calendar/import-formatter.ts';
 import type { GoogleCalendarEvent, GoogleCalendarListEntry } from '../google-calendar/calendar-api';
-import { canWriteGoogleCalendar } from '../google-calendar/calendar-api.ts';
+import { canWriteGoogleCalendarEvent } from '../google-calendar/calendar-api.ts';
 import type { PersonalGoogleCalendarControl } from './personal-google-calendar';
 import { googleOriginalDate, calendarOccurrenceAt } from '../../features/calendar/google-instance.ts';
 export { googleOriginalDate } from '../../features/calendar/google-instance.ts';
@@ -177,12 +177,13 @@ export async function receivePersonalGoogleEvent(tx: SQLiteDatabase, control: Pe
     parentLink = parent;
     const definition = await localGoogleItem(tx, parent.event_id);
     if (!definition?.value) return parent.remote_json && JSON.parse(parent.remote_json).status === 'cancelled' ? 'ignored' : 'waiting';
-    eventId = parent.event_id; anchor = googleOriginalDate(remote, definition.value.timeZone) ?? anchor; if (!anchor) return 'waiting';
+    eventId = parent.event_id;
+    anchor = googleOriginalDate(remote, definition.value.timeZone) ?? anchor;
+    if (!anchor) return 'waiting';
   }
   const local = await localGoogleItem(tx, eventId, anchor);
   const remoteBody = googleOwnedFields(source);
-  const readOnly = !canWriteGoogleCalendar(calendar) || options.expanded === true || remote.locked === true || remote.eventType === 'birthday'
-    || calendar.accessRole === 'writerWithoutPrivateAccess' && remote.visibility === 'private';
+  const readOnly = options.expanded === true || !canWriteGoogleCalendarEvent(calendar, remote);
   const sourceZone = (event: Pick<GoogleCalendarEvent, 'start'> | null | undefined) => googleSourceTimeZone(event, calendar.timeZone);
   const remoteZone = sourceZone(remote);
   let savedZone = sourceZone(known?.remote_json ? JSON.parse(known.remote_json) as GoogleCalendarEvent : null);
@@ -235,7 +236,9 @@ export async function receivePersonalGoogleEvent(tx: SQLiteDatabase, control: Pe
     await tx.runAsync('DELETE FROM calendar_google_expansion_staged WHERE subject=? AND calendar_id=? AND parent_id=?', control.subject, calendar.id, remote.id);
   };
   if (known?.read_only && !local && remote.status === 'cancelled') {
-    await retireExpanded(); await writePersonalGoogleLink(tx, { ...known, base_json: remoteBody, remote_json: JSON.stringify(source), etag: remote.etag ?? known.etag, conflict_json: null }); return 'applied';
+    await retireExpanded();
+    await writePersonalGoogleLink(tx, { ...known, base_json: remoteBody, remote_json: JSON.stringify(source), etag: remote.etag ?? known.etag, conflict_json: null });
+    return 'applied';
   }
   const localBody = local ? googleOwnedFields(personalGoogleBody({ ...local, link: known, inheritedRemoteJson: parentLink?.remote_json })) : null;
   // A Google undo can restore a tombstone. Its original local definition is
@@ -313,13 +316,15 @@ export function googleReadOnlyInstance(remote: GoogleCalendarEvent, fallbackZone
   }
   for (const field of ['start', 'end'] as const) {
     if (!remote[field]?.dateTime) continue;
-    const parsed = googleCalendarInstant(remote[field], fallbackZone); if (!Number.isFinite(parsed)) throw new GoogleEventExpansionRequired('Googleの予定日時を確認してください。');
+    const parsed = googleCalendarInstant(remote[field], fallbackZone);
+    if (!Number.isFinite(parsed)) throw new GoogleEventExpansionRequired('Googleの予定日時を確認してください。');
     // Round outwards for display/availability, never export this representation.
     const rounded = (field === 'start' ? Math.floor(parsed / 60000) : Math.ceil(parsed / 60000)) * 60000;
     value[field] = { dateTime: new Date(rounded).toISOString(), timeZone: 'UTC' };
   }
   if (value.start?.dateTime && value.end?.dateTime) {
-    const start = value.start.dateTime.slice(0, 10) as LocalDate; const end = value.end.dateTime.slice(0, 10) as LocalDate;
+    const start = value.start.dateTime.slice(0, 10) as LocalDate;
+    const end = value.end.dateTime.slice(0, 10) as LocalDate;
     if (daysBetween(start, end) > 366) value.end = { dateTime: `${addDays(start, 366)}${value.end.dateTime.slice(10)}`, timeZone: 'UTC' };
   }
   return value;

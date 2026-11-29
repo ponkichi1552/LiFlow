@@ -24,14 +24,14 @@ export const applianceCategoryOptions: readonly ApplianceCategoryOption[] = [
   { value: 'other_appliance', label: 'その他の家電', aliases: ['その他'] },
 ];
 
-export function applianceCategoryLabel(value?: string): string | undefined {
+export function applianceCategoryLabel(value?: string | null): string | undefined {
   if (!value) return undefined;
   const option = applianceCategoryOptions.find((item) => item.value === value);
   return option?.label ?? value;
 }
 
 /** Read-only display fallback for older manuals that predate the PDF category field. */
-export function applianceCategoryFromContent(product: { category?: string; productName?: string; displayName?: string;
+export function applianceCategoryFromContent(product: { category?: string | null; productName?: string | null; displayName?: string;
   analysis?: { tasks?: readonly { name?: unknown }[] } }): string | undefined {
   const explicit = applianceCategoryOptions.find(option => option.value === product.category || option.label === product.category);
   if (explicit && explicit.value !== 'other_appliance') return explicit.value;

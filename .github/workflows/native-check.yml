@@ -73,3 +73,5 @@ jobs:
           node-version: 24
       - name: Compile and exercise app-extension input journal across processes
         run: node --test tests/widget-ios-native-journal.test.mjs
+      - name: Typecheck the native PDF preview against the iOS SDK
+        run: xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios16.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -typecheck modules/liflow-pdf-inspection/ios/PdfPagePreview.swift

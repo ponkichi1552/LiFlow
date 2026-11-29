@@ -1,6 +1,9 @@
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { newEventDraft, projectCalendarEvents } from '../src/domain/calendar/events.ts';
 
@@ -8,6 +11,45 @@ const { initializeLocalDatabase } = await import('../src/platform/storage/reposi
 const { readCalendarEventRows, readCalendarEventRowsPage, CalendarHistoryLimitError } = await import('../src/platform/storage/calendar-event-rows.ts');
 const { createLocalCalendarAvailability } = await import('../src/features/calendar/private-availability.ts');
 const { initializePersonalGoogleCalendar } = await import('../src/platform/storage/personal-google-calendar.ts');
+const { readLocalCalendarEventSource } = await import('../src/platform/storage/calendar-events.ts');
+
+test('a cancelled long occurrence never returns when only its end falls inside the loaded dates', async t => {
+  const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database);
+  const series = { ...newEventDraft('2026-01-01', 'Asia/Tokyo'), title: '長期予定', allDay: true,
+    endDate: '2026-01-31', recurrence: 'yearly', untilDate: '2028-01-01' };
+  h.connection.prepare('INSERT INTO calendar_events(id,definition_json,revision,deleted) VALUES(?,?,1,0)').run('long', JSON.stringify(series));
+  h.connection.prepare('INSERT INTO calendar_event_exceptions(event_id,anchor_date,override_json,revision) VALUES(?,?,NULL,1)').run('long', '2027-01-01');
+  const range = { from: '2027-01-23', through: '2027-01-31' };
+  const { events, exceptions } = await readCalendarEventRows(h.database, range);
+  assert.equal(exceptions.length, 1);
+  assert.deepEqual(projectCalendarEvents(events, exceptions, range.from, range.through), []);
+});
+
+test('a background commit between SQLite reads cannot mix the old event with the new exceptions', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'calendar-revision-'));
+  const path = join(directory, 'planner.db');
+  const reader = createDatabase(path), writer = createDatabase(path);
+  t.after(() => { reader.connection.close(); writer.connection.close(); rmSync(directory, { recursive: true }); });
+  await initializeLocalDatabase(reader.database);
+  const draft = { ...newEventDraft('2026-11-01', 'Asia/Tokyo'), title: 'Old version', recurrence: 'daily' };
+  writer.connection.prepare('INSERT INTO calendar_events(id,definition_json,revision,deleted) VALUES(?,?,1,0)').run('race', JSON.stringify(draft));
+  const getAll = reader.database.getAllAsync;
+  let changed = false;
+  reader.database.getAllAsync = async (sql, ...args) => {
+    const result = await getAll(sql, ...args);
+    if (!changed && sql.includes('SELECT e.* FROM calendar_events')) {
+      changed = true; writer.connection.exec('BEGIN');
+      writer.connection.prepare("UPDATE calendar_events SET definition_json=?,revision=2 WHERE id='race'").run(JSON.stringify({ ...draft, title: 'New version' }));
+      writer.connection.prepare('INSERT INTO calendar_event_exceptions(event_id,anchor_date,override_json,revision) VALUES(?,?,NULL,1)').run('race', '2026-11-03');
+      writer.connection.exec('COMMIT');
+    }
+    return result;
+  };
+  const rows = await readLocalCalendarEventSource(reader.database, { from: '2026-11-01', through: '2026-11-08' });
+  assert.ok(changed);
+  assert.equal(rows.events[0].title, 'New version');
+  assert.equal(rows.exceptions[0].anchorDate, '2026-11-03');
+});
 
 test('calendar display-range reads skip large saved history and retain moved exceptions whose anchor is outside the range', async t => {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database);

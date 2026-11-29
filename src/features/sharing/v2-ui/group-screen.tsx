@@ -33,7 +33,8 @@ import type { V2PlannedOccurrence, V2SubjectPlan } from '../v2/common-plan';
 import type { V2GroupUiSession } from './screen-session';
 import { millisecondsUntilNextSharedDay } from '../group-clock';
 import { privateOverlayForViewer } from './private-overlay';
-import { V2PrivateTaskCard, V2PrivateTaskNotice } from './private-task-card';
+import { V2PrivateTaskCard } from './private-task-card';
+import { HomeMotionList } from '../../../components/home-row-motion';
 import { V2ChoreList } from './chore-list';
 import { V2AddChore } from './add-chore';
 import { V2ChoreProcedures } from './chore-procedures';
@@ -46,10 +47,10 @@ import { V2ApplianceScreen } from './appliance-screen';
 import { V2ApplianceLibrary } from './appliance-library';
 import { V2ChoreBook, type PersonalGuideSource } from './chore-book';
 import type { CompletionFeedback } from './completion-feedback';
-import { HomeMotionList } from '../../../components/home-row-motion';
 import { HomeHeader, homeHeaderContainerStyle, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '../../../components/home-ui';
 import { finishStartupDisplay } from '../../../platform/diagnostics/startup-splash';
 import { useHomeDisplay } from '../../../hooks/use-home-display';
+import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '../../weather/home-forecast-row';
 import type { LocalCalendarBinding } from '../../calendar/use-local-calendar';
 import type { PlannerCalendarProps } from '../../calendar/planner-calendar';
 import { calendarChoreDisplayThrough } from '../../calendar/chore-display-range';
@@ -108,12 +109,17 @@ export function readOptionsForView(view: V2GroupScreenProps['view'], anchorDate?
 
 export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage, onPersonalSetup, subscribe, loadSession, view, choreId, settingsSelection, applianceId, onBack, onConfiguration, onHistory, onRequests, occurrenceId, subjectId, onRound, onDate, onAssignment, onAssignmentRequests, onCalendar, anchorDate, targetDate, calendarAdd, onManageChores, onDetails, onAddChore, onChoreCreated, onGroupPolicy, onNotifications, onGoogleTasks, onPersonalCopy, onDateRights, onWaste, onAppliances, onAppliance, onApplianceReview, localCalendar, onCalendarNavigate, onGuide, personalGuide, guideSource, onPersonalAppliance, onPersonalApplianceReview, analysisDatabase, analysisWorkId, initialDisplay, lifecycleManaged = false, sharedCompletion, personalCompletion, invalidateCompletionDisplay }: V2GroupScreenProps) {
   const libraryState = useChoreLibraryState();
-  const [session, setSession] = useState<V2GroupUiSession | null>(initialDisplay?.session ?? null); const [screenModel, setModel] = useState<Awaited<ReturnType<V2GroupUiSession['readModel']>> | null>(initialDisplay?.model ?? null);
+  const [session, setSession] = useState<V2GroupUiSession | null>(initialDisplay?.session ?? null);
+  const [screenModel, setModel] = useState<Awaited<ReturnType<V2GroupUiSession['readModel']>> | null>(initialDisplay?.model ?? null);
+  const [hadUnavailableRows, setHadUnavailableRows] = useState(initialDisplay?.model.privateOverlay?.status === 'unavailable');
   const composition = useMemo(() => {
     if (!screenModel) return null;
-    const { personal, privateOverlay: privateValue, ...model } = screenModel; return { personal, privateValue, model };
+    const { personal, privateOverlay: privateValue, ...model } = screenModel;
+    return { personal, privateValue, model };
   }, [screenModel]);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [weekScope, setWeekScope] = useState<HomeWeekScope>('current');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [weekScope, setWeekScope] = useState<HomeWeekScope>('current');
   const [expiredExpanded, setExpiredExpanded] = useState(false);
   const [proceduresOpen, setProceduresOpen] = useState(true);
   const [legacyCompletionValues, setCompletionValues] = useState(new Map<string, boolean>());
@@ -136,6 +142,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   }, [legacyCompletionValues, sharedIntents.values, personalIntents.values, personalAliases]);
   const feedbackEpoch = useRef(0);
   const display = useHomeDisplay();
+  const forecast = useHomeForecast(view === 'home' ? personalGuide?.database : undefined, view === 'home' ? personalGuide?.snapshot : undefined);
   // The checked glyph follows the accepted intent immediately. Rebuilding the
   // dated list and moving the row can take place in the following render.
   const orderedCompletions = useDeferredValue(view === 'home' ? completionValues : null);
@@ -156,7 +163,8 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const sessionLoader = useRef(loadSession);
   const refreshPending = useRef<{ options: typeof readOptions.current; revision: number; work: Promise<boolean> } | undefined>(undefined);
   useLayoutEffect(() => { sessionLoader.current = loadSession; }, [loadSession]);
-  const [calendarMonth, setCalendarMonth] = useState<LocalDate | null>(null); const [calendarDay, setCalendarDay] = useState<LocalDate | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState<LocalDate | null>(null);
+  const [calendarDay, setCalendarDay] = useState<LocalDate | null>(null);
   const refresh = useCallback(function readDisplay(retry = false): Promise<boolean> {
     clearTimeout(notificationTimer.current); notificationTimer.current = undefined;
     const options = readOptions.current;
@@ -170,7 +178,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     const revision = ++generation.current;
     const home = readBinding.current.view === 'home';
     const recover = () => {
-      const delay = home ? plannerReadRetryDelays[recovery.current.count] : undefined;
+      const delay = plannerReadRetryDelays[recovery.current.count];
       if (delay === undefined) return false;
       recovery.current.count++;
       recovery.current.timer = setTimeout(() => {
@@ -183,11 +191,15 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     const work = (async () => { try {
       const preview = await sessionLoader.current(); const value = await preview.readModel(options);
       if (alive.current && generation.current === revision) {
-        const privateRetry = home && value.privateOverlay?.status === 'unavailable' && value.privateOverlay.retryable;
+        const unavailable = value.privateOverlay?.status === 'unavailable' ? value.privateOverlay : undefined;
+        const privateRetry = home && unavailable !== undefined && unavailable.retryable !== false;
+        const retainPrivate = home && unavailable?.retryable === true;
         const recovering = privateRetry && recover();
+        // Rows arriving after an incomplete display are laid out together. The week switch cannot slide across them.
+        if (home && unavailable) setHadUnavailableRows(true);
         setSession(preview);
         setModel(previous => {
-          if (!privateRetry) return value;
+          if (!retainPrivate) return value;
           const saved = previous?.privateOverlay;
           return previous?.plan.groupId === value.plan.groupId && previous.plan.range.asOfDate === value.plan.range.asOfDate
             && saved?.status === 'ready' && saved.ownerUserId === value.viewerUserId
@@ -198,8 +210,10 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
         return true;
       } return false;
     } catch (cause) {
-      // Workspace reads already retry changing owner inputs. The input-change subscription starts the next read.
-      const retryable = !(cause instanceof AdaptiveOwnerInputsChangedError) && isTransientPlannerRead(cause);
+      // A detail screen can open while the workspace is still settling after its immediate retries.
+      // Home retains the workspace's existing owner-input read budget.
+      const ownerInputsChanged = cause instanceof AdaptiveOwnerInputsChangedError;
+      const retryable = ownerInputsChanged ? !home && !running.current : home && isTransientPlannerRead(cause);
       if (alive.current && generation.current === revision && !(retryable && recover())) {
         setError(home ? '最新の家事を表示できませんでした。' : cause instanceof Error ? cause.message : '共有データを読み込めませんでした。');
       }
@@ -251,7 +265,11 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   }, [screenModel, refresh, lifecycleManaged]);
   const perform = async (work: () => Promise<unknown>, invalidate = true): Promise<V2MutationOutcome> => {
     if (running.current) return { committed: false, refreshed: false, error: new Error('保存中の操作が終わってから、もう一度お試しください。') };
-    running.current = true; generation.current++; clearTimeout(notificationTimer.current); setBusy(true); setError(null);
+    running.current = true;
+    generation.current++;
+    clearTimeout(notificationTimer.current);
+    setBusy(true);
+    setError(null);
     let failure: unknown; let failed = false;
     try { await work(); } catch (cause) { failed = true; failure = cause; }
     if (invalidate) session?.invalidate?.();
@@ -311,12 +329,14 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /></> : <ActivityIndicator color={palette.accent} />}</View>
   </V2ScreenFrame>;
   if (!screenModel || !session) {
-    const hasBack = workspaceViewHasBack(view, choreId);
+    const hasBack = workspaceViewHasBack(view, choreId) || Boolean(error);
     return <V2ScreenFrame purpose={purpose} startupReady={Boolean(error)} style={styles.safe} edges={hasBack ? ['top'] : undefined}>
       {hasBack ? <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader> : null}
-      {notice}
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ActivityIndicator color={palette.accent} />}
-      {view !== 'home' ? <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /> : null}
+      <View style={styles.page}>
+        {notice}
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ActivityIndicator color={palette.accent} />}
+        {view !== 'home' && error ? <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /> : null}
+      </View>
     </V2ScreenFrame>;
   }
   // Strip local composition before passing the common model to shared forms and actions.
@@ -463,14 +483,15 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     recommendation={recommendations.get(subject.id)}
     onOpen={() => onGuide ? onGuide(round.choreId, 'shared') : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
   return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <View style={homeHeaderContainerStyle(groupName)}><HomeHeader today={model.plan.range.asOfDate} birthdayDate={privateOverlay?.status === 'ready' ? privateOverlay.today : personalGuide?.snapshot.today} workspaceName={groupName} onGroup={onManage ?? onBack} /></View>
-    <HomeMotionList data={listRows} keyExtractor={(entry) => entry.key} contentContainerStyle={[styles.page, styles.homeContent]} initialNumToRender={8}
+    <View style={homeHeaderContainerStyle(groupName)}><HomeHeader today={model.plan.range.asOfDate} birthdayDate={privateOverlay?.status === 'ready' ? privateOverlay.today : personalGuide?.snapshot.today} workspaceName={groupName} onGroup={onManage ?? onBack}
+      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={model.plan.range.asOfDate} /> : null} /></View>
+    <HomeMotionList animateLayout={!hadUnavailableRows} data={listRows} keyExtractor={(entry) => entry.key} contentContainerStyle={[styles.page, styles.homeContent]} initialNumToRender={8}
       ListHeaderComponent={<>
+        {forecast.week ? <HomeWeeklyForecast {...forecast.week} /> : null}
         <HomeProgress summary={summary} total={total} done={done} />
         {workspaceError || actionError || display.error ? <Text accessibilityRole="alert" style={styles.error}>{actionError ?? workspaceError ?? display.error}</Text> : null}
         {purpose === 'workspace' ? retryCompletion : null}
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
-        <V2PrivateTaskNotice home overlay={privateOverlay?.status === 'unavailable' && privateOverlay.retryable ? undefined : privateOverlay} sharedTimeZone={model.plan.timeZone} />
 </>}
       renderItem={({ item }) => {
         if (item.kind === 'expiredHeading') return onlyExpired

@@ -7,6 +7,7 @@ import { AppState } from 'react-native';
 import { millisecondsUntilNextLocalDay } from '@/domain/scheduling/local-date';
 import type { PlannerSnapshot } from '@/platform/storage/repository';
 import { applyWeatherToPlannerSnapshot, loadGoogleSyncState, loadPlannerSnapshot, LOCAL_HOUSEHOLD_ID, readSavedPlannerSnapshot, refreshCachedApplianceLibrary } from '@/platform/storage/repository';
+import { homeWeatherDisplayEnabled } from './use-home-display';
 import { subscribeApplianceLibraryChanges } from '@/features/appliance-care/library-changes';
 import { refreshPlannerFromWidget } from '@/platform/widgets/refresh-planner-from-widget';
 import { publishTodayWidgetSnapshot } from '@/features/widgets/publish-today-widget-snapshot';
@@ -65,7 +66,7 @@ export function PlannerDataProvider({ children, databaseOverride }: { children: 
     load: (ids, force) => shared ? loadPlannerSnapshot(database).then((snapshot) => ({ snapshot, canPublishWidget: false }))
       : refreshPlannerFromWidget(database, ids, { publish: false, preferCached: !force }),
     weather: (snapshot, canCommit) => snapshot.settings.weatherLocation
-      ? applyWeatherToPlannerSnapshot(database, snapshot, canCommit) : Promise.resolve(null),
+      ? applyWeatherToPlannerSnapshot(database, snapshot, canCommit, undefined, undefined, !shared && homeWeatherDisplayEnabled()) : Promise.resolve(null),
     publish: async (snapshot, canPublishWidget) => {
       const results = await Promise.allSettled([
         !shared && canPublishWidget ? publishTodayWidgetSnapshot(snapshot) : Promise.resolve(),

@@ -80,7 +80,7 @@ for (const platform of ['ios', 'android']) {
       await screen.press('日時・担当変更の申請');
       assert.equal(ui.routes.at(-1)[1].params.section, 'requests');
       await ui.showSection('requests');
-      assert.equal((screen.text().match(/申請はありません。/gu) ?? []).length, 2);
+      assert.equal((screen.text().match(/申請はありません。/gu) ?? []).length, 1, 'an empty request page shows one message');
       await ui.showSection(undefined);
       assert.ok(!screen.nodes().some(node => node.props.accessibilityState?.expanded !== undefined));
       await screen.press('同期・復旧');

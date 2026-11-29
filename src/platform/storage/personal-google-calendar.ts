@@ -15,6 +15,8 @@ export interface PersonalGoogleCalendarControl {
 export const EMPTY_PERSONAL_GOOGLE_CALENDAR: PersonalGoogleCalendarControl = {
   subject: '', generation: 0, enabled: false, calendars: [], targetCalendarId: null, lastSyncAt: null, error: null, retryAt: 0, retryCount: 0,
 };
+export const PERSONAL_GOOGLE_CALENDAR_RETRY_MESSAGE = '同期できませんでした。自動で再試行します。';
+export const PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE = 'Googleカレンダーに再接続してください。';
 const initializing = new WeakMap<SQLiteDatabase, Promise<void>>();
 async function assertPersonal(database: SQLiteDatabase) {
   if (sharedRepositoryAdapter(database) || !await database.getFirstAsync("SELECT id FROM households WHERE id='local-household'")) throw new Error('個人予定の保存先を確認してください。');
@@ -117,6 +119,10 @@ function parseControl(json?: string): PersonalGoogleCalendarControl {
   for (const calendar of value.calendars) if (typeof calendar.id !== 'string' || !calendar.id || calendar.id.length > 1024
     || typeof calendar.summary !== 'string' || calendar.summary.length > 1024 || !canReadGoogleCalendar(calendar)) throw new Error('Googleのカレンダー情報を再取得してください。');
   if (value.targetCalendarId !== null && !value.calendars.some(calendar => calendar.id === value.targetCalendarId && canWriteGoogleCalendar(calendar))) throw new Error('Googleのメインカレンダーを確認してください。');
+  // Older versions stored native error messages here, including multiline stack traces.
+  if (value.error && value.retryCount > 0) {
+    value.error = value.authRequired ? PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE : PERSONAL_GOOGLE_CALENDAR_RETRY_MESSAGE;
+  }
   return value;
 }
 async function readInside(tx: SQLiteDatabase) {

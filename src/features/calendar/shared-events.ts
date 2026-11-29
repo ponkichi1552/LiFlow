@@ -15,7 +15,8 @@ export function projectSharedCalendarRecords(records: readonly SharedCalendarRec
   const eventId = (id: string) => sharedCalendarEventId(groupId, id);
   const identified = records.map(record => ({ record, id: eventId(record.id) }));
   const recordsById = new Map(identified.map(({ record, id }) => [id, record]));
-  const groupCategories = new Map<string, CalendarCategory>(); const rawCategories = new Map<string, CalendarCategory>();
+  const groupCategories = new Map<string, CalendarCategory>();
+  const rawCategories = new Map<string, CalendarCategory>();
   const categoryIds = new Map<string, string>();
   const events: CalendarEvent[] = []; const exceptions: CalendarException[] = [];
   let conflicted = false;
@@ -27,7 +28,10 @@ export function projectSharedCalendarRecords(records: readonly SharedCalendarRec
       const key = JSON.stringify([value.id, value.name, value.color]); const existing = categoryIds.get(key);
       if (existing) return existing;
       const result = { ...value, id: `gcat.${sharedDocumentDigest([groupId, value])}`, revision: 1 };
-      groupCategories.set(result.id, result); rawCategories.set(result.id, { ...value, revision: 1 }); categoryIds.set(key, result.id); return result.id;
+      groupCategories.set(result.id, result);
+      rawCategories.set(result.id, { ...value, revision: 1 });
+      categoryIds.set(key, result.id);
+      return result.id;
     };
     const parent = { ...payload.value, categoryId: category(payload.category), id, revision: record.heads[0].logicalClock };
     events.push(parent);

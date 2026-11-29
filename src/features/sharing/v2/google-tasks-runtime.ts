@@ -28,7 +28,8 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
   let requested = false; let forceRequested = false;
   function mutate<T>(work: () => Promise<T>): Promise<T> {
     if (action) return Promise.reject(new Error('Google家事の接続操作が終わるまでお待ちください。'));
-    const pending = withGoogleSyncOperation(async () => { await input.assertAccess(); const value = await work(); await input.assertAccess(); return value; }); action = pending;
+    const pending = withGoogleSyncOperation(async () => { await input.assertAccess(); const value = await work(); await input.assertAccess(); return value; });
+    action = pending;
     void pending.finally(() => { if (action === pending) action = null; }).catch(() => undefined); return pending;
   }
   async function run(force: boolean, budget: GoogleOperationBudget, deltaOnly: boolean): Promise<GoogleSyncRunResult> {
@@ -55,19 +56,29 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
     const dependencies: GoogleSyncCoordinatorDependencies = {
       ...port, syncScope: scope, budget,
       loadState: async () => {
-        await input.assertAccess(); const value = await traceStartup('sharedTasks.control', input.store.readControl); revision = value.revision; boundSubject = value.state?.accountSubject;
+        await input.assertAccess();
+        const value = await traceStartup('sharedTasks.control', input.store.readControl);
+        revision = value.revision;
+        boundSubject = value.state?.accountSubject;
         return value.state;
       },
       preparePlan: async () => {
-        budget.assert(); await traceStartup('sharedTasks.preparePlan', async () => input.preparePlan?.()); await assertBinding();
-        dependencies.today = await traceStartup('sharedTasks.today', input.store.readToday); await assertBinding();
+        budget.assert();
+        await traceStartup('sharedTasks.preparePlan', async () => input.preparePlan?.());
+        await assertBinding();
+        dependencies.today = await traceStartup('sharedTasks.today', input.store.readToday);
+        await assertBinding();
       },
       saveState: async (state: GoogleSyncState) => { await input.assertAccess(); if (revision === undefined) throw new Error('Google家事の接続を読み直してください。'); await input.store.saveSyncState(state, revision); },
       hasPendingLocalChanges: () => traceStartup('sharedTasks.pendingChanges', input.store.hasPendingLocalChanges),
       getAccessToken: async () => {
-        await assertBinding(); if (await currentSubject() !== boundSubject) throw new GoogleAccountMismatchError();
-        await assertBinding(); const token = await withinGoogleOperationBudget(budget, () => input.token(boundSubject!));
-        await assertBinding(); if (await currentSubject() !== boundSubject) throw new GoogleAccountMismatchError(); return token;
+        await assertBinding();
+        if (await currentSubject() !== boundSubject) throw new GoogleAccountMismatchError();
+        await assertBinding();
+        const token = await withinGoogleOperationBudget(budget, () => input.token(boundSubject!));
+        await assertBinding();
+        if (await currentSubject() !== boundSubject) throw new GoogleAccountMismatchError();
+        return token;
       },
       importGoogleTaskChanges: async (...args: Parameters<typeof port.importGoogleTaskChanges>) => {
         await assertSession(); const count = await port.importGoogleTaskChanges(...args);
@@ -85,7 +96,10 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
     let creationDeltaUsed = false; let creationDeltaNext = false;
     try {
       for (let pass = 0; pass < 3; pass++) {
-        requested = false; const nextForce = forceNext || forceRequested; forceNext = false; forceRequested = false;
+        requested = false;
+        const nextForce = forceNext || forceRequested;
+        forceNext = false;
+        forceRequested = false;
         const passDeltaOnly = deltaOnly || creationDeltaNext; creationDeltaNext = false;
         if (running?.budget === budget) running.force = nextForce;
         result = await syncGoogleTasksWithDependencies(dependencies, { now: now(), force: nextForce, forceCalendar: false, recoverInterruptedAttempt: true, deltaOnly: passDeltaOnly });
@@ -181,16 +195,20 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
       } finally { input.finishPlan?.(); }
     }, 'sharedTasks.pending'),
     reviewConnection: () => mutate(async (): Promise<V2GoogleConnectionReview> => {
-      const before = await input.store.readControl(); const account = await input.restoreAccount(); await input.assertAccess();
+      const before = await input.store.readControl();
+      const account = await input.restoreAccount();
+      await input.assertAccess();
       if (before.state?.accountSubject && before.state.accountSubject !== account.subject) throw new GoogleAccountMismatchError();
-      const after = await input.store.readControl(); if (after.revision !== before.revision) throw new Error('Google家事の接続が変わりました。もう一度確認してください。');
+      const after = await input.store.readControl();
+      if (after.revision !== before.revision) throw new Error('Google家事の接続が変わりました。もう一度確認してください。');
       return { ...account, connectionRevision: before.revision };
     }),
     connect: (review: V2GoogleConnectionReview) => {
       const expected = { ...review };
       return mutate(async () => {
         if (await input.currentSubject() !== expected.subject) throw new GoogleAccountMismatchError();
-        const before = await input.store.readControl(); if (before.revision !== expected.connectionRevision) throw new Error('Google家事の接続が変わりました。もう一度確認してください。');
+        const before = await input.store.readControl();
+        if (before.revision !== expected.connectionRevision) throw new Error('Google家事の接続が変わりました。もう一度確認してください。');
         await input.authorizeTasks(expected.subject); await input.assertAccess();
         if (await input.currentSubject() !== expected.subject) throw new GoogleAccountMismatchError();
         return input.store.configure(expected.connectionRevision, expected, true);
@@ -200,7 +218,8 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
       running?.budget.cancel();
       manualRecovery?.budget.cancel();
       return mutate(async () => {
-        const control = await input.store.readControl(); if (!control.state?.accountSubject || control.revision !== expectedRevision) throw new Error('Google家事の接続を読み直してください。');
+        const control = await input.store.readControl();
+        if (!control.state?.accountSubject || control.revision !== expectedRevision) throw new Error('Google家事の接続を読み直してください。');
         return input.store.configure(expectedRevision, { subject: control.state.accountSubject, label: control.label! }, false, disconnect);
       });
     },

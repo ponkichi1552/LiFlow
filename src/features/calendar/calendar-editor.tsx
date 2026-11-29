@@ -2,7 +2,7 @@ import { useContext } from 'react';
 import { WorkspaceContext } from '../../contexts/workspace-context';
 import { useCalendarReminders } from './use-calendar-reminders';
 import { CalendarReminderField } from './calendar-reminder-field';
-import { calendarReminderMinutes, calendarReminderScope, saveCalendarReminder } from '../../platform/storage/calendar-reminders';
+import { calendarReminderMinutes, calendarReminderScope, readCalendarReminders, saveCalendarReminder } from '../../platform/storage/calendar-reminders';
 import { router } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
@@ -15,7 +15,7 @@ import { SettingsAction, SettingsSegments } from '../../components/settings-cont
 import { Chevron } from '../../components/chevron';
 import { addDays, formatJapaneseDate } from '../../domain/scheduling/local-date';
 import { CATEGORY_PRESETS, RECURRENCE_LABELS, UNCATEGORIZED_CALENDAR_CATEGORY, isCalendarAnchor, minuteLabel, recurrenceLabel, newAppointmentValue, newEventDraft, validateEventDraft } from './events';
-import { calendarDisplayColor as categoryColor } from './event-appearance';
+import { CalendarCategoryForm, type CalendarCategoryInput } from './calendar-category-form';
 import type { CalendarEvent, CalendarException, CalendarRecurrence, EventDraft } from './events';
 import { createCalendarGesture } from './gesture-control';
 import { CalendarField } from './calendar-field';
@@ -55,7 +55,8 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const styles = usePlannerBorderStyles(baseStyles);
   const { fontScale } = useWindowDimensions();
   const labelWidths = useMemo(() => ({ date: { width: Math.ceil(36 * Math.max(1, fontScale)) }, option: { width: Math.ceil(76 * Math.max(1, fontScale)) } }), [fontScale]);
-  const reminderSettings = useCalendarReminders(local.database); const reminderWorkspace = useContext(WorkspaceContext);
+  const reminderSettings = useCalendarReminders(local.database);
+  const reminderWorkspace = useContext(WorkspaceContext);
   const [draft, setDraft] = useState(initial); const latest = useRef(draft);
   const editedScopeFields = useRef(new Set<keyof EventDraft>());
   const [titleDateTime] = useState(() => createTitleDateTimeInput(initial.value, timeZone => pinnedClockAt(new Date(), timeZone).date));
@@ -64,7 +65,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const [draftSession] = useState(() => createEditorDraftSession(openedStoredDraft ? initial : undefined, local.assertDraftAccess));
   const [storedDrafts, setStoredDrafts] = useState(() => new Set(openedStoredDraft ? [calendarDraftKey(initial)] : []));
   useLayoutEffect(() => { latest.current = draft; }, [draft]);
-  const [ownBusy, setBusy] = useState(false); const busy = ownBusy || Boolean(choreForm?.busy); const lock = useRef(false); const scrollTop = useRef(0);
+  const [ownBusy, setBusy] = useState(false);
+  const busy = ownBusy || Boolean(choreForm?.busy);
+  const lock = useRef(false);
+  const scrollTop = useRef(0);
   const externalEntry = choreForm?.entry?.value;
   useLayoutEffect(() => {
     if (!externalEntry || JSON.stringify(latest.current.value) === JSON.stringify(externalEntry)) return;
@@ -92,8 +96,12 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const [exitBaseline, setExitBaseline] = useState(initial.value);
   const [choreBusy, setChoreBusy] = useState(false); const choreLock = useRef(false);
   const onChoreBusyChange = useCallback((value: boolean) => { choreLock.current = value; setChoreBusy(value); }, []);
-  const [ownDetailsOpen, setDetailsOpen] = useState(false); const detailsOpen = choreForm?.entry?.detailsExpanded ?? ownDetailsOpen;
-  const [error, setError] = useState<string | null>(null); const [repeatOpen, setRepeatOpen] = useState(false); const [scopeOpen, setScopeOpen] = useState(false); const [categoryOpen, setCategoryOpen] = useState(false); const scheme = useColorScheme();
+  const [ownDetailsOpen, setDetailsOpen] = useState(false);
+  const detailsOpen = choreForm?.entry?.detailsExpanded ?? ownDetailsOpen;
+  const [error, setError] = useState<string | null>(null);
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   type EventBasis = { series?: CalendarEvent; exception?: CalendarException };
   const [basis, setBasis] = useState<EventBasis>(() => ({
     series: local.snapshot.events.find(event => event.id === initial.eventId && event.revision === initial.revision),
@@ -102,16 +110,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const [canReloadEvent, setCanReloadEvent] = useState(false);
   const [review, setReview] = useState<{ basis: EventBasis; values: ReturnType<typeof rebaseCalendarEventInput> } | null>(null);
   const [mergeNotice, setMergeNotice] = useState(false);
-  type CategoryEdit = { id?: string; revision: number; name: string; color: string } | null;
-  const [categoryEdit, setCategoryEditState] = useState<CategoryEdit>(null);
-  const latestCategory = useRef(categoryEdit);
-  const setCategoryEdit = (next: CategoryEdit | ((previous: CategoryEdit) => CategoryEdit)) => {
-    const current = typeof next === 'function' ? next(latestCategory.current) : next;
-    latestCategory.current = current; setCategoryEditState(current);
-  };
-  const [custom, setCustom] = useState(false); const [rgb, setRgbState] = useState(['52', '141', '194']);
-  const latestRgb = useRef(rgb);
-  const setRgb = (next: string[]) => { latestRgb.current = next; setRgbState(next); };
+  const [categoryEdit, setCategoryEdit] = useState<CalendarCategoryInput | null>(null);
   const original = basis.series ?? local.snapshot.events.find(event => event.id === initial.eventId);
   const googleReadOnly = initial.eventId ? privateCalendarReadOnlySource(local.snapshot, initial.eventId, draft.scope === 'one' ? draft.anchorDate : null) : undefined;
   const [externalLinkFailed, setExternalLinkFailed] = useState(false);
@@ -204,7 +203,17 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   };
   const save = (resetExceptions = false) => void work(async () => {
     if (!local.database) throw new Error('予定の保存先を読み込んでください。');
-    const d = latest.current;
+    let d = latest.current;
+    if (!d.eventId && !d.value.birthday && d.reminderMinutes === undefined) {
+      const settings = reminderSettings.loading || reminderSettings.error
+        ? await readCalendarReminders(local.database).catch(() => null) : reminderSettings.settings;
+      d = latest.current;
+      if (!d.value.birthday && d.reminderMinutes === undefined && settings?.defaultMinutes != null) {
+        d = { ...d, reminderMinutes: settings.defaultMinutes };
+        // Retain the captured choice and submission identity if the shared save must be retried.
+        latest.current = d; setDraft(d);
+      }
+    }
     const draftCleanup = draftSession.cleanup();
     if (local.saveEvent) { await local.saveEvent(d, resetExceptions, draftCleanup); notifyAppointmentSaved(d); return; }
     if (d.audience === 'group') throw new Error('共有予定の保存先を確認してください。');
@@ -295,7 +304,9 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   </View> : <CalendarReminderField minutes={reminderMinutes} enabled={reminderSettings.settings.enabled} disabled={busy || reminderUnavailable} onChange={reminderMinutes => change(before => ({ ...before, reminderMinutes }))} />;
   if (draft.audience === 'group' && local.draftOwnerScope !== undefined && local.draftOwnerScope !== draft.ownerScope) return null;
   const canSwipeDismiss = !busy && !choreBusy && !needsExitChoice && !(registeringChore && choreHasInput);
-  return <CalendarEditorSurface key={modalRevision} embedded={Boolean(choreForm)} visible={!hiddenForChore} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} transparent={Platform.OS === 'android'}
+  // Android animates the whole transparent window. Fading keeps the dimming
+  // layer aligned with the calendar while the window closes.
+  return <CalendarEditorSurface key={modalRevision} embedded={Boolean(choreForm)} visible={!hiddenForChore} animationType={Platform.OS === 'android' ? 'fade' : 'slide'} presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} transparent={Platform.OS === 'android'}
     allowSwipeDismissal={canSwipeDismiss} onRequestClose={() => {
       if (lock.current || choreLock.current) return;
       const nativeDismissed = Platform.OS === 'ios' && canSwipeDismiss;
@@ -342,7 +353,9 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           {error && !exitActions ? <View><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
             {canReloadEvent ? <AppButton title="最新の予定を確認" variant="quiet" compact disabled={busy} onPress={reloadEvent} /> : null}
             {initial.eventId && local.database && storedDrafts.has(calendarDraftKey(initial)) ? <AppButton title="下書きを破棄して閉じる" variant="quiet" compact disabled={busy} onPress={() => void work(async () => {
-              await discardCalendarDraftIfUnchanged(local.database!, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess); onClose(); void local.refresh();
+              await discardCalendarDraftIfUnchanged(local.database!, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess);
+              onClose();
+              void local.refresh();
             })} /> : null}</View> : null}
           {mergeNotice && !error ? <Text style={styles.caption} accessibilityLiveRegion="polite">最新の予定に入力を反映しました。保存すると確定します。</Text> : null}
           {review ? <View style={styles.optionsGroup}>
@@ -385,7 +398,8 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           <View style={styles.scheduleContent}>
           <View style={styles.scheduleTop}><Text style={styles.scheduleTitle}>{value.birthday ? '誕生日' : '日時'}</Text>{!value.birthday ? <View style={styles.allDayControl}><Text style={styles.value}>終日</Text><SettingsCheckbox accessibilityLabel="終日" value={value.allDay} disabled={busy || readOnly} onValueChange={allDay => { titleDateTime.manual('allDay'); patch({ allDay }); }} /></View> : null}</View>
           <View style={styles.dateRow}>{!value.birthday ? <Text style={[styles.dateLabel, labelWidths.date]}>開始</Text> : null}<CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label={value.birthday ? '誕生日' : '開始日'} date={value.startDate} minute={value.startMinute} mode="date" onDate={date => {
-            titleDateTime.manual('startDate'); change(before => ({ ...before, value: moveCalendarStart(before.value, { startDate: date }) }));
+            titleDateTime.manual('startDate');
+            change(before => ({ ...before, value: moveCalendarStart(before.value, { startDate: date }) }));
           }} />{!value.allDay ? <View style={styles.timeField}><CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="開始" date={value.startDate} minute={clocks?.start ?? value.startMinute} empty={Boolean(clocks && clocks.start === null)} mode="time" onMinute={startMinute => { titleDateTime.manual('startMinute'); if (clocks) clocks.onChange('start', startMinute); else change(before => ({ ...before, value: moveCalendarStart(before.value, { startMinute }) })); }} /></View> : null}</View>
           {!value.birthday ? <View style={styles.dateRow}><Text style={[styles.dateLabel, labelWidths.date]}>終了</Text>
             <CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="終了日" date={value.endDate} minute={value.endMinute} mode="date" onDate={endDate => { titleDateTime.manual('endDate'); patch({ endDate }); }} />
@@ -405,41 +419,26 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
               <Text style={[styles.value, styles.optionLabel, labelWidths.option]}>分類</Text><View style={styles.optionInput}><View style={styles.categoryValue}>{selectedCategory ? <View style={[styles.swatchSmall, { backgroundColor: selectedCategory.color }]} /> : null}<Text style={styles.value}>{selectedCategory?.name ?? '分類を選択'}</Text></View><Chevron direction={categoryOpen ? 'up' : 'down'} /></View>
             </Pressable>
             {categoryOpen ? <View style={styles.categoryMenu}><ScrollView nestedScrollEnabled style={styles.categoryOptions} keyboardShouldPersistTaps="handled">
-              {categoryOptions.map(category => <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={category.id === uncategorized.id ? '未分類を選択' : `${category.name}の分類を選択`} accessibilityState={{ selected: category.id === value.categoryId }} disabled={busy || readOnly}
+              {categoryOptions.map(category => <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={category.id === uncategorized.id ? '未分類を選択' : `${category.name}の分類を選択`} accessibilityState={{ selected: category.id === value.categoryId }} accessibilityHint={!initial.eventId && draft.audience !== 'group' && category.id === 'birthday' ? '毎年・終日の予定を作成' : undefined} disabled={busy || readOnly}
                 style={[styles.categoryOption, category.id === value.categoryId && { backgroundColor: palette.accentSoft }]} onPress={() => {
                   const birthday = !initial.eventId && draft.audience !== 'group' && category.id === 'birthday';
                   patch({ categoryId: category.id, ...(!initial.eventId && draft.audience !== 'group' ? { birthday } : {}),
                     ...(birthday ? { allDay: true, recurrence: 'yearly', untilDate: null, endDate: value.startDate, customRecurrence: undefined } : {}) });
                   setCategoryOpen(false);
                 }}>
-                <View style={[styles.swatchSmall, { backgroundColor: category.color }]} /><Text style={[styles.value, { flex: 1 }]}>{category.name}</Text>{category.id === value.categoryId ? <Text style={styles.action}>✓</Text> : null}</Pressable>)}
-            </ScrollView><View style={styles.categoryActions}><SettingsAction title="分類を追加" placement="page" disabled={busy} onPress={() => { setCategoryOpen(false); setCategoryEdit({ revision: 0, name: '', color: CATEGORY_PRESETS[0] }); setCustom(false); }} />
-              {selectedCategory && selectedCategory.id !== uncategorized.id ? <SettingsAction title={draft.audience === 'group' ? 'この予定の分類を変更' : '分類を編集'} placement="page" disabled={busy} onPress={() => { setCategoryOpen(false); setCategoryEdit({ ...selectedCategory }); setCustom(false); }} /> : null}</View></View> : null}
+                <View style={[styles.swatchSmall, { backgroundColor: category.color }]} /><Text style={[styles.value, { flex: 1 }]}>{category.name}{!initial.eventId && draft.audience !== 'group' && category.id === 'birthday' ? <Text style={styles.caption}> · 毎年・終日</Text> : null}</Text>{category.id === value.categoryId ? <Text style={styles.action}>✓</Text> : null}</Pressable>)}
+            </ScrollView><View style={styles.categoryActions}><SettingsAction title="分類を追加" placement="page" disabled={busy} onPress={() => { setCategoryOpen(false); setCategoryEdit({ revision: 0, name: '', color: CATEGORY_PRESETS[0] }); }} />
+              {selectedCategory && selectedCategory.id !== uncategorized.id ? <SettingsAction title={draft.audience === 'group' ? 'この予定の分類を変更' : '分類を編集'} placement="page" disabled={busy} onPress={() => { setCategoryOpen(false); setCategoryEdit({ ...selectedCategory }); }} /> : null}</View></View> : null}
           </View>
           {!value.birthday && !readOnly ? <View style={{ borderTopWidth: 1, borderColor: palette.border }}>{reminderField}</View> : null}
           </View> : null}
-          {categoryEdit ? <View style={styles.colorPanel}><Text style={styles.heading}>{categoryEdit.id ? '分類の色' : '新しい分類'}</Text>
-            <FormTextInput accessibilityLabel="分類名" style={styles.categoryInput} value={categoryEdit.name} placeholder="例：学校" maxLength={40} editable={!busy} onChangeText={name => setCategoryEdit(before => before && ({ ...before, name }))} />
-            <View style={styles.wrap}>{CATEGORY_PRESETS.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`色 ${color}`} accessibilityState={{ selected: categoryEdit.color === color }}
-              disabled={busy} style={[styles.swatch, { backgroundColor: color }, categoryEdit.color === color && styles.swatchSelected]} onPress={() => {
-                setCategoryEdit(before => before && ({ ...before, color })); setRgb(color.slice(1).match(/../g)!.map(v => String(parseInt(v, 16)))); setCustom(false);
-              }} />)}</View>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setCustom(v => !v); setRgb(categoryEdit.color.slice(1).match(/../g)!.map(v => String(parseInt(v, 16)))); }} style={styles.select}><Text style={styles.action}>カスタムカラー</Text><Chevron direction={custom ? 'up' : 'down'} /></Pressable>
-            {custom ? <View style={styles.row}>{['R', 'G', 'B'].map((name, i) => <View key={name} style={styles.rgb}><Text style={styles.label}>{name}（0〜255）</Text><FormTextInput accessibilityLabel={`カラー${name}`} style={[styles.categoryInput, { textAlign: 'center' }]} keyboardType="number-pad" value={rgb[i]} maxLength={3} editable={!busy} onChangeText={text => {
-              const next = latestRgb.current.map((v, n) => n === i ? text.normalize('NFKC').replace(/[^0-9]/g, '') : v); setRgb(next);
-              if (next.every(v => v !== '' && Number(v) <= 255)) setCategoryEdit(before => before && ({ ...before, color: '#' + next.map(v => Number(v).toString(16).padStart(2, '0')).join('').toUpperCase() }));
-            }} /></View>)}</View> : null}
-            <View style={[styles.colorPreview, { borderColor: categoryColor(categoryEdit.color, scheme === 'dark') }]}><View style={[styles.swatchSmall, { backgroundColor: categoryEdit.color }]} /><Text style={styles.value}>{categoryEdit.name || 'プレビュー'} · {categoryEdit.color}</Text></View>
-            <View style={styles.row}><SettingsAction title="閉じる" accessibilityLabel="分類の編集を閉じる" disabled={busy} onPress={() => setCategoryEdit(null)} />
-              <SettingsAction title={draft.audience === 'group' ? '予定に適用' : '分類を保存'} disabled={busy || !categoryEdit.name.trim() || custom && !rgb.every(v => v !== '' && Number(v) <= 255)} onPress={() => void work(async () => {
-                if (!local.database) throw new Error('保存先を確認してください。');
-                if (custom && !latestRgb.current.every(v => v !== '' && Number(v) <= 255)) throw new Error('RGBを0〜255で入力してください。');
-                const category = latestCategory.current; if (!category) throw new Error('保存する分類を選び直してください。');
-                const body = { id: category.id, expectedRevision: category.revision, name: category.name, color: category.color };
-                const id = await (local.saveCategory ? local.saveCategory(body, draft.audience) : saveCalendarCategory(local.database, body));
-                await local.refresh(); patch({ categoryId: id }); setCategoryEdit(null);
-              })} /></View>
-          </View> : null}
+          {categoryEdit ? <CalendarCategoryForm initial={categoryEdit} busy={busy} heading={categoryEdit.id ? '分類を編集' : '新しい分類'}
+            onClose={() => setCategoryEdit(null)} saveTitle={draft.audience === 'group' ? '予定に適用' : undefined} onSave={category => void work(async () => {
+              if (!local.database) throw new Error('保存先を確認してください。');
+              const body = { id: category.id, expectedRevision: category.revision, name: category.name, color: category.color };
+              const id = await (local.saveCategory ? local.saveCategory(body, draft.audience) : saveCalendarCategory(local.database, body));
+              await local.refresh(); patch({ categoryId: id }); setCategoryEdit(null);
+            })} /> : null}
           {choreForm ? choreForm.content : <View style={[styles.inputGroup, styles.notesGroup]}><CalendarTextInput icon={{ ios: 'note.text', android: 'notes' }} key={`${textKey}:notes`} accessibilityLabel="予定のメモ" multiline defaultValue={value.notes} style={[styles.textInput, styles.notesInput]} maxLength={4000} placeholder="メモ（任意）" editable={!busy && !readOnly && !review} onChangeText={notes => patch({ notes })} /></View>}
           {!readOnly && initial.eventId && !value.birthday && onDuplicate ? <SettingsAction title="予定を複製" placement="page" disabled={busy} onPress={() => {
             if (lock.current) return;
@@ -447,7 +446,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
             const category = (local.categoriesFor?.(current.audience ?? 'personal') ?? local.snapshot.categories).find(row => row.id === current.value.categoryId);
             onDuplicate(duplicateCalendarDraft({ ...current, editorCategory: category ?? current.editorCategory }));
           }} /> : null}
-          {!readOnly && initial.eventId && draft.scope !== 'future' ? <AppButton title={deleteLabel} variant="danger" disabled={busy} onPress={remove} /> : null}
+          {!readOnly && initial.eventId && draft.scope !== 'future' ? <AppButton title={deleteLabel} variant="dangerText" disabled={busy} onPress={remove} /> : null}
           </View>
         </ScrollView>
         </>}
@@ -507,7 +506,8 @@ function CalendarTextInput({ icon, style, ...props }: TextInputProps & { icon: S
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.inputIcon, props.multiline && { height: notesLayout.rowHeight }]}><SymbolView name={icon} size={18} tintColor={colors.muted} /></View>
     {props.multiline ? <Text pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.notesMeasure}
       onTextLayout={event => { const first = event.nativeEvent.lines[0]; const last = event.nativeEvent.lines.at(-1); if (!first || !last) return;
-        const rowHeight = Math.max(48, Math.ceil(first.height) + 20); const padding = (rowHeight - first.height) / 2;
+        const rowHeight = Math.max(48, Math.ceil(first.height) + 20);
+        const padding = (rowHeight - first.height) / 2;
         const height = Math.max(rowHeight, Math.min(180, Math.ceil(last.y + last.height + padding * 2)));
         setNotesLayout(before => before.height === height && before.rowHeight === rowHeight && before.padding === padding ? before : { height, rowHeight, padding }); }}>{mirror + '\u200B'}</Text> : null}
     <FormTextInput {...props} placeholderTextColor={props.placeholderTextColor ?? colors.muted} selectionColor={colors.accent} onChangeText={props.multiline ? text => { setMirror(text); props.onChangeText?.(text); } : props.onChangeText}
@@ -523,7 +523,7 @@ const baseStyles = StyleSheet.create({
   grabber: { width: 34, height: 4, borderRadius: 2, backgroundColor: palette.inputBorder, alignSelf: 'center', marginTop: 8, marginBottom: 3 },
   exitActions: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: palette.border },
   heading: { ...typography.body, color: palette.ink, fontWeight: '700', flex: 1, textAlign: 'center' },
-  body: { padding: 16, paddingBottom: 32, gap: 20 }, editorSections: { gap: 24 }, choreSections: { gap: 16 }, field: { gap: 6 }, row: { flexDirection: 'row', alignItems: 'center', gap: 10 }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  body: { padding: 16, paddingBottom: 32, gap: 20 }, editorSections: { gap: 24 }, choreSections: { gap: 16 }, field: { gap: 6 }, row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   audienceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   inputPanel: { padding: 12, gap: 8, backgroundColor: palette.elevated, borderRadius: 12 },
   choreControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }, choreSelect: { flex: 1, minHeight: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -539,8 +539,6 @@ const baseStyles = StyleSheet.create({
   select: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: palette.inputBorder, borderRadius: 12, paddingHorizontal: 12, minHeight: 46 },
   optionsGroup: { backgroundColor: palette.elevated, paddingHorizontal: 12, borderRadius: 12 }, optionSelect: { minHeight: 60, paddingHorizontal: 0, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }, optionField: { borderBottomWidth: 1, borderBottomColor: palette.border }, optionLabel: { width: 76, flexShrink: 0 }, optionInput: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: palette.surface, borderRadius: 10 }, optionValue: { flex: 1 }, repeatEnd: { paddingHorizontal: 0, paddingBottom: 10, gap: 6 },
   categoryValue: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }, categoryMenu: { borderTopWidth: 1, borderColor: palette.border, overflow: 'hidden' }, categoryOptions: { maxHeight: 220 }, categoryOption: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border }, categoryActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
-  swatchSmall: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: palette.inputBorder }, swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 2, borderColor: palette.border }, swatchSelected: { borderColor: palette.ink, borderWidth: 4 },
-  categoryInput: { ...typography.body, color: palette.ink, backgroundColor: palette.surface, borderWidth: 0, borderRadius: 10, paddingHorizontal: 12, minHeight: 48, minWidth: 0 },
-  colorPanel: { padding: 12, gap: 12, backgroundColor: palette.elevated, borderRadius: 14 }, rgb: { flex: 1, gap: 4 }, colorPreview: { minHeight: 42, borderWidth: 2, borderRadius: 10, padding: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  swatchSmall: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: palette.inputBorder },
   existing: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: palette.border, backgroundColor: palette.elevated }, existingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 },
 });

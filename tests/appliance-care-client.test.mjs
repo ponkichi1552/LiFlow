@@ -222,6 +222,28 @@ test('PDF-only mobile analysis submits no product fields and accepts the same-ca
   } finally { globalThis.fetch = original; }
 });
 
+test('PDF-only mobile results accept null identity when the care is bound to the uploaded manual', async t => {
+  configureManualUpload(t);
+  const { analyzeUploadedManual, decodeUploadedManual } = await import('../server/appliance-care-api/src/uploaded-manual.mjs');
+  const manual = syntheticManual();
+  const decoded = decodeUploadedManual(manual);
+  const output = await analyzeUploadedManual({ identifyFromManual: true, manual: decoded }, { analyzeUploaded: async () => ({ value: {
+    product: { manufacturer: null, productName: null, modelNumbers: [], category: null },
+    tasks: [{ name: 'お手入れ', recommendedConditions: [], steps: ['電源を切る。'], tools: [], safetyCautions: [],
+      evidence: [{ pageOrSection: '1' }] }],
+  } }) });
+  const fetchBefore = globalThis.fetch;
+  t.after(() => { globalThis.fetch = fetchBefore; });
+  globalThis.fetch = async (_url, options) => options.method === 'POST'
+    ? Response.json({ jobId: publicJobId({ uid: 'synthetic-owner' }, options.headers['x-idempotency-key']) })
+    : Response.json({ done: true, stage: 'official_manual_analysis', result: output });
+  const actual = await analyzeApplianceCareRequest({ identifyFromManual: true, manual }, 'https://api.example.test');
+  assert.equal(actual.status, 'verified');
+  assert.deepEqual(actual.product, { manufacturer: null, productName: null, modelNumber: null });
+  assert.equal(actual.analysis.manufacturer, null);
+  assert.equal(actual.analysis.tasks[0].evidence[0].url, decoded.reference);
+});
+
 test('a PDF covering many models preserves the full verified list through encrypted reanalysis', async t => {
   const keys = configureManualUpload(t);
   const { analyzeUploadedManual, decodeUploadedManual } = await import('../server/appliance-care-api/src/uploaded-manual.mjs');
@@ -300,18 +322,20 @@ test('a lost PDF acceptance response uses persisted admission lookup and resends
 });
 
 test('an unreadable completed paid result retains its original admission for retry instead of starting a second charge',async()=>{
-  const original=globalThis.fetch;const ids=[];let invalid=true;
+  const original=globalThis.fetch;const ids=[],polled=[];let invalid=true;
   try{
     globalThis.fetch=async(_url,options)=>{
       if(options.method==='POST'){ids.push(options.headers['x-idempotency-key']);return Response.json({jobId:'synthetic-unreadable-result'});}
+      polled.push(options.headers['x-idempotency-key']);
       return Response.json({stage:'official_manual_analysis',done:true,result:invalid?{status:'verified',analysis:null}
         :{status:'not_found',message:'合成した復旧結果'}});
     };
     const input={...request,modelNumber:'SYNTHETIC-MALFORMED-DONE',forceReanalysis:true};
     assert.equal((await analyzeApplianceCareRequest(input,'https://api.example.test')).code,'TEMPORARY_NETWORK_ERROR');
     invalid=false;assert.equal((await analyzeApplianceCareRequest(input,'https://api.example.test')).status,'not_found');
-    assert.equal(ids[0],ids[1],'retry the same paid admission when its returned result was unreadable');
-    await analyzeApplianceCareRequest(input,'https://api.example.test');assert.notEqual(ids[1],ids[2]);
+    assert.equal(ids.length,1);
+    assert.deepEqual(polled,[ids[0],ids[0]],'retry the same paid admission when its returned result was unreadable');
+    await analyzeApplianceCareRequest(input,'https://api.example.test');assert.equal(ids.length,2);assert.notEqual(ids[0],ids[1]);
   }finally{globalThis.fetch=original;}
 });
 
@@ -376,6 +400,26 @@ test('valid API errors retain their actionable message', async () => {
     globalThis.fetch = async () => Response.json(payload, { status: 429 });
     assert.deepEqual(await analyzeApplianceCareRequest(request, 'https://api.example.test'), payload);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test('a rate-limited status read preserves the accepted job and resumes without another upload', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const jobId = 'a'.repeat(64), calls = [];
+  let limited = true;
+  const input = { ...request, modelNumber: 'SYNTHETIC-429-POLL' };
+  globalThis.fetch = async (url, options) => {
+    calls.push(options.method);
+    if (options.method === 'POST') return Response.json({ jobId });
+    assert.ok(url.endsWith(jobId));
+    if (limited) return Response.json({ status: 'error', code: 'RATE_LIMITED', message: '合成した制限' }, { status: 429 });
+    return Response.json({ done: true, stage: 'official_manual_analysis', result: { status: 'not_found', message: '合成した結果' } });
+  };
+  const run = () => analyzeApplianceCareRequest(input, 'https://api.example.test', 1000);
+  assert.equal((await run()).code, 'TEMPORARY_NETWORK_ERROR');
+  limited = false;
+  assert.equal((await run()).status, 'not_found');
+  assert.deepEqual(calls, ['POST', 'GET', 'GET']);
 });
 
 test('valid verified analysis still reaches the screen', async () => {
@@ -508,7 +552,7 @@ test('appliance cancellation and timeout finish promptly while authentication is
   } finally { release?.(); delete globalThis.syntheticApplianceAuthPause; globalThis.fetch = originalFetch; }
 });
 
-test('an appliance analysis stays open past two minutes and stops at ten minutes', async t => {
+test('an appliance analysis stays open past fifteen minutes and stops at twenty minutes', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let jobSignal;
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
@@ -519,9 +563,9 @@ test('an appliance analysis stays open past two minutes and stops at ten minutes
   const pending = analyzeApplianceCareRequest(request, 'https://api.example.test');
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(jobSignal);
-  t.mock.timers.tick(120_001);
+  t.mock.timers.tick(900_001);
   assert.equal(jobSignal.aborted, false);
-  t.mock.timers.tick(479_998);
+  t.mock.timers.tick(299_998);
   assert.equal(jobSignal.aborted, false);
   t.mock.timers.tick(1);
   assert.equal(jobSignal.aborted, true);

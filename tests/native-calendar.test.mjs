@@ -22,6 +22,8 @@ for (const platform of ['ios', 'android']) {
       today, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, pending: 0 }), renderChores: () => null,
     } });
     const list = () => screen.nodes().find(node => node.props.testID === 'calendar-weeks');
+    const { contentOffset, data, initialScrollIndex } = list().props;
+    assert.deepEqual(contentOffset, { x: 0, y: data[initialScrollIndex].offset }, 'native viewport starts at the initially rendered month rows');
     list().props.ref.current = { scrollToOffset: request => calls.push(request) };
     list().props.onLayout();
     assert.equal(Boolean(list().props.maintainVisibleContentPosition), false, 'native anchoring must not add its own offset to explicit initial centering');
@@ -35,8 +37,11 @@ for (const platform of ['ios', 'android']) {
     const count = calls.length;
     viewport.props.onLayout({ nativeEvent: { layout: { height: 600 } } }); screen.render(); list().props.onContentSizeChange();
     assert.equal(calls.length, count, 'explicit centering yields to native anchoring after the first user drag');
+    assert.equal(list().props.contentOffset, contentOffset, 'an existing month must not get a reset offset during a drag');
     await screen.press('今日');
     assert.equal(Boolean(list().props.maintainVisibleContentPosition), false, 'Today takes back explicit centering');
+    assert.notEqual(list().props.contentOffset, contentOffset, 'returning from a browsed range mounts Today at its initial rows');
+    assert.equal(list().props.contentOffset.y, list().props.data[list().props.initialScrollIndex].offset);
     list().props.onScrollBeginDrag(); screen.render();
     list().props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }); screen.render();
     assert.equal(Boolean(list().props.maintainVisibleContentPosition), false, 'explicit month navigation also resets native anchoring');
