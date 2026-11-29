@@ -24,6 +24,7 @@ type SampleAppliance = ApplianceLibraryItem & {
   analysis: ApplianceCareAnalysisDraft;
   cycles?: Record<number, string>;
   sharedTasks?: string[];
+  needsReview?: boolean;
 };
 
 function task(name: string, steps: string[], details: Partial<Omit<ApplianceCareTaskDraft, 'name' | 'steps'>> = {}): ApplianceCareTaskDraft {

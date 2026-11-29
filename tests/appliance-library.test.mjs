@@ -14,9 +14,10 @@ for (const platform of ['ios', 'android']) {
     assert.match(screen.text(), /洗濯機/u); assert.match(screen.text(), /Panasonic NA-TEST（QA-1）/u);
     await screen.press('洗濯機、Panasonic NA-TEST（QA-1）のお手入れを開く（個人）');
     const status = screen.button('洗濯機、二階の洗濯機のお手入れを開く（グループ）');
-    assert.equal(status.props.accessibilityValue.text, '確認が必要です');
-    assert.match(screen.text(), /確認が必要です二階の洗濯機/u);
-    assert.deepEqual(calls, [['personal', 'washer']]); assert.deepEqual(item, before);
+    assert.equal(status.props.accessibilityValue, undefined);
+    assert.doesNotMatch(screen.text(), /確認が必要です/u);
+    await screen.press('洗濯機、二階の洗濯機のお手入れを開く（グループ）');
+    assert.deepEqual(calls, [['personal', 'washer'], ['shared', 'review']]); assert.deepEqual(item, before);
   });
   test(`${platform} one appliance library opens personal and group items by scope even when their IDs match`, async () => {
     const calls = []; const row = { id: 'same-id', manufacturer: 'Maker', modelNumber: 'M1' };
