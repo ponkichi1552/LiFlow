@@ -213,6 +213,7 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} list calendars show explicit chore clocks once while day cards retain their original action`, async t => {
     const { database, chore, data } = await fixture(t, false);
+    data.snapshot = { ...data.snapshot, timeZone: 'Asia/Tokyo' };
     const ui = screenHarness('src/app/(tabs)/explore.tsx', { platform, database, snapshot: () => data.snapshot, mocks: {
       '@/components/workspace-tab': { WorkspaceTab: props => props.children },
       '@/features/calendar/use-local-calendar': { useLocalCalendar: () => undefined },
@@ -223,6 +224,9 @@ for (const platform of ['ios', 'android']) {
     await selectCalendarView(ui, '1日表示');
     assert.ok(ui.nodes().some(row => row.props.accessibilityLabel === `${chore.name}を編集`));
     assert.equal(ui.button(`${chore.name}の今回の日付を変更`).props.accessibilityValue, undefined);
+    data.snapshot = { ...data.snapshot, timeZone: 'UTC' }; await ui.flush();
+    await selectCalendarView(ui, 'リスト表示');
+    assert.ok(ui.text().includes('01:00–01:15'));
   });
 
   test(`${platform} compact calendar sources are accessible while home completion and guide actions stay intact`, async () => {

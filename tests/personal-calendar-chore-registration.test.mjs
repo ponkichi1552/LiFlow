@@ -156,8 +156,8 @@ for (const platform of ['ios', 'android']) {
     assert.equal((await repository.loadPlannerSnapshot(h.database)).scheduleEntries.find(entry => entry.choreId === row.id).calendarTime, undefined);
     assert.equal((await readLocalCalendar(h.database)).events.length, 0);
   });
-  test(`${platform} personal chore partial clocks do not save and both selected clocks persist the exact interval`, async t => {
-    const h = await setup(t); const snapshot = await repository.loadPlannerSnapshot(h.database); let picker; const saved = [];
+  for (const timeZone of ['Asia/Tokyo', undefined]) test(`${platform} personal chore partial clocks do not save and both selected clocks persist the exact interval (${timeZone ?? 'device zone'})`, async t => {
+    const h = await setup(t); const snapshot = { ...await repository.loadPlannerSnapshot(h.database), timeZone }; let picker; const saved = [];
     const local = { database: h.database, snapshot: await readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
     const ui = screenHarness('src/features/calendar/personal-chore-registration.tsx', { exportName: 'PersonalCalendarChoreRegistration', platform, datePicker: options => { picker = options; }, personalData: () => ({ database: h.database, snapshot, refresh: async () => {} }), props: {
       local, date: '2026-11-12', onBack() {}, onClose() {}, onSaved: date => saved.push(date), onBusyChange() {},
@@ -173,6 +173,8 @@ for (const platform of ['ios', 'android']) {
     await pick('終了', '20:30'); await ui.press('予定を保存'); await flush(ui); assert.deepEqual(saved, ['2026-11-12']);
     const row = h.connection.prepare("SELECT id FROM chore_definitions WHERE name='時刻を決める家事'").get();
     const entry = (await repository.loadPlannerSnapshot(h.database)).scheduleEntries.find(row_ => row_.choreId === row.id);
-    assert.deepEqual(entry.calendarTime, { start: Date.parse('2026-11-12T10:00:00Z'), end: Date.parse('2026-11-12T11:30:00Z') });
+    const expected = timeZone ? { start: Date.parse('2026-11-12T10:00:00Z'), end: Date.parse('2026-11-12T11:30:00Z') }
+      : { start: new Date(2026, 10, 12, 19).getTime(), end: new Date(2026, 10, 12, 20, 30).getTime() };
+    assert.deepEqual(entry.calendarTime, expected);
   });
 }
