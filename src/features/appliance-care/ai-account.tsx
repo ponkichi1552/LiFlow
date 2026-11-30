@@ -5,14 +5,20 @@ import { AppButton, palette, typography } from '../../components/planner-ui';
 import { SettingsAction } from '../../components/settings-controls';
 import { isSharingConfigured } from '../../platform/sharing/firebase-services';
 import { isSharingAppleSignInAvailable, observeSharingUser, signInSharingWithApple, signInSharingWithGoogle } from '../../platform/sharing/auth';
+import type { GoogleSyncConnection } from '../../platform/google-tasks/google-sign-in-gateway';
 import type { ApplianceCareUsage } from './api-contracts';
+
+export function applianceAnalysisConfigured() {
+  return isSharingConfigured() && Boolean(process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL?.trim());
+}
 
 /** Identity only: signing in here never creates or joins a sharing workspace. */
 export function ApplianceAiAccount({ disabled, visible = true, onReady, usageOverride }: {
   disabled?: boolean; visible?: boolean; onReady?: (ready: boolean) => void; usageOverride?: ApplianceCareUsage;
 }) {
-  const configured = isSharingConfigured() && Boolean(process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL?.trim());
+  const configured = applianceAnalysisConfigured();
   const [name, setName] = useState<string | null>(null); const [apple, setApple] = useState(false);
+  const [google, setGoogle] = useState<GoogleSyncConnection | null>(null);
   const [usage, setUsage] = useState<ApplianceCareUsage | null>(null);
   const resetsAt = usage?.resetsAt;
   const displayedUsage = usageOverride?.resetsAt === resetsAt ? usageOverride ?? usage : usage;
@@ -42,6 +48,13 @@ export function ApplianceAiAccount({ disabled, visible = true, onReady, usageOve
     return () => { generation++; stop(); };
   }, [configured, onReady, retry]);
   useEffect(() => {
+    if (!configured || !visible || name) return;
+    let live = true;
+    void import('../../platform/google-tasks/google-sign-in-gateway').then(module => module.readGoogleSyncConnection())
+      .then(connection => { if (live) setGoogle(connection); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [configured, visible, name]);
+  useEffect(() => {
     if (!resetsAt) return;
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active' && Date.parse(resetsAt) <= Date.now()) {
@@ -52,17 +65,20 @@ export function ApplianceAiAccount({ disabled, visible = true, onReady, usageOve
   }, [resetsAt]);
   const login = async (provider: 'google' | 'apple') => {
     if (busy || disabled) return; setBusy(true); setError(null);
-    try { await (provider === 'google' ? signInSharingWithGoogle() : signInSharingWithApple()); }
-    catch { setError('ログインを完了できませんでした。通信状態とアカウントを確認してください。'); }
+    try { await (provider === 'google' ? signInSharingWithGoogle(google ? { existingSubject: google.subject } : undefined) : signInSharingWithApple()); }
+    catch (cause) {
+      if (cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError') return;
+      if (google && cause instanceof Error && ['GoogleSignInRequiredError', 'GoogleAccountMismatchError'].includes(cause.name)) setGoogle(null);
+      setError(cause instanceof Error && /別のLiFlow/u.test(cause.message) ? cause.message : 'アカウントとの接続を確認してください。');
+    }
     finally { setBusy(false); }
   };
-  if (!configured) return <Text style={[typography.caption, { color: palette.muted }]}>家電AIは準備中です。</Text>;
-  if (!visible) return null;
+  if (!configured || !visible) return null;
   return <View style={{ gap: 8 }}>
-    {!name ? <Text style={[typography.caption, { color: palette.muted }]}>解析にはログインが必要です。</Text> : null}
     {checking && !error ? <Text accessibilityLiveRegion="polite" style={[typography.caption, { color: palette.muted }]}>家電AIの利用を確認中…</Text> : null}
     {remaining !== null ? <Text style={[typography.caption, { color: palette.muted }]}>今月あと{remaining}回（月5回）</Text> : null}
-    {!name ? <><AppButton title="Googleでログイン" variant="secondary" disabled={disabled || busy} onPress={() => void login('google')} />
+    {!name ? <><AppButton title={google ? '連携中のGoogleで続ける' : 'Googleでログイン'} variant="secondary"
+      accessibilityLabel={google ? `連携中のGoogleで続ける、${google.label}` : undefined} disabled={disabled || busy} onPress={() => void login('google')} />
       {apple ? <AppButton title="Appleでログイン" variant="secondary" disabled={disabled || busy} onPress={() => void login('apple')} /> : null}</> : null}
     {error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}
     {error && name ? <SettingsAction title={checking ? '接続を確認しています…' : '接続を再確認'} placement="page" disabled={disabled || busy || checking}

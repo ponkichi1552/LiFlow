@@ -18,6 +18,11 @@ import type { V2FieldCodec } from './field-editor-state';
 import { V2GroupSettingsFields, groupNameCodec, groupRegionCodec } from './group-settings-fields';
 
 const policyCodec: V2FieldCodec = { format: value => value ?? null, parse: raw => raw };
+const descriptions: Partial<Record<keyof GroupPolicy, string>> = {
+  delegationEnabled: '権限は家事ごとに設定します。',
+  showCompletionStatus: 'オフでも自分の家事と管理者の確認項目は表示します。',
+  completionPushEnabled: '完了1件につき1回だけ通知します。',
+};
 const sections = [
   { key: 'dates', title: '日時変更のルール', fields: [
     ['allowBeforeWindow', '担当者の期間前への変更を許可'], ['allowAfterWindow', '担当者の期間後への変更を許可'],
@@ -49,11 +54,11 @@ function Editor({ model, source, controller, onSaved, onBack, header }: Paramete
     {editable ? <V2Choices compact label="グループの種類" value={value.kind} choices={[{ value: 'family', label: '家族' }, { value: 'roommates', label: '同居人' }]}
       disabled={autosave.leaving} onChange={kind => patch({ kind })} /> : <Text style={styles.body}>グループの種類：{value.kind === 'family' ? '家族' : '同居人'}</Text>}
     {sections.map(section => <SettingsGroup key={section.key} title={section.title}>
-      <View>{section.fields.map(([key, label]) => editable ? <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}><Text style={[styles.body, { flex: 1 }]}>{label}</Text><SettingsCheckbox accessibilityLabel={label} value={value[key]} disabled={autosave.leaving} onValueChange={checked => patch({ [key]: checked })} /></View>
-        : <Text key={key} style={styles.caption}>{label}：{value[key] ? 'ON' : 'OFF'}</Text>)}
+      <View>{section.fields.map(([key, label], index) => <View key={key} style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border } : undefined}>
+        {editable ? <SettingsCheckbox label={label} description={descriptions[key]} value={value[key]} disabled={autosave.leaving} onValueChange={checked => patch({ [key]: checked })} />
+          : <Text style={styles.body}>{label}：{value[key] ? 'ON' : 'OFF'}</Text>}
+      </View>)}
       </View>
-      {section.key === 'assignment' ? <Text style={styles.caption}>権限は家事ごとに設定します。完了状況がOFFでも、自分の家事と管理者の確認用情報は表示します。</Text> : null}
-      {section.key === 'assignment' ? <Text style={styles.caption}>完了の受信時に1回だけ通知します。OSの状況で遅延・省略されます。</Text> : null}
     </SettingsGroup>)}
   </View>;
   return <V2FormScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, gap: 16, paddingBottom: 40 }} header={<SettingsHeader title="グループ名・ルール" backDisabled={autosave.leaving} onBack={() => void autosave.navigateAfterSave(onBack)} />}>{header}
@@ -69,7 +74,7 @@ function Editor({ model, source, controller, onSaved, onBack, header }: Paramete
           onPress={() => autosave.resolve('configuration', candidate.value)} /> : null}
       </AccordionSection>)}
     </Card>}
-    {admin ? <V2AutosaveFeedback status={autosave.status} refreshError={autosave.refreshError} hasDraft={autosave.hasDraft()} flush={autosave.flush}
+    {admin ? <V2AutosaveFeedback concise status={autosave.status} refreshError={autosave.refreshError} hasDraft={autosave.hasDraft()} flush={autosave.flush}
       discard={autosave.discard} discardTitle="入力を最新のルールに戻す" disabled={autosave.leaving} /> : null}
   </V2FormScrollView>;
 }

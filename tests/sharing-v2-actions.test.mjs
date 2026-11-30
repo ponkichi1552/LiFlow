@@ -63,7 +63,14 @@ test('v2 actions choose a direct date or signed request from current permission 
   const f = await fixture(); const d = await f.device();
   try {
     await d.repository.commit(seeds()); const a = actions(d);
-    const [direct] = await a.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-28' }, options: { strict: true } });
+    const edit = { mode: 'day', target: { precision: 'date', date: '2026-10-28' }, options: { strict: true } };
+    const beforePreview = await listSharingOutbox(d.database, groupId);
+    const preview = await a.readDateChangePreview(ref);
+    assert.equal(preview(edit), 'direct');
+    assert.equal(preview({ ...edit, extensionScope: 'future' }), 'request');
+    await assert.rejects(a.changeDate(ref, { ...edit, expectedOutcome: 'request' }), { code: 'sharing/v2-stale-settings' });
+    assert.deepEqual(await listSharingOutbox(d.database, groupId), beforePreview);
+    const [direct] = await a.changeDate(ref, { ...edit, expectedOutcome: preview(edit) });
     assert.equal(direct.entityType, 'designation'); await a.complete(ref, { performedAt: '2026-10-26T23:00:00Z' });
     const before = (await a.readPlan(range)).history; await a.cancelDates(ref, [direct.operationId]);
     assert.deepEqual((await a.readPlan(range)).history, before); assert.equal((await a.readPlan(range)).history[0].strictInstructionFulfilled, false);

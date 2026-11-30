@@ -51,7 +51,7 @@ for (const platform of ['ios', 'android']) {
     assert.match(screen.text(), /7日ごと/u);
     assert.match(screen.text(), /メーカー推奨：14日/u);
     await screen.press('家電一覧へ戻る');
-    assert.match(screen.text(), /4台/u);
+    assert.equal(screen.nodes().find(node => node.type === 'FlatList').props.data.length, 4);
     switchTo('dense-library');
     const rows = screen.nodes().find(node => node.type === 'FlatList').props.data;
     assert.equal(rows.length, 16);
@@ -112,7 +112,7 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} empty private appliance preview adds a sample, validates cycles and resets on reentry`, async t => {
     const { screen, switchTo } = openPreview(t, platform, 'empty');
-    assert.match(screen.text(), /取扱説明書PDFから家電を追加できます/u);
+    assert.match(screen.text(), /登録した家電はありません/u);
     await screen.press('家電を追加');
     assert.doesNotMatch(screen.text(), /PDFを解析/u);
     await screen.press('取扱説明書PDFを選ぶ');
@@ -130,6 +130,6 @@ for (const platform of ['ios', 'android']) {
     screen.button('加湿器、談話室の加湿器のお手入れを開く（個人）');
     switchTo('single');
     switchTo('empty');
-    assert.match(screen.text(), /取扱説明書PDFから家電を追加できます/u);
+    assert.match(screen.text(), /登録した家電はありません/u);
   });
 }

@@ -5,6 +5,7 @@ import { WorkspaceTab } from '@/components/workspace-tab';
 import { palette, typography } from '@/components/planner-ui';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { ApplianceLibrary } from '@/features/appliance-care/appliance-library';
+import { applianceAnalysisConfigured } from '@/features/appliance-care/ai-account';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { useAnalysisWorkList } from '@/features/appliance-care/use-analysis-work';
@@ -23,7 +24,7 @@ function PersonalManualScreen() {
   const openAnalysis = (applianceId?: string, workId?: string) => router.push({ pathname: '/manual/appliance-care', params: { applianceId, ...(workId ? { workId } : {}), returnTo: '/manual' } });
   if (!snapshot && !hasAnalysis) return <PlannerLoadState title="家電" message="家電を読み込んでいます。" error={error} retry={refresh} />;
   return <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: palette.background }} onLayout={finishStartupDisplay}>
-    <ApplianceLibrary items={(snapshot?.appliances ?? []).map(appliance => ({ ...appliance, source: 'personal' as const }))} personalReady={Boolean(snapshot)} hasAnalysis={hasAnalysis}
+    <ApplianceLibrary items={(snapshot?.appliances ?? []).map(appliance => ({ ...appliance, source: 'personal' as const }))} personalReady={Boolean(snapshot)} hasAnalysis={hasAnalysis} analysisAvailable={applianceAnalysisConfigured()}
       header={<>{error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}
         <AnalysisWorkRows items={analysis.items} onRetry={analysis.failed ? analysis.retry : undefined}
           onOpen={item => openAnalysis(item.applianceId, item.id)} /></>}

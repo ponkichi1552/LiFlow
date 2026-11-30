@@ -4,7 +4,8 @@ import { Card, Page, palette, typography } from '@/components/planner-ui';
 import { SettingsAction, SettingsGroup, SettingsStatus } from '@/components/settings-controls';
 import { SettingsHeader } from '@/components/settings-header';
 import { SettingsList, SettingsRow } from '@/features/settings/settings-navigation';
-import { GroupAdminReview } from '@/features/sharing/group-admin-review';
+import { GroupAdminReview, groupReviewSummary } from '@/features/sharing/group-admin-review';
+import { memberLabelWithSelf, v2MemberLabels } from '@/features/sharing/v2-ui/member-labels';
 import { GroupJoinWaiting, GroupSettingsStatusRows, GroupSignInActions, GroupSyncStatus } from '@/features/sharing/group-settings-status';
 import { GroupCreationForm } from '@/features/sharing/group-creation-form';
 import { groupSettingsTitles, type GroupSettingsSection } from '@/features/sharing/group-settings-sections';
@@ -39,7 +40,6 @@ function GroupEntryReview({ scenario, onExit }: { scenario: string; onExit(): vo
   if (state === 'managed') return <GroupSession scenario="group-owner" groupName={name} onExit={() => setState('ready')} />;
   const header = <SettingsHeader title="共有グループ" onBack={onExit} backAccessibilityLabel="UI確認用データ一覧へ戻る" />;
   return <Page header={header}>
-    {state === 'group-sign-in' || state === 'group-create' ? <SettingsStatus>個人の家事・予定は共有されません。</SettingsStatus> : null}
     {state === 'group-sign-in' ? <GroupSignInActions busy={false} onGoogle={() => setState('group-create')}
       onApple={() => setState('group-create')} /> : null}
     {state === 'group-restoring' ? <>
@@ -139,10 +139,10 @@ function GroupSession({ scenario, onExit, groupName = homeReviewGroup }: { scena
     </> : null}
     {!section ? <SettingsList>
       {!waiting ? <SettingsRow title={groupSettingsTitles.members} summary={`${model.plan.members.length}人`} onPress={() => setSection('members')} /> : null}
-      <GroupSettingsStatusRows active={!waiting} admin={admin} busy={false} pending={pending} held={held} syncFailed={syncFailed} onOpen={setSection} />
+      <GroupSettingsStatusRows active={!waiting} admin={admin} busy={false} pending={pending} held={held} syncFailed={syncFailed} reviewSummary={groupReviewSummary(model)} onOpen={setSection} />
     </SettingsList> : null}
     {section === 'members' ? <><SettingsGroup title="メンバー">{model.plan.members.map(member => <View key={member.userId} style={{ gap: 3 }}>
-      <Text style={{ ...typography.body, color: palette.ink }}>{member.displayName}{member.userId === model.viewerUserId ? '（自分）' : ''}</Text>
+      <Text style={{ ...typography.body, color: palette.ink }}>{memberLabelWithSelf(v2MemberLabels(model.plan.members)(member.userId), member.userId === model.viewerUserId)}</Text>
       {member.userId === model.adminUserId ? <SettingsStatus>管理者</SettingsStatus> : null}
     </View>)}</SettingsGroup>
       {ownerDevice ? <SettingsGroup title="招待リンク">

@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { sharingRestoreDestination } from '../../features/sharing/group-settings-sections';
 import { useRouter } from 'expo-router';
 import { Text } from 'react-native';
 import { AppButton, Card, Page, typography } from '../../components/planner-ui';
@@ -12,7 +13,7 @@ export default function PrivateCalendarSourceRoute() {
   const loadRuntime = useCallback(async () => { if (!userId) throw new Error('本人用アカウントを確認してください。'); return openPrivateCalendarRuntime(userId); }, [userId]);
   const onBack = () => router.canGoBack() ? router.back() : router.replace(ready && userId ? '/sharing/private-calendar' : '/sharing');
   if (!ready || !userId) return <Page header={<SettingsHeader title="空き時間の端末間同期" wrapTitle onBack={onBack} />}>
-    <Card><Text style={typography.body}>共有用アカウントでログインして、本人用Calendarを設定できます。</Text><AppButton title="共有用アカウントへ" onPress={() => router.replace('/sharing')} /></Card></Page>;
+    <Card><Text style={typography.body}>{ready ? '本人用カレンダーを設定するには、以前のアカウントで復元してください。' : '共有の状態を確認中…'}</Text>{ready ? <AppButton title="以前のグループの復元へ" onPress={() => router.replace(sharingRestoreDestination)} /> : null}</Card></Page>;
   return <PrivateCalendarSourceScreen key={userId} loadRuntime={loadRuntime} onBack={onBack}
     onDevices={() => router.push('/sharing/private-calendar')} />;
 }

@@ -13,8 +13,8 @@ export interface ApplianceLibraryItem {
 }
 
 /** One add flow. A joined group receives the same saved appliance, not another paid analysis. */
-export function ApplianceLibrary({ items, joined = false, personalReady = true, busy = false, hasAnalysis = false, header, footer, onOpen, onAdd }: {
-  items: ApplianceLibraryItem[]; joined?: boolean; personalReady?: boolean; busy?: boolean; hasAnalysis?: boolean; header?: ReactNode; footer?: ReactNode;
+export function ApplianceLibrary({ items, joined = false, personalReady = true, busy = false, hasAnalysis = false, analysisAvailable = true, header, footer, onOpen, onAdd }: {
+  items: ApplianceLibraryItem[]; joined?: boolean; personalReady?: boolean; busy?: boolean; hasAnalysis?: boolean; analysisAvailable?: boolean; header?: ReactNode; footer?: ReactNode;
   onOpen: (source: ApplianceAudience, id: string) => void; onAdd: (source: ApplianceAudience) => void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
@@ -24,12 +24,12 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
   return <View style={styles.root}>
     <FlatList data={items} keyExtractor={item => `${item.source}:${item.id}`} initialNumToRender={10}
       contentContainerStyle={styles.list}
-      ListHeaderComponent={<View style={styles.heading}><View style={styles.titleRow}><ScreenHeading title="家電一覧" />
-        {personalReady && items.length > 1 ? <Text style={styles.caption}>{items.length}台</Text> : null}</View>{header}
+      ListHeaderComponent={<View style={styles.heading}><ScreenHeading title="家電一覧" />{header}
         {!personalReady ? <Text accessibilityLiveRegion="polite" style={styles.caption}>個人の家電は未取得です。</Text> : null}
+        {!analysisAvailable ? <Text style={styles.caption}>この環境ではPDFを解析できません。</Text> : null}
       </View>}
       ListEmptyComponent={personalReady && !hasAnalysis ? <View style={styles.empty}>
-        <Text style={styles.body}>取扱説明書PDFから家電を追加できます。</Text>
+        <Text style={styles.body}>登録した家電はありません。</Text>
       </View> : undefined}
       renderItem={({ item }) => {
         const primary = appliancePrimaryName(item, item.displayName);
@@ -45,20 +45,19 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
         <Chevron />
       </Pressable>; }}
       ListFooterComponent={footer ? <>{footer}</> : undefined} />
-    <View style={styles.add}>
-      <AppButton title="家電を追加" disabled={busy} onPress={() => {
+    {analysisAvailable ? <View style={styles.add}>
+      <AppButton title={joined ? '共有家電を追加' : '家電を追加'} disabled={busy} onPress={() => {
         if (continuing.current || busy) return;
         continuing.current = true;
         try { onAdd(joined ? 'shared' : 'personal'); }
         catch (cause) { continuing.current = false; throw cause; }
       }} />
-    </View>
+    </View> : null}
   </View>;
 }
 
 const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background }, list: { paddingHorizontal: 18, paddingBottom: 24 }, heading: { gap: 12, paddingTop: 18, paddingBottom: 12 },
-  titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
   copy: { flex: 1, minWidth: 0, gap: 4 }, name: { ...typography.control, fontWeight: '600', color: palette.ink },
   body: { ...typography.body, color: palette.ink }, caption: { ...typography.caption, color: palette.muted, flexShrink: 1 }, pressed: { opacity: 0.75 },

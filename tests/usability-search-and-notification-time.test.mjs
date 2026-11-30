@@ -66,7 +66,7 @@ test('changing the personal digest time replaces only its reservations and repea
 
 for (const [platform, names] of [
   ['ios', { search: 'ios calendar search scrolls or explicitly loads every matching page and selects the original chore without writes',
-    clock: 'ios personal notification time commits only on confirmation without requesting permission and retains failed saves',
+    clock: 'ios personal notification time commits on done or backdrop without requesting permission and retains failed saves',
     words: 'ios chore library accepts spaced reversed and width normalized terms while retaining its category expansion' }],
   ['android', { search: 'android calendar search scrolls or explicitly loads every matching page and selects the original chore without writes',
     clock: 'android personal notification time commits only on confirmation without requesting permission and retains failed saves',
@@ -115,16 +115,17 @@ for (const [platform, names] of [
         '@/platform/google-tasks/google-sign-in-gateway': { hasGoogleTasksSession: async () => false },
         '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() { permissionCalls++; return true; } } },
       } }); t.after(() => ui.unmount()); await flush(ui);
-    const pick = async () => { await ui.press('家事の通知時刻を選択'); const value = new Date('2026-11-15T18:30:00Z');
+    const pick = async (close = '家事の通知時刻の選択を完了') => { await ui.press('家事の通知時刻を選択'); const value = new Date('2026-11-15T18:30:00Z');
       if (platform === 'ios') {
         ui.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({}, value); ui.render();
         assert.equal((await readPersonalSettingsView(h.database)).settings.notificationHour, 9);
-        await ui.press('家事の通知時刻の選択を完了');
+        await ui.press(close);
       } else picker.onValueChange({}, value);
       await flush(ui);
     };
     await pick(); assert.match(ui.text(), /通知時刻を変更できませんでした/u); assert.equal(snapshot.settings.notificationHour, 9);
-    failing = false; await pick(); assert.equal(snapshot.settings.notificationHour, 18); assert.equal(snapshot.settings.notificationMinute, 30);
+    failing = false; await pick(platform === 'ios' ? '日時選択を閉じる' : undefined);
+    assert.equal(snapshot.settings.notificationHour, 18); assert.equal(snapshot.settings.notificationMinute, 30);
     assert.equal(snapshot.settings.notificationsEnabled, true); assert.equal(permissionCalls, 0);
   });
 }

@@ -21,7 +21,7 @@ async function initialContext() {
 }
 
 async function reachWasteStep(screen) {
-  await screen.press('選択をすべて外す'); await screen.press('次へ'); await screen.press('ゴミ収集日');
+  await screen.press('基本を全解除'); await screen.press('次へ'); await screen.press('ゴミ収集日');
   assert.ok(screen.text().includes('ゴミ収集日'), 'optional waste settings remain reachable before setup ends');
 }
 
@@ -256,7 +256,12 @@ test('feature screen contract guard rejects a virtual removal of the waste onboa
     const screen = screenHarness('src/features/onboarding/first-run-setup.tsx', {
       exportName: 'FirstRunSetup', database: h.database,
       props: { snapshot: h.snapshot, onComplete: async () => {} },
-      transformSource: (path, source) => path.endsWith('first-run-setup.tsx') ? source.replace("{ id: 'waste', label: 'ゴミ収集日' }", "{ id: 'weather', label: '天気予報' }") : source,
+      transformSource: (path, source) => {
+        if (!path.endsWith('first-run-setup.tsx')) return source;
+        const withoutWaste = source.replace("const optionalSettings = ['previous', 'weather', 'waste']", "const optionalSettings = ['previous', 'weather']");
+        assert.notEqual(withoutWaste, source, 'the mutation removes the waste setup entry');
+        return withoutWaste;
+      },
     });
     await assert.rejects(reachWasteStep(screen), /missing button: ゴミ収集日/u);
   } finally { h.connection.close(); }

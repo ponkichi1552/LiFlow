@@ -111,7 +111,7 @@ function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermis
       {!embedded ? <Text style={typography.caption}>時刻未設定の家事は日ごとの負荷だけを確認し、上限以上で通知します。</Text> : null}
       {state.raw.enabled ? <>
         <CalendarField label="共有家事の通知時刻" mode="time" date={localDateFromDate(new Date())} minute={Number(state.raw.hour) * 60 + Number(state.raw.minute)}
-          disabled={busy} borderless commitOnDone onMinute={value => { change({ hour: String(Math.floor(value / 60)), minute: String(value % 60) }); void store.flush(); }} />
+          disabled={busy} borderless commitOnDone="or-backdrop" onMinute={value => { change({ hour: String(Math.floor(value / 60)), minute: String(value % 60) }); void store.flush(); }} />
         <Text style={typography.caption}>グループの地域の時刻です。</Text>
       </> : null}
     </Container>

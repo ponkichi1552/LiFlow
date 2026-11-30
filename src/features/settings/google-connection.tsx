@@ -16,6 +16,7 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
   const operation = useAccountOperation(); const alive = useRef(true), running = useRef(false), version = useRef(0);
   const scope = useRef({ database, active: true });
   const [account, setAccount] = useState<GoogleSyncConnection | null>(null);
+  const [savedCalendar, setSavedCalendar] = useState<{ database: SQLiteDatabase; enabled: boolean } | null>(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   useLayoutEffect(() => { const current = { database, active: true }; scope.current = current; return () => { current.active = false; }; }, [database]);
   useEffect(() => {
@@ -25,8 +26,17 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
       const id = ++version.current;
       try {
         const { readGoogleSyncConnection } = await import('../../platform/google-tasks/google-sign-in-gateway');
-        const value = await readGoogleSyncConnection();
-        if (current && id === version.current) { setAccount(value); setError(null); }
+        const [value, calendar] = await Promise.all([
+          readGoogleSyncConnection(),
+          import('../../platform/storage/personal-google-calendar')
+            .then(({ readPersonalGoogleCalendarControl }) => readPersonalGoogleCalendarControl(database))
+            .catch(() => null),
+        ]);
+        if (current && id === version.current) {
+          setSavedCalendar({ database, enabled: Boolean(calendar?.enabled && calendar.subject) });
+          setAccount(value);
+          setError(null);
+        }
       } catch (cause) {
         if (current && id === version.current) {
           setAccount(null);
@@ -65,11 +75,12 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
     } finally { running.current = false; operation?.release(); if (isCurrent()) { setLoading(false); setBusy(false); } }
   };
   const ready = account?.authorized === true;
+  const previouslyConnected = savedCalendar?.database === database && savedCalendar.enabled;
   return <GoogleConnectionContext.Provider value={{ account, ready, loading, busy, reconnect }}>
     <View style={{ gap: 10 }}>
       {account ? <View style={{ gap: 4 }}><Text style={{ ...typography.body, color: palette.ink }}>{account.label}</Text>
-        <SettingsStatus>{ready ? 'Googleと接続済み' : 'Googleの追加認証が必要です'}</SettingsStatus></View> : null}
-      {!ready ? <SettingsAction intent="primary" placement="page" compact={false} title={busy ? 'Googleと接続中…' : loading ? 'Googleの接続を確認中…' : account ? 'Googleに再接続' : 'Googleと接続'}
+        {ready ? <SettingsStatus>Googleと接続済み</SettingsStatus> : null}</View> : null}
+      {!ready ? <SettingsAction intent="primary" placement="page" compact={false} title={busy ? 'Googleと接続中…' : loading ? 'Googleの接続を確認中…' : account || previouslyConnected ? 'Googleに再接続' : 'Googleと接続'}
         disabled={busy || loading || operation?.busy === true} onPress={() => void reconnect()} /> : null}
       {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error}</Text> : null}
     </View>

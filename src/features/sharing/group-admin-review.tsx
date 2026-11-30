@@ -7,11 +7,7 @@ import { daysBetween, formatJapaneseDate } from '../../domain/scheduling/local-d
 import type { V2GroupController, V2GroupScreenModel } from './v2/controller';
 import { V2CompletionHistoryCard } from './v2-ui/completion-history-card';
 
-export function GroupAdminReview({ model, actions, busy, run }: {
-  model: V2GroupScreenModel; actions: Pick<V2GroupController['actions'], 'approveSubstitution'>; busy: boolean;
-  run(work: () => Promise<unknown>): Promise<void>;
-}) {
-  if (model.viewerUserId !== model.adminUserId) return null;
+function reviewItems(model: V2GroupScreenModel) {
   const { plan } = model;
   const names = new Map(plan.chores.map(chore => [chore.id, chore.name]));
   const pending = plan.history.filter(record => record.active && record.outcome === 'completed' && record.acceptance === 'pending');
@@ -31,6 +27,23 @@ export function GroupAdminReview({ model, actions, busy, run }: {
     .map(subject => ({ round, subject })));
   const wasteReview = model.waste?.rows.some(row => !row.deleted && row.needsReview)
     || model.waste?.occurrences.some(row => row.hidden === null);
+  return { names, pending, rounds, assignments, orphaned, dateReviews, wasteReview };
+}
+
+export function groupReviewSummary(model: V2GroupScreenModel) {
+  if (model.viewerUserId !== model.adminUserId) return undefined;
+  const { pending, assignments, orphaned, dateReviews, wasteReview } = reviewItems(model);
+  return [pending.length && '代行', (assignments.length || orphaned.length) && '担当', dateReviews.length && '日時', wasteReview && 'ゴミ収集日']
+    .filter(Boolean).join('・') || undefined;
+}
+
+export function GroupAdminReview({ model, actions, busy, run }: {
+  model: V2GroupScreenModel; actions: Pick<V2GroupController['actions'], 'approveSubstitution'>; busy: boolean;
+  run(work: () => Promise<unknown>): Promise<void>;
+}) {
+  if (model.viewerUserId !== model.adminUserId) return null;
+  const { plan } = model;
+  const { names, pending, rounds, assignments, orphaned, dateReviews, wasteReview } = reviewItems(model);
   if (!pending.length && !assignments.length && !orphaned.length && !dateReviews.length && !wasteReview) {
     return <Text style={{ ...typography.caption, color: palette.muted }}>{formatJapaneseDate(plan.range.from)}〜{formatJapaneseDate(plan.range.through)}に確認が必要な項目はありません。</Text>;
   }

@@ -210,10 +210,10 @@ test('local calendar refuses shared DB adapters before any write and a failed UI
   const stop = subscribeLocalCalendar(h.database, () => { throw new Error('broken view'); });
   await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft() }); stop(); assert.equal((await readLocalCalendar(h.database)).events.length, 1);
 });
-test('calendar gesture boundaries separate interior date motion from edge navigation and overlapping timeline events share lanes', () => {
-  assert.equal(calendarSwipe(100, 100, 5, 390), 'previous'); assert.equal(calendarSwipe(100, -100, 5, 390), 'next');
-  assert.equal(calendarSwipe(10, 100, 5, 390), 'home'); assert.equal(calendarSwipe(380, -100, 5, 390), 'chores');
-  assert.equal(calendarSwipe(380, 100, 5, 390), null); assert.equal(calendarSwipe(100, 30, 100, 390), null);
+test('calendar gestures distinguish horizontal and vertical motion and overlapping timeline events share lanes', () => {
+  assert.equal(calendarSwipe(100, 5), 'previous'); assert.equal(calendarSwipe(-100, 5), 'next');
+  assert.equal(calendarSwipe(30, 100), null); assert.equal(calendarSwipe(44, 0), null);
+  assert.equal(calendarSwipe(50, 50), null);
   const first = projectCalendarEvents([event(), { ...event({ startMinute: 570, endMinute: 660 }), id: 'other' }, { ...event({ startMinute: 700, endMinute: 730 }), id: 'after' }], [], '2026-10-30', '2026-10-30');
   const layout = timelineEvents(first, '2026-10-30'); assert.equal(layout[0].lanes, 2); assert.equal(layout[1].lanes, 2); assert.equal(layout[2].lanes, 1);
 });

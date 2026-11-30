@@ -253,10 +253,7 @@ export function compactAllDayLanes(days: readonly LocalDate[], eventsOn: (day: L
   }
   return lanes;
 }
-export function calendarSwipe(startX: number, dx: number, dy: number, width: number, minimum = 45): 'home' | 'chores' | 'previous' | 'next' | null {
+export function calendarSwipe(dx: number, dy: number, minimum = 45): 'previous' | 'next' | null {
   if (Math.abs(dx) < minimum || Math.abs(dx) < Math.abs(dy) * 1.4) return null;
-  if (startX <= 24 && dx > 0) return 'home';
-  if (startX >= width - 24 && dx < 0) return 'chores';
-  if (startX <= 24 || startX >= width - 24) return null;
   return dx > 0 ? 'previous' : 'next';
 }

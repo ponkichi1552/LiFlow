@@ -7,7 +7,7 @@ import { addDays, daysBetween, formatJapaneseDate } from '../src/domain/scheduli
 import { CATEGORY_PRESETS, INITIAL_CATEGORIES, UNCATEGORIZED_CALENDAR_CATEGORY, newEventDraft } from '../src/features/calendar/events.ts';
 import { calendarEventAppearance } from '../src/features/calendar/event-appearance.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { layoutCalendarChores, selectCalendarView } from './helpers/calendar-ui.mjs';
+import { layoutCalendarChores, openCalendarDay, selectCalendarView } from './helpers/calendar-ui.mjs';
 
 test('calendar weeks retain the month weekday order across months years leap days and DST dates', () => {
   for (const date of ['2026-11-15', '2026-11-14', '2027-01-01', '2028-02-29', '2026-03-08', '2026-11-01']) {
@@ -253,7 +253,10 @@ for (const platform of ['ios', 'android']) test(`${platform} three and seven day
     const divider = date => ui.nodes().find(node => node.props.testID === `calendar-chore-divider:${date}`);
     assert.equal(divider(day).props.pointerEvents, 'none');
     assert.ok(divider(next));
-    assert.equal(divider(addDays(day, 2)), undefined);
+    const empty = addDays(day, 2);
+    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === label(empty, 'を開く')), false);
+    if (mode === '7日表示') assert.equal(divider(empty).props.style.at(-1).top, divider(day).props.style.at(-1).top);
+    else assert.equal(divider(empty), undefined);
     await ui.press(label(day, 'を開く'));
     await layoutCalendarChores(ui, day, 4 * 44);
     const pane = find(ui, 'calendar-fixed-chores');
@@ -578,7 +581,7 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows
   let scrollY = 0;
   const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
     layoutEffect: effect => effect(), nativeScrollOffset: () => scrollY, props: {
-      today: day, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 9 }), renderChores: date => `${date}の家事`,
+      today: day, timeZone: 'Asia/Tokyo', dayInfo: date => ({ loaded: true, total: date === adjacent ? 0 : 9 }), renderChores: date => `${date}の家事`,
       local: binding({ snapshot: { events: rows, exceptions: [], categories: [], drafts: [] },
         prepareDraft: draft => { opened.push(draft); return draft; } }),
     } });
@@ -591,8 +594,9 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows
   const bar = style(band()), title = titleStart();
   const before = insets();
   assert.ok(before[0] > 0);
-  assert.deepEqual(before, dates.map(() => before[0]), 'dates with zero, one, or multiple all-day events share the same clock origin');
+  assert.deepEqual(before, dates.map(() => before[0]), 'dates with different all-day events or no chores share the same clock origin');
   const label = date => `${formatJapaneseDate(date, { year: true })}の家事`;
+  assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === `${label(adjacent)}を開く`), false);
   const allDayBand = find(ui, 'calendar-fixed-all-day');
   assert.equal(before[4], style(allDayBand).height + style(ui.button(`${label(empty)}を開く`)).minHeight);
   await ui.press(`${label(day)}を開く`);
@@ -658,8 +662,8 @@ for (const platform of ['ios', 'android']) test(`${platform} a weekly timed drag
   await ui.flush();
   assert.equal(writes.length, 0, 'a drop on the chores panel must never round into a hidden midnight slot');
   await begin();
-  const panelHeight = Object.assign({}, ...timeColumn.props.style.flat(Infinity).filter(Boolean)).transform[0].translateY;
-  const move = point(panelHeight + hourHeight / 6);
+  const inset = date => Object.assign({}, ...find(ui, `calendar-week-time:${date}`).props.style.flat(Infinity).filter(Boolean)).transform[0].translateY;
+  const move = point(inset(day) - inset(source) + hourHeight / 6);
   surface().props.onPanResponderMove(move, gesture);
   await ui.flush();
   assert.match(ui.text(), /11\/11 00:17/u);
@@ -723,8 +727,8 @@ for (const [platform, ...testNames] of [
   });
   test(testNames[1], async t => {
     const calls = []; let recenter;
-    const props = { date: day, currentMinute: null, defaultMinute: 540, dragging: false, activeDay: null, hourHeight: 60,
-      onSelect() {}, onReady: value => { recenter = value; }, onScroll() {}, renderHeading: date => date, renderSummary: () => null, renderDay: (day, days, width) => `${day}:${days.length}:${width}` };
+    const props = { date: day, currentMinute: null, defaultMinute: 540, dragging: false, activeDay: null, hourHeight: 60, timelineColumns: new Map(),
+      onChangeWeek() {}, onReady: value => { recenter = value; }, onScroll() {}, renderHeading: date => date, renderSummary: () => null, renderDay: (day, days, width) => `${day}:${days.length}:${width}` };
     const ui = screenHarness('src/features/calendar/calendar-week.tsx', { exportName: 'CalendarWeek', platform, layoutEffect: effect => effect(), props }); t.after(() => ui.unmount());
     find(ui, 'calendar-week-time-scroll').props.ref.current = { scrollTo: value => calls.push(value) };
     recenter(18 * 60); assert.equal(calls.length, 0, 'a destination received before layout must wait');
@@ -733,7 +737,69 @@ for (const [platform, ...testNames] of [
     assert.ok(calls.at(-1).y > 12 * 60); assert.match(ui.text(), /2026-11-11:7:50/u);
     assert.equal(ui.nodes().some(node => node.props.horizontal), false); assert.equal(find(ui, 'calendar-week-heading').children.filter(row => typeof row === 'object').length, 7);
     const rows = ui.nodes().filter(node => node.type === 'View' && node.props.pointerEvents === 'none'); assert.ok(rows.length >= 25, 'time rows retain their horizontal boundaries');
+    assert.equal(ui.nodes().filter(node => node.props.testID?.startsWith('calendar-week-hour-')).length, 25);
+    assert.match(ui.text(), /09:00.*24:00/us);
     const before = calls.length; ui.render(); assert.equal(calls.length, before, 'repaint must retain the current scroll');
+    props.rangeStart = addDays(calendarWeekDays(day)[0], 1); ui.render();
+    assert.equal(calls.length, before, 'shifting the seven dates should keep the same vertical scroll position');
+    recenter(9 * 60); assert.equal(calls.length, before + 1, 'an explicit jump still recenters the time');
+  });
+  test(`${platform} week grid puts each hour on the closest free central rule, clear of short cards and continuations`, async t => {
+    const [,,left, center, right] = calendarWeekDays(day);
+    const appointments = [
+      event({ id: 'short', startMinute: 585, endMinute: 590, startDate: center, endDate: center }),
+      event({ id: 'left', startMinute: 635, endMinute: 695, startDate: left, endDate: left }),
+      event({ id: 'center', startMinute: 630, endMinute: 750, startDate: center, endDate: center }),
+      event({ id: 'right', startMinute: 690, endMinute: 750, startDate: right, endDate: right }),
+      event({ id: 'left-noon', startMinute: 710, endMinute: 750, startDate: left, endDate: left }),
+      event({ id: 'overnight', startMinute: 1380, endMinute: 40, startDate: center, endDate: right }),
+    ];
+    const ui = make(binding({ snapshot: { events: appointments, exceptions: [], categories: [], drafts: [] } }));
+    t.after(() => ui.unmount());
+    await selectCalendarView(ui, '7日表示');
+    find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 350 } } }); await ui.flush();
+    const labels = date => {
+      const children = find(ui, `calendar-week-time:${date}`).children;
+      return children.flatMap(node => node?.children ?? []).map(node => node?.props?.testID);
+    };
+    assert.ok(labels(center).includes('calendar-week-hour-9'));
+    assert.ok(labels(left).includes('calendar-week-hour-10'), 'a five-minute event still occupies its minimum displayed height');
+    assert.ok(labels(right).includes('calendar-week-hour-11'));
+    assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-week-hour-12'), false, 'all three central columns are occupied');
+    assert.ok(labels(left).includes('calendar-week-hour-24'), 'the overnight preview still occupies midnight');
+    assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-week-hour-25'), false);
+  });
+  test(`${platform} swiping shifts all seven visible days by one and keeps the selected day in its column`, async t => {
+    const dates = [], tabs = [];
+    const display = createCalendarDisplayStore();
+    t.after(() => display.dispose());
+    const ui = make(binding(), { props: { selectedDate: '2026-12-31', onSelectDate: date => dates.push(date), onNavigate: tab => tabs.push(tab), preview: { preferences: { display }, currentMinute: 0 } } });
+    t.after(() => ui.unmount());
+    await selectCalendarView(ui, '7日表示');
+    const days = () => ui.nodes().filter(node => node.props.testID?.startsWith('calendar-week-time:'))
+      .map(node => node.props.testID.slice(-10));
+    assert.deepEqual(days().filter((_, index) => index % 6 === 0), ['2026-12-27', '2027-01-02']);
+    const pan = async (dx, dy = 0, canceled = false) => {
+      const gesture = ui.nodes().find(node => node.type === 'NativeGestureDetector').props.gesture;
+      assert.equal(gesture.enabled, true);
+      gesture.onActivate({ x: 370, translationX: 0, numberOfPointers: 1 });
+      gesture.onDeactivate({ translationX: dx, translationY: dy, canceled });
+      await ui.flush();
+    };
+    await pan(-100);
+    assert.equal(dates.at(-1), '2027-01-01');
+    assert.deepEqual(days().filter((_, index) => index % 6 === 0), ['2026-12-28', '2027-01-03']);
+    assert.match(ui.text(), /2026年12月28日〜2027年1月3日/u);
+    const after = [...dates];
+    await pan(0, -100); await pan(-100, 0, true);
+    assert.deepEqual(dates, after);
+    await pan(100);
+    assert.equal(dates.at(-1), '2026-12-31');
+    assert.equal(days()[0], '2026-12-27');
+    assert.deepEqual(tabs, []);
+    display.select('month'); await ui.flush();
+    await openCalendarDay(ui, '2026-12-14', { chores: false });
+    assert.equal(days()[0], '2026-12-13', 'opening a different day after the display reset starts a new week');
   });
   test(testNames[2], async t => {
     const selected = [], ui = make(binding(), { props: { selectedDate: '2026-11-14', onSelectDate: date => selected.push(date) } }); t.after(() => ui.unmount());

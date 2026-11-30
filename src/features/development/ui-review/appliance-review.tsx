@@ -15,6 +15,7 @@ import { automaticApplianceTasks, defaultApplianceCycles } from '@/features/appl
 import type { ApplianceCareAnalysisDraft, ApplianceCareTaskDraft } from '@/features/appliance-care/contracts';
 import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } from '@/features/appliance-care/display-name';
 import { ManualAnalysisControls } from '@/features/appliance-care/manual-analysis-form';
+import { SharedApplianceDelete } from '@/features/appliance-care/shared-appliance-delete';
 import { toApplianceCareChore } from '@/features/appliance-care/to-chore-definition';
 import { registeredChoreCycleDays } from '@/domain/chores/cycle-policy';
 import { AppliancePdfReview } from './appliance-pdf-review';
@@ -208,6 +209,7 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
   return <SampleBook key={`${panel.view}:${appliance.source}:${appliance.id}`} appliance={appliance} reviewing={panel.view === 'review'} onBack={back} backLabel={backLabel}
     onOpenSaved={panel.view === 'review' && appliance.id === missingModel.id ? () => open({ view: 'detail', appliance }) : undefined}
     onReanalyze={() => open({ view: 'manual', appliance, reanalysis: true })}
+    onDelete={() => { setItems(current => current.filter(item => item.source !== appliance.source || item.id !== appliance.id)); setPanels([library]); }}
     onSave={updated => { remember(updated); if (updated.id === missingModel.id) setWork(null); setPanels([library, { view: 'detail', appliance: updated }]); }} />;
 }
 
@@ -225,7 +227,7 @@ function SampleManual({ appliance, failed = false, reanalysis = false, onBack, b
     else onAnalyzed();
   };
   return <View style={styles.root}>
-    <NavigationHeader><SettingsHeader title={reanalysis ? 'PDFを再解析' : '家電を追加'} onBack={onBack} backAccessibilityLabel={backLabel} /></NavigationHeader>
+    <NavigationHeader><SettingsHeader title={reanalysis ? 'PDFを再解析' : appliance.source === 'shared' ? '共有家電を追加' : '家電を追加'} onBack={onBack} backAccessibilityLabel={backLabel} /></NavigationHeader>
     <ScrollView contentContainerStyle={styles.form}>
       <ManualAnalysisControls hasManual={Boolean(filename)} filename={filename} disabled={false} canAnalyze picking={choosing}
         invalidManual={invalid ? '文字を読み取れませんでした。' : undefined}
@@ -241,13 +243,14 @@ function SampleManual({ appliance, failed = false, reanalysis = false, onBack, b
   </View>;
 }
 
-function SampleBook({ appliance, reviewing, onBack, backLabel, onOpenSaved, onReanalyze, onSave }: {
-  appliance: SampleAppliance; reviewing: boolean; onBack(): void; backLabel?: string; onOpenSaved?(): void; onReanalyze(): void; onSave(value: SampleAppliance): void;
+function SampleBook({ appliance, reviewing, onBack, backLabel, onOpenSaved, onReanalyze, onDelete, onSave }: {
+  appliance: SampleAppliance; reviewing: boolean; onBack(): void; backLabel?: string; onOpenSaved?(): void; onReanalyze(): void; onDelete(): void; onSave(value: SampleAppliance): void;
 }) {
   const { analysis } = appliance;
   const shared = appliance.source === 'shared';
   const [chosen, setChosen] = useState<string[]>([]);
   const [confirmed, setConfirmed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const initialCycles = useMemo(() => appliance.cycles ?? defaultApplianceCycles(analysis), [appliance.cycles, analysis]);
   const [cycles, setCycles] = useState(initialCycles);
   const cycleChanged = analysis.tasks.some((_, index) => (cycles[index] ?? '').trim() !== (initialCycles[index] ?? '').trim());
@@ -285,12 +288,14 @@ function SampleBook({ appliance, reviewing, onBack, backLabel, onOpenSaved, onRe
       : shared ? null : undefined
     } />}
     footer={<View style={styles.block}>
-      {reviewing && shared ? <SettingsCheckbox label="メーカー・型番・手順・注意事項を確認した" value={confirmed} onValueChange={setConfirmed} /> : null}
+      {reviewing && shared ? <><Text style={styles.note}>PDFと解析結果をグループ全員に共有します。</Text>
+        <SettingsCheckbox label="メーカー・型番・手順・注意事項を確認した" value={confirmed} onValueChange={setConfirmed} /></> : null}
       {error ? <Text accessibilityRole="alert" style={styles.warning}>{error}</Text> : null}
       {reviewing ? !onOpenSaved || cycleChanged ? <AppButton title={shared ? '確認した解析結果を共有する' : '周期の変更を保存'} disabled={shared && !confirmed} onPress={save} /> : null
         : <AppButton variant="quiet" title={shared ? 'この共有家電を再解析' : 'この家電を再解析'} onPress={onReanalyze} />}
       {!reviewing && appliance.sharedTasks?.length ? <SettingsGroup title="登録した共有家事">
         {appliance.sharedTasks.map(name => <Text key={name} style={styles.body}>{name}</Text>)}</SettingsGroup> : null}
+      {!reviewing && shared ? <SharedApplianceDelete confirming={deleting} onAsk={() => setDeleting(true)} onCancel={() => setDeleting(false)} onDelete={onDelete} /> : null}
     </View>} />
     {editingCycle !== undefined ? <ApplianceCycleEditor taskName={analysis.tasks[editingCycle].name}
       initialDays={registeredChoreCycleDays(chores[editingCycle], 'balanced')} onClose={() => setEditingCycle(undefined)}

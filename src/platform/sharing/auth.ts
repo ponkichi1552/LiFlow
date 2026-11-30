@@ -1,5 +1,5 @@
-import { GoogleAuthProvider, OAuthProvider, linkWithCredential, onAuthStateChanged, signInWithCredential, signOut } from 'firebase/auth';
-import type { User } from 'firebase/auth';
+import { GoogleAuthProvider, OAuthProvider, linkWithCredential, onAuthStateChanged, signInAnonymously, signInWithCredential, signOut } from 'firebase/auth';
+import type { AuthCredential, User } from 'firebase/auth';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { digestStringAsync, CryptoDigestAlgorithm, getRandomBytesAsync } from 'expo-crypto';
 import { Platform } from 'react-native';
@@ -14,35 +14,77 @@ async function bindPaidAiIdentity(uid: string) {
   catch { /* The AI screen shows unresolved bindings; no quota or identity is fabricated locally. */ }
 }
 
-let signingIn: Promise<User> | null = null;
+let signingIn: { kind: string; promise: Promise<User> } | null = null;
 let signingOut: Promise<void> | null = null;
 let signingOutOwner: string | null | undefined;
-function oneSignIn(operation: () => Promise<User>): Promise<User> {
+const linkedObservers = new Set<(user: User) => void>();
+function oneSignIn(kind: string, operation: () => Promise<User>): Promise<User> {
   if (signingOut) return Promise.reject(new Error('ログアウトが終わってから再度ログインしてください。'));
-  if (signingIn) return signingIn;
-  const pending = operation(); signingIn = pending;
-  void pending.finally(() => { if (signingIn === pending) signingIn = null; }).catch(() => undefined);
+  if (signingIn) return signingIn.kind === kind ? signingIn.promise : Promise.reject(new Error('アカウントの操作が終わってから再試行してください。'));
+  const pending = operation(); signingIn = { kind, promise: pending };
+  void pending.finally(() => { if (signingIn?.promise === pending) signingIn = null; }).catch(() => undefined);
   return pending;
 }
 
-export function signInSharingWithGoogle(options: { selectAccount?: boolean } = {}): Promise<User> {
+async function finishSharingIdentity(user: User) {
+  await loadOrCreateSharingDeviceIdentity(user.uid);
+  await sharingSecureVault.setItem('sharing-enabled', 'true');
+  void import('./workspaces.ts').then(module => module.notifySharingWorkspaceChanged()).catch(() => undefined);
+  if (!user.isAnonymous) void bindPaidAiIdentity(user.uid);
+  return user;
+}
+
+export function startSharingOnDevice(): Promise<User> {
+  return oneSignIn('device', async () => {
+    const { auth } = getSharingServices();
+    await auth.authStateReady();
+    const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+    if (auth.currentUser?.uid !== user.uid) throw new Error('利用者が切り替わりました。');
+    return finishSharingIdentity(user);
+  });
+}
+
+async function applySharingCredential(previous: User | null, credential: AuthCredential, selectAccount = false): Promise<User> {
+  const { auth } = getSharingServices();
+  if ((auth.currentUser?.uid ?? null) !== (previous?.uid ?? null)) throw new Error('アカウントが変わりました。もう一度確認してください。');
+  if (previous?.isAnonymous) {
+    if (selectAccount) throw new Error('グループを保つには、機種変更用アカウントを連携してください。');
+    let linked: User;
+    try { ({ user: linked } = await linkWithCredential(previous, credential)); }
+    catch (error) {
+      if (['auth/credential-already-in-use', 'auth/account-exists-with-different-credential', 'auth/email-already-in-use'].includes((error as { code?: string }).code ?? '')) {
+        throw new Error('このアカウントは別のLiFlowに登録済みです。現在のグループを連携するには別のアカウントを選んでください。');
+      }
+      throw error;
+    }
+    if (linked.uid !== previous.uid || auth.currentUser?.uid !== previous.uid) throw new Error('アカウントのひも付きを確認できません。');
+    try { return await finishSharingIdentity(linked); }
+    finally {
+      if (auth.currentUser?.uid === linked.uid && !auth.currentUser.isAnonymous) {
+        for (const listener of linkedObservers) try { listener(linked); } catch { /* An unmounted observer cannot invalidate a completed link. */ }
+      }
+    }
+  }
+  const guard = auth.beforeAuthStateChanged(async user => {
+    if (user?.uid !== auth.currentUser?.uid) await sharingSecureVault.removeItem('active-workspace');
+  });
+  let user: User;
+  try { ({ user } = await signInWithCredential(auth, credential)); }
+  finally { guard(); }
+  return finishSharingIdentity(user);
+}
+
+export function signInSharingWithGoogle(options: { selectAccount?: boolean; existingSubject?: string } = {}): Promise<User> {
   const selectAccount = options.selectAccount === true;
   if (selectAccount && (signingIn || signingOut)) return Promise.reject(new Error('アカウントの操作が終わってから再試行してください。'));
-  return oneSignIn(async () => {
+  return oneSignIn(selectAccount ? 'choose-google' : options.existingSubject ? `google:${options.existingSubject}` : 'google', async () => {
     const { auth } = getSharingServices();
-    const { idToken } = await authorizeGoogleSharingIdentity(selectAccount ? { selectAccount: true } : undefined);
-    if (!selectAccount) await sharingSecureVault.removeItem('active-workspace');
-    const guard = selectAccount ? auth.beforeAuthStateChanged(async user => {
-      if (user?.uid !== auth.currentUser?.uid) await sharingSecureVault.removeItem('active-workspace');
-    }) : undefined;
-    let user: User;
-    try { ({ user } = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))); }
-    finally { guard?.(); }
-    await loadOrCreateSharingDeviceIdentity(user.uid);
-    await sharingSecureVault.setItem('sharing-enabled', 'true');
-    void import('./workspaces.ts').then(module => module.notifySharingWorkspaceChanged()).catch(() => undefined);
-    void bindPaidAiIdentity(user.uid);
-    return user;
+    await auth.authStateReady();
+    const previous = auth.currentUser;
+    if (options.existingSubject && previous && !previous.isAnonymous) return previous;
+    const { idToken } = await authorizeGoogleSharingIdentity(selectAccount ? { selectAccount: true }
+      : options.existingSubject ? { existingSubject: options.existingSubject } : undefined);
+    return applySharingCredential(previous, GoogleAuthProvider.credential(idToken), selectAccount);
   });
 }
 
@@ -59,7 +101,7 @@ export async function sharingAccountProviders(userId: string): Promise<readonly 
 /** Explicitly add a Google sign-in to an Apple account; never merge two LiFlow UIDs or move a purchase. */
 export async function linkSharingWithGoogle(): Promise<User> {
   if (signingIn || signingOut) throw new Error('アカウントの操作が終わってから再試行してください。');
-  return oneSignIn(async () => {
+  return oneSignIn('link-google', async () => {
     const auth = getSharingServices().auth; await auth.authStateReady();
     const user = auth.currentUser;
     if (!user || user.isAnonymous) throw new Error('現在のLiFlowアカウントでログインしてください。');
@@ -83,21 +125,18 @@ export async function isSharingAppleSignInAvailable(): Promise<boolean> {
 }
 
 export function signInSharingWithApple(): Promise<User> {
-  return oneSignIn(async () => {
+  return oneSignIn('apple', async () => {
     if (!await isSharingAppleSignInAvailable()) throw new Error('このビルドではAppleログインを利用できません。');
-    await sharingSecureVault.removeItem('active-workspace');
+    const { auth } = getSharingServices();
+    await auth.authStateReady();
+    const previous = auth.currentUser;
     const random = await getRandomBytesAsync(32);
     const rawNonce = Array.from(random, (byte) => byte.toString(16).padStart(2, '0')).join('');
     const nonce = await digestStringAsync(CryptoDigestAlgorithm.SHA256, rawNonce);
     const apple = await AppleAuthentication.signInAsync({ nonce, requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME] });
     if (!apple.identityToken) throw new Error('Appleログインを完了できませんでした。');
     const credential = new OAuthProvider('apple.com').credential({ idToken: apple.identityToken, rawNonce });
-    const result = await signInWithCredential(getSharingServices().auth, credential);
-    await loadOrCreateSharingDeviceIdentity(result.user.uid);
-    await sharingSecureVault.setItem('sharing-enabled', 'true');
-    void import('./workspaces.ts').then(module => module.notifySharingWorkspaceChanged()).catch(() => undefined);
-    void bindPaidAiIdentity(result.user.uid);
-    return result.user;
+    return applySharingCredential(previous, credential);
   });
 }
 
@@ -105,7 +144,7 @@ export function signOutSharing(options: { expectedUserId?: string | null } = {})
   if (signingOut) return options.expectedUserId !== undefined && options.expectedUserId !== signingOutOwner
     ? Promise.reject(new Error('ログアウトするアカウントが変わりました。')) : signingOut;
   // No Google revokeAccess/signOut and no deletion of personal SQLite data or device keys.
-  const pending = (signingIn ?? Promise.resolve()).catch(() => undefined).then(async () => {
+  const pending = (signingIn?.promise ?? Promise.resolve()).catch(() => undefined).then(async () => {
     const auth = getSharingServices().auth; await auth.authStateReady();
     if (options.expectedUserId !== undefined && (auth.currentUser?.uid ?? null) !== options.expectedUserId) throw new Error('ログアウトするアカウントが変わりました。');
     await sharingSecureVault.removeItem('active-workspace');
@@ -117,5 +156,7 @@ export function signOutSharing(options: { expectedUserId?: string | null } = {})
 }
 
 export function observeSharingUser(listener: (user: User | null) => void): () => void {
-  return onAuthStateChanged(getSharingServices().auth, listener);
+  const stop = onAuthStateChanged(getSharingServices().auth, listener);
+  linkedObservers.add(listener);
+  return () => { linkedObservers.delete(listener); stop(); };
 }

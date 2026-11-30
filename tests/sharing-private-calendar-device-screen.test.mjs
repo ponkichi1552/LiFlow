@@ -123,10 +123,11 @@ for (const platform of ['ios','android']) {
 }
 
 test('private device route requires authenticated ownership before opening any Native service and links back to sharing login', async()=>{
-  let opens=0; const moves=[]; const context={ready:true,userId:null}; const screen=screenHarness('src/app/sharing/private-calendar.tsx',{mocks:{
+  let opens=0; const moves=[]; const context={ready:false,userId:null}; const screen=screenHarness('src/app/sharing/private-calendar.tsx',{mocks:{
     '../../hooks/use-workspace':{useWorkspace:()=>context}, '../../platform/sharing/private-calendar-devices':{openPrivateCalendarDevices:()=>{opens++;throw new Error('must not open');}},
   },navigate:(...args)=>moves.push(args)});
-  assert.equal(opens,0); await screen.press('共有用アカウントへ'); assert.deepEqual(moves.at(-1),['replace','/sharing']);
+  assert.equal(opens,0); assert.throws(() => screen.button('以前のグループの復元へ'), /missing button/u);
+  context.ready = true; screen.render(); await screen.press('以前のグループの復元へ'); assert.deepEqual(moves.at(-1),['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
 });
 
 test('private device setup guidance remains available in app help without composing a native session', () => {

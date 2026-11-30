@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
 import { useContext, useLayoutEffect } from 'react';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
@@ -13,6 +13,7 @@ import { palette } from './planner-colors';
 import { Chevron } from './chevron';
 import { finishStartupDisplay } from '../platform/diagnostics/startup-splash';
 import { plannerColorsForScheme, plannerPressColorsForScheme } from './planner-theme';
+import { useEdgeBackGesture } from './use-edge-back-gesture';
 
 export { typography } from './planner-typography';
 export { palette } from './planner-colors';
@@ -23,17 +24,18 @@ export function NavigationHeader({ children, style }: PropsWithChildren<{ style?
   return <View style={[styles.navigationHeader, style]}>{children}</View>;
 }
 
-export function Page({ children, contentStyle, keyboardAware = false, footer, header, headerStyle, footerHasTabBar = false, floatingFooter = false, startupReady = true }: PropsWithChildren<{ contentStyle?: object; keyboardAware?: boolean; footer?: ReactNode; header?: ReactNode; headerStyle?: StyleProp<ViewStyle>; footerHasTabBar?: boolean; floatingFooter?: boolean; startupReady?: boolean }>) {
+export function Page({ children, contentStyle, keyboardAware = false, footer, header, headerStyle, footerHasTabBar = false, floatingFooter = false, startupReady = true, onEdgeBack, scrollProps }: PropsWithChildren<{ contentStyle?: object; keyboardAware?: boolean; footer?: ReactNode; header?: ReactNode; headerStyle?: StyleProp<ViewStyle>; footerHasTabBar?: boolean; floatingFooter?: boolean; startupReady?: boolean; onEdgeBack?: () => void; scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onScroll' | 'onScrollBeginDrag' | 'scrollEventThrottle'> }>) {
   const insets = useSafeAreaInsets();
   const workspace = useContext(WorkspaceContext);
   const issues = useContext(PlannerIssuesContext);
+  const edgeBack = useEdgeBackGesture(onEdgeBack);
   useLayoutEffect(() => { if (startupReady) finishStartupDisplay(); }, [startupReady]);
   const issueCount = workspace?.active?.groupId === issues?.groupId ? issues?.issueCount ?? 0 : 0;
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']} onLayout={startupReady ? finishStartupDisplay : undefined}>
+    <SafeAreaView style={styles.safeArea} edges={['top']} onLayout={startupReady ? finishStartupDisplay : undefined} {...edgeBack}>
       {header ? <NavigationHeader style={headerStyle}>{header}</NavigationHeader> : null}
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={keyboardAware}
-        keyboardDismissMode={keyboardAware ? 'on-drag' : 'none'} contentContainerStyle={[styles.page, contentStyle]}>
+        keyboardDismissMode={keyboardAware ? 'on-drag' : 'none'} contentContainerStyle={[styles.page, contentStyle]} {...scrollProps}>
         {workspace?.error ? <Text accessibilityRole="alert" style={styles.workspaceError}>{workspace.error}</Text> : null}
         {issueCount > 0 ? <Pressable accessibilityRole="button" accessibilityLabel="共有データを確認する"
           onPress={() => router.push('/sharing')} style={styles.planningNotice}>
@@ -220,7 +222,7 @@ const styles = StyleSheet.create({
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: 2 },
   sectionTitle: { ...typography.section, color: palette.ink, fontWeight: '700', flexShrink: 1 },
   subsectionTitle: { ...typography.control },
-  backButton: { alignSelf: 'flex-start', minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingRight: 16, gap: 6, borderRadius: 10 },
+  backButton: { alignSelf: 'flex-start', minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingRight: 20, gap: 2, borderRadius: 10 },
   backIcon: { width: 20, height: 24, alignItems: 'center', justifyContent: 'center' },
   backChevron: { width: 11, height: 11, borderLeftWidth: 2.5, borderBottomWidth: 2.5, borderColor: palette.accent, transform: [{ rotate: '45deg' }] },
   backText: { ...navigationActionText, color: palette.accent },

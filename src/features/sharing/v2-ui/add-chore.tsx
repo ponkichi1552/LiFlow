@@ -2,9 +2,8 @@ import { customChoreReady } from '../../chores/custom-chore-readiness';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, Text, View, useColorScheme } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { AppButton, SectionHeading } from '../../../components/planner-ui';
-import { plannerColorsForScheme } from '../../../components/planner-theme';
 import { SettingsAction, SettingsPanel } from '../../../components/settings-controls';
 import { SettingsCheckbox } from '../../../components/settings-checkbox';
 import { Chevron } from '../../../components/chevron';
@@ -41,7 +40,6 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
   calendarDate?: LocalDate; onOpenScheduled?(choreId: string, date: LocalDate, input?: CalendarChoreInput): boolean | void;
   renderCalendarForm?(form: CalendarSheetForm): ReactNode; onBusyChange?(busy: boolean): void;
   initialChore?: CalendarChoreChoice; onRepeatChange?(repeat: boolean, value?: EventDraft, clocks?: ChoreClocks, input?: CalendarChoreInput): void; calendarValue?: EventDraft; calendarClocks?: ChoreClocks; calendarInput?: CalendarChoreInput }) {
-  const colors = plannerColorsForScheme(useColorScheme());
   const administrator = Boolean(model && model.viewerUserId === model.adminUserId);
   const members = model?.plan.members.filter(member => member.active) ?? [];
   const singleSupported = Boolean(model && supportsOneOffChores(model.plan.algorithm));
@@ -163,8 +161,7 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     titleEditable: !existing, onChange: (value: ReturnType<typeof newEventDraft>) => edit({ name: value.title, startDate: value.startDate, endDate: value.endDate, allDay: value.allDay, startMinute: value.startMinute, endMinute: value.endMinute }),
     details: <>
       {responsibility}
-      <View style={{ paddingVertical: 8, minHeight: 52, borderBottomWidth: repeat ? 1 : 0, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={styles.label}>繰り返す</Text>
-        <SettingsCheckbox accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || saving || Boolean(createdId)} onValueChange={value => { repeatInput.current = value; setRepeat(value); onRepeatChange?.(value, calendarDraft(input.current), input.current.clocks, readInput()); }} /></View>
+      <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || saving || Boolean(createdId)} onValueChange={value => { repeatInput.current = value; setRepeat(value); onRepeatChange?.(value, calendarDraft(input.current), input.current.clocks, readInput()); }} />
       {repeat ? <><V2ChoreCadence today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate as LocalDate} interval={draft.interval} monthly={draft.monthly}
         accessibilityLabel="追加する家事の周期" disabled={busy || saving || Boolean(createdId)} onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={startDate => edit({ startDate, ...(calendarDate ? { endDate: addDays(startDate, daysBetween(input.current.startDate as LocalDate, input.current.endDate as LocalDate)) } : {}) })} />
         {!renderCalendarForm ? <V2ConfigurationDates today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate} monthly={draft.monthly} onAnchor={startDate => edit({ startDate })} disabled={busy || saving || Boolean(createdId)} /> : null}</> : null}
@@ -189,8 +186,7 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
         {calendarDate ? <>
           <View style={{ paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={styles.label}>実施日</Text>
             <CalendarField borderless hideLabel label="家事の実施日" date={draft.startDate as LocalDate} mode="date" minute={0} commitOnDone disabled={busy || Boolean(createdId)} onDate={startDate => edit({ startDate })} /></View>
-          <View style={{ paddingVertical: 8, minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={styles.label}>繰り返す</Text>
-            <SettingsCheckbox accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || Boolean(createdId)} onValueChange={value => { repeatInput.current = value; setRepeat(value); }} /></View>
+          <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || Boolean(createdId)} onValueChange={value => { repeatInput.current = value; setRepeat(value); }} />
           {repeat ? <V2ChoreCadence today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate as LocalDate} interval={draft.interval} monthly={draft.monthly}
             accessibilityLabel="追加する家事の周期" disabled={busy || Boolean(createdId)} onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={startDate => edit({ startDate })} /> : null}
         </> : null}
@@ -205,7 +201,7 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
         {!existing ? <CustomChoreStepsField value={draft.steps} onChange={steps=>edit({steps})} disabled={busy || Boolean(createdId)} /> : null}
         </SettingsPanel></> : null}
       </> : <><SectionHeading title="必須" level="subsection" /><SettingsPanel>
-        <V2TextField label="追加する共有家事の名前" value={draft.name} maxLength={500} editable={!busy && !createdId} onChangeText={name => edit({ name })} />
+        <V2TextField label="追加する共有家事の名前" displayLabel={false} placeholder="家事名" value={draft.name} maxLength={500} editable={!busy && !createdId} onChangeText={name => edit({ name })} />
       </SettingsPanel>{feedback}<SectionHeading title="任意" level="subsection" /><SettingsPanel>
         <V2TextField label="追加する手順（1行に1手順）" value={draft.steps} multiline editable={!busy && !createdId} onChangeText={steps => edit({ steps })} />
       </SettingsPanel></>}

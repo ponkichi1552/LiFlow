@@ -59,10 +59,16 @@ export function screenHarness(filename, options = {}) {
   };
   const transition = { duration: () => transition, springify: () => transition, reduceMotion: () => transition };
   const mocks = {
+    'expo-apple-authentication': {
+      AppleAuthenticationButton: props => jsx('Pressable', props),
+      AppleAuthenticationButtonType: { CONTINUE: 1 },
+      AppleAuthenticationButtonStyle: { WHITE: 0, WHITE_OUTLINE: 1 },
+    },
+    'expo-font': { useFonts: () => [true] },
     react,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': {
-      ...Object.fromEntries(['Text', 'View', 'Pressable', 'TextInput', 'Switch', 'ScrollView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Modal'].map((name) => [name, name])),
+      ...Object.fromEntries(['Text', 'View', 'Pressable', 'TextInput', 'Switch', 'ScrollView', 'KeyboardAvoidingView', 'ActivityIndicator', 'Modal', 'Image'].map((name) => [name, name])),
       Keyboard: { dismiss() {} },
       FlatList: (props) => {
         const [position, setPosition] = hook(null); const first = position ?? props.initialScrollIndex ?? 0;
@@ -154,8 +160,8 @@ export function screenHarness(filename, options = {}) {
     // Account/native boundaries have dedicated real-SQLite and identity tests.
     '@/features/google-sync/account-switch': { activateCurrentGoogleTaskAccount: async () => {} },
     // Identity and the system file provider are tested independently; screen tests never open real sign-in or Files.
-    '../../appliance-care/ai-account': { ApplianceAiAccount: props => { props.onReady?.(true); return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' }); } },
-    '@/features/appliance-care/ai-account': { ApplianceAiAccount: props => { props.onReady?.(true); return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' }); } },
+    '../../appliance-care/ai-account': { applianceAnalysisConfigured: () => true, ApplianceAiAccount: props => { props.onReady?.(true); return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' }); } },
+    '@/features/appliance-care/ai-account': { applianceAnalysisConfigured: () => true, ApplianceAiAccount: props => { props.onReady?.(true); return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' }); } },
     'expo-document-picker': { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///synthetic-cache/manual.pdf', name: 'manual.pdf' }] }) },
     expo: { requireOptionalNativeModule: () => null },
     'expo-file-system': { FileMode: { ReadOnly: 'r' }, Paths: { cache: { uri: 'file:///synthetic-cache' } }, File: class { constructor(uri) { this.uri = uri; } size = syntheticPdf().length; exists = true;
@@ -198,6 +204,7 @@ export function screenHarness(filename, options = {}) {
       const sourceRoot = resolve(root, 'src') + '/';
       const alias = target.startsWith(sourceRoot) ? '@/' + target.slice(sourceRoot.length).replace(/\.[cm]?[jt]sx?$/u, '') : null;
       if (alias && Object.hasOwn(options.mocks ?? {}, alias)) return mocks[alias];
+      if (/\.(?:png|ttf)$/u.test(target) && existsSync(target)) return target;
       return target.endsWith('.tsx') ? load(target) : require(target);
     };
     runInThisContext(`(function(require,module,exports){${outputText}\n})`, { filename: path })(localRequire, mod, mod.exports);

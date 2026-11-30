@@ -14,6 +14,8 @@
     "ios": {
       "bundleIdentifier": "jp.jphacks.tkb2633",
       "infoPlist": {
+        "CFBundleLocalizations": ["ja"],
+        "CFBundleAllowMixedLocalizations": true,
         "NSLocalNetworkUsageDescription": "自宅のラズベリーパイから天気予報を取得するために、ローカルネットワークを使用します。"
       },
       "icon": {

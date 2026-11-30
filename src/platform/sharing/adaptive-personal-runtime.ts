@@ -1,7 +1,8 @@
 import { getSharingServices, isSharingConfigured } from './firebase-services';
 import { nativePrivatePlannerPreferences } from './private-calendar-secrets';
 import { readLocalAdaptiveWorkspace, sharingLocalPlanningRevision } from './workspaces';
-import { setNativeAdaptiveOwnerReader, AdaptiveOwnerInputsChangedError } from '../storage/adaptive-owner-inputs';
+import { setNativeAdaptiveOwnerReader, AdaptiveOwnerInputsChangedError, type AdaptiveOwnerReader } from '../storage/adaptive-owner-inputs';
+import { setNativeCalendarPlanningTimeZoneReader } from '../storage/calendar-planning-clock';
 import { addDays } from '../../domain/scheduling/local-date';
 import { sharedLocalDate } from '../../features/sharing/group-clock';
 import { notifyGooglePlannerChanges } from '../../features/google-sync/planner-change-events';
@@ -24,7 +25,7 @@ let calendarRevision = 0;
 let stopCalendar: (() => void) | undefined;
 const currentUser = () => isSharingConfigured() ? getSharingServices().auth.currentUser?.uid ?? null : null;
 /** Installed in foreground and the sole headless worker. All inputs come from local protected stores. */
-setNativeAdaptiveOwnerReader(async (now, database) => {
+const readAdaptiveOwnerInputs: AdaptiveOwnerReader = async (now, database) => {
   const ownerUserId = currentUser();
   if (preferenceOwner !== ownerUserId) {
     unsubscribe?.();
@@ -113,4 +114,13 @@ setNativeAdaptiveOwnerReader(async (now, database) => {
   assertCurrent();
   return { ownerUserId, preferences, common, privateCalendar, sharedCalendar: model!.calendar, assertCurrent, assertCommitCurrent,
     sharedPlanning: { ownerUserId, groupId: common.groupId, sourceHash: common.sourceHash, plan: personal } };
+};
+
+setNativeAdaptiveOwnerReader(readAdaptiveOwnerInputs);
+setNativeCalendarPlanningTimeZoneReader(readAdaptiveOwnerInputs, async () => {
+  const ownerUserId = currentUser();
+  if (!ownerUserId) return undefined;
+  const preferences = await nativePrivatePlannerPreferences(ownerUserId).read();
+  if (currentUser() !== ownerUserId) throw new AdaptiveOwnerInputsChangedError();
+  return preferences?.timeZone;
 });

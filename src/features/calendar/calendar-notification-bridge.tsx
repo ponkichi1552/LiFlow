@@ -19,6 +19,14 @@ import { readLocalCalendarEventSource, subscribeLocalCalendar } from '../../plat
 import type { LocalCalendarSnapshot } from '../../platform/storage/calendar-events';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+type CalendarNotificationResponse = Parameters<Parameters<typeof addNotificationResponseReceivedListener>[0]>[0];
+
+function calendarDeliveryKey({ notification, actionIdentifier }: CalendarNotificationResponse) {
+  const scheduledAt = notification.request.content.data?.__houseworkFireAt;
+  return JSON.stringify([notification.request.identifier, actionIdentifier,
+    typeof scheduledAt === 'string' && scheduledAt ? scheduledAt : notification.date]);
+}
+
 function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited: boolean, leadDays: number | null, tick: number) {
   const source = useMemo(() => ({ database, historyLimited, leadDays }), [database, historyLimited, leadDays]);
   const [range, setRange] = useState<{ source: typeof source; value: Pick<LocalCalendarSnapshot, 'events' | 'exceptions'> }>();
@@ -130,7 +138,7 @@ export function CalendarNotificationBridge() {
     let live = true;
     const resolving = new Set<string>();
     const receive: Parameters<typeof addNotificationResponseReceivedListener>[0] = response => {
-      const key = `${response.notification.request.identifier}:${response.actionIdentifier}`;
+      const key = calendarDeliveryKey(response);
       if (handled.current.has(key)) return;
       const data = response.notification.request.content.data;
       if (data?.kind !== 'calendar-event') return;
@@ -139,7 +147,7 @@ export function CalendarNotificationBridge() {
         handled.current.add(key);
         router.navigate({ pathname: '/(tabs)/explore', params: { calendarDate: destination.date, calendarMinute: destination.minute === null ? '' : String(destination.minute), calendarJump: key } });
         const last = getLastNotificationResponse();
-        if (last?.notification.request.identifier === response.notification.request.identifier && last.actionIdentifier === response.actionIdentifier) clearLastNotificationResponse();
+        if (last && calendarDeliveryKey(last) === key) clearLastNotificationResponse();
       };
       if (!database || !historyLimited || data.scope !== 'personal') {
         open(calendarNotificationDestination(data, sources, destinationTimeZone)); return;

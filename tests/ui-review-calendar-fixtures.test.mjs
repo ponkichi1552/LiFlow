@@ -189,7 +189,7 @@ test('partial calendar shows only available chores and empty calendar has no fix
   assert.equal(empty.nodes().some(node => node.props.accessibilityLabel?.includes('日の家事を開く')), false);
   await empty.press('予定を検索する');
   await empty.change('予定を検索', '洗面所');
-  assert.match(empty.text(), /一致する予定はありません/u);
+  assert.match(empty.text(), /一致する予定・家事はありません/u);
 });
 
 test('the midnight overlap review can open each of the three continuing entries and return with one back action', async t => {

@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { calendarWeekday, WEEKDAY_NAMES } from '../domain/calendar/recurrence';
 import type { LoadOrder } from '../domain/scheduling/task-priority';
 import { formatJapaneseDate } from '../domain/scheduling/local-date';
@@ -17,9 +19,61 @@ import { BirthdayCake } from './birthday-cake';
 import { plannerColorsForScheme } from './planner-theme';
 import { SettingsSegments } from './settings-controls';
 import { WasteTypeLabel } from './waste-type-icon';
+import { useHomeBackground } from '../hooks/use-home-display';
+import type { HomeForecastBackdrop } from '../features/weather/home-forecast';
+import { HomeWeatherMoon, HomeWeatherRain } from './home-weather-decoration';
 
-export function homeHeaderContainerStyle(workspaceName?: string) {
-  return [styles.headerFrame, !workspaceName && styles.singleLineHeaderFrame];
+const backgroundTints = {
+  sky: { light: ['#A0D4F0', '#CFE8F6'], dark: ['#2E5067', '#223548'] },
+  leaf: { light: ['#ADD58D', '#DFEFD1'], dark: ['#39503C', '#26382B'] },
+  wisteria: { light: ['#CCB8EA', '#EADDF7'], dark: ['#4F3D62', '#342A42'] },
+  overcast: { light: ['#CAD5E6', '#E6ECF4'], dark: ['#343F51', '#252E3A'] },
+  rain: { light: ['#ADC8DD', '#DCE8F1'], dark: ['#2C465E', '#213342'] },
+  'clear-night': { light: ['#AFBCE2', '#DDE4F5'], dark: ['#343A5C', '#262B42'] },
+} as const;
+
+type HomeHeaderFrameProps = {
+  workspaceName?: string;
+  atScreenTop?: boolean;
+  forecastBackdrop?: HomeForecastBackdrop | null;
+  children: ReactNode;
+};
+
+export function HomeHeaderFrame({ workspaceName, atScreenTop = false, forecastBackdrop, children }: HomeHeaderFrameProps) {
+  const { value: background } = useHomeBackground();
+  const insets = useSafeAreaInsets();
+  const { fontScale, height, width } = useWindowDimensions();
+  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const colors = plannerColorsForScheme(scheme);
+  const selected = background === 'weather' ? forecastBackdrop === 'clear' ? 'sky' : forecastBackdrop : background;
+  const tint = !selected || selected === 'standard' ? null : backgroundTints[selected][scheme];
+  return <View style={[styles.headerFrame, !workspaceName && styles.singleLineHeaderFrame, tint && styles.tintedHeaderFrame]}>
+    {tint ? <View aria-hidden pointerEvents="none" style={[styles.headerBackdrop,
+      { top: atScreenTop ? -insets.top : 0, height: Math.round(height * 0.52) }]} testID="home-background-tint">
+      <Svg width="100%" height="100%">
+        <Defs><LinearGradient id="home-header-tint" x1="0" y1="0" x2="0" y2="100%">
+          <Stop offset="0%" stopColor={tint[0]} />
+          <Stop offset="10%" stopColor={tint[0]} />
+          <Stop offset="51%" stopColor={tint[1]} />
+          <Stop offset="100%" stopColor={colors.background} />
+        </LinearGradient></Defs>
+        <Rect width="100%" height="100%" fill="url(#home-header-tint)" />
+      </Svg>
+    </View> : null}
+    {selected === 'rain' && width / fontScale >= 340 ? <HomeWeatherRain scheme={scheme} /> : null}
+    {selected === 'clear-night' ? <HomeWeatherMoon scheme={scheme} /> : null}
+    {children}
+  </View>;
+}
+
+export function homeChoreListCorners(first = true, last = true, surface = false) {
+  return [first && styles.listStart, last && styles.listEnd, surface && styles.listSurface];
+}
+
+export function useHomeSupportingColor() {
+  const { value } = useHomeBackground();
+  const colors = plannerColorsForScheme(useColorScheme());
+  return value === 'standard' ? colors.muted : colors.early;
 }
 
 export function HomeWeekSwitcher({ scope, onChange }: { scope: HomeWeekScope; onChange: (scope: HomeWeekScope) => void }) {
@@ -50,15 +104,16 @@ export function HomeHeaderContent({ today, birthday, workspaceName, forecast, on
   onHelp: () => void; onGroup: () => void; onSettings: () => void;
 }) {
   const weekday = WEEKDAY_NAMES[calendarWeekday(today)];
+  const supportingColor = useHomeSupportingColor();
   return <View onLayout={onLayout}><View style={styles.header}>
     <View style={styles.identity}><Text style={styles.date} accessibilityLabel={`${formatJapaneseDate(today, { year: true })}${weekday}曜日`}>{today.replaceAll('-', '/')}・{weekday}</Text>
-      {forecast}{workspaceName ? <Text numberOfLines={1} style={styles.workspace}>{workspaceName}</Text> : null}</View>
+      {forecast}{workspaceName ? <Text numberOfLines={1} style={[styles.workspace, { color: supportingColor }]}>{workspaceName}</Text> : null}</View>
     <View style={styles.actions}>
       <Pressable accessibilityRole="button" accessibilityLabel="ヘルプを開く" onPress={onHelp} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
-        <SymbolView name={{ ios: 'questionmark.circle', android: 'help_outline' }} size={23} tintColor={palette.muted} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="グループを開く" onPress={onGroup} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}><GroupIcon /></Pressable>
+        <SymbolView name={{ ios: 'questionmark.circle', android: 'help_outline' }} size={23} tintColor={supportingColor} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="グループを開く" onPress={onGroup} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}><GroupIcon color={supportingColor} /></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="設定を開く" onPress={onSettings} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
-        <SymbolView name={{ ios: 'gearshape', android: 'settings' }} size={23} tintColor={palette.muted} /></Pressable>
+        <SymbolView name={{ ios: 'gearshape', android: 'settings' }} size={23} tintColor={supportingColor} /></Pressable>
     </View>
   </View>{birthday ? <View accessible accessibilityLabel="お誕生日おめでとう！" style={styles.birthdayGreeting}>
     <BirthdayCake />
@@ -82,11 +137,15 @@ export function HomeEmptyChores({ message, action }: { message?: string; action?
   </View>;
 }
 export function HomeProgress({ summary, total, done }: { summary: ReturnType<typeof homeSummary>; total: number; done: number }) {
-  const { accentIndicator } = plannerColorsForScheme(useColorScheme());
+  const scheme = useColorScheme();
+  const { accent, early } = plannerColorsForScheme(scheme);
+  const supportingColor = useHomeSupportingColor();
   if (!summary.showProgress) return null;
   return <View style={styles.progress}>
-    <Text style={styles.count}>{total}件中{done}件が完了しました</Text>
-    <View style={styles.track}><View style={[styles.fill, { width: `${summary.percent}%`, backgroundColor: accentIndicator }]} /></View>
+    <Text style={[styles.count, { color: supportingColor }]}>{total}件中{done}件が完了しました</Text>
+    <View style={[styles.track, { backgroundColor: `${early}${scheme === 'dark' ? '30' : '24'}` }]}>
+      <View style={[styles.fill, { width: `${summary.percent}%`, backgroundColor: accent }]} />
+    </View>
   </View>;
 }
 export function HomeWasteLabels({ entries }: { entries: readonly { key: string; label: string; source?: 'personal' | 'shared' }[] }) {
@@ -103,10 +162,11 @@ export function HomeWasteLabels({ entries }: { entries: readonly { key: string; 
   </View>)}</View>;
 }
 export function LoadSortButton({ order, onPress }: { order: LoadOrder; onPress: () => void }) {
+  const supportingColor = useHomeSupportingColor();
   return <Pressable accessibilityRole="button" accessibilityLabel={`負荷の並び順：${order === 'heavy' ? '重い順' : '軽い順'}`}
     accessibilityHint="期限間近と完了済みの位置を保って、重い順と軽い順を切り替えます" onPress={onPress} style={({ pressed }) => [styles.sort, pressed && styles.pressed]}>
-    <Text style={styles.sortText}>{order === 'heavy' ? '重い順' : '軽い順'}</Text>
-    <SymbolView name={{ ios: 'arrow.up.arrow.down', android: 'swap_vert' }} size={17} tintColor={palette.muted} />
+    <Text style={[styles.sortText, { color: supportingColor }]}>{order === 'heavy' ? '重い順' : '軽い順'}</Text>
+    <SymbolView name={{ ios: 'arrow.up.arrow.down', android: 'swap_vert' }} size={17} tintColor={supportingColor} />
   </Pressable>;
 }
 export function CompletionToast({ onUndo, busy = false, message = '完了しました', accessibilityLabel = '直前の完了を元に戻す' }: { onUndo: () => void; busy?: boolean; message?: string; accessibilityLabel?: string }) {
@@ -126,6 +186,11 @@ const styles = StyleSheet.create({
   upcomingDate: { ...typography.caption, color: palette.muted, fontWeight: '600', marginTop: 8 },
   headerFrame: { ...navigationHeaderMetrics, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
   singleLineHeaderFrame: { minHeight: 0, paddingBottom: 0 },
+  tintedHeaderFrame: { borderBottomColor: 'transparent' },
+  headerBackdrop: { position: 'absolute', left: 0, right: 0 },
+  listStart: { borderTopLeftRadius: 14, borderTopRightRadius: 14, overflow: 'hidden' },
+  listEnd: { borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: 'hidden' },
+  listSurface: { backgroundColor: palette.background },
   header: { flexDirection: 'row', gap: 6, alignItems: 'center' }, identity: { flex: 1, minWidth: 0, gap: 2 },
   date: { ...typography.subheading, color: palette.ink, fontWeight: '600' }, workspace: { ...typography.caption, color: palette.muted },
   birthdayGreeting: { flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, marginTop: 5, backgroundColor: palette.warningSoft },
@@ -137,7 +202,7 @@ const styles = StyleSheet.create({
   count: { ...typography.caption, color: palette.muted },
   wasteLabels: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
   wasteLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
-  track: { height: 4, borderRadius: 2, backgroundColor: palette.accentSoft, overflow: 'hidden' }, fill: { height: '100%', borderRadius: 2 },
+  track: { height: 4, borderRadius: 2, overflow: 'hidden' }, fill: { height: '100%', borderRadius: 2 },
   sort: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 10, minHeight: 44 }, sortText: { ...typography.caption, color: palette.muted, fontWeight: '600' },
   toast: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', maxWidth: '100%', flexShrink: 1, gap: 14, backgroundColor: palette.surface, borderColor: palette.border, borderWidth: 1, borderRadius: 14, paddingLeft: 16, paddingRight: 6, marginHorizontal: 16, marginBottom: 8, shadowColor: '#1A2340', shadowOpacity: 0.08, shadowRadius: 7, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   toastText: { ...typography.caption, color: palette.ink, flexShrink: 1 }, undo: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' }, undoText: { ...typography.label, fontWeight: '600', color: palette.accent }, muted: { color: palette.muted },

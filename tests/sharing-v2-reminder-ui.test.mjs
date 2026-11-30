@@ -104,6 +104,7 @@ for (const platform of ['ios', 'android']) {
     assert.doesNotMatch(ui.screen.text(), /未保存の入力|この端末に保存中/u);
     resolveSave(); await flush(ui.screen);
     assert.equal(h.permissions(), 1); assert.equal(h.state.preferences.enabled, true);
+    assert.equal(clock(ui.screen).props.commitOnDone, 'or-backdrop');
     clock(ui.screen).props.onMinute(18 * 60 + 5); await flush(ui.screen);
     assert.deepEqual(h.state.preferences, { enabled: true, hour: 18, minute: 5 });
     assert.equal(h.permissions(), 1); assert.equal(h.syncs(), 2);

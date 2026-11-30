@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { createHomeDisplayStore, HOME_LOAD_ORDER_KEY, HOME_WEATHER_KEY } from '../src/features/planner/home-display-store.ts';
+import { createHomeBackgroundStore, createHomeDisplayStore, HOME_BACKGROUND_KEY, HOME_LOAD_ORDER_KEY, HOME_WEATHER_KEY } from '../src/features/planner/home-display-store.ts';
 import { homeUpcomingTasks } from '../src/features/planner/home-presentation.ts';
 import { createTaskMutations } from '../src/features/planner/task-mutations.ts';
 import { dateTaskRevision, sameOccurrenceAfterCompletion } from '../src/domain/scheduling/date-task-reference.ts';
@@ -77,6 +77,40 @@ test('home weather display is opt-in and persists locally without affecting sort
   assert.equal(restarted.setWeather('off'), true);
   assert.equal(restarted.getSnapshot().order, 'light');
   assert.deepEqual([...saved], [[HOME_LOAD_ORDER_KEY, 'light'], [HOME_WEATHER_KEY, '0']]);
+});
+
+test('home background starts with the standard color and changes only after a local save', () => {
+  const saved = new Map([[HOME_LOAD_ORDER_KEY, 'light'], [HOME_WEATHER_KEY, 'week']]);
+  let fail = false;
+  const storage = { getItemSync: key => saved.get(key) ?? null, setItemSync: (key, value) => {
+    if (fail) throw new Error('disk');
+    saved.set(key, value);
+  } };
+  const background = createHomeBackgroundStore(storage);
+  assert.equal(background.getSnapshot(), 'standard');
+  const observed = [];
+  const unsubscribe = background.subscribe(() => observed.push(background.getSnapshot()));
+  background.set('leaf');
+  assert.equal(createHomeBackgroundStore(storage).getSnapshot(), 'leaf');
+  assert.deepEqual([...saved], [[HOME_LOAD_ORDER_KEY, 'light'], [HOME_WEATHER_KEY, 'week'], [HOME_BACKGROUND_KEY, 'leaf']]);
+  fail = true;
+  assert.throws(() => background.set('wisteria'), /disk/u);
+  assert.equal(background.getSnapshot(), 'leaf');
+  assert.deepEqual(observed, ['leaf']);
+  unsubscribe();
+  saved.set(HOME_BACKGROUND_KEY, 'invalid');
+  assert.equal(createHomeBackgroundStore(storage).getSnapshot(), 'standard');
+});
+
+test('weather background persists independently of the forecast row and can return to standard', () => {
+  const saved = new Map([[HOME_WEATHER_KEY, '0']]);
+  const storage = { getItemSync: key => saved.get(key) ?? null, setItemSync: (key, value) => saved.set(key, value) };
+  createHomeBackgroundStore(storage).set('weather');
+  const restored = createHomeBackgroundStore(storage);
+  assert.equal(restored.getSnapshot(), 'weather');
+  assert.equal(saved.get(HOME_WEATHER_KEY), '0');
+  restored.set('standard');
+  assert.equal(createHomeBackgroundStore(storage).getSnapshot(), 'standard');
 });
 
 test('upcoming home shows each occurrence once on its recommendation and preserves distinct cycles and recorded completion', async () => {

@@ -17,10 +17,14 @@ import { ChoreReview, choreReviewScenarios } from './chore-review';
 import { RhythmReview, SetupReview, rhythmReviewScenarios, setupReviewScenarios } from './setup-review';
 import { GroupReview, groupReviewScenarios } from './group-review';
 import { WasteReview, wasteReviewScenarios } from './waste-review';
+import { WeatherIconReview } from './weather-icon-review';
 import { uiReviewBuild } from './enabled';
 
 const areas = [
-  { id: 'home', label: 'ホーム', groups: [{ Review: HomeReview, cases: homeReviewScenarios }] },
+  { id: 'home', label: 'ホーム', groups: [
+    { Review: HomeReview, cases: homeReviewScenarios },
+    { Review: WeatherIconReview, cases: [{ id: 'weather-icons', label: '天気のアイコン' }] },
+  ] },
   { id: 'calendar', label: 'カレンダー', groups: [{ Review: CalendarReview, cases: calendarReviewScenarios }] },
   { id: 'chores', label: '家事', groups: [{ Review: ChoreReview, cases: choreReviewScenarios }] },
   { id: 'appliances', label: '家電', groups: [{ Review: ApplianceReview, cases: applianceReviewScenarios }] },

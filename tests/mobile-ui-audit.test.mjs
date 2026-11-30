@@ -188,7 +188,8 @@ test('connected Google settings serialize sync, pause, calendar permissions and 
     automatic().props.onPress(); await screen.flush(); assert.equal(syncs, 3);
     const calendar = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === 'Googleカレンダーの予定を家事日調整に使う');
     calendar.props.onPress(); await screen.flush(); assert.deepEqual(calendarChanges, [true]);
-    assert.ok(screen.text().includes('追加の許可が必要')); assert.ok(screen.button('カレンダーの許可を確認'));
+    assert.ok(screen.text().includes('カレンダー権限が許可されませんでした'));
+    assert.equal(screen.button('カレンダーへのアクセスを許可').props.accessibilityState.disabled, false);
     await repository.setCalendarAvailabilityEnabled(h.database, true);
     await screen.press('接続解除'); assert.deepEqual(calendarChanges, [true]); assert.equal(revoked, 0); assert.equal(connected, true);
     assert.ok(unregistrations >= 2); assert.ok(screen.text().includes('Google Tasks上の家事は残しています'));
@@ -206,7 +207,7 @@ test('weather selection keeps the first pending candidate consistent and permits
     const { searchJapaneseMunicipalities } = await import('../src/features/weather/municipality-search.ts');
     const candidates = [searchJapaneseMunicipalities('横浜市').find(row => row.name === '横浜市'), searchJapaneseMunicipalities('横浜町')[0]];
     assert.ok(candidates.every(Boolean));
-    const candidateLabel = index => `地域 ${candidates[index].label} を選択`;
+    const candidateLabel = index => candidates[index].label;
     const screen = settingsScreen('weather', { ...h.options, mocks: { ...settingsMocks,
       '@/features/weather/use-municipality-suggestions': { useMunicipalitySuggestions: () => ({ status: 'results', query: 'よこはま', error: null, candidates }) },
       '@/platform/storage/repository': { saveWeatherLocation: async (_db, value) => { saved.push(value); if (saved.length === 1) await pending.promise; } },
@@ -220,6 +221,7 @@ test('weather selection keeps the first pending candidate consistent and permits
     assert.equal(screen.button(candidateLabel(1)).props.accessibilityState.selected, false);
     pending.reject(new Error('地域の保存失敗')); await screen.flush(); assert.ok(screen.text().includes('地域の保存失敗'));
     await screen.press(candidateLabel(1)); assert.equal(saved.length, 2); assert.equal(saved[1].displayName, candidates[1].label);
+    assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '天気予報に使う市区町村').props.value, candidates[1].label);
   } finally { h.connection.close(); }
 });
 
@@ -280,7 +282,7 @@ test('onboarding finish cannot initialize twice and a failed save keeps selectio
     const pending = deferred(); const calls = []; let completed = 0;
     const screen = screenHarness('src/features/onboarding/first-run-setup.tsx', { exportName: 'FirstRunSetup', database: h.database, props: { snapshot: h.snapshot(), onComplete: async () => { completed++; } },
       mocks: { '@/platform/storage/repository': { ...repository, completeFirstSetup: async (_db, input) => { calls.push(input); if (calls.length === 1) await pending.promise; } } } });
-    await screen.press('選択をすべて外す'); await screen.press('次へ');
+    await screen.press('基本を全解除'); await screen.press('次へ');
     const finish = screen.button('設定して始める'); finish.props.onPress(); finish.props.onPress(); await screen.flush();
     assert.equal(calls.length, 1); assert.equal(completed, 0);
     pending.reject(new Error('初期設定の保存失敗')); await screen.flush(); assert.ok(screen.text().includes('初回設定を保存できませんでした'));

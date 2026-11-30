@@ -3,6 +3,24 @@ import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { newEventDraft } from '../src/domain/calendar/events.ts';
 
+for (const compact of [false, true]) test(`calendar conflict compares monthly dates in the ${compact ? 'quick' : 'detailed'} view`, t => {
+  const value = { ...newEventDraft('2026-12-01', 'UTC'), title: '在庫確認', allDay: true, recurrence: 'custom' };
+  const local = { ...value, customRecurrence: { unit: 'month', interval: 1, on: 'dates', days: [1, 2, 3, 4, 5, 6] } };
+  const remote = { id: 'synthetic', summary: value.title, start: { date: value.startDate }, end: { date: '2026-12-02' },
+    recurrence: ['RRULE:FREQ=MONTHLY;BYMONTHDAY=1,2,3,4,5,7'] };
+  const props = { row: { local, remote, canKeepLocal: true }, ...(compact ? { onChoose() {} } : {}) };
+  const ui = screenHarness('src/features/calendar/google-conflict-comparison.tsx', { exportName: 'GoogleConflictComparison', props });
+  t.after(() => ui.unmount());
+  assert.match(ui.text(), /毎月（1・2・3・4・5・6日）/u);
+  assert.match(ui.text(), /毎月（1・2・3・4・5・7日）/u);
+  props.row = { ...props.row, remote: { ...remote, recurrence: ['RRULE:FREQ=MONTHLY;BYMONTHDAY=6,5,4,3,2,1'] } };
+  ui.render();
+  assert.doesNotMatch(ui.text(), /毎月/u);
+  props.row = { ...props.row, remote: { ...remote, recurrence: ['RRULE:FREQ=MONTHLY;BYMONTHDAY=6,5,4,3,2,1;UNTIL=20261231'] } };
+  ui.render();
+  assert.match(ui.text(), /2026年12月31日まで/u);
+});
+
 function openReview(t, scenario, platform) {
   const deviceCalls = [];
   const external = name => () => {
@@ -33,7 +51,7 @@ for (const platform of ['ios', 'android']) {
     assert.match(ui.text(), /保存済みの予定を検索中/);
     await advance(200);
     assert.match(ui.text(), /保存済みの予定を検索中/);
-    assert.doesNotMatch(ui.text(), /一致する予定はありません|一部の予定を検索できませんでした|検索を再試行/);
+    assert.doesNotMatch(ui.text(), /一致する予定・家事はありません|一部の予定を検索できませんでした|検索を再試行/);
     await advance(250);
     ui.button('給湯器の点検の検索結果を開く');
 
@@ -54,7 +72,7 @@ for (const platform of ['ios', 'android']) {
     ui.button('給湯器の点検の検索結果を開く');
 
     changeScenario('search-empty');
-    assert.match(ui.text(), /一致する予定はありません/);
+    assert.match(ui.text(), /一致する予定・家事はありません/);
     assert.doesNotMatch(ui.text(), /一部の予定を検索できませんでした/);
     await ui.change('予定を検索', '給湯器');
     ui.button('給湯器の点検の検索結果を開く');

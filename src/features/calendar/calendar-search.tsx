@@ -141,11 +141,11 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
     {history.error || local.error && !local.loading ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>
       一部の予定を検索できませんでした。
     </Text> : null}
-    {choresIncomplete ? <Text style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>家事は取得済みの期間から検索します</Text> : null}
+    {hasSearchTerms && choresIncomplete && rows.length > 0 ? <Text style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>家事は読み込み済みの期間のみ検索しています。</Text> : null}
     {selectionError ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>{selectionError}</Text> : null}
     <FlatList key={query.trim()} testID="calendar-search-results" data={rows} keyExtractor={item => item.key} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" initialNumToRender={10}
       onEndReached={more ? showMore : undefined} onEndReachedThreshold={0.25}
-      ListEmptyComponent={hasSearchTerms && !history.loading && !history.error && !local.error ? <Text accessibilityLiveRegion="polite" style={{ ...typography.caption, color: colors.muted, padding: 16 }}>{local.loading ? '予定を読み込んでいます' : '一致する予定はありません'}</Text> : undefined}
+      ListEmptyComponent={hasSearchTerms && !history.loading && !history.error && !local.error ? <Text accessibilityLiveRegion="polite" style={{ ...typography.caption, color: colors.muted, padding: 16 }}>{local.loading ? '予定を読み込んでいます' : choresIncomplete ? '読み込み済みの範囲に一致する予定・家事はありません' : '一致する予定・家事はありません'}</Text> : undefined}
       ListFooterComponent={more ? <View style={{ padding: 12 }}><SettingsAction title="続きを表示" onPress={showMore} /></View> : undefined}
       renderItem={({ item }) => {
         if (!('draft' in item)) {

@@ -20,7 +20,8 @@ async function form(d, platform = 'ios', options = {}) {
   } };
   async function update() { const model = await controller.readModel(query); const round = model.plan.occurrences.find((r) => r.anchorDate === (options.anchorDate ?? ref.anchorDate));
     Object.assign(props, { model, round, subject: round.subjects[0] }); }
-  await update(); const screen = screenHarness(file, { exportName: 'V2DateForm', props, platform, datePicker: options.datePicker });
+  await update(); const screen = screenHarness(file, { exportName: 'V2DateForm', props, platform, effect: callback => callback(), effectDependencies: true, datePicker: options.datePicker });
+  await screen.flush();
   return { props, controller, screen, update, settleSave: () => {
     assert.ok(running, 'the date form must have started a save');
     return running;
@@ -48,7 +49,10 @@ for (const platform of ['ios', 'android']) {
       const source = await form(owner, platform); await source.controller.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-28' }, options: { strict: true, adminLocked: true } });
       const facts = await loadSharedFacts(owner.database, groupId);
       await applyReceivedSharedFacts(member.database, groupId, facts, '1', member.repository.project, null, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
-      const { screen, props } = await form(member, platform); await screen.press('適用中の日時指定を解除…'); await screen.press('選択した範囲の指定を解除する');
+      const { screen, props } = await form(member, platform);
+      await screen.press('日時の条件を開く');
+      assert.equal(screen.nodes().find(n => n.props.accessibilityLabel === '管理者による固定').props.disabled, true);
+      await screen.press('適用中の日時指定を解除…'); await screen.press('選択した範囲の指定を解除する');
       assert.ok(screen.text().includes('解除申請を端末に保存')); assert.equal(props.model.requests[0].kind, 'pendingDelivery');
       assert.equal(props.subject.formalDate.target.date, '2026-10-28'); assert.ok(props.model.requests[0].proposal.cancellation);
     } finally { owner.connection.close(); member.connection.close(); }
@@ -57,11 +61,12 @@ for (const platform of ['ios', 'android']) {
     const f = await fixture(); const d = await f.device();
     try {
       await d.repository.commit(seeds()); const { screen, props } = await form(d, platform);
-      assert.equal(screen.nodes().find((n) => n.props.accessibilityLabel === '今回だけ').props.accessibilityState.checked, true);
+      assert.equal(screen.button('日時指定の適用範囲を開く').props.accessibilityValue.text, '今回だけ');
+      assert.equal(screen.nodes().some(n => n.props.accessibilityLabel === '2週間'), false);
       const before = (await listSharingOutbox(d.database, groupId)).length;
-      await screen.change('実施日', '2026-02-30'); await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('日付は年-月-日'));
+      await screen.change('実施日', '2026-02-30'); await screen.press('日時を確認'); assert.ok(screen.text().includes('日付は年-月-日'));
       await screen.change('実施日', '2026-10-28'); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
-      await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('日時指定を端末に保存'));
+      await screen.press('日時変更を保存'); assert.ok(screen.text().includes('日時指定を端末に保存'));
       const rule = (await d.repository.readState()).assessment.view.ofType('designation')[0].payload.configuration;
       assert.equal(rule.selector.scope, 'once'); assert.equal(rule.selector.anchorDate, ref.anchorDate); assert.deepEqual(rule.target, { precision: 'date', date: '2026-10-28' });
       assert.equal(props.round.configuration.intervalDays, 7); assert.equal(props.model.plan.history.length, 0);
@@ -87,9 +92,9 @@ for (const platform of ['ios', 'android']) {
       const { screen } = await form(d, platform); await choose(screen, '固定日時に実施'); await screen.change('実施日', '2026-11-01');
       await screen.change('開始時刻', '01:30'); await screen.change('終了日', '2026-11-01'); await screen.change('終了時刻', '01:45');
       const before = (await listSharingOutbox(d.database, groupId)).length;
-      await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('どの時刻か')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
+      await screen.press('日時を確認'); assert.ok(screen.text().includes('どの時刻か')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
       const groups = screen.nodes().filter((n) => n.props.accessibilityRole === 'radio' && n.props.accessibilityLabel === '2回目（UTC-05:00）'); assert.equal(groups.length, 2);
-      groups[0].props.onPress(); groups[1].props.onPress(); await screen.flush(); await screen.press('日時を指定・申請する');
+      groups[0].props.onPress(); groups[1].props.onPress(); await screen.flush(); await screen.press('日時変更を保存');
       const rule = (await d.repository.readState()).assessment.view.ofType('designation')[0].payload.configuration;
       assert.deepEqual(rule.target, { precision: 'interval', start: '2026-11-01T06:30:00.000Z', end: '2026-11-01T06:45:00.000Z' });
       assert.ok(screen.text().includes('端末に保存'));
@@ -143,6 +148,48 @@ for (const platform of ['ios', 'android']) {
   });
 }
 
+test('date scope and extension retain their draft choices without applying a hidden extension', async () => {
+  const f = await fixture(); const d = await f.device();
+  try {
+    await d.repository.commit(seeds()); const { screen } = await form(d);
+    assert.equal(screen.nodes().some(n => n.props.accessibilityLabel === '今後の実施可能期間にも適用'), false);
+    await screen.press('日時指定の適用範囲を開く'); await choose(screen, '終了日を指定');
+    await screen.change('適用する最後の基準日', '2026-11-10'); await screen.press('日時指定の適用範囲を閉じる');
+    assert.equal(screen.button('日時指定の適用範囲を開く').props.accessibilityValue.text, '2026-11-10まで');
+    await screen.press('日時指定の適用範囲を開く');
+    assert.equal(screen.nodes().find(n => n.props.accessibilityLabel === '適用する最後の基準日').props.value, '2026-11-10');
+    await screen.change('実施日', '2026-11-02'); await choose(screen, '今後の実施可能期間にも適用'); screen.button('日時変更を申請');
+    await screen.change('実施日', '2026-10-28'); screen.button('日時変更を保存');
+    await screen.change('実施日', '2026-11-02');
+    assert.equal(screen.nodes().find(n => n.props.accessibilityLabel === '今後の実施可能期間にも適用').props.accessibilityState.checked, true);
+    await screen.change('実施日', '2026-10-28'); await screen.press('日時変更を保存');
+    const state = (await d.repository.readState()).assessment.view;
+    assert.equal(state.ofType('changeRequest').length, 0);
+    assert.deepEqual(state.ofType('designation').at(-1).payload.configuration.selector, { scope: 'period', range: { from: ref.anchorDate, through: '2026-11-10' } });
+  } finally { d.connection.close(); }
+});
+
+test('an assignee can save directly while an administrator sees consent requirements and cannot bypass a change of policy', async () => {
+  const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);
+  try {
+    const initial = seeds(); initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']);
+    await owner.repository.commit(initial);
+    const admin = await form(owner);
+    await admin.controller.actions.patchGroupPolicy({ adminCanFixWithoutConsent: true });
+    const fresh = await form(owner);
+    fresh.screen.button('日時変更を保存');
+    await admin.controller.actions.patchGroupPolicy({ adminCanFixWithoutConsent: false });
+    const before = (await listSharingOutbox(owner.database, groupId)).length;
+    await assert.rejects(fresh.screen.press('日時変更を保存'), { code: 'sharing/v2-stale-settings' });
+    assert.equal((await listSharingOutbox(owner.database, groupId)).length, before);
+    const updated = await form(owner); updated.screen.button('日時変更を申請');
+    const facts = await loadSharedFacts(owner.database, groupId);
+    await applyReceivedSharedFacts(member.database, groupId, facts, '4', member.repository.project, null, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
+    const direct = await form(member); await direct.screen.change('実施日', '2026-10-28'); await direct.screen.press('日時変更を保存');
+    assert.equal(direct.props.subject.formalDate.target.date, '2026-10-28');
+  } finally { owner.connection.close(); member.connection.close(); }
+});
+
 test('v2 date form preserves the exact original second fold, seconds, milliseconds and lock options when only its application period changes', async () => {
   const f = await fixture(); const d = await f.device();
   try {
@@ -151,7 +198,7 @@ test('v2 date form preserves the exact original second fold, seconds, millisecon
     const controller = createV2GroupController(d.repository, { makeId: () => `exact-source-${++id}`, now, sync: async () => {} });
     const target = { precision: 'interval', start: '2026-11-01T06:30:27.123Z', end: '2026-11-01T06:45:27.456Z' };
     await controller.actions.changeDate(reference, { mode: 'fixed', target, options: { strict: true, adminLocked: true, forbidEarlier: true }, selector: { scope: 'ongoing', from: reference.anchorDate } });
-    const { screen } = await form(d, 'ios', { anchorDate: reference.anchorDate }); await choose(screen, '2週間'); await screen.press('日時を指定・申請する');
+    const { screen } = await form(d, 'ios', { anchorDate: reference.anchorDate }); await screen.press('日時指定の適用範囲を開く'); await choose(screen, '2週間'); await screen.press('日時変更を保存');
     const rules = (await d.repository.readState()).assessment.view.ofType('designation'); assert.equal(rules.length, 2); assert.deepEqual(rules[1].payload.configuration.target, target);
     assert.deepEqual(rules[1].payload.configuration.selector, { scope: 'period', range: { from: '2026-11-01', through: '2026-11-14' } });
     for (const key of ['strict', 'adminLocked', 'forbidEarlier']) assert.equal(rules[1].payload.configuration[key], true);
@@ -166,8 +213,8 @@ test('v2 date form keeps fixed-date member changes as unsent requests and never 
     await source.controller.actions.changeDate(ref, { mode: 'fixed', target: fixed });
     const facts = await loadSharedFacts(owner.database, groupId); await applyReceivedSharedFacts(member.database, groupId, facts, '5', member.repository.project, null, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
     const { screen, props } = await form(member, 'android'); await screen.change('開始時刻', '20:00'); await screen.change('終了時刻', '20:30');
-    assert.equal(screen.nodes().find((n) => n.props.accessibilityLabel === '管理者による固定').props.disabled, true);
-    await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('受付と必要な承認の確認まで正式予定は変わりません'));
+    assert.equal(screen.nodes().some(n => n.props.accessibilityLabel === '日時の条件を開く'), false);
+    await screen.press('日時変更を申請'); assert.ok(screen.text().includes('受付と必要な承認の確認まで正式予定は変わりません'));
     assert.equal(props.model.requests[0].kind, 'pendingDelivery'); assert.deepEqual(props.subject.formalDate.target, fixed);
   } finally { owner.connection.close(); member.connection.close(); }
 });
@@ -182,10 +229,10 @@ test('v2 date form refuses changed assignments and date sources and keeps an edi
       if (change === 'date') await controller.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-29' } });
       if (change === 'zone') await d.repository.commit([draft('updated-zone', 'settings', 'settings', { timeZone: 'America/New_York' })]);
       const before = (await listSharingOutbox(d.database, groupId)).length;
-      await assert.rejects(screen.press('日時を指定・申請する'), { code: 'sharing/v2-stale-settings' }); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
-      await update(); screen.render(); assert.equal(screen.button('日時を指定・申請する').props.disabled, true);
+      await assert.rejects(screen.press('日時変更を保存'), { code: 'sharing/v2-stale-settings' }); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
+      await update(); screen.render(); assert.equal(screen.button('日時変更を保存').props.disabled, true);
       if (change === 'zone') { assert.ok(screen.text().includes('日時の地域：Asia/Tokyo')); assert.ok(screen.text().includes('家事を開き直してください'));
-        assert.equal(screen.nodes().find((n) => n.props.accessibilityLabel === '実施日').props.value, '2026-10-28'); assert.equal(screen.button('日時を指定・申請する').props.disabled, true);
+        assert.equal(screen.nodes().find((n) => n.props.accessibilityLabel === '実施日').props.value, '2026-10-28'); assert.equal(screen.button('日時変更を保存').props.disabled, true);
         props.model.plan.initialized = false; screen.render(); assert.equal(screen.nodes().some((n) => n.type === 'TextInput'), false); }
     } finally { d.connection.close(); }
   }
@@ -197,10 +244,10 @@ test('v2 date-form high-load confirmation applies only to unchanged input and ca
     await d.repository.commit([...seeds(), draft('limit', 'settings', 'settings', { heavyDailyLimit: 1 }), draft('heavy', 'chore', 'floor', { load: 'heavy' }),
       draft('mop', 'chore', 'mop', { name: '水拭き', enabled: true, load: 'heavy' }), draft('mop-policy', 'chorePolicy', 'mop', { configuration: seeds()[3].payload.configuration })]);
     const { screen } = await form(d); const before = (await listSharingOutbox(d.database, groupId)).length;
-    await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('家事の負荷が高く')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
+    await screen.press('日時変更を保存'); assert.ok(screen.text().includes('家事の負荷が高く')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
     await screen.press('取り消す'); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
-    await screen.press('日時を指定・申請する'); await screen.change('実施日', '2026-10-28'); assert.equal(screen.text().includes('この日は家事の負荷が高く'), false);
-    await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('端末に保存'));
+    await screen.press('日時変更を保存'); await screen.change('実施日', '2026-10-28'); assert.equal(screen.text().includes('この日は家事の負荷が高く'), false);
+    await screen.press('日時変更を保存'); assert.ok(screen.text().includes('端末に保存'));
   } finally { d.connection.close(); }
 });
 
@@ -211,7 +258,7 @@ test('v2 date form checks only the viewers Calendar and requires conflict confir
     const { screen } = await form(d, 'ios', { readOwnCalendar: async () => { queries++; return { kind: 'conflict' }; } });
     await choose(screen, '固定日時に実施'); await screen.change('開始時刻', '19:00'); await screen.change('終了時刻', '19:30');
     const before = (await listSharingOutbox(d.database, groupId)).length;
-    await screen.press('日時を指定・申請する'); assert.equal(queries, 1); assert.ok(screen.text().includes('カレンダーに予定が入っています')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
+    await screen.press('日時変更を保存'); assert.equal(queries, 1); assert.ok(screen.text().includes('カレンダーに予定が入っています')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
     await screen.press('指定する'); assert.equal(queries, 1); assert.ok(screen.text().includes('端末に保存'));
     const op = (await d.repository.readState()).assessment.view.ofType('designation')[0]; assert.equal(JSON.stringify(op).includes('calendar'), false);
   } finally { d.connection.close(); }
@@ -224,8 +271,8 @@ test('v2 missing-clock form explicitly reviews the source and saves a proposed-o
     const controller = createV2GroupController(d.repository, { makeId: () => 'source-missing-clock', now: clock, sync: async () => {} });
     await controller.actions.changeDate({ ...ref, anchorDate: '2026-03-01' }, { mode: 'fixed', target: { precision: 'interval', start: '2026-03-01T07:30:00.000Z', end: '2026-03-01T07:45:00.000Z' }, selector: { scope: 'ongoing', from: '2026-03-01' } });
     const { screen, props } = await form(d, 'android', { now: clock, anchorDate: '2026-03-08', range: { from: '2026-03-01', through: '2026-03-15', asOfDate: '2026-03-05' } });
-    assert.ok(screen.text().includes('変更先を基準に申請期限')); await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('元の指定と競合している内容を確認'));
-    await flag(screen, '元の指定・競合内容を確認した', true); await screen.change('開始時刻', '03:30'); await screen.change('終了時刻', '03:45'); await screen.press('日時を指定・申請する');
+    assert.ok(screen.text().includes('変更先を基準に申請期限')); await screen.press('日時を確認'); assert.ok(screen.text().includes('元の指定と競合している内容を確認'));
+    await flag(screen, '元の指定・競合内容を確認した', true); await screen.change('開始時刻', '03:30'); await screen.change('終了時刻', '03:45'); await screen.press('日時変更を申請');
     assert.equal(props.model.requests[0].proposal.original, null); assert.equal(props.model.requests[0].kind, 'pendingDelivery'); assert.equal(props.model.requests[0].formal, null);
   } finally { d.connection.close(); }
 });
@@ -265,10 +312,10 @@ test('v2 date form does not pretend a lower-priority repeating rule replaces the
   const f = await fixture(); const d = await f.device();
   try {
     await d.repository.commit(seeds()); const source = await form(d); await source.controller.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-28' } });
-    const { screen } = await form(d); await choose(screen, '2週間'); await screen.change('実施日', '2026-10-29');
-    const before = (await listSharingOutbox(d.database, groupId)).length; await screen.press('日時を指定・申請する');
+    const { screen } = await form(d); await screen.press('日時指定の適用範囲を開く'); await choose(screen, '2週間'); await screen.change('実施日', '2026-10-29');
+    const before = (await listSharingOutbox(d.database, groupId)).length; await screen.press('日時変更を保存');
     assert.ok(screen.text().includes('この回の個別指定が優先')); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
-    await choose(screen, '今回だけ'); await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('端末に保存'));
+    await choose(screen, '今回だけ'); await screen.press('日時変更を保存'); assert.ok(screen.text().includes('端末に保存'));
   } finally { d.connection.close(); }
 });
 
@@ -289,7 +336,7 @@ test('v2 assigning someone else never checks the viewers own Calendar as if it b
     const initial = seeds(); initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']); await d.repository.commit(initial); let queries = 0;
     const { screen } = await form(d, 'ios', { readOwnCalendar: async () => { queries++; return { kind: 'clear' }; } });
     await choose(screen, '固定日時に実施'); await screen.change('開始時刻', '19:00'); await screen.change('終了時刻', '19:30');
-    assert.ok(screen.text().includes('競合：未確認')); await screen.press('日時を指定・申請する'); assert.equal(queries, 0);
+    assert.ok(screen.text().includes('競合：未確認')); await screen.press('日時変更を保存'); assert.equal(queries, 0);
   } finally { d.connection.close(); }
 });
 
@@ -300,7 +347,7 @@ for (const platform of ['ios', 'android']) {
       try {
         await d.repository.commit(seeds()); const { screen, props } = await form(d, platform);
         const input = screen.nodes().find((n) => n.type === 'TextInput' && n.props.accessibilityLabel === '実施日');
-        const submit = screen.button('日時を指定・申請する'); const before = (await listSharingOutbox(d.database, groupId)).length;
+        const submit = screen.button('日時変更を保存'); const before = (await listSharingOutbox(d.database, groupId)).length;
         input.props.onChangeText(valid ? '2026-10-29' : '2026-02-30');
         await submit.props.onPress(); await screen.flush();
         if (valid) assert.deepEqual(props.subject.formalDate.target, { precision: 'date', date: '2026-10-29' });
@@ -316,11 +363,11 @@ for (const platform of ['ios', 'android']) {
     try {
       await d.repository.commit([...seeds(), draft('limit', 'settings', 'settings', { heavyDailyLimit: 1 }), draft('heavy', 'chore', 'floor', { load: 'heavy' }),
         draft('mop', 'chore', 'mop', { name: '水拭き', enabled: true, load: 'heavy' }), draft('mop-policy', 'chorePolicy', 'mop', { configuration: seeds()[3].payload.configuration })]);
-      const { screen } = await form(d, platform); await screen.press('日時を指定・申請する'); const confirm = screen.button('指定する');
+      const { screen } = await form(d, platform); await screen.press('日時変更を保存'); const confirm = screen.button('指定する');
       const input = screen.nodes().find((n) => n.type === 'TextInput' && n.props.accessibilityLabel === '実施日');
       const before = (await listSharingOutbox(d.database, groupId)).length; input.props.onChangeText('2026-10-28');
       await confirm.props.onPress(); await screen.flush(); assert.equal((await listSharingOutbox(d.database, groupId)).length, before);
-      await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('端末に保存'));
+      await screen.press('日時変更を保存'); assert.ok(screen.text().includes('端末に保存'));
     } finally { d.connection.close(); }
   });
 }

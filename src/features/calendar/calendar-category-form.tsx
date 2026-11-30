@@ -1,23 +1,22 @@
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
-import { Chevron } from '../../components/chevron';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FormTextInput } from '../../components/form-text-input';
 import { palette, typography } from '../../components/planner-ui';
 import { SettingsAction } from '../../components/settings-controls';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { CATEGORY_PRESETS } from './events';
-import { calendarDisplayColor } from './event-appearance';
+import { SettingsRow } from '../settings/settings-navigation';
 
 export type CalendarCategoryInput = { id?: string; revision: number; name: string; color: string };
 const colorChannels = (color: string) => Array.from({ length: 3 }, (_, index) => String(parseInt(color.slice(1 + index * 2, 3 + index * 2), 16)));
 const validChannels = (rgb: string[]) => rgb.every(value => value !== '' && Number(value) <= 255);
+const presetRows = [CATEGORY_PRESETS.slice(0, 4), CATEGORY_PRESETS.slice(4)];
 
 export function CalendarCategoryForm({ initial, busy, saveTitle = '分類を保存', onClose, onSave, heading }: {
   initial: CalendarCategoryInput; busy: boolean; saveTitle?: string; heading?: string;
   onClose?: () => void; onSave(value: CalendarCategoryInput): void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
-  const dark = useColorScheme() === 'dark';
   const [value, setValue] = useState(initial); const latest = useRef(initial);
   const [custom, setCustom] = useState(false);
   const [rgb, setRgb] = useState(() => colorChannels(initial.color)); const latestRgb = useRef(rgb);
@@ -30,14 +29,23 @@ export function CalendarCategoryForm({ initial, busy, saveTitle = '分類を保�
   return <View style={styles.panel}>
     {heading ? <Text accessibilityRole="header" style={styles.heading}>{heading}</Text> : null}
     <FormTextInput accessibilityLabel="分類名" style={styles.input} value={value.name} placeholder="分類名" maxLength={40} editable={!busy} onChangeText={name => update({ name })} />
-    <View style={styles.swatches}>{CATEGORY_PRESETS.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`色 ${color}`}
-      accessibilityState={{ selected: value.color.toUpperCase() === color.toUpperCase() }} disabled={busy}
-      style={[styles.swatch, { backgroundColor: color }, value.color.toUpperCase() === color.toUpperCase() && styles.selected]}
-      onPress={() => { update({ color }); updateRgb(colorChannels(color)); setCustom(false); }} />)}</View>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: custom }} disabled={busy}
-      onPress={() => { setCustom(!custom); updateRgb(colorChannels(latest.current.color)); }} style={styles.select}>
-      <Text style={styles.action}>カスタムカラー</Text><Chevron direction={custom ? 'up' : 'down'} />
-    </Pressable>
+    <View style={styles.palette}>{presetRows.map(row => <View key={row[0]} style={styles.swatchRow}>
+      {row.map(color => {
+        const selected = value.color.toUpperCase() === color.toUpperCase();
+        return <Pressable key={color} accessibilityRole="button" accessibilityLabel={`色 ${color}`}
+          accessibilityState={{ selected, disabled: busy }} disabled={busy}
+          style={({ pressed }) => [styles.swatchTarget, pressed && styles.pressed]}
+          onPress={() => { update({ color }); updateRgb(colorChannels(color)); setCustom(false); }}>
+          <View aria-hidden style={[styles.swatchRing, selected && styles.selected]}>
+            <View style={[styles.swatch, { backgroundColor: color }]} />
+          </View>
+        </Pressable>;
+      })}
+    </View>)}</View>
+    <SettingsRow title="カスタムカラー" expanded={custom} disabled={busy}
+      leading={hasPreset ? undefined : <View aria-hidden style={[styles.customSwatch, { backgroundColor: value.color }]} />}
+      summary={hasPreset ? undefined : value.color}
+      onPress={() => { setCustom(!custom); updateRgb(colorChannels(latest.current.color)); }} />
     {custom ? <View style={styles.row}>{['R', 'G', 'B'].map((name, i) => <View key={name} style={{ flex: 1, gap: 4 }}>
       <Text style={styles.caption}>{name}（0〜255）</Text>
       <FormTextInput accessibilityLabel={`カラー${name}`} style={[styles.input, { textAlign: 'center' }]} keyboardType="number-pad"
@@ -47,12 +55,9 @@ export function CalendarCategoryForm({ initial, busy, saveTitle = '分類を保�
           if (validChannels(next)) update({ color: '#' + next.map(channel => Number(channel).toString(16).padStart(2, '0')).join('').toUpperCase() });
         }} />
     </View>)}</View> : null}
-    {custom || !hasPreset ? <View style={[styles.preview, { borderColor: calendarDisplayColor(value.color, dark) }]}>
-      <View style={[styles.previewColor, { backgroundColor: value.color }]} /><Text style={styles.value}>{value.name || 'プレビュー'} · {value.color}</Text>
-    </View> : null}
     <View style={styles.row}>
       {onClose ? <SettingsAction title="閉じる" accessibilityLabel="分類の編集を閉じる" disabled={busy} onPress={onClose} /> : null}
-      <SettingsAction title={saveTitle} intent="primary" disabled={busy || !value.name.trim() || custom && !validChannels(rgb)} onPress={() => {
+      <SettingsAction title={saveTitle} style={styles.save} intent="primary" disabled={busy || !value.name.trim() || custom && !validChannels(rgb)} onPress={() => {
         if (!busy && latest.current.name.trim() && (!custom || validChannels(latestRgb.current))) onSave(latest.current);
       }} />
     </View>
@@ -63,14 +68,15 @@ const baseStyles = StyleSheet.create({
   panel: { padding: 12, gap: 12, backgroundColor: palette.elevated, borderRadius: 14 },
   heading: { ...typography.label, color: palette.ink, fontWeight: '700' },
   input: { ...typography.body, color: palette.ink, backgroundColor: palette.surface, borderRadius: 10, paddingHorizontal: 12, minHeight: 48, minWidth: 0 },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: palette.border },
-  selected: { borderColor: palette.ink, borderWidth: 4 },
+  palette: { width: '100%', maxWidth: 320, alignSelf: 'center' },
+  swatchRow: { flexDirection: 'row' },
+  swatchTarget: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  pressed: { backgroundColor: palette.accentSoft },
+  swatchRing: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  swatch: { width: 26, height: 26, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
+  selected: { borderColor: palette.ink },
+  customSwatch: { width: 16, height: 16, borderRadius: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  select: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: palette.inputBorder, borderRadius: 12, paddingHorizontal: 12, minHeight: 46 },
-  action: { ...typography.body, color: palette.accent },
+  save: { flex: 1 },
   caption: { ...typography.caption, color: palette.muted },
-  preview: { minHeight: 42, borderWidth: 2, borderRadius: 10, padding: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  previewColor: { width: 14, height: 14, borderRadius: 7 },
-  value: { ...typography.body, color: palette.ink, flexShrink: 1 },
 });

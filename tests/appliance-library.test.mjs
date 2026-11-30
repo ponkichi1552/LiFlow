@@ -25,7 +25,7 @@ for (const platform of ['ios', 'android']) {
       joined: true, items: [{ ...row, source: 'personal', displayName: '自分の家電' }, { ...row, source: 'shared', displayName: '共有の家電' }],
       onOpen: (...args) => calls.push(args), onAdd() {},
     } });
-    assert.match(screen.text(), /自分の家電/u); assert.match(screen.text(), /共有の家電/u); assert.match(screen.text(), /2台/u);
+    assert.match(screen.text(), /自分の家電/u); assert.match(screen.text(), /共有の家電/u);
     await screen.press('自分の家電のお手入れを開く（個人）'); await screen.press('共有の家電のお手入れを開く（グループ）');
     assert.deepEqual(calls, [['personal', 'same-id'], ['shared', 'same-id']]);
     const list = screen.nodes().find(node => node.type === 'FlatList'); assert.equal(new Set(list.props.data.map(list.props.keyExtractor)).size, 2);
@@ -36,10 +36,10 @@ for (const platform of ['ios', 'android']) {
       effect: callback => callback(), navigationListener: (event, listener) => { if (event === 'focus') focused = listener; }, props: {
         joined: true, items: [], onOpen() {}, onAdd: (...args) => calls.push(args),
       } });
-    const add = screen.button('家電を追加'); add.props.onPress(); add.props.onPress(); await screen.flush();
+    const add = screen.button('共有家電を追加'); add.props.onPress(); add.props.onPress(); await screen.flush();
     assert.deepEqual(calls, [['shared']]);
     assert.equal(screen.nodes().some(node => node.type === 'TextInput' || node.type === 'Modal' || node.props.accessibilityRole === 'radio'), false);
-    focused(); await screen.press('家電を追加'); assert.deepEqual(calls, [['shared'], ['shared']]);
+    focused(); await screen.press('共有家電を追加'); assert.deepEqual(calls, [['shared'], ['shared']]);
   });
   test(`${platform} joined appliance navigation retains personal storage and opens PDF review without product input`, async () => {
     const navigation = []; const personal = { database: {}, snapshot: { appliances: [{ id: 'private', displayName: '自分の家電' }] }, refresh() {} };
@@ -68,6 +68,21 @@ for (const platform of ['ios', 'android']) {
   });
 }
 
+test('unavailable PDF analysis leaves saved appliances visible', async t => {
+  const calls = [];
+  const screen = screenHarness('src/features/appliance-care/appliance-library.tsx', { exportName: 'ApplianceLibrary', props: {
+    items: [{ id: 'saved', source: 'personal', displayName: '保存済みの掃除機', manufacturer: null, modelNumber: null }], analysisAvailable: false,
+    onOpen: (...args) => calls.push(args), onAdd: () => assert.fail('unavailable upload'),
+  } });
+  t.after(() => screen.unmount());
+  assert.match(screen.text(), /この環境ではPDFを解析できません/u);
+  assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '家電を追加'), false);
+  const saved = screen.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.includes('保存済みの掃除機'));
+  assert.ok(saved);
+  await screen.press(saved.props.accessibilityLabel);
+  assert.deepEqual(calls, [['personal', 'saved']]);
+});
+
 test('returning to the personal appliance tab can retry a failing analysis read and open the exact PDF work', async t => {
   const routes = [];
   const ready = { id: 'pdf-work-id', applianceId: 'saved-appliance', filename: 'manual.pdf', state: 'ready' };
@@ -83,7 +98,7 @@ test('returning to the personal appliance tab can retry a failing analysis read 
     },
   });
   t.after(() => screen.unmount());
-  assert.doesNotMatch(screen.text(), /取扱説明書PDFから家電を追加できます/u);
+  assert.doesNotMatch(screen.text(), /登録した家電はありません/u);
   await screen.press('解析状況を確認');
   failed = true; await screen.flush();
   await screen.press('manual.pdf、解析結果を確認');

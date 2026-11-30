@@ -13,7 +13,7 @@ function open(t, name, exportName, scenario) {
 test('first-run fixture can recover a display failure after the setup has been saved', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const ui = open(t, 'setup-review', 'SetupReview', 'first-reopen');
-  assert.match(ui.button('時間帯・上限を変更').props.accessibilityValue.text, /休日以外、19–21時/u);
+  assert.match(ui.button('家事ができる時間帯・1日の上限を変更').props.accessibilityValue.text, /休日以外、19–21時/u);
   await ui.press('設定して始める');
   assert.match(ui.text(), /家事を読み込んでいます/u);
   assert.doesNotMatch(ui.text(), /再読込/u);

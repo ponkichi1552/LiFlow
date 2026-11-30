@@ -6,6 +6,14 @@ import { unifiedGuideCatalog } from '../src/features/chores/guide-catalog.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
 const chore=(id,extra={})=>({id,name:id,category:'追加した家事',enabled:true,description:'',instructions:[],procedureSections:[],tools:[],cautions:[],...extra});
+
+test('shared round instructions keep preparations and safety information ahead of the original work sequence', t => {
+  const screen = screenHarness('src/features/sharing/v2-ui/chore-procedures.tsx', { exportName: 'V2ChoreProcedures', props: {
+    chore: chore('扇風機の手入れ', { tools: ['柔らかい布'], cautions: ['ガードの中に指を入れない'], instructions: ['電源を切る', '外側を乾拭きする'] }),
+  } });
+  t.after(() => screen.unmount());
+  assert.match(screen.text(), /柔らかい布.*ガードの中に指を入れない.*電源を切る.*外側を乾拭きする/u);
+});
 test('schedule-only chores have no library entry while meaningful descriptions and procedure content remain eligible',()=>{
  const empty=chore('空の説明');assert.equal(hasChoreGuide(empty),false);
  assert.equal(hasChoreGuide(chore('空白',{description:' \n',instructions:[' '],procedureSections:[{title:'見出しだけ',steps:[]}]})),false);

@@ -1,7 +1,7 @@
 import { Redirect, Tabs, router } from 'expo-router';
 import { WorkspaceTab } from '@/components/workspace-tab';
 import { useCallback, useContext, useState } from 'react';
-import { Platform, Settings, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Platform, Settings, StyleSheet, Text, View } from 'react-native';
 import { HomeMotionRow, HomeRowMotionScope } from '@/components/home-row-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -19,14 +19,13 @@ import { usePlannerData } from '@/hooks/use-planner-data';
 import { useTaskCompletion } from '@/hooks/use-task-completion';
 import { useHomeClock } from '@/hooks/use-home-clock';
 import { homeSummary } from '@/features/planner/home-summary';
-import { HomeHeader, homeHeaderContainerStyle, HomeLinks, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '@/components/home-ui';
+import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '@/components/home-ui';
 import { useHomeDisplay } from '@/hooks/use-home-display';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 import { homeUpcomingTasks, homeUpcomingRange, homeTaskRows, orderHomeTaskRows, isHomeTaskExpired, type HomeTaskRow, type HomeWeekScope } from '@/features/planner/home-presentation';
 import { isTaskUrgent } from '@/domain/scheduling/task-priority';
 import { commonChoreLinks } from '@/features/planner/common-chore-links';
 import { useCommonChoreHistory } from '@/hooks/use-common-chore-history';
-import { plannerColorsForScheme } from '@/components/planner-theme';
 import { uiReviewBuild } from '@/features/development/ui-review/enabled';
 import { HomeGoogleConflictReview } from '@/features/calendar/google-conflict-review';
 import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '@/features/weather/home-forecast-row';
@@ -52,8 +51,7 @@ function WorkspaceHome() {
 }
 
 function PersonalHomeScreen() {
-  const colors = plannerColorsForScheme(useColorScheme());
-  const taskListStyle = [styles.taskList, { borderColor: colors.border }];
+  const taskListStyle = homeChoreListCorners(true, true, true);
   const insets = useSafeAreaInsets();
   const workspace = useContext(WorkspaceContext);
   const display = useHomeDisplay();
@@ -158,13 +156,14 @@ function PersonalHomeScreen() {
   return (
     <HomeRowMotionScope>
       <Tabs.Screen options={{ tabBarStyle: { ...plannerTabBarLayout(insets.bottom), backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: 1 } }} />
-      <Page header={<HomeHeader today={today} workspaceName={snapshot.sharing ? groupName : undefined}
-        forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={today} /> : null} />} headerStyle={homeHeaderContainerStyle(snapshot.sharing ? groupName : undefined)} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
+      <Page header={<HomeHeaderFrame workspaceName={snapshot.sharing ? groupName : undefined} atScreenTop forecastBackdrop={forecast.backdrop}>
+        <HomeHeader today={today} workspaceName={snapshot.sharing ? groupName : undefined}
+          forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={today} onOpen={() => router.push('/weather-forecast')} /> : null} />
+      </HomeHeaderFrame>} headerStyle={styles.homeHeaderSlot} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
         {actionError ? <Card><Text accessibilityRole="alert" style={styles.error}>{actionError}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact
           disabled={completion.reading} onPress={() => void completion.retryRead()} /></Card> : null}
         {error && !retrying && !actionError ? <Text accessibilityRole="alert" style={styles.error}>最新の家事を表示できませんでした。</Text> : null}
 
-      {forecast.week ? <HomeWeeklyForecast {...forecast.week} /> : null}
       <HomeProgress summary={summary} total={todayTotal} done={todayDone} />
       {combined && (personal.error && !personal.retrying || !personal.snapshot && !personal.error) ?
         <Text accessibilityRole={personal.error ? 'alert' : undefined} style={styles.noticeBody}>{personal.error ? '個人の家事を読み込めませんでした。' : '個人の家事を読み込み中…'}</Text> : null}
@@ -186,6 +185,7 @@ function PersonalHomeScreen() {
         {showExpired ? <View style={taskListStyle}>{expiredRows.map((row, index) => renderTask(row, index, index === expiredRows.length - 1, true))}</View> : null}
       </View> : null}
 
+      {forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => router.push('/weather-forecast')} /> : null}
       {showUpcoming ? <HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /> : null}
 
       {upcomingByDate.length ? upcomingByDate.map(([date, entries]) => (
@@ -204,7 +204,7 @@ function PersonalHomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  taskList: { overflow: 'hidden' },
+  homeHeaderSlot: { minHeight: 0, paddingHorizontal: 0, paddingVertical: 0 },
   homePage: { gap: 12, paddingTop: 4, paddingBottom: 80 },
   noticeBody: { ...typography.body, color: palette.muted },
   emptyBody: { ...typography.body, color: palette.muted },

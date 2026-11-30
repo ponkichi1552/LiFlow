@@ -23,6 +23,7 @@ import { calendarChoreDisplayThrough } from '@/features/calendar/chore-display-r
 import { calendarChoreTimeLabel } from '@/features/calendar/chore-time-label';
 import { timedCalendarChoreSearchTarget } from '@/features/calendar/timed-chores';
 import { finishStartupDisplay } from '@/platform/diagnostics/startup-splash';
+import { useHomeForecast } from '@/features/weather/home-forecast-row';
 
 export default function CalendarScreen() {
   return <WorkspaceTab view="calendar"><PersonalCalendarScreen /></WorkspaceTab>;
@@ -30,6 +31,7 @@ export default function CalendarScreen() {
 
 function PersonalCalendarScreen() {
   const { snapshot, error, refresh, database, readError } = usePlannerData();
+  const forecast = useHomeForecast(database, snapshot, 'calendar');
   const local = useLocalCalendar(database);
   const today = snapshot?.today ?? localDateFromDate(new Date());
   const [selectedDate, setSelectedDate] = useState<LocalDate>(today);
@@ -61,7 +63,7 @@ function PersonalCalendarScreen() {
   return <SafeAreaView edges={['top']} style={styles.safe} onLayout={finishStartupDisplay}>
     <PlannerCalendar today={today} timeZone={timeZone} selectedDate={selectedDate} onSelectDate={setSelectedDate} local={local}
       timedChores={snapshot.scheduleEntries.flatMap(entry => entry.calendarTime && chores.has(entry.choreId) ? [{ id: entry.id, name: chores.get(entry.choreId)!.name, ...entry.calendarTime, onOpen: () => choreSource === 'personal' ? router.navigate({ pathname: '/calendar-chore-date', params: { choreId: entry.choreId, entryId: entry.id } }) : open(entry.choreId) }] : [])}
-      busy={completion.pending.size > 0} onNavigate={navigate}
+      busy={completion.pending.size > 0} onNavigate={navigate} weatherDays={forecast.week?.days}
       loadSearchChores={() => [...new Set([...snapshot.scheduleEntries.map(row => row.suggestedDate), ...snapshot.completions.map(completionRecordedDate), ...longDates])].flatMap(date => [
         ...rowsFor(date).map(task => ({ key: `personal:${dateTaskKey(task)}:${date}`, title: chores.get(task.choreId)?.name ?? '', date, source: choreSource,
           ...(task.entry?.calendarTime ? timedCalendarChoreSearchTarget(task.entry.id, task.entry.calendarTime.start, timeZone) : {}) })),

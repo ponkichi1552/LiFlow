@@ -10,7 +10,7 @@ const RESULT_WRITE_RESERVE_MS = 10_000;
 /** Fixed per-job ceilings supplement admission counts; no automatic retries of paid requests. */
 export function createPublicAnalysisDependencies(signal, { createAi = options => new OpenAIResponsesClient(options),
   reviewOriginal = false, reviewRegions = false, reviewRows = false, parallelRows = false, rereadOriginal = false, rowReviewModel,
-  deadlineAt, now = Date.now } = {}) {
+  deadlineAt, now = Date.now, onInputAccepted } = {}) {
   const lunaMax = { model: 'gpt-6-luna', reasoningEffort: 'max' };
   if (rereadOriginal && !Number.isFinite(deadlineAt)) throw new Error('Automatic PDF reread requires an admission deadline');
   const draftClient = createAi({ signal, maxToolCalls: 1, ...(rereadOriginal ? lunaMax : {}) });
@@ -42,7 +42,7 @@ export function createPublicAnalysisDependencies(signal, { createAi = options =>
     }
     draftStarted = true;
     fullPdfStarted = files.length === 1;
-    const response = draftClient.createStructured(request);
+    const response = draftClient.createStructured(files.length === 1 && onInputAccepted ? { ...request, onInputAccepted } : request);
     if ((!canReview && !canReviewRegions && !rereadOriginal) || files.length !== 1) return response;
     return Promise.resolve(response).then(result => {
       draftReady = true;

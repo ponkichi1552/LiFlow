@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useNavigation } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NavigationHeader, SectionHeading, palette, typography } from '../../../components/planner-ui';
-import { HomeHeaderContent, homeHeaderContainerStyle, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher,
+import { HomeHeaderContent, HomeHeaderFrame, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, homeChoreListCorners,
   HomeUpcomingDate, HomeExpiredHeading, HomeWasteLabels, LoadSortButton, CompletionToast } from '../../../components/home-ui';
 import { HomeMotionList } from '../../../components/home-row-motion';
 import { SettingsHeader } from '../../../components/settings-header';
+import { SettingsGroup } from '../../../components/settings-controls';
 import { WasteOccurrenceCard } from '../../../components/waste-occurrence-card';
 import { HistoryRecordRow } from '../../../components/history-record-row';
 import { TaskCheckboxRow } from '../../../components/task-checkbox-row';
 import type { ChoreDefinition } from '../../../domain/chores/types';
 import { groupChores } from '../../../domain/chores/chore-groups';
-import { planPersonalCatalogToggles } from '../../../domain/chores/personal-catalog';
+import { planPersonalChoreSelection } from '../../planner/personal-catalog-selection';
 import { isTaskUrgent, type LoadOrder } from '../../../domain/scheduling/task-priority';
 import type { HomeWeekScope } from '../../planner/home-presentation';
 import { ChoreGuide } from '../../chores/chore-guide';
@@ -26,31 +28,93 @@ import { v2CanShowCompletion } from '../../sharing/v2-ui/round-visibility';
 import { homeReviewData, homeReviewGroup, homeReviewToday, homeReviewViewer, type HomeReviewEdits } from './home-review-data';
 import { FirstRunSetupForm } from '../../onboarding/first-run-setup';
 import { ChoreToggleList } from '../../settings/chore-toggle-list';
-import { HomeForecastRow, HomeWeatherModeSetting, HomeWeeklyForecast } from '../../weather/home-forecast-row';
-import type { HomeWeatherMode } from '../../planner/home-display-store';
+import { HomeForecastRow, HomeWeatherModeSetting, HomeWeeklyForecast, useHomeForecastPresentation } from '../../weather/home-forecast-row';
+import type { RegionalWeatherCache } from '../../weather/met-server-provider';
+import { createHomeBackgroundStore, type HomeWeatherMode } from '../../planner/home-display-store';
+import { HomeBackgroundStoreContext } from '../../../hooks/use-home-display';
 import { addDays } from '../../../domain/scheduling/local-date';
+import type { WeatherRegionCandidate } from '../../weather/municipality-search';
+import { WeatherForecastScreen } from '../../weather/weather-forecast-screen';
+import { uiReviewBuild } from './enabled';
 import { retryPlannerDisplayRead } from '../../../platform/storage/planner-read-retry';
 
 export { homeReviewScenarios } from './home-review-data';
-type Panel = 'ヘルプ' | 'グループ' | '設定' | '実施履歴' | 'ゴミ収集日' | '家事一覧' | ChoreDefinition;
-const sampleForecast = ['くもり', '晴れ時々くもり', '雨', '晴れ', null, '雪', '晴れ']
-  .map((condition, index) => ({ date: addDays(homeReviewToday, index), condition }));
+type Panel = '天気予報' | 'ヘルプ' | 'グループ' | '設定' | '実施履歴' | 'ゴミ収集日' | '家事一覧' | ChoreDefinition;
+const sampleForecastNow = Date.parse(`${homeReviewToday}T12:15:00+09:00`);
+const sampleGenerated = new Date(sampleForecastNow - 900_000).toISOString();
+const sampleForecast: RegionalWeatherCache = {
+  schemaVersion: 1, regionId: 'review-region', revision: '0'.repeat(64), fetchedAt: sampleGenerated, checkedAt: sampleGenerated,
+  lastModified: null, expiresAt: null,
+  jma: {
+    office: '140000', weekly: null,
+    short: { issued: Date.parse(sampleGenerated), temperature: [],
+      periods: [{ code: '140010', name: '東部', windRange: [3, 5],
+        start: Date.parse(`${homeReviewToday}T12:00:00+09:00`), end: Date.parse(`${homeReviewToday}T15:00:00+09:00`) }],
+      weather: [{ date: homeReviewToday, code: '140010', name: '東部', icon: '200', text: 'くもり' }],
+      rain: [{ code: '140010', name: '東部', probability: 30,
+        start: Date.parse(`${homeReviewToday}T12:00:00+09:00`), end: Date.parse(`${homeReviewToday}T18:00:00+09:00`) }] },
+  },
+  forecast: {
+    transformVersion: 1, generatedAt: sampleGenerated, from: sampleGenerated,
+    through: new Date(sampleForecastNow + 7 * 86_400_000).toISOString(),
+    points: [13, 14, 15, 16, 17, 18].map((hour, index) => ({
+      time: Date.parse(`${homeReviewToday}T${hour}:00:00+09:00`),
+      details: { air_temperature: 11 + index * 0.6, apparent_air_temperature: 10, relative_humidity: 62,
+        wind_speed: 1.4, wind_from_direction: 45, air_pressure_at_sea_level: 1017, ultraviolet_index_clear_sky: 2 },
+    })),
+    intervals: ['cloudy', 'partlycloudy_day', 'rain', 'clearsky_day', null, 'snow', 'clearsky_day'].flatMap((symbol, index) => {
+      if (!symbol) return [];
+      const start = Date.parse(`${addDays(homeReviewToday, index)}T12:00:00+09:00`);
+      const hours = (value: number) => value * 3_600_000;
+      return [
+        { start, end: start + hours(6), symbol, precipitationProbability: null, precipitationMm: index === 0 ? 0 : null },
+        { start: start + hours(6), end: start + hours(12), symbol: index === 0 ? 'clearsky_night' : 'cloudy',
+          precipitationProbability: null, precipitationMm: index === 0 ? 0 : null },
+      ];
+    }),
+  },
+};
+const sampleBackdropForecast: RegionalWeatherCache = {
+  ...sampleForecast,
+  jma: null,
+  forecast: {
+    ...sampleForecast.forecast,
+    intervals: sampleForecast.forecast.intervals.map((interval, index) =>
+      index === 0 ? { ...interval, symbol: 'rain', precipitationMm: 2 } : interval),
+  },
+};
 const runLocal = async (work: () => Promise<unknown>) => { await work(); };
 const noPending = new Map<string, boolean>();
 
 export function HomeReview(props: { scenario: string; onExit?(): void }) {
-  return <HomeReviewSession key={props.scenario} {...props} />;
+  const background = useMemo(() => createHomeBackgroundStore({
+    getItemSync: () => props.scenario === 'weather-rain' || props.scenario === 'weather-clear-night' ? 'weather' : 'standard',
+    setItemSync() {},
+  }), [props.scenario]);
+  return <HomeBackgroundStoreContext.Provider value={background}><HomeReviewSession key={props.scenario} {...props} /></HomeBackgroundStoreContext.Provider>;
 }
 
 function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): void }) {
+  const navigation = useNavigation();
   const [edits, setEdits] = useState<HomeReviewEdits>(() => ({ completed: new Map(), assignees: new Map() }));
   const [scope, setScope] = useState<HomeWeekScope>('current');
   const [order, setOrder] = useState<LoadOrder>('heavy');
   const [expanded, setExpanded] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  useLayoutEffect(() => {
+    if (panel !== '天気予報') return;
+    navigation.setOptions?.({ gestureEnabled: false });
+    return () => navigation.setOptions?.({ gestureEnabled: !uiReviewBuild });
+  }, [navigation, panel]);
   const [showPersonalSetup, setShowPersonalSetup] = useState(false);
   const [undo, setUndo] = useState<string | null>(null);
+  const [previewRegion, setPreviewRegion] = useState<WeatherRegionCandidate | null>(null);
   const [weatherMode, setWeatherMode] = useState<HomeWeatherMode>('today');
+  const previewsBackdrop = scenario === 'weather-rain' || scenario === 'weather-clear-night';
+  const previewTime = scenario === 'weather-clear-night' ? Date.parse(`${homeReviewToday}T21:15:00+09:00`) : sampleForecastNow;
+  const forecast = useHomeForecastPresentation(scenario === 'weather' ? sampleForecast : previewsBackdrop ? sampleBackdropForecast : null,
+    previewTime, weatherMode, '横浜市', previewsBackdrop);
+  const weeklyForecast = forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => { setPreviewRegion(null); setPanel('天気予報'); }} /> : null;
   const [recovered, setRecovered] = useState(false);
   useEffect(() => scenario === 'private-unavailable' ? retryPlannerDisplayRead(async () => true, setRecovered) : undefined, [scenario]);
   const fixture = useMemo(() => homeReviewData(scenario, edits, recovered), [scenario, edits, recovered]);
@@ -80,7 +144,7 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     onComplete={async () => setShowPersonalSetup(false)} />;
   const sortButton = total > 1 || expiredCount > 1 ? <LoadSortButton order={order} onPress={toggleOrder} /> : undefined;
   const renderRow = (item: typeof listRows[number], index: number) => {
-    if (item.kind === 'weeks') return <HomeWeekSwitcher scope={scope} onChange={setScope} />;
+    if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={scope} onChange={setScope} /></>;
     if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={homeReviewToday} />;
     if (item.kind === 'expiredHeading') return onlyExpired
       ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
@@ -95,11 +159,14 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     if (row.source === 'waste') return <V2WasteOccurrence entry={row.entry} inline />;
     if (row.source === 'personal') {
       const { chore, completed, entryId, windowStart, windowEnd, seasonalWork, suggestedDate } = row.row;
-      if (!shared) return <TaskCheckboxRow chore={chore} source="personal" home completed={completed} seasonalWork={seasonalWork} overdue={item.kind === 'expired'}
-        lastInList={listRows[index + 1]?.kind !== item.kind}
-        urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: suggestedDate, windowStart, windowEnd }, homeReviewToday)}
-        executionWindow={windowStart && windowEnd ? { start: windowStart, end: windowEnd } : undefined}
-        onOpen={() => setPanel(chore)} onToggle={entryId ? () => complete(entryId, !completed) : undefined} />;
+      const last = listRows[index + 1]?.kind !== item.kind;
+      if (!shared) return <View style={homeChoreListCorners(listRows[index - 1]?.kind !== item.kind, last, true)}>
+        <TaskCheckboxRow chore={chore} source="personal" home completed={completed} seasonalWork={seasonalWork} overdue={item.kind === 'expired'}
+          lastInList={last}
+          urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: suggestedDate, windowStart, windowEnd }, homeReviewToday)}
+          executionWindow={windowStart && windowEnd ? { start: windowStart, end: windowEnd } : undefined}
+          onOpen={() => setPanel(chore)} onToggle={entryId ? () => complete(entryId, !completed) : undefined} />
+      </View>;
       return <V2PrivateTaskCard row={row.row} busy={false} home mixedSources={mixedSources} run={runLocal} onOpen={() => setPanel(chore)}
         homeDate={item.kind === 'today' ? homeReviewToday : undefined} showHomeSource={showSource} overdue={item.kind === 'expired'}
         feedback={{ values: noPending, supports: () => Boolean(entryId), request: (_key, value) => Boolean(entryId && complete(entryId, value)),
@@ -129,24 +196,26 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
   const list = <View style={styles.frame}>
     {onExit ? <NavigationHeader><SettingsHeader title="ホーム"
       backAccessibilityLabel="UI確認用データ一覧へ戻る" onBack={onExit} /></NavigationHeader> : null}
-    <View style={homeHeaderContainerStyle(groupName)}><HomeHeaderContent today={homeReviewToday} workspaceName={groupName} birthday={fixture.birthday}
-      forecast={scenario === 'weather' && weatherMode === 'today' ? <HomeForecastRow region="横浜市" condition="くもり" probability={30} date={homeReviewToday} headerDate={homeReviewToday} /> : null}
-      onHelp={() => setPanel('ヘルプ')} onGroup={() => setPanel('グループ')} onSettings={() => setPanel('設定')} /></View>
+    <HomeHeaderFrame workspaceName={groupName} forecastBackdrop={forecast.backdrop}>
+      <HomeHeaderContent today={homeReviewToday} workspaceName={groupName} birthday={fixture.birthday}
+      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={homeReviewToday} onOpen={() => { setPreviewRegion(null); setPanel('天気予報'); }} /> : null}
+      onHelp={() => setPanel('ヘルプ')} onGroup={() => setPanel('グループ')} onSettings={() => setPanel('設定')} /></HomeHeaderFrame>
     <HomeMotionList animateLayout={scenario !== 'private-unavailable'} data={listRows} keyExtractor={row => row.key} renderItem={({ item, index }) => renderRow(item, index)}
       initialNumToRender={8} contentContainerStyle={shared ? styles.groupList : styles.personalList}
       ListHeaderComponent={<View style={shared ? undefined : styles.personalHeader}>
-        {scenario === 'weather' && weatherMode === 'week' ? <HomeWeeklyForecast region="横浜市" days={sampleForecast} /> : null}
         <HomeProgress total={total} done={done} summary={summary} />
         <HomeWasteLabels entries={snapshot.upcomingWasteDates.map(occurrence => ({ key: occurrence.scheduleId, label: occurrence.label }))} />
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
       </View>}
-      ListFooterComponent={<>{personalSetup && !listRows.some(row => row.kind === 'emptyToday') ? <HomeEmptyChores action={personalSetup} /> : null}
+      ListFooterComponent={<>{!listRows.some(row => row.kind === 'weeks') ? weeklyForecast : null}{personalSetup && !listRows.some(row => row.kind === 'emptyToday') ? <HomeEmptyChores action={personalSetup} /> : null}
         <HomeLinks onHistory={() => setPanel('実施履歴')} onWaste={() => setPanel('ゴミ収集日')} /></>} />
     {undo ? <View pointerEvents="box-none" style={styles.toast}><CompletionToast onUndo={() => complete(undo, false)} /></View> : null}
   </View>;
-  return <ChoreLibraryPane library={list} detail={panel === '家事一覧'
+  return <ChoreLibraryPane library={list} detail={panel === '天気予報' ? <WeatherForecastScreen cache={previewRegion && previewRegion.name !== forecast.region ? null : forecast.cache}
+      region={previewRegion?.label ?? forecast.region} now={forecast.now} onRegionChange={setPreviewRegion} onBack={() => setPanel(null)} />
+    : panel === '家事一覧'
     ? <ReviewChoreSelection chores={snapshot.chores} onBack={() => setPanel(null)} save={async (ids, enabled) => {
-      setEdits(current => ({ ...current, enabledChoreIds: planPersonalCatalogToggles(current.enabledChoreIds ?? [], ids, enabled) }));
+      setEdits(current => ({ ...current, enabledChoreIds: planPersonalChoreSelection(current.enabledChoreIds ?? [], ids, enabled) }));
     }} />
     : panel ? <ReviewPanel panel={panel} fixture={fixture} order={order} onSort={toggleOrder}
       forecastDisplay={scenario === 'weather' || scenario === 'weather-unavailable' ? { value: weatherMode, set: setWeatherMode } : undefined}
@@ -186,7 +255,9 @@ function ReviewPanel({ panel, fixture, order, onSort, forecastDisplay, onBack }:
         {model.plan.members.map(member => <Text style={styles.body} key={member.userId}>{member.displayName}{member.userId === homeReviewViewer ? '（自分）' : ''}</Text>)}</>
         : <Text style={styles.muted}>参加中のグループはありません。</Text> : null}
       {panel === '設定' ? <SectionHeading title="家事の並び順" trailing={<LoadSortButton order={order} onPress={onSort} />} /> : null}
-      {forecastDisplay && panel === '設定' ? <HomeWeatherModeSetting mode={forecastDisplay.value} onChange={forecastDisplay.set} /> : null}
+      {forecastDisplay && panel === '設定' ? <SettingsGroup title="天気予報・洗濯">
+        <HomeWeatherModeSetting mode={forecastDisplay.value} onChange={forecastDisplay.set} />
+      </SettingsGroup> : null}
       {panel === 'ゴミ収集日' ? fixture.waste.length ? fixture.waste.map(occurrence => <WasteOccurrenceCard key={occurrence.scheduleId} occurrence={occurrence} listRow />)
         : <Text style={styles.muted}>登録したゴミ収集日はありません。</Text> : null}
       {panel === '実施履歴' ? <>

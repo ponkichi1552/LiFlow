@@ -21,12 +21,19 @@ test('a cold group notification retries when the matching workspace opens after 
 
 test('sharing screen keeps login optional and exposes only the current group without switching or a second join', async () => {
   const calls = []; const group = { userId: 'owner', groupId: 'group-test', displayName: '家族', status: 'active' };
+  let cancelled = true;
   const context = { active: null, userId: null, group: null, ready: true, refreshSharing: async () => {} };
   const screen = screenHarness('src/app/sharing/index.tsx', { layoutEffect: callback => callback(), navigate: (...args) => calls.push(['navigate', ...args]), mocks: { '@/features/settings/chore-settings-sources': { ChoreSettingsSources: () => assert.fail('entry flow must not render native group chore settings') },
     '@/hooks/use-workspace': { useWorkspace: () => context },
     '@/platform/sharing/firebase-services': { isSharingConfigured: () => true },
     '@/platform/sharing/auth': { isSharingAppleSignInAvailable: async () => false,
-      signInSharingWithGoogle: async () => { calls.push(['google']); context.userId = 'owner'; }, signOutSharing: async () => { calls.push(['logout']); context.userId = null; } },
+      signInSharingWithGoogle: async () => {
+        if (cancelled) {
+          cancelled = false;
+          throw Object.assign(new Error('cancelled'), { name: 'GoogleAuthorizationCancelledError' });
+        }
+        calls.push(['google']); context.userId = 'owner';
+      }, signOutSharing: async () => { calls.push(['logout']); context.userId = null; } },
     '@/platform/sharing/workspaces': { enableSharingSession: async () => {},
       createSharingWorkspace: () => assert.fail('normal new groups must not use the legacy creator'),
       createV2SharingWorkspace: async (name, kind) => { calls.push(['create', name, kind]); context.group = group; return group; },
@@ -34,7 +41,13 @@ test('sharing screen keeps login optional and exposes only the current group wit
       subscribeSharingChanges: () => () => {}, sharingFailureMessage: () => '通信を確認してください。' },
     'expo-image': { Image: 'Image' },
   } });
-  assert.match(screen.text(), /個人の家事・予定は共有されません/); assert.equal(calls.length, 0);
+  assert.doesNotMatch(screen.text(), /個人の家事・予定は共有されません/); assert.equal(calls.length, 0);
+  assert.throws(() => screen.button('Googleで続ける'), /missing button/u);
+  await screen.press('以前のグループの復元を開く');
+  await screen.press('Googleで続ける');
+  assert.equal(calls.length, 0);
+  assert.equal(context.userId, null);
+  assert.doesNotMatch(screen.text(), /通信を確認してください/);
   await screen.press('Googleで続ける'); assert.deepEqual(calls, [['google']]);
   assert.ok(screen.nodes().some(n => n.type === 'TextInput' && n.props.accessibilityLabel === '招待リンク'));
   assert.ok(!screen.nodes().some(n => n.type === 'TextInput' && n.props.accessibilityLabel === 'グループ名'));
@@ -64,7 +77,7 @@ test('sharing screen prevents duplicate creation while the first local commit is
   await screen.press('作成する'); await screen.change('グループ名', '家族');
   await chooseFamily(screen);
   const handler = screen.button('グループを作成').props.onPress;
-  handler(); handler(); assert.equal(count, 1); release(); await screen.flush();
+  handler(); handler(); await screen.flush(); assert.equal(count, 1); release(); await screen.flush();
   assert.match(screen.text(), /通信を確認/); assert.equal(screen.button('グループを作成').props.disabled, false);
 });
 

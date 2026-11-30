@@ -118,7 +118,7 @@ test('settings retain working weather and location attribution', async () => {
     await repository.initializeLocalDatabase(h.database);
     const snapshot = await repository.loadPlannerSnapshot(h.database, today);
     const urls = [];
-    const screen = screenHarness('src/app/settings.tsx', { database: h.database, snapshot: () => snapshot,
+    const screen = screenHarness('src/app/settings.tsx', { database: h.database, snapshot: () => snapshot, params: { section: 'general' },
       mocks: settingsMocks });
     // Inspect and exercise the shared credit links with the actual linking API mocked at its boundary.
     const credits = screenHarness('src/components/data-credits.tsx', { exportName: 'DataCredits',
@@ -127,10 +127,14 @@ test('settings retain working weather and location attribution', async () => {
     await credits.press('クレジットを開く');
     for (const link of credits.nodes().filter((node) => node.props.accessibilityRole === 'link')) await link.props.onPress();
     assert.deepEqual(urls, ['https://www.met.no/en/free-meteorological-data/Licensing-and-crediting', 'https://geolonia.github.io/japanese-addresses/', 'https://creativecommons.org/licenses/by/4.0/']);
-    screen.button('一般');
+    assert.match(screen.text(), /このアプリについて/u);
+    assert.match(screen.text(), /MET Norway/u);
+    assert.match(screen.text(), /Geolonia/u);
+    assert.equal(screen.nodes().filter(node => node.props.accessibilityRole === 'link').length, 3);
     const setup = screenHarness('src/features/onboarding/first-run-setup.tsx', { exportName: 'FirstRunSetup', database: h.database, props: { snapshot, onComplete() {} } });
-    await setup.press('次へ'); await setup.press('天気予報');
-    assert.ok(setup.text().includes('Geolonia') && setup.text().includes('MET Norway'), 'region search needs attribution before setup is finished too');
+    await setup.press('次へ'); await setup.press('天気予報・洗濯');
+    assert.equal(setup.nodes().filter(node => node.props.accessibilityRole === 'link').length, 0);
+    assert.doesNotMatch(setup.text(), /Geolonia|MET Norway|データ提供元/u);
   } finally { h.connection.close(); }
 });
 

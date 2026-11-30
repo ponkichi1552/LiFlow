@@ -391,8 +391,10 @@ for (const platform of ['ios', 'android']) {
     const { d, controller, model } = await setup(t); const returned = [];
     const round = model.plan.occurrences.find(row => row.choreId === 'floor' && row.anchorDate === '2026-10-27'); const subject = round.subjects[0];
     const ui = screenHarness('src/features/sharing/v2-ui/date-form.tsx', { exportName: 'V2DateForm', platform,
+      effectDependencies: true, effect: callback => callback(),
       props: { model, round, subject, actions: controller.actions, busy: false, run: work => work(), initialDate: '2026-10-28', onSaved: () => returned.push('calendar') } });
     t.after(() => ui.unmount());
+    await flush(ui);
     assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '変更後の実施日を選択'), true);
     assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '無期限'), false);
     await ui.press('この日に変更'); await flush(ui); assert.deepEqual(returned, ['calendar']);

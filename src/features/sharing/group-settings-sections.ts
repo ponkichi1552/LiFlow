@@ -1,3 +1,4 @@
+export const sharingRestoreDestination = { pathname: '/sharing', params: { entry: 'restore' } } as const;
 export const groupSettingsTitles = {
   chores: '家事ごとの設定', review: '要確認', requests: '日時・担当変更の申請', members: 'メンバー・招待', sync: '同期・復旧',
 } as const;

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadNativeModule } from './helpers/native-module.mjs';
+const { personalOnboardingAdditionalChores } = await import('../src/features/onboarding/additional-chores.ts');
 const { PERSONAL_CHORE_CATALOG: recipes, PERSONAL_CHORE_CATALOG_SOURCE_SHA256: digest, personalRecipeInitialDays,
   initialPersonalChoreSelection, togglePersonalCatalogSelection, createPersonalChoreDefinitions, personalChoreHistoryPolicy,
   personalChoreCadenceLabel, personalOnboardingChores, planPersonalCatalogToggles } = loadNativeModule('src/domain/chores/personal-catalog.ts', {
@@ -90,20 +91,31 @@ test('personal catalog alternative net cleaning does not double count its normal
   const parent = recipe('窓まわりの清掃'); const net = recipe('網戸の通常清掃'); const deep = recipe('網戸を外して行う清掃'); const glass = recipe('窓ガラスだけの清掃');
   const selected = togglePersonalCatalogSelection([net.id, glass.id], deep.id, true);
   assert.deepEqual(new Set(selected), new Set([deep.id, glass.id]));
-  assert.deepEqual(togglePersonalCatalogSelection(selected, parent.id, true), [parent.id]);
+  const { planPersonalChoreSelection } = loadNativeModule('src/features/planner/personal-catalog-selection.ts', {
+    '../../domain/chores/personal-catalog.ts': { personalChoreRecipe: id => recipes.find(row => row.id === id), planPersonalCatalogToggles },
+  });
+  assert.deepEqual(new Set(planPersonalChoreSelection(selected, [parent.id], true)), new Set([parent.id, deep.id]));
+  assert.deepEqual(new Set(planPersonalChoreSelection([parent.id], [deep.id], true)), new Set([parent.id, deep.id]));
+  assert.deepEqual(new Set(planPersonalChoreSelection([], [parent.id, deep.id], true)), new Set([parent.id, deep.id]));
+  assert.deepEqual(new Set(planPersonalChoreSelection([parent.id, deep.id], [net.id], true)), new Set([net.id]));
+  assert.deepEqual(togglePersonalCatalogSelection([parent.id], deep.id, true), [deep.id], 'signed shared behavior is preserved');
   assert.ok(recipe('洗濯機の糸くずフィルター清掃').integratedInto.includes(recipe('衣類・タオルの洗濯').id));
   assert.ok(recipe('炊飯器の使用後手入れ').integratedInto.includes(recipe('調理後の片付け').id));
   assert.throws(() => togglePersonalCatalogSelection([], recipe('追いだき配管の洗浄').id, true));
   assert.throws(() => togglePersonalCatalogSelection([], recipe('ごみ・資源の収集日に合わせたごみ出し').id, true));
 });
 
-test('personal first setup offers only the eight basic jobs while explicit alternative bulk activation rejects duplicate work atomically', () => {
+test('personal first setup keeps the eight basic jobs separate from independent additions and rejects duplicate work atomically', () => {
   const definitions = createPersonalChoreDefinitions('personal');
   const onboarding = personalOnboardingChores(definitions.map(chore => ({ ...chore, enabled: false })));
   assert.deepEqual(onboarding.map(chore => chore.id), initialPersonalChoreSelection());
   const legacy = { ...definitions[0], id: 'custom-job', personalRecipeId: undefined };
   assert.ok(personalOnboardingChores([...definitions, legacy]).some(chore => chore.id === legacy.id));
   assert.equal(personalOnboardingChores([{ ...legacy, requiresCycleSelection: true }]).length, 0);
+  const additional = personalOnboardingAdditionalChores(definitions).map(chore => chore.name);
+  assert.ok(additional.includes('冷蔵庫内の清掃') && additional.includes('季節衣類のしまい洗い・収納'));
+  for (const name of ['部屋の清掃', 'タオルだけの洗濯', '枕本体の洗濯', '網戸を外して行う清掃'])
+    assert.ok(!additional.includes(name), name);
   const parent = recipe('衣類・タオルの洗濯').id; const child = recipe('タオルだけの洗濯').id;
   assert.deepEqual(new Set(planPersonalCatalogToggles(['custom-job', parent], [child], true)), new Set(['custom-job', child]));
   assert.throws(() => planPersonalCatalogToggles(['custom-job'], [parent, child], true), /どちらか一方/u);

@@ -44,14 +44,15 @@ function CapacityForm({ source, today, restDays, limits, onDraftChange, onBlocke
   const raw = snapshot.raw; const selectedDay = raw.days.find(day => day.date === selectedDate);
   const colors = plannerColorsForScheme(useColorScheme());
   return render(<View style={styles.section}>
-    <Text style={styles.heading}>1日の上限</Text>
-    <SettingsPanel>{limits}{kinds.map(kind => <View key={kind.id} style={[styles.row, { borderTopColor: colors.border }]}>
-      <Text style={styles.label}>{kind.label}の家事合計時間</Text>
+    {limits ? <><Text style={styles.heading}>1日の家事件数の上限</Text><SettingsPanel>{limits}</SettingsPanel></> : null}
+    <Text style={styles.heading}>1日の家事時間の上限</Text>
+    <SettingsPanel>{kinds.map(kind => <View key={kind.id} style={[styles.row, { borderTopColor: colors.border }]}>
+      <Text style={styles.label}>{kind.label}</Text>
       <NumberInputField accessibilityLabel={`${kind.label}の家事時間上限`} suffix={(raw.dayTypes?.[kind.id].maximum ?? raw.maximum).trim() ? '分' : ''} inputWidth={68} placeholder="上限なし"
         editIndicator value={raw.dayTypes?.[kind.id].maximum ?? raw.maximum} onChangeText={value => editor.setMaximum(kind.id, value)}
         onBlur={() => { void editor.flush(); }} maxLength={7} borderless />
     </View>)}</SettingsPanel>
-    <Text style={styles.heading}>実施できる時間帯</Text>
+    <Text style={styles.heading}>家事ができる時間帯</Text>
     <SettingsPanel>{kinds.map(kind => {
       const configured = raw.dayTypes?.[kind.id].bands;
       const bands = configured === undefined ? defaultDayTypeBands(kind.id).map(band => ({ ...band, id: undefined }))
@@ -75,9 +76,9 @@ function CapacityForm({ source, today, restDays, limits, onDraftChange, onBlocke
       <HolidayCalendar today={today} restDays={restDays} days={raw.days} selectedDate={selectedDate} onSelect={selectDate} />
       {selectedDate ? <View>
         <Text accessibilityRole="header" style={styles.heading}>{formatJapaneseDate(selectedDate, { weekday: true })}</Text>
-        <View style={styles.dateRow}><Text style={styles.label}>休日として扱う</Text><SettingsCheckbox
+        <SettingsCheckbox label="休日として扱う"
           accessibilityLabel={`${selectedDate}を休日として扱う`} value={selectedDay?.holiday ?? restDays.includes(weekdayOf(selectedDate))}
-          onValueChange={() => editor.toggleHoliday(selectedDate, restDays)} /></View>
+          onValueChange={() => editor.toggleHoliday(selectedDate, restDays)} />
         <View style={styles.dateRow}><Text style={styles.label}>家事時間の上限</Text><NumberInputField editIndicator accessibilityLabel={`${selectedDate}の家事時間上限`} suffix={selectedDay?.maximum ? '分' : ''} inputWidth={96} placeholder="通常どおり" value={selectedDay?.maximum ?? ''}
           onChangeText={maximum => editor.setDateMaximum(selectedDate, maximum)} onBlur={() => { void editor.flush(); }} maxLength={7} /></View>
         {selectedDay ? <SettingsAction title="この日の変更を解除" intent="destructive" onPress={() => editor.change(value => ({ ...value, days: value.days.filter(day => day.date !== selectedDate) }))} /> : null}

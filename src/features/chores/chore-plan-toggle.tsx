@@ -32,10 +32,9 @@ export function ChorePlanToggle({ name, enabled, readOnly = false, requiresCycle
     catch { setError('予定の設定を保存できませんでした。'); }
     finally { running.current = false; if (!retain) setPending(null); }
   };
-  return <View style={{ maxWidth: 180, gap: 4 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-    <Text style={[typography.caption, { color: palette.muted }]}>予定に追加</Text><SettingsCheckbox value={pending ?? enabled} disabled={readOnly || pending !== null}
-      accessibilityLabel={`${name}を予定に追加`} accessibilityHint={readOnly ? '有効・無効はグループの管理者が変更できます' : undefined} onValueChange={value => void change(value)} />
-  </View>{error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}
+  return <View style={{ gap: 4 }}><SettingsCheckbox label="定期予定に入れる" value={pending ?? enabled} disabled={readOnly} pending={pending !== null}
+    accessibilityLabel={`${name}を定期予定に入れる`} accessibilityHint={readOnly ? '設定はグループの管理者が変更できます' : undefined} onValueChange={value => void change(value)} />
+    {error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}
     {readPending && readFailed ? <>
       <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>変更は保存済みです。</Text>
       {retryRead ? <AppButton title="表示を再読込" variant="quiet" compact onPress={() => {

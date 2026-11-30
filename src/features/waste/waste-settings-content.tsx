@@ -3,9 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { AppButton, Page, palette, typography } from '@/components/planner-ui';
 import { SettingsGroup } from '@/components/settings-controls';
 import { WasteScheduleEditor } from '@/features/waste/waste-schedule-editor';
-import { WasteRegistrationHeading, WasteSettingsAction, WasteSettingsHeading, WasteSettingsItem } from '@/features/waste/waste-settings-ui';
+import { WasteRegistrationHeading, WasteRuleItem, WasteSettingsAction, WasteSettingsHeading, WasteSettingsItem } from '@/features/waste/waste-settings-ui';
 import { WasteTypeIcon } from '@/components/waste-type-icon';
-import { wasteScheduleDescription } from '@/features/waste/schedule-policy';
 import { useWasteTypeColor } from '@/features/waste/use-waste-type-color';
 import { formatJapaneseDate, localDateFromDate } from '@/domain/scheduling/local-date';
 import type { LocalDate } from '@/domain/shared/types';
@@ -128,16 +127,8 @@ export function WasteSettingsContent({ snapshot, header, refresh, saveSchedule, 
 
       <WasteRegistrationHeading count={snapshot.wasteSchedules.length} />
       {snapshot.wasteSchedules.length > 0 ? <View>{snapshot.wasteSchedules.map((schedule) => (
-        <WasteSettingsItem key={schedule.id}><View style={styles.scheduleCard}>
-          <View style={styles.scheduleCopy}>
-            <View style={styles.nameRow}><WasteTypeIcon label={schedule.label} size={20} /><Text style={[styles.scheduleName, { color: wasteTypeColor(schedule.label) }]}>{schedule.label}</Text></View>
-            <Text style={styles.days}>{wasteScheduleDescription(schedule)}</Text>
-          </View>
-          <View style={styles.actions}>
-            <WasteSettingsAction title="編集" accessibilityLabel={`「${schedule.label}」の収集日を編集`} onPress={() => { setEditing(schedule); setMessage(null); }} disabled={busy || stale} />
-            <WasteSettingsAction title="削除" accessibilityLabel={`「${schedule.label}」の収集日を削除`} onPress={() => void remove(schedule.id)} danger disabled={busy || stale} />
-          </View>
-        </View></WasteSettingsItem>
+        <WasteRuleItem key={schedule.id} rule={schedule} rules={snapshot.wasteSchedules} disabled={busy || stale}
+          onEdit={() => { setEditing(schedule); setMessage(null); }} onDelete={() => void remove(schedule.id)} />
       ))}</View> : null}
 
       {snapshot.wasteSchedules.length > 0 ? <SettingsGroup title="次の収集日">
@@ -169,11 +160,6 @@ export function WasteSettingsContent({ snapshot, header, refresh, saveSchedule, 
 const styles = StyleSheet.create({
   page: { paddingTop: 14, gap: 14 }, nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   undo: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, borderRadius: 12 },
-  scheduleCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  scheduleCopy: { flex: 1, minWidth: 120, gap: 4 },
-  scheduleName: { ...typography.label, flexShrink: 1, color: palette.ink, fontWeight: '600' },
-  days: { ...typography.caption, color: palette.muted },
-  actions: { flexDirection: 'row', gap: 6 },
   occurrence: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   occurrenceCopy: { flex: 1, minWidth: 160, gap: 4 },
   occurrenceDate: { ...typography.label, color: palette.ink, fontWeight: '500' },

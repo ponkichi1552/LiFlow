@@ -29,7 +29,9 @@ export async function saveRegionalWeatherInside(database: SQLiteDatabase, value:
   if (!isRegionalWeatherCache(value, value.regionId)) throw new Error('天気の応答を確認できませんでした。');
   const prior = await readRegionalWeatherInside(database, value.regionId);
   if (prior?.revision === value.revision) return false;
-  if (prior && Date.parse(prior.checkedAt) > Date.parse(value.checkedAt)) return false;
+  const priorJma = Math.max(prior?.jma?.short?.issued ?? 0, prior?.jma?.weekly?.issued ?? 0);
+  const nextJma = Math.max(value.jma?.short?.issued ?? 0, value.jma?.weekly?.issued ?? 0);
+  if (prior && Date.parse(prior.checkedAt) > Date.parse(value.checkedAt) && priorJma >= nextJma && prior.metAvailable !== false) return false;
   await database.runAsync(`INSERT INTO private_weather_cache(region_id,revision,cache_json) VALUES(?,?,?)
     ON CONFLICT(region_id) DO UPDATE SET revision=excluded.revision,cache_json=excluded.cache_json`, value.regionId, value.revision, JSON.stringify(value));
   return true;

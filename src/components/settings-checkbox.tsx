@@ -16,11 +16,17 @@ export function SettingsCheckbox({ value, onValueChange, label, description, acc
       <SettingsLabel>{label}</SettingsLabel>
       <Text style={[styles.description, { color: colors.muted }]}>{description}</Text>
     </View> : label ? <Text style={[styles.label, { color: colors.ink }]}>{label}</Text> : null}
-    <View pointerEvents="none" style={[styles.check, { borderColor: disabled ? colors.inputBorder : colors.accent,
-      backgroundColor: disabled ? value ? colors.elevated : colors.surface : value ? colors.accent : colors.surface }]}>
-      {value ? <Text style={[styles.mark, { color: disabled ? colors.disabled : colors.accentInk }]}>✓</Text> : null}
-    </View>
+    <SettingsCheckboxMark value={value} disabled={disabled} />
   </Pressable>;
+}
+
+export function SettingsCheckboxMark({ value, disabled = false }: { value: boolean; disabled?: boolean }) {
+  const colors = plannerColorsForScheme(useColorScheme());
+  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    style={[styles.check, { borderColor: disabled ? colors.inputBorder : colors.accent,
+      backgroundColor: disabled ? value ? colors.elevated : colors.surface : value ? colors.accent : colors.surface }]}>
+    {value ? <Text allowFontScaling={false} style={[styles.mark, { color: disabled ? colors.disabled : colors.accentInk }]}>✓</Text> : null}
+  </View>;
 }
 const styles = StyleSheet.create({
   target: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },

@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { groupChores } from '../../domain/chores/chore-groups';
 import { choreFamilies, presentedChoreRecipe } from '../../domain/chores/chore-presentation';
-import { personalChoreRecipe, planPersonalCatalogToggles } from '../../domain/chores/personal-catalog';
+import { planPersonalChoreSelection } from '../planner/personal-catalog-selection';
+import { personalChoreRecipe } from '../../domain/chores/personal-catalog';
 import { Chevron } from '../../components/chevron';
 import { palette, typography } from '../../components/planner-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
@@ -45,7 +46,7 @@ export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, r
     try {
       if (personalSelection) {
         for (const row of rows) if (!personalChoreRecipe(row.id)) { if (enabled) selected.add(row.id); else selected.delete(row.id); }
-        const next = new Set(planPersonalCatalogToggles([...selected], rows.map(row => row.id), enabled));
+        const next = new Set(planPersonalChoreSelection([...selected], rows.map(row => row.id), enabled));
         for (const chore of chores) if (next.has(chore.id) !== isEnabled(chore)) changed.set(chore.id, next.has(chore.id));
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : '設定を確認してください。'); return; }

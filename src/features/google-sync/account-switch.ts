@@ -34,12 +34,13 @@ export async function changeGoogleAccount(database: SQLiteDatabase) {
   const { sharingSessionUser } = await import('../../platform/sharing/workspaces');
   const previous = await sharingSessionUser();
   let google: string | undefined; let firebase: string | null = null;
-  if (previous) {
+  if (previous && !previous.isAnonymous) {
     const { switchSharingGoogleAccount } = await import('../../platform/sharing/auth');
     const user = await switchSharingGoogleAccount();
     google = user.providerData.find(provider => provider.providerId === 'google.com')?.uid; firebase = user.uid;
   } else {
     google = (await selectGoogleSyncAccount()).subject;
+    firebase = previous?.uid ?? null;
   }
   if (!google) throw new GoogleAccountMismatchError();
   // Let already-running work finish against its old binding before saving the new account.
@@ -52,7 +53,8 @@ export async function changeGoogleAccount(database: SQLiteDatabase) {
 /** Stop automatic Google work and forget credentials; mappings, pending changes and remote data remain. */
 export async function signOutGoogleAccount(database: SQLiteDatabase, expectedUserId?: string) {
   const { sharingSessionUser } = await import('../../platform/sharing/workspaces');
-  const userId = (await sharingSessionUser())?.uid ?? null;
+  const user = await sharingSessionUser();
+  const userId = user?.uid ?? null;
   if (expectedUserId !== undefined && userId !== expectedUserId) throw new GoogleAccountMismatchError();
   const assertOwner = async () => { if (((await sharingSessionUser())?.uid ?? null) !== userId) throw new GoogleAccountMismatchError(); };
   const { loadGoogleSyncState } = await import('../../platform/storage/repository');
@@ -70,7 +72,7 @@ export async function signOutGoogleAccount(database: SQLiteDatabase, expectedUse
     await assertOwner();
     const { signOutGoogleSyncAccount } = await import('../../platform/google-tasks/google-sign-in-gateway');
     await signOutGoogleSyncAccount(); await assertOwner();
-    if (userId) {
+    if (userId && !user?.isAnonymous) {
       const { signOutSharing } = await import('../../platform/sharing/auth');
       await signOutSharing({ expectedUserId: userId });
     }

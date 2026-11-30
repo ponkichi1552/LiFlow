@@ -11,3 +11,7 @@ export function v2MemberLabels(members: readonly { userId: string; displayName: 
   }
   const nameOf = (uid: string) => labels.get(uid) ?? '以前のメンバー'; memberLabels.set(members, nameOf); return nameOf;
 }
+
+export function memberLabelWithSelf(name: string, isSelf: boolean) {
+  return isSelf && name.trim() !== '自分' && !name.endsWith('（自分）') ? `${name}（自分）` : name;
+}

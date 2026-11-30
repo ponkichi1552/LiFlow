@@ -63,7 +63,7 @@ for (const platform of ['ios', 'android']) {
       const before = await listSharingOutbox(f.device.database, groupId); await analyze(screen);
       assert.equal(f.requests().length, 1); assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
       assert.equal(screen.button('確認した解析結果を共有する').props.accessibilityState.disabled, true);
-      await checkbox(screen, '「フィルター清掃」を無効の共有家事として追加').props.onPress(); await screen.flush();
+      await checkbox(screen, '「フィルター清掃」を共有家事に追加').props.onPress(); await screen.flush();
       await checkbox(screen, reviewLabel).props.onPress(); await screen.flush();
       const save = screen.button('確認した解析結果を共有する'); save.props.onPress(); save.props.onPress();
       await settle(screen, () => screen.text().includes('共有家事1件を無効の状態で追加'));
@@ -143,7 +143,7 @@ for (const platform of ['ios', 'android']) {
     const f = await setup();
     try {
       const saved = await f.seed(); const { screen } = await f.mount(platform, 'appliance', saved.applianceId); const before = await listSharingOutbox(f.device.database, groupId);
-      await screen.press('この共有家電を削除'); assert.match(screen.text(), /登録済みの家事・周期・完了履歴は保持/u); assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
+      await screen.press('この共有家電を削除'); assert.match(screen.text(), /登録した家事・周期・実施履歴は残ります/u); assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
       await screen.press('共有家電の削除を確定'); await settle(screen, () => screen.text().includes('この家電は削除されています'));
       assert.equal((await f.read()).plan.chores.length, 3); assert.equal(screen.text().includes('予定周期：30日'), false);
       await screen.press('家電の候補1を確認'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
@@ -267,7 +267,8 @@ for (const platform of ['ios', 'android']) test(`${platform} the joined applianc
     const { screen, navigation } = await f.mount(platform, 'appliances', undefined, 0, {
       personalGuide: { snapshot: { appliances: [privateAppliance] } }, onPersonalAppliance: id => personalCalls.push(id), onAddPersonalAppliance() {},
     });
-    assert.match(screen.text(), /2台/u); assert.equal(screen.text().includes('個人モード'), false);
+    assert.deepEqual(screen.nodes().find(node => node.type === 'FlatList').props.data.map(row => row.source).sort(), ['personal', 'shared']);
+    assert.equal(screen.text().includes('個人モード'), false);
     await screen.press('本人だけの家電のお手入れを開く（個人）'); assert.deepEqual(personalCalls, [saved.applianceId]); assert.equal(navigation.length, 0);
     await screen.press(`${model.appliances.rows[0].displayName}のお手入れを開く（グループ）`); assert.deepEqual(navigation.at(-1), ['appliance', saved.applianceId]);
     assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before); assert.equal(f.requests().length, 0);

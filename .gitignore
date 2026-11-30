@@ -30,6 +30,9 @@ firestore-debug.log*
 ui-debug.log*
 .firebase/
 
+# Supabase CLI local project link
+/supabase/.temp/
+
 # macOS
 .DS_Store
 *.pem

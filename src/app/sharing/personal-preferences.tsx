@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { Text } from 'react-native';
+import { sharingRestoreDestination } from '../../features/sharing/group-settings-sections';
 import { useRouter } from 'expo-router';
 import { AppButton, BackButton, Card, Page, typography } from '../../components/planner-ui';
 import { useWorkspace } from '../../hooks/use-workspace';
@@ -23,7 +24,7 @@ export default function PersonalPreferencesRoute() {
         onConfigure: () => router.push('/sharing/private-calendar') } } : {}) };
   }, [userId, router]);
   const onBack = () => router.canGoBack() ? router.back() : router.replace('/settings');
-  if (!ready || !userId) return <Page header={<BackButton onPress={onBack} />}><Card><Text style={typography.body}>共有用アカウントでログインして、本人の設定を開けます。</Text>
-    <AppButton title="共有用アカウントへ" onPress={() => router.replace('/sharing')} /></Card></Page>;
+  if (!ready || !userId) return <Page header={<BackButton onPress={onBack} />}><Card><Text style={typography.body}>{ready ? '本人の設定を開くには、以前のアカウントで復元してください。' : '共有の状態を確認中…'}</Text>
+    {ready ? <AppButton title="以前のグループの復元へ" onPress={() => router.replace(sharingRestoreDestination)} /> : null}</Card></Page>;
   return <PrivatePreferenceScreen syncOnly key={userId} load={load} onBack={onBack} />;
 }

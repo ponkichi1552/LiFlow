@@ -147,6 +147,7 @@ export function sharingFailureMessage(error: unknown): string {
   const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : '';
   if (name === 'GoogleAuthorizationCancelledError') return 'Googleにログインしてください。';
   if (code === 'auth/network-request-failed' || code === 'unavailable') return '通信できませんでした。';
+  if (code === 'auth/operation-not-allowed') return 'この環境ではアカウントなしの共有を開始できません。';
   if (code === 'permission-denied' || code === 'sharing/access-denied') return 'グループの参加状況を確認してください。';
   if (code === 'resource-exhausted') return '同期待ち';
   if (code === 'unauthenticated' || code.startsWith('auth/')) return '共有アカウントでログインし直してください。';

@@ -10,12 +10,13 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 const screenFile = 'src/features/sharing/development/v2-preview-screen.tsx';
 async function openRoute(preview, platform, file, params, navigation, readyText) {
   let focus;
-  const screen = screenHarness(`src/app/development/sharing-v2-preview/${file}.tsx`, { platform, params,
+  const screen = screenHarness(`src/app/development/sharing-v2-preview/${file}.tsx`, { platform, params, ...(file === 'date' ? { effect: fn => fn(), effectDependencies: true } : {}),
     navigate: (...args) => navigation.push(args), focusEffect: (callback) => { focus = callback; },
     transformSource: (path, source) => path.endsWith('/v2-preview-route.tsx') ? source.replaceAll('__DEV__', 'true') : source,
     mocks: { '@/platform/sharing/development-v2-preview': { developmentV2Preview: async () => preview } } });
   const leave = focus(); for (let i = 0; i < 30 && !(readyText === '共有カレンダー' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(readyText)); i++) await screen.flush();
-  assert.ok((readyText === '共有カレンダー' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(readyText))); return { screen, leave };
+  assert.ok((readyText === '共有カレンダー' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(readyText)));
+  return { screen, leave: () => { leave(); screen.unmount(); } };
 }
 
 test('v2 every isolated preview route denies release execution before opening the fixture', () => {
@@ -243,7 +244,7 @@ for (const platform of ['ios', 'android']) {
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'assignment', { occurrenceId: round.id, subjectId: subject.id }, navigation, '担当変更を保存')); cleanup = leave;
       const before = await f.preview.readModel(); const control = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：検査ユーザー');
       assert.ok(control); control.props.onPress(); await screen.flush(); assert.equal((await f.preview.readModel()).pendingChanges, before.pendingChanges);
-      await screen.press('担当変更を保存'); assert.ok(screen.text().includes('担当変更を端末に保存しました'));
+      await screen.press('担当変更を保存'); assert.ok(screen.text().includes('担当変更を保存しました'));
       assert.deepEqual((await f.preview.readModel()).plan.occurrences.find((entry) => entry.id === round.id).assigneeIds, [model.viewerUserId]);
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'index', {}, navigation, '今日の家事')); cleanup = leave;
       await screen.press('担当の変更申請'); assert.deepEqual(navigation.at(-1), ['push', '/development/sharing-v2-preview/assignment-requests']);
@@ -303,7 +304,7 @@ for (const platform of ['ios', 'android']) {
       await screen.press('日時を変更'); assert.equal(navigation[0][0], 'push');
       assert.equal(navigation[0][1].pathname, '/development/sharing-v2-preview/date'); assert.deepEqual(navigation[0][1].params, { occurrenceId: round.id, subjectId: round.subjects[0].id });
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'date', params, navigation, '日時の指定・変更')); cleanup = leave;
-      await screen.change('実施日', '2026-10-28'); await screen.press('日時を指定・申請する');
+      await screen.change('実施日', '2026-10-28'); await screen.press('日時変更を保存');
       for (let i = 0; i < 30 && !screen.text().includes('日時指定を端末に保存'); i++) await screen.flush();
       assert.ok(screen.text().includes('日時指定を端末に保存')); const next = await f.preview.readModel();
       assert.deepEqual(next.plan.occurrences.find((r) => r.id === round.id).subjects[0].formalDate.target, { precision: 'date', date: '2026-10-28' });

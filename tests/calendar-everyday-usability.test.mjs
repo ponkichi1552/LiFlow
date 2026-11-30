@@ -72,6 +72,24 @@ for (const platform of ['ios', 'android']) {
       assert.ok(!ui.nodes().some(node => node.props.accessibilityLabel?.includes('の家事を開く')));
     } finally { ui.unmount(); }
   });
+  test(`${platform} agenda groups only known empty dates within each month`, async t => {
+    const date = '2026-12-26';
+    const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { platform, exportName: 'PlannerCalendar', props: {
+      today: date, timeZone: 'Asia/Tokyo', wasteSchedules: [],
+      wasteLabelsForDate: day => day === '2027-01-06' ? ['古紙'] : [],
+      wasteLoaded: day => day !== '2027-01-05',
+      dayInfo: day => ({ loaded: day !== '2027-01-08', total: day === '2027-01-07' ? 1 : 0 }), renderChores: () => null,
+    } });
+    t.after(() => ui.unmount());
+    await selectCalendarView(ui, 'リスト表示');
+    const rows = ui.nodes().find(node => node.props.testID === 'calendar-agenda').props.data;
+    const at = day => rows.find(row => row.from <= day && day <= row.through);
+    assert.deepEqual([at(date).from, at(date).through], [date, date]);
+    assert.deepEqual([at('2026-12-28').from, at('2026-12-28').through], ['2026-12-27', '2026-12-31']);
+    for (const day of ['2027-01-01', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08']) {
+      assert.deepEqual([at(day).from, at(day).through, at(day).empty], [day, day, false]);
+    }
+  });
   test(`${platform} agenda keeps existing events visible and waits for the local read before declaring an empty day`, async t => {
     const date = '2026-11-14';
     const existing = { ...newEventDraft(date, 'Asia/Tokyo'), id: 'existing', revision: 1, title: '保存済みの予定' };
@@ -208,19 +226,20 @@ for (const platform of ['ios', 'android']) test(`${platform} new appointments us
     effectDependencies: true, effect: fn => fn(), props: { database: h.database } });
   t.after(() => settings.unmount());
   await flush(settings);
-  assert.equal(settings.button('新しい予定の通知').props.accessibilityValue.text, '通知なし');
-  await settings.press('新しい予定の通知');
+  const option = title => settings.nodes().find(node => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === title);
+  assert.equal(option('通知なし').props.accessibilityState.checked, true);
+  assert.ok(option('10分前'), 'presets are immediately available without expanding a setting');
+  assert.equal(settings.button('カスタム').props.accessibilityValue.text, '時間を選ぶ');
   await settings.press('カスタム');
   await settings.change('通知までの時間', '2');
+  await settings.press('通知の単位を選ぶ');
   await settings.press('時間');
-  await settings.press('カスタム');
   assert.equal((await reminders.readCalendarReminders(h.database)).defaultMinutes, null);
-  await settings.press('カスタム');
   await settings.change('通知までの時間', '２');
-  await settings.press('時間');
   await settings.press('完了');
   await flush(settings);
-  assert.equal(settings.button('新しい予定の通知').props.accessibilityValue.text, '2時間前');
+  assert.equal(settings.button('カスタム').props.accessibilityValue.text, '2時間前');
+  assert.equal(settings.button('カスタム').props.accessibilityState.expanded, false);
   assert.equal((await reminders.readCalendarReminders(h.database)).defaultMinutes, 120);
   assert.ok(!settings.nodes().some(node => node.type === 'Modal'), 'the default is editable on the calendar settings page');
 
@@ -305,14 +324,13 @@ for (const platform of ['ios', 'android']) test(`${platform} built-in calendar c
   const ui = screenHarness('src/app/settings/calendar.tsx', { platform, database: h.database, focusDependencies: true,
     effectDependencies: true, effect: fn => fn(), navigate: (...args) => actions.push(args) });
   t.after(() => ui.unmount());
-  assert.equal(ui.button('分類').props.accessibilityState.expanded, false);
-  await ui.press('分類'); await flush(ui);
+  await flush(ui);
+  assert.equal(ui.button(school.name).props.accessibilityState.expanded, false);
   await ui.press(school.name);
   await ui.change('分類名', '大学');
   await ui.press('色 #8459B3');
   await ui.press('分類を保存'); await flush(ui);
-  assert.equal(ui.button('分類').props.accessibilityState.expanded, true);
-  ui.button('大学');
+  assert.equal(ui.button('大学').props.accessibilityState.expanded, false);
   assert.deepEqual(actions, []);
   const { categories, events } = await store.readLocalCalendar(h.database);
   assert.deepEqual({ ...categories.find(row => row.id === school.id) }, { ...school, name: '大学', color: '#8459B3', revision: school.revision + 1 });

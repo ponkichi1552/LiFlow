@@ -1,7 +1,9 @@
 import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 import { GroupManagementLinks } from './group-management-links';
 import { GroupRequestSections } from './group-request-sections';
-import { GroupJoinWaiting, GroupSettingsStatusRows, GroupSignInActions, GroupSyncStatus } from './group-settings-status';
+import { groupReviewSummary } from './group-admin-review';
+import { useOptionalWorkspaceDisplay } from '@/features/sharing/v2-ui/workspace-data';
+import { GroupJoinWaiting, groupSignInCancelled, GroupSettingsStatusRows, GroupSignInActions, GroupSyncStatus } from './group-settings-status';
 import { V2_SCHEDULER_VERSION } from '@/features/sharing/v2/payload-schema';
 import { FormTextInput as TextInput } from '../../components/form-text-input';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -12,34 +14,39 @@ import { AppButton, Card, Page, palette, typography } from '@/components/planner
 import { AccordionSection } from '@/components/accordion-section';
 import { ChoreSettingsSources } from '@/features/settings/chore-settings-sources';
 import { useWorkspace } from '@/hooks/use-workspace';
-import { enableSharingSession, createV2SharingWorkspace, copyV2SharingWorkspace, openSharedWorkspace, requestSharingWorkspace, sharingFailureMessage, subscribeSharingChanges } from '@/platform/sharing/workspaces';
+import { enableSharingSession, createV2SharingWorkspace, copyV2SharingWorkspace, openSharedWorkspace, requestSharingWorkspace, sharingFailureMessage, sharingSessionUser, subscribeSharingChanges } from '@/platform/sharing/workspaces';
 import { GroupCreationForm } from '@/features/sharing/group-creation-form';
 import { sharingCreationProtocol } from '@/features/sharing/rollout';
 import type { SharedWorkspace } from '@/platform/sharing/workspaces';
 import type { SharedWorkspaceOverview } from '@/platform/sharing/workspace-types';
 import { isSharingConfigured } from '@/platform/sharing/firebase-services';
-import { isSharingAppleSignInAvailable, signInSharingWithApple, signInSharingWithGoogle } from '@/platform/sharing/auth';
+import { isSharingAppleSignInAvailable, signInSharingWithApple, signInSharingWithGoogle, startSharingOnDevice } from '@/platform/sharing/auth';
 import { sharingInvitationQr } from '@/features/sharing/invitation-qr';
-import { sharedJoinVerificationCode } from '@/features/sharing/invitations';
+import { parseSharedInvitation, sharedJoinVerificationCode } from '@/features/sharing/invitations';
 import type { SharedJoinRequest, SignedSharedInvitation } from '@/features/sharing/invitations';
 import { LegacyMigrationPanel } from '@/features/sharing/v2/legacy-migration-panel';
 import { V2RecoveryPanel } from '@/features/sharing/v2/recovery-panel';
 import { SettingsHeader, SettingsList, SettingsRow } from '@/features/settings/settings-navigation';
 import { SettingsAction, SettingsGroup, SettingsSegments } from '@/components/settings-controls';
-import { groupSettingsDestination, groupSettingsSection, groupSettingsTitles, type GroupSettingsSection } from './group-settings-sections';
+import { sharingRestoreDestination, groupSettingsDestination, groupSettingsSection, groupSettingsTitles, type GroupSettingsSection } from './group-settings-sections';
 import { plannerColorsForScheme } from '@/components/planner-theme';
 import { SHARING_HELP_PARAGRAPHS } from '@/features/help/help-content';
-import { v2MemberLabels } from './v2-ui/member-labels';
+import { memberLabelWithSelf, v2MemberLabels } from './v2-ui/member-labels';
 
 export default function SharingScreen({ detailOnly = false }: { detailOnly?: boolean }) {
-  const context = useWorkspace(); const params = useLocalSearchParams<{ groupId?: string; section?: string }>();
+  const context = useWorkspace(); const params = useLocalSearchParams<{ groupId?: string; section?: string; entry?: string }>();
   const section = groupSettingsSection(params.section);
   const colors = plannerColorsForScheme(useColorScheme());
   const [invitation, setInvitation] = useState({ userId: context.userId, value: '' });
   const link = invitation.userId === context.userId ? invitation.value : '';
   const setLink = (value: string) => setInvitation({ userId: context.userId, value });
   const [entryMode, setEntryMode] = useState<'join' | 'create'>('join');
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(params.entry === 'restore' ? 'restore' : null);
+  const [previousEntry, setPreviousEntry] = useState(params.entry);
+  if (previousEntry !== params.entry) {
+    setPreviousEntry(params.entry);
+    setExpanded(params.entry === 'restore' ? 'restore' : null);
+  }
   const selectedId = typeof params.groupId === 'string' ? params.groupId : context.group?.groupId ?? null;
   const [selected, setSelected] = useState<SharedWorkspace | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
@@ -55,7 +62,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
     if (inFlight.current) return false; inFlight.current = true; setBusy(true); setMessage(null);
     let workFinished = false;
     try { await work(); workFinished = true; await context.refreshSharing(); return true; }
-    catch (cause) { if (alive.current) setMessage(userMessage(cause)); return workFinished; }
+    catch (cause) { if (alive.current && !groupSignInCancelled(cause)) setMessage(userMessage(cause)); return workFinished; }
     finally { inFlight.current = false; if (alive.current) setBusy(false); }
   };
   useEffect(() => {
@@ -78,21 +85,30 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
 
     {message ? <Text accessibilityRole="alert" style={styles.error}>{message}</Text> : null}
     {context.ready === false ? <ActivityIndicator accessibilityLabel="アカウントを確認中" color={palette.accent} />
-      : !context.userId ? <Card><Text style={styles.body}>グループを管理するアカウントへログインしてください。</Text><AppButton title="ログイン" onPress={() => router.replace('/sharing')} /></Card>
+      : !context.userId ? <Card><Text style={styles.body}>以前のグループは、連携したアカウントで復元できます。</Text><AppButton title="以前のグループの復元へ" onPress={() => router.replace(sharingRestoreDestination)} /></Card>
       : selected && selected.groupId === selectedId && selected.userId === context.userId ? <GroupDetail key={`${selected.userId}:${selected.groupId}:${selected.identity.deviceId}:${selected.protocol}:${section ?? 'index'}`} workspace={selected} section={section} run={run} busy={busy} />
-      : !selectedRecord ? <Text style={styles.body}>現在の所属グループを確認してください。</Text>
+      : !selectedRecord ? <Card><Text style={styles.body}>現在の所属グループを確認してください。</Text><AppButton title="共有グループへ" onPress={() => router.replace('/sharing')} /></Card>
         : message ? <SettingsAction title="グループ設定を再読込" placement="page" onPress={() => { setMessage(null); setOpenAttempt(attempt => attempt + 1); }} />
         : <ActivityIndicator color={palette.accent} />}
   </Page>;
   const sharingHelp = <AccordionSection plain title="共有について" expanded={expanded === 'help'} onToggle={() => setExpanded(expanded === 'help' ? null : 'help')}>
     {SHARING_HELP_PARAGRAPHS.map(paragraph => <Text key={paragraph} style={styles.body}>{paragraph}</Text>)}
   </AccordionSection>;
+  const ownerForAction = async () => {
+    if (!alive.current || currentUserId.current !== context.userId) throw new Error('共有する利用者が変わりました。もう一度お試しください。');
+    const owner = context.userId ?? (await startSharingOnDevice()).uid;
+    if (!alive.current || currentUserId.current !== null && currentUserId.current !== owner) throw new Error('共有する利用者が変わりました。もう一度お試しください。');
+    return owner;
+  };
+  const stillOwnsEntry = async (owner: string) => {
+    if (!alive.current || currentUserId.current === owner) return alive.current;
+    if (context.userId || currentUserId.current) return false;
+    const user = await sharingSessionUser();
+    return alive.current && (!currentUserId.current || currentUserId.current === owner) && user?.uid === owner;
+  };
   return <Page keyboardAware header={<SettingsHeader title="共有グループ" onBack={() => router.canGoBack() ? router.back() : router.replace('/')} />} contentStyle={styles.entryPage}>
-    {!context.group && context.ready !== false ? <Text style={styles.caption}>個人の家事・予定は共有されません。</Text> : null}
-    {!context.userId ? sharingHelp : null}
-    {!isSharingConfigured() ? <Text accessibilityRole="alert" style={styles.error}>このビルドは共有先が未設定です。</Text> : context.ready === false || !context.userId ?
-      <GroupSignInActions checking={context.ready === false} busy={busy} onGoogle={() => void run(async () => { await signInSharingWithGoogle(); })}
-        onApple={appleAvailable ? () => void run(async () => { await signInSharingWithApple(); }) : undefined} /> : <>
+    {!isSharingConfigured() ? <Text accessibilityRole="alert" style={styles.error}>このビルドは共有先が未設定です。</Text> : context.ready === false ?
+      <ActivityIndicator accessibilityLabel="参加状態を確認中" color={palette.accent} /> : <>
       {context.group ? <Card>
         <Text style={styles.label}>{context.group.displayName}</Text>
         <Text style={styles.caption}>{context.group.status === 'joining' ? '管理者の承認待ち' : context.group.status === 'creating' ? '端末に保存済み · 共有先への作成待ち' : '参加中'}</Text>
@@ -103,11 +119,11 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
       <View style={styles.entryTabs}><SettingsSegments<'join' | 'create'> wide options={[{ id: 'join', label: '参加する' }, { id: 'create', label: '作成する' }]}
         value={entryMode} onValueChange={setEntryMode} disabled={busy} /></View>
       <View accessibilityElementsHidden={entryMode !== 'create'} importantForAccessibility={entryMode !== 'create' ? 'no-hide-descendants' : 'auto'} style={entryMode !== 'create' ? styles.hiddenEntry : styles.entryForm}>
-        <GroupCreationForm key={context.userId} protocol={creationProtocol} busy={busy || entryMode !== 'create'} onCreate={(name, kind) => run(async () => {
-          const owner = context.userId;
-          if (!owner || currentUserId.current !== owner || !kind) return;
+        <GroupCreationForm key={context.anonymous ? 'device' : context.userId ?? 'device'} protocol={creationProtocol} busy={busy || entryMode !== 'create'} onCreate={(name, kind) => run(async () => {
+          if (!kind) return;
+          const owner = await ownerForAction();
           const workspace = await createV2SharingWorkspace(name, kind, { userId: owner });
-          if (alive.current && currentUserId.current === owner) { setExpanded(null); router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: workspace.groupId } }); }
+          if (await stillOwnsEntry(owner)) { setExpanded(null); router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: workspace.groupId } }); }
         })} />
       </View>
       <View accessibilityElementsHidden={entryMode !== 'join'} importantForAccessibility={entryMode !== 'join' ? 'no-hide-descendants' : 'auto'} style={entryMode !== 'join' ? styles.hiddenEntry : styles.entryForm}>
@@ -115,14 +131,19 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
           placeholder="招待リンクを貼り付け" accessibilityLabel="招待リンク" editable={!busy && entryMode === 'join'} />
         <Text style={styles.caption}>グループの管理者が承認すると参加できます。</Text>
         <AppButton title="参加を申請" disabled={busy || entryMode !== 'join' || !link.trim()} onPress={() => void run(async () => {
-          const owner = context.userId;
-          if (!owner || currentUserId.current !== owner) return;
+          if (!context.userId) parseSharedInvitation(link.trim(), Date.now());
+          const owner = await ownerForAction();
           const workspace = await requestSharingWorkspace(link, owner);
-          if (alive.current && currentUserId.current === owner) { setLink(''); setExpanded(null); router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: workspace.groupId } }); }
+          if (await stillOwnsEntry(owner)) { setLink(''); setExpanded(null); router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: workspace.groupId } }); }
         })} />
       </View>
+      {!context.userId ? <AccordionSection plain title="以前のグループの復元" expanded={expanded === 'restore'} onToggle={() => setExpanded(expanded === 'restore' ? null : 'restore')}>
+        <GroupSignInActions busy={busy} onGoogle={() => void run(async () => { await signInSharingWithGoogle(); })}
+          onApple={appleAvailable ? () => void run(async () => { await signInSharingWithApple(); }) : undefined} />
+      </AccordionSection> : null}
       </>}
     </>}
+    {!context.userId ? sharingHelp : null}
     {busy ? <ActivityIndicator color={palette.accent} /> : null}
     {message ? <Text accessibilityRole="alert" style={styles.error}>{message}</Text> : null}
   </Page>;
@@ -130,6 +151,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
 
 export function GroupDetail({ workspace, run, busy, section }: { workspace: SharedWorkspace; run: (work: () => Promise<void>) => Promise<boolean>; busy: boolean; section?: GroupSettingsSection }) {
   const context = useWorkspace();
+  const display = useOptionalWorkspaceDisplay();
   const colors = plannerColorsForScheme(useColorScheme());
   const [detail, setDetail] = useState<{ record: Awaited<ReturnType<SharedWorkspace['record']>>; pending: number;
     snapshot: SharedWorkspaceOverview | null; openError: string | null } | null>(null);
@@ -145,6 +167,14 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   const [invite, setInvite] = useState<Awaited<ReturnType<NonNullable<SharedWorkspace['manager']>['createInvitation']>> | null>(null);
   const [failedQr, setFailedQr] = useState<string | null>(null);
   const [shareError, setShareError] = useState(false);
+  const [linkRecovery, setLinkRecovery] = useState(false);
+  const [appleRecovery, setAppleRecovery] = useState(false);
+  useEffect(() => {
+    if (!linkRecovery || !context.anonymous) return;
+    let live = true;
+    void isSharingAppleSignInAvailable().then(value => { if (live) setAppleRecovery(value); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [linkRecovery, context.anonymous]);
   const [clock, setClock] = useState(() => Date.now());
   const membersOpen = section === 'members';
   const currentWorkspace = useRef<SharedWorkspace | null>(workspace);
@@ -244,6 +274,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   const displayErrors = new Set([loadError, detail.openError, syncError].filter((value): value is string => Boolean(value)));
   const joinEnded = record.status === 'joining' && (record.lastErrorCode === 'sharing/invitation-rejected' || record.lastErrorCode === 'sharing/invitation-ended');
   const memberName = v2MemberLabels(snapshot?.members.map(member => ({ userId: member.id, displayName: member.displayName })) ?? []);
+  const reviewModel = !section && isAdmin && display?.workspace === workspace ? display.peek()?.model : undefined;
   const deviceName = (id: string) => `端末 ${id.slice(-8)}`;
   return <>
     {[...displayErrors].map(message => <Text key={message} accessibilityRole="alert" style={styles.error}>{message}</Text>)}
@@ -253,7 +284,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       {snapshot || manager && record.status === 'active' ? <SettingsRow title={groupSettingsTitles.members} summary={roster ? `${roster.body.members.length}人` : undefined} disabled={busy} onPress={() => router.push(groupSettingsDestination(workspace.groupId, 'members'))} /> : null}
       {workspace.protocol === 2 && ['active', 'creating'].includes(record.status) ? <GroupManagementLinks section="common" busy={busy} onSelect={target => router.push(target)} /> : null}
       <GroupSettingsStatusRows active={workspace.protocol === 2 && record.status === 'active'} admin={isAdmin} busy={busy}
-        pending={detail.pending} held={snapshot?.recoverySummary?.heldChanges} syncFailed={Boolean(snapshot && record.lastErrorCode)}
+        pending={detail.pending} held={snapshot?.recoverySummary?.heldChanges} syncFailed={Boolean(snapshot && record.lastErrorCode)} reviewSummary={reviewModel ? groupReviewSummary(reviewModel) : undefined}
         onOpen={target => router.push(groupSettingsDestination(workspace.groupId, target))} />
       {workspace.protocol === 2 && record.status === 'active' && !record.copyOrigin && !record.v2Migration
         ? <SettingsRow title="新しいグループへ引き継ぐ" disabled={busy} onPress={() => {
@@ -279,7 +310,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       <SettingsGroup title="メンバー">
       {roster?.body.members.map((member) => <View key={member.userId} style={[styles.member, { borderBottomColor: colors.border }]}>
         <View style={styles.memberHeader}>
-          <Text style={styles.memberName}>{memberName(member.userId)}{member.userId === workspace.userId ? <Text style={styles.caption}>（自分）</Text> : null}</Text>
+          <Text style={styles.memberName}>{memberLabelWithSelf(memberName(member.userId), member.userId === workspace.userId)}</Text>
           {member.userId === roster.body.ownerUserId ? <Text style={styles.caption}>管理者</Text> : null}
         </View>
         {member.devices.length > 1 || member.userId === workspace.userId ? <Text style={styles.caption}>{member.devices.map(device =>
@@ -377,6 +408,10 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
     </> : null}
     </> : null}
     {section === 'sync' ? <View style={styles.syncBody}>
+      {context.anonymous && record.status === 'active' ? <AccordionSection plain title="機種変更に備える" expanded={linkRecovery} onToggle={() => setLinkRecovery(value => !value)}>
+        <GroupSignInActions busy={busy} onGoogle={() => void run(async () => { await signInSharingWithGoogle(); })}
+          onApple={appleRecovery ? () => void run(async () => { await signInSharingWithApple(); }) : undefined} />
+      </AccordionSection> : null}
       <GroupSyncStatus pending={detail.pending} held={snapshot?.recoverySummary?.heldChanges} lastSyncAt={record.lastSuccessfulSyncAt}
         disabled={busy || ['left', 'removed'].includes(record.status)} onSync={() => void run(async () => { await workspace.sync({ force: true, budgetMs: 120_000 }); await refresh(); })} />
     {workspace.protocol === 2 && record.status === 'active' ? <>

@@ -4,7 +4,7 @@ import { buildHomeRows } from './home-rows';
 import type { HomeWeekScope } from '../../planner/home-presentation';
 import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentProps } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { isTransientPlannerRead, plannerReadRetryDelays } from '../../../platform/storage/planner-read-retry';
 import { AdaptiveOwnerInputsChangedError } from '../../../platform/storage/adaptive-owner-inputs';
@@ -47,7 +47,7 @@ import { V2ApplianceScreen } from './appliance-screen';
 import { V2ApplianceLibrary } from './appliance-library';
 import { V2ChoreBook, type PersonalGuideSource } from './chore-book';
 import type { CompletionFeedback } from './completion-feedback';
-import { HomeHeader, homeHeaderContainerStyle, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '../../../components/home-ui';
+import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '../../../components/home-ui';
 import { finishStartupDisplay } from '../../../platform/diagnostics/startup-splash';
 import { useHomeDisplay } from '../../../hooks/use-home-display';
 import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '../../weather/home-forecast-row';
@@ -142,7 +142,9 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   }, [legacyCompletionValues, sharedIntents.values, personalIntents.values, personalAliases]);
   const feedbackEpoch = useRef(0);
   const display = useHomeDisplay();
-  const forecast = useHomeForecast(view === 'home' ? personalGuide?.database : undefined, view === 'home' ? personalGuide?.snapshot : undefined);
+  const readsForecast = view === 'home' || view === 'calendar';
+  const forecast = useHomeForecast(readsForecast ? personalGuide?.database : undefined, readsForecast ? personalGuide?.snapshot : undefined,
+    view === 'calendar' ? 'calendar' : 'home');
   // The checked glyph follows the accepted intent immediately. Rebuilding the
   // dated list and moving the row can take place in the following render.
   const orderedCompletions = useDeferredValue(view === 'home' ? completionValues : null);
@@ -371,6 +373,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       onSaved={async () => { if (!await refresh()) throw new Error('保存済みです。表示を更新するため画面を開き直してください。'); }} />
   </V2ScreenFrame>;
   if (view === 'chores' || view === 'guide') return <ChoreLibraryPane
+    onDetailBack={onBack}
     library={<V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
       <V2ChoreList model={model} busy={busy} onDetails={onDetails ?? onConfiguration} onConfiguration={onConfiguration} onAdd={onAddChore} personal={personalGuide} onOpen={onGuide} libraryState={libraryState}
         header={<View style={{ gap: 14 }}><ScreenHeading title="家事一覧" />{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}</View>} />
@@ -432,7 +435,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
         await perform(async () => {}, false);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '表示する月を確認してください。'); }
     };
-    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2Calendar model={model} personal={personal} privateOverlay={privateOverlay} privateSource={session.privateTasks} month={month}
+    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2Calendar model={model} personal={personal} privateOverlay={privateOverlay} privateSource={session.privateTasks} month={month} weatherDays={forecast.week?.days}
       selectedDate={calendarDay ?? model.plan.range.asOfDate} feedback={feedback} busy={busy} actions={controller.actions} run={run} perform={perform} local={localCalendar} onNavigate={onCalendarNavigate} onGuide={onGuide} workspaceName={groupName}
       onMonth={selectMonth} onReloadMonth={day => void selectMonth(day, undefined, true)}
       onSelectDate={(day) => { if (day.slice(0, 7) === month.slice(0, 7)) setCalendarDay(day); else void selectMonth(day, day); }}
@@ -485,35 +488,38 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const card = (round: V2PlannedOccurrence, subject: V2SubjectPlan, showHomeSource: boolean | undefined, overdue: boolean, homeDate?: LocalDate) => <V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} home homeDate={homeDate} mixedSources={mixedSources} showHomeSource={showHomeSource} overdue={overdue}
     recommendation={recommendations.get(subject.id)}
     onOpen={() => onGuide ? onGuide(round.choreId, 'shared') : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
+  const weeklyForecast = forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => router.push('/weather-forecast')} /> : null;
   return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <View style={homeHeaderContainerStyle(groupName)}><HomeHeader today={model.plan.range.asOfDate} birthdayDate={privateOverlay?.status === 'ready' ? privateOverlay.today : personalGuide?.snapshot.today} workspaceName={groupName} onGroup={onManage ?? onBack}
-      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={model.plan.range.asOfDate} /> : null} /></View>
+    <HomeHeaderFrame workspaceName={groupName} atScreenTop={purpose === 'workspace'} forecastBackdrop={forecast.backdrop}><HomeHeader today={model.plan.range.asOfDate} birthdayDate={privateOverlay?.status === 'ready' ? privateOverlay.today : personalGuide?.snapshot.today} workspaceName={groupName} onGroup={onManage ?? onBack}
+      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={model.plan.range.asOfDate} onOpen={() => router.push('/weather-forecast')} /> : null} /></HomeHeaderFrame>
     <HomeMotionList animateLayout={!hadUnavailableRows} data={listRows} keyExtractor={(entry) => entry.key} contentContainerStyle={[styles.page, styles.homeContent]} initialNumToRender={8}
       ListHeaderComponent={<>
-        {forecast.week ? <HomeWeeklyForecast {...forecast.week} /> : null}
         <HomeProgress summary={summary} total={total} done={done} />
         {actionError || workspaceError || display.error ? <Text accessibilityRole="alert" style={styles.error}>{actionError ?? workspaceError ?? display.error}</Text> : null}
         {privateOverlay?.status === 'unavailable' && !actionError ? <Text style={styles.caption}>個人の家事を読み込み中…</Text> : null}
         {purpose === 'workspace' ? retryCompletion : null}
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
 </>}
-      renderItem={({ item }) => {
+      renderItem={({ item, index }) => {
         if (item.kind === 'expiredHeading') return onlyExpired
           ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
           : <HomeExpiredHeading count={expiredCount} expanded={expiredExpanded} onToggle={() => setExpiredExpanded(value => !value)} />;
-        if (item.kind === 'weeks') return <HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} />;
+        if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /></>;
         if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={model.plan.range.asOfDate} />;
         if (item.kind === 'emptyToday') return <HomeEmptyChores message={sharedOnly ? '今日の共有家事はありません。' : '今日の家事はありません。'} action={personalSetup} />;
         if (item.kind === 'emptyWeek') return <Text style={[styles.caption, styles.emptyWeek]}>{weekScope === 'current' ? '今週の残りの' : '来週の'}{sharedOnly ? '共有家事' : '家事'}はありません。</Text>;
         if (item.kind !== 'today' && item.kind !== 'upcoming' && item.kind !== 'expired') return null;
         const row = item.item;
         const showSource = item.kind === 'today' && item.showSource;
-        return row.source === 'waste' ? <V2WasteOccurrence entry={row.entry} inline />
+        const first = listRows[index - 1]?.kind !== item.kind;
+        const last = listRows[index + 1]?.kind !== item.kind;
+        return <View style={homeChoreListCorners(first, last)}>{row.source === 'waste' ? <V2WasteOccurrence entry={row.entry} inline />
           : row.source === 'personal' ? <V2PrivateTaskCard row={row.row} onOpen={onGuide ? () => onGuide(row.row.chore.id, 'personal') : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
             homeDate={item.kind === 'today' ? model.plan.range.asOfDate : undefined}
-            showHomeSource={showSource} overdue={item.kind === 'expired'} /> : card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined);
+            showHomeSource={showSource} overdue={item.kind === 'expired'} /> : card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined)}</View>;
       }}
       ListFooterComponent={<View style={styles.footer}>
+        {!listRows.some(row => row.kind === 'weeks') ? weeklyForecast : null}
         {purpose === 'development' ? notice : null}
         {personalSetup && !hasEmptyToday ? <HomeEmptyChores action={personalSetup} /> : null}
         <HomeLinks onHistory={onHistory} onWaste={onWaste} />

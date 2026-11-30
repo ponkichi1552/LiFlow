@@ -1,6 +1,7 @@
 import { v2MemberLabels } from './member-labels';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
+import { AccordionSection } from '../../../components/accordion-section';
 import { AppButton, Card, SectionHeading } from '../../../components/planner-ui';
 import { canonicalJson } from '../operations';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
@@ -38,6 +39,8 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
       assignmentIds: round.assignmentOperationIds, conflictIds: round.assignmentConflictIds, mappingReviewIds: round.assignmentMappingReviewIds,
       claimIds: round.claimOperationIds, claimantUserIds: round.claimantUserIds, fixed: round.assignmentFixed, active: round.activeInPeriod,
       completion: round.configuration.policy.completion } satisfies Target }));
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [fixedOpen, setFixedOpen] = useState(false);
   const [target, setTarget] = useState<Target | null>(source.target);
   const [draft, setDraft] = useState({ validity: 'once' as Validity, memberIds: [...round.assigneeIds], fixed: round.assignmentFixed,
     membersEdited: false, fixedEdited: false, reviewed: false, mappingIds: [] as string[] });
@@ -102,20 +105,20 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
         else if (target.conflictIds.length) await actions.resolveAssignment(targetRef, current.memberIds, scope, fixed, editGuard);
         else if (target.claimantUserIds.length > 1 && current.validity === 'once') await actions.resolveClaims(targetRef, current.memberIds, fixed, target.claimIds);
         else await actions.assign(source.ref, current.memberIds, current.validity === 'fromNext' ? 'next' : 'this', fixed, { ...editGuard, scope });
-        if (alive.current) setSaved(admin ? '担当変更を端末に保存しました。実施済みの履歴・実施者・本来担当は保持されています。'
-          : '担当変更の申請を端末に保存しました。サーバー受付と管理者の承認までは元の担当を維持します。');
+        if (alive.current) setSaved(admin ? '担当変更を保存しました。' : '申請を保存しました。管理者の承認後に反映されます。');
       } catch (cause) { if (alive.current) setError(cause instanceof Error && 'code' in cause && cause.code === 'sharing/v2-authority-denied'
         ? '担当を変更できません。最新の家事を確認してください。' : cause instanceof Error ? cause.message : '担当変更を保存できませんでした。'); }
     }); } finally { inFlight.current = false; if (alive.current) setSaving(false); }
   };
   if (saved) return <Card><Text accessibilityLiveRegion="polite" style={styles.body}>{saved}</Text></Card>;
+  const scopeLabel = draft.validity === 'once' ? '今回だけ' : draft.validity === 'fromThis' ? '今回から' : '次回から';
   return <Card><SectionHeading title={admin ? '担当を変更する' : '担当変更を申請する'} />
-    <Text style={styles.caption}>実施履歴は変更しません。選択だけでは保存されません。</Text>
     {stale ? <Text accessibilityRole="alert" style={styles.error}>家事の担当設定が変わりました。家事を開き直してください。</Text> : null}
-    <V2Choices label="担当変更の適用範囲" value={draft.validity} disabled={disabled} onChange={selectValidity}
-      choices={[{ value: 'once', label: '今回だけ' }, { value: 'fromThis', label: '今回から' }, { value: 'fromNext', label: '次回から' }]} />
+    <AccordionSection plain title="担当変更の適用範囲" summary={target ? `${scopeLabel} · ${target.anchorDate.replaceAll('-', '/')}` : scopeLabel} expanded={scopeOpen} onToggle={() => setScopeOpen(open => !open)}>
+      <V2Choices value={draft.validity} disabled={disabled} onChange={selectValidity}
+        choices={[{ value: 'once', label: '今回だけ' }, { value: 'fromThis', label: '今回から' }, { value: 'fromNext', label: '次回から' }]} />
+    </AccordionSection>
     {loading ? <Text style={styles.caption}>実際の次回と担当を確認しています…</Text> : target ? <View style={{ gap: 6 }}>
-      <Text style={styles.body}>適用する基準日：{target.anchorDate}{draft.validity === 'once' ? '（この回だけ）' : 'から'}</Text>
       <Text style={styles.caption}>現在の担当：{target.assigneeIds.map(nameOf).join('・') || (target.completion === 'one' ? '担当未確定' : '対象者なし')}</Text>
       {!target.active ? <Text style={styles.error}>この家事回は無効です。共通設定を確認してください。</Text> : null}
     </View> : <AppButton title="対象の家事回を再確認" variant="secondary" disabled={disabled} onPress={() => selectValidity(input.current.validity)} />}
@@ -124,9 +127,11 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
       onChange={(selected) => {
         const memberIds = [...new Set(selected ? [...input.current.memberIds, member.userId] : input.current.memberIds.filter((uid) => uid !== member.userId))].sort();
         edit({ memberIds, membersEdited: true, ...(memberIds.length ? {} : { fixed: false }) }); }} />)}
-    {!draft.memberIds.length ? <Text style={styles.caption}>{target?.completion === 'perMember' ? 'この回の実施対象者をなしにします。過去の実施履歴は残ります。' : '担当未確定に戻し、メンバーが引き受けられるようにします。'}</Text> : null}
-    <V2Flag label="管理者による固定担当にする" value={draft.fixed} disabled={disabled || !draft.memberIds.length} onChange={(fixed) => edit({ fixed, fixedEdited: true })} />
-    {!admin ? <Text style={styles.caption}>固定担当の変更・解除は申請として保存し、管理者の承認までは正式な担当を変えません。</Text> : null}
+    {!draft.memberIds.length && Boolean(target?.assigneeIds.length) ? <Text style={styles.caption}>{target?.completion === 'perMember' ? '実施対象者をなしにします。' : '担当を解除すると、メンバーが引き受けられます。'}</Text> : null}
+    {draft.memberIds.length > 0 ? <AccordionSection plain title="担当の固定" summary={draft.fixed ? '固定する' : '固定しない'} expanded={fixedOpen} onToggle={() => setFixedOpen(open => !open)}>
+      <V2Flag label="管理者による固定担当にする" value={draft.fixed} disabled={disabled} onChange={(fixed) => edit({ fixed, fixedEdited: true })} />
+      {!admin ? <Text style={styles.caption}>固定の変更には管理者の承認が必要です。</Text> : null}
+    </AccordionSection> : null}
     {admin && orphanIds.length ? <View style={{ gap: 8 }}><SectionHeading title="対応付けが必要な以前の担当指定" />
       <Text style={styles.caption}>この家事回へ移す元の指定だけを選んでください。選ばなかった指定は保持します。</Text>
       {orphanIds.map((id) => { const fact = model.assignmentRules.find((entry) => entry.operationId === id); return fact ? <V2Flag key={id}

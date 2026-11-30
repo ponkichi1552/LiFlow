@@ -17,6 +17,8 @@ import { createPersonalChoreDefinitions } from '../src/domain/chores/personal-ca
 const repository = await import('../src/platform/storage/repository.ts');
 const { createGroupChoreSettingsSource } = await import('../src/features/settings/group-chore-settings-source.ts');
 const { choreDisplayCategory } = await import('../src/domain/chores/chore-presentation.ts');
+// The settings review renders this ESM module through the synchronous screen harness.
+await import('../src/features/weather/home-forecast.ts');
 const today = new Date().toISOString().slice(0, 10);
 async function legacyFixture() {
   // The public settings source now supports v2 only; original personal SQLite remains separate.

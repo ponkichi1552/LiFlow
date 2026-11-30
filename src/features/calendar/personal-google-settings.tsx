@@ -5,7 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { palette, typography } from '../../components/planner-ui';
 import { SettingsCheckbox } from '../../components/settings-checkbox';
 import type { PersonalGoogleCalendarSync } from './personal-google-sync';
-import type { PersonalGoogleCalendarControl } from '../../platform/storage/personal-google-calendar';
+import { PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE, type PersonalGoogleCalendarControl } from '../../platform/storage/personal-google-calendar';
 import { subscribeLocalCalendar } from '../../platform/storage/calendar-events';
 import { useAccountOperation } from '../settings/account-operation';
 import { isGoogleAuthenticationError } from '../google-sync/auth-error';
@@ -120,22 +120,24 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
   const ready = needsReauth || control?.authRequired ? false : checkedConnection && checkedConnection.subject === control?.subject && checkedConnection.generation === control.generation ? checkedConnection.ready : null;
   const canSyncNow = ready === true && control?.enabled === true;
   const actionTitle = ready === null ? '接続を確認中…' : canSyncNow ? '今すぐ同期' : !control?.enabled ? ready ? '同期を有効にする' : 'Googleと接続' : 'Googleに再接続';
+  const notice = error ?? statusError ?? control?.error;
+  const accountOffersReconnect = Boolean(connectionSettings && !connectionSettings.ready);
+  const reconnectShown = accountOffersReconnect || actionTitle === 'Googleに再接続';
   return <View style={[{ gap: 10 }, !embedded && { borderTopWidth: 1, borderTopColor: palette.border, paddingTop: 14 }]}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Text style={{ ...typography.label, color: palette.ink, flex: 1 }}>{embedded ? '個人予定を同期' : 'Googleカレンダーと同期'}</Text>
-      <SettingsCheckbox accessibilityLabel="Googleカレンダーと個人予定を双方向同期" value={control?.enabled === true} disabled={disabled || !runtime || !control || Boolean(connectionSettings && !connectionSettings.ready && !control.enabled)}
-        onValueChange={enabled => void run(async (value, isCurrent) => {
-          if (!enabled) { await value.disable(control!); return; }
-          await connectAndSync(value, isCurrent);
-        })} />
-    </View>
-    <Text style={{ ...typography.caption, color: palette.muted }}>Googleの共有予定も、自分だけに表示。</Text>
+    <SettingsCheckbox label={embedded ? '個人予定を同期' : 'Googleカレンダーと同期'}
+      description="Googleの共有予定は自分だけに表示します。"
+      accessibilityLabel="Googleカレンダーと個人予定を双方向同期" value={control?.enabled === true}
+      disabled={disabled || !runtime || !control || Boolean(connectionSettings && !connectionSettings.ready && !control.enabled)}
+      onValueChange={enabled => void run(async (value, isCurrent) => {
+        if (!enabled) { await value.disable(control!); return; }
+        await connectAndSync(value, isCurrent);
+      })} />
     {control?.enabled ? <>
       {destination ? <Text style={{ ...typography.caption, color: palette.muted }}>新しい予定の保存先：{destination.summary}</Text> : null}
-      <Text style={{ ...typography.caption, color: palette.muted }}>最終同期：{control.lastSyncAt ? new Date(control.lastSyncAt).toLocaleString('ja-JP') : 'まだ同期していません'}</Text>
+      {notice || ready === false ? <Text style={{ ...typography.caption, color: palette.muted }}>最終同期：{control.lastSyncAt ? new Date(control.lastSyncAt).toLocaleString('ja-JP') : 'まだ同期していません'}</Text> : null}
     </> : null}
-    {error || statusError || control?.error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error ?? statusError ?? control?.error}</Text> : null}
-    {!connectionSettings || control?.enabled ? <SettingsAction intent={canSyncNow ? 'auxiliary' : 'normal'} placement={embedded ? 'panel' : 'page'}
+    {notice && !(reconnectShown && notice === PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE) ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{notice}</Text> : null}
+    {!connectionSettings || control?.enabled && !accountOffersReconnect ? <SettingsAction intent={canSyncNow ? 'auxiliary' : 'normal'} placement={embedded ? 'panel' : 'page'}
       compact title={busy ? canSyncNow ? '同期中…' : '接続中…' : actionTitle} disabled={disabled || ready === null || !control}
       onPress={() => {
         if (connectionSettings && !ready) {

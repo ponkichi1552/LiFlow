@@ -190,7 +190,7 @@ export function isGoogleIdentityTokenFresh(token: unknown, now = Date.now()): bo
 }
 
 /** Basic Google identity only. Firebase logout must not sign out or revoke this native Tasks session. */
-export async function authorizeGoogleSharingIdentity(options: { selectAccount?: boolean } = {}): Promise<{ idToken: string; googleUserId: string }> {
+export async function authorizeGoogleSharingIdentity(options: { selectAccount?: boolean; existingSubject?: string } = {}): Promise<{ idToken: string; googleUserId: string }> {
   if (AppState.currentState !== 'active') throw new GoogleSignInRequiredError();
   const selectAccount = options.selectAccount === true;
   let module = await loadGoogleSignIn();
@@ -198,10 +198,14 @@ export async function authorizeGoogleSharingIdentity(options: { selectAccount?: 
   if (selectAccount) {
     user = await selectGoogleUserForAction(module);
     if (Platform.OS === 'android' && !isGoogleIdentityTokenFresh(user.idToken)) throw new GoogleSignInRequiredError();
+  } else if (options.existingSubject) {
+    user = await getCurrentGoogleUser(module);
+    if (user?.user.id !== options.existingSubject) throw new GoogleAccountMismatchError();
+    if (Platform.OS === 'android' && !isGoogleIdentityTokenFresh(user.idToken)) throw new GoogleSignInRequiredError();
   } else user = await getGoogleUserForAction(module);
   // Android getTokens refreshes the OAuth token but returns its saved ID token.
   // Credential Manager must issue a fresh ID token after that token expires.
-  if (!selectAccount && (!user || (Platform.OS === 'android' && !isGoogleIdentityTokenFresh(user.idToken)))) {
+  if (!selectAccount && !options.existingSubject && (!user || (Platform.OS === 'android' && !isGoogleIdentityTokenFresh(user.idToken)))) {
     module = await signInForUserAction(); user = await getCurrentGoogleUser(module);
   }
   if (!user) throw new GoogleSignInRequiredError();
