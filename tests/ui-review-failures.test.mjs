@@ -168,7 +168,10 @@ test('the Home conflict prompt reads on focus, defers without writing, and ignor
   const ui = screenHarness('src/features/calendar/google-conflict-review.tsx', { exportName: 'HomeGoogleConflictReview',
     props: { database }, focusEffect: callback => { focus = callback; }, mocks: {
       '../../platform/storage/calendar-events': { subscribeLocalCalendar(_db, notify) { calendar = notify; return () => { calendar = undefined; }; } },
-      '../google-sync/account-change-events': { subscribeToGoogleAccountChanges(_db, notify) { account = notify; return () => { account = undefined; }; } },
+      '../google-sync/account-change-events': { subscribeToGoogleAccountChanges(_db, notify) {
+        account = notify;
+        return () => { account = undefined; };
+      } },
       '../planner/initial-display-gate': { waitForInitialFrame: async () => {} },
       '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => runtime },
     } });

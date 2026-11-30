@@ -28,7 +28,9 @@ test('audit50 saving a verified PDF again repairs a corrupt retained row instead
 
 test('audit50 unchanged PDF reads use a content free SQLite revision fence instead of retransferring the whole document', async t => {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database);
-  const bytes = Buffer.concat([syntheticPdf(), Buffer.alloc(1024 * 1024, 32)]); const content = bytes.toString('base64'); const { sha256 } = verifyManualContent(content);
+  const bytes = Buffer.concat([syntheticPdf(), Buffer.alloc(1024 * 1024, 32)]);
+  const content = bytes.toString('base64');
+  const { sha256 } = verifyManualContent(content);
   await storeApplianceManualInside(h.database, content, sha256);
   let transported = 0; const get = h.database.getFirstAsync;
   h.database.getFirstAsync = async (...args) => { const row = await get(...args); transported += row?.content_base64?.length ?? 0; return row; };

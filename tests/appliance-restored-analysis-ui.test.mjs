@@ -20,14 +20,16 @@ for (const platform of ['ios', 'android']) {
       assert.match(screen.text(), /お手入れ内容の確認が必要/u); assert.doesNotMatch(screen.text(), /保存された内容は保持/u);
       assert.equal(screen.nodes().some(node => node.type === 'FlatList'), false);
       await screen.press('一覧へ戻る'); assert.deepEqual(calls.at(-1), ['dismissTo', '/manual']);
-      await screen.press('この家電を再解析'); assert.deepEqual(calls.at(-1), ['push', { pathname: '/manual/appliance-care', params: { applianceId: 'stored-appliance', returnTo: '/manual' } }]);
+      await screen.press('この家電を再解析');
+      assert.deepEqual(calls.at(-1), ['push', { pathname: '/manual/appliance-care', params: { applianceId: 'stored-appliance', returnTo: '/manual' } }]);
     }
   });
   test(`${platform} a signed legacy appliance shape that passed its original wire validator can be read safely without rewriting that history`, () => {
     const value = { ...analysis, tasks: [{ ...task, recommendedConditions: { when: '乾燥後' } }] };
     const operation = validateSharedOperation({ schemaVersion: 1, operationId: 'legacy-appliance', groupId: 'legacy-group', authorUserId: 'owner', authorDeviceId: 'owner-device',
       deviceSequence: 1, logicalClock: 1, context: {}, keyVersion: 1, entityType: 'appliance', entityId: 'stored-appliance', operationType: 'patch', payload: { analysis: value, reviewed: true } });
-    const original = JSON.stringify(operation); const screen = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', { exportName: 'ApplianceDetailContent', platform,
+    const original = JSON.stringify(operation);
+    const screen = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', { exportName: 'ApplianceDetailContent', platform,
       props: { context: context(operation.payload.analysis) } });
     assert.match(screen.text(), /お手入れ内容の確認が必要/u); assert.equal(JSON.stringify(operation), original);
   });

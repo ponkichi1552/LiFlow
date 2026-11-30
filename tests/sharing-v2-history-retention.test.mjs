@@ -20,11 +20,17 @@ import { readFileSync } from 'node:fs';
 import { loadNativeModule } from './helpers/native-module.mjs';
 async function prepared(t, anchorDate = '2026-09-01', manualCertificate = true, format = 2, schedulerVersion) {
   let clock = new Date('2026-09-02T01:00:00Z'); const f = await fixture({ clock: () => clock, schedulerVersion });
-  const owner = await f.device(); const member = await f.device('member', f.member); t.after(() => { owner.connection.close(); member.connection.close(); });
+  const owner = await f.device();
+  const member = await f.device('member', f.member);
+  t.after(() => {
+    owner.connection.close();
+    member.connection.close();
+  });
   let uploadSequence = 0; const delivered = new Map(); const receipts = new Map();
   async function deliver(device, input) {
     for (const fact of [...input].sort((a, b) => a.operation.logicalClock - b.operation.logicalClock || a.operation.operationId.localeCompare(b.operation.operationId))) if (!delivered.has(fact.operation.operationId)) {
-      delivered.set(fact.operation.operationId, fact); receipts.set(fact.operation.operationId, { schemaVersion: 2, groupId, operationId: fact.operation.operationId,
+      delivered.set(fact.operation.operationId, fact);
+      receipts.set(fact.operation.operationId, { schemaVersion: 2, groupId, operationId: fact.operation.operationId,
         authorUserId: fact.operation.authorUserId, authorDeviceId: fact.operation.authorDeviceId, receivedKeyVersion: fact.operation.keyVersion,
         uploadSequence: ++uploadSequence, authorProofDigest: v2AuthorProofDigest(fact), receivedAtMs: clock.getTime() });
     }
@@ -45,8 +51,10 @@ async function prepared(t, anchorDate = '2026-09-01', manualCertificate = true, 
   await owner.repository.commit([draft('retention-proposal', 'historyRetention', 'retention-proposal', { phase: 'proposal', checkpoint: plan.body })]);
   await deliver(owner, await loadSharedFacts(owner.database, groupId)); await deliver(member, []);
   const approval = id => ({ phase: 'approve', proposalId: 'retention-proposal', checkpointDigest: sharedDocumentDigest(plan.body), receiptDigest: sharedDocumentDigest(receipts.get('retention-proposal')) });
-  await member.repository.commit([draft('member-approval', 'historyRetention', 'member-approval', approval())]); await deliver(owner, await loadSharedFacts(member.database, groupId));
-  await owner.repository.commit([draft('owner-approval', 'historyRetention', 'owner-approval', approval())]); await deliver(owner, await loadSharedFacts(owner.database, groupId));
+  await member.repository.commit([draft('member-approval', 'historyRetention', 'member-approval', approval())]);
+  await deliver(owner, await loadSharedFacts(member.database, groupId));
+  await owner.repository.commit([draft('owner-approval', 'historyRetention', 'owner-approval', approval())]);
+  await deliver(owner, await loadSharedFacts(owner.database, groupId));
   const all = await owner.repository.readState(); const originals = await loadSharedFacts(owner.database, groupId);
   const witness = { proposal: originals.find(row => row.operation.operationId === 'retention-proposal'), proposalReceipt: receipts.get('retention-proposal'),
     approvals: originals.filter(row => ['owner-approval', 'member-approval'].includes(row.operation.operationId)) };
@@ -87,7 +95,9 @@ test('unchanged retained projections reuse their verified certificate while chan
   h.owner.stopWrites(); await assert.rejects(repository.readState(), /account changed/);
 });
 test('shared history retention needs each current member and binds the exact retained state instead of trusting an owner summary', async t => {
-  const h = await prepared(t).catch(error => { throw new Error(error.message + '\n' + error.stack); }); assert.equal(verifyV2RetentionWitness(h.witness, h.archive, groupId).cutoff, '2026-10-01'); assertV2RetentionBase(h.replica, h.witness, h.archive);
+  const h = await prepared(t).catch(error => { throw new Error(error.message + '\n' + error.stack); });
+  assert.equal(verifyV2RetentionWitness(h.witness, h.archive, groupId).cutoff, '2026-10-01');
+  assertV2RetentionBase(h.replica, h.witness, h.archive);
   assert.throws(() => verifyV2RetentionWitness({ ...h.witness, approvals: h.witness.approvals.slice(0, 1) }, h.archive, groupId), /every current member/);
   const forged = structuredClone(h.witness); forged.proposal.operation.payload.checkpoint.anchors[0].date = '2026-09-03';
   forged.proposal.operation.payload.checkpoint.anchors[0].instant += 86400_000;
@@ -112,7 +122,8 @@ test('compacting real completion history preserves the oldest unfinished backlog
   const ids = new Set(h.base.operations.map(op => op.operationId)); const checkpoint = await readSharingCheckpoint(h.member.database, groupId);
   await applySharingSnapshot(h.member.database, groupId, { base: h.base, facts: h.originals.filter(fact => ids.has(fact.operation.operationId)),
     snapshotId: 'backlog-retention', throughSequence: h.head() }, h.member.repository.project, checkpoint.cursor, h.now(), h.member.repository.evidenceForServerReceipts([...h.receipts.values()]));
-  const state = await h.member.repository.readState(); assert.equal(state.replica.operations.some(op => op.operationId === 'expired-work-report'), false);
+  const state = await h.member.repository.readState();
+  assert.equal(state.replica.operations.some(op => op.operationId === 'expired-work-report'), false);
   const after = buildV2CommonPlan(state, range); assert.deepEqual(selected(after), selected(before));
   assert.equal(after.history.length, 0, 'no phantom completion is manufactured from the retained anchor');
 });
@@ -132,7 +143,8 @@ test('monthly cleanup proposes and independently approves across isolated member
   await h.deliver(h.owner, await loadSharedFacts(h.owner.database, groupId)); await h.deliver(h.member, []);
   assert.equal((await member.run()).kind, 'waiting'); await h.deliver(h.owner, []);
   assert.equal((await owner.run()).kind, 'published'); assert.equal(published, 1);
-  const state = await h.owner.repository.readState(); assert.equal(state.replica.operations.some(op => op.operationId === 'expired-work-report'), false);
+  const state = await h.owner.repository.readState();
+  assert.equal(state.replica.operations.some(op => op.operationId === 'expired-work-report'), false);
   assert.equal(state.replica.operations.find(op => op.operationId === 'later-name').payload.name, '申請後の名前');
   assert.equal((await owner.run()).kind, 'idle'); assert.equal(published, 1, 'unchanged history must not create redundant cleanup proposals');
 });
@@ -189,7 +201,8 @@ test('deleting an old report preserves a future round current state and only its
     await applySharingSnapshot(device.database, groupId, snapshot, device.repository.project, checkpoint.cursor, h.now(), device.repository.evidenceForServerReceipts([...h.receipts.values()]));
   }
   const after = buildV2CommonPlan(await h.owner.repository.readState(), range);
-  const original = before.occurrences.find(row => row.anchorDate === '2026-11-03'); const current = after.occurrences.find(row => row.anchorDate === '2026-11-03');
+  const original = before.occurrences.find(row => row.anchorDate === '2026-11-03');
+  const current = after.occurrences.find(row => row.anchorDate === '2026-11-03');
   assert.equal(original.completed, true); assert.equal(current.completed, true); assert.deepEqual(current.assigneeIds, original.assigneeIds);
   assert.equal(after.history.length, 0); assert.equal(current.subjects[0].retainedCompletion.completedDate, '2026-09-02');
   assert.equal(current.subjects[0].suggestedDate, original.subjects[0].suggestedDate);
@@ -203,10 +216,13 @@ test('deleting an old report preserves a future round current state and only its
   await owner.undoMany([], undo);
   assert.equal(buildV2CommonPlan(await h.owner.repository.readState(), range).occurrences.find(row => row.anchorDate === ref.anchorDate).completed, false);
   assert.deepEqual(await owner.undoMany([], undo), [], 'repeated undo is idempotent');
-  await owner.complete(ref); assert.equal(buildV2CommonPlan(await h.owner.repository.readState(), range).occurrences.find(row => row.anchorDate === ref.anchorDate).completed, true);
+  await owner.complete(ref);
+  assert.equal(buildV2CommonPlan(await h.owner.repository.readState(), range).occurrences.find(row => row.anchorDate === ref.anchorDate).completed, true);
 });
 test('an encrypted checkpoint physically removes expired reports and receipts on both existing and fresh replicas and prevents replay resurrection', async t => {
-  const h = await prepared(t).catch(error => { throw new Error(error.message + '\n' + error.stack); }); const key = await crypto.randomBytes(32); const resolve = (uid, device, version) => sharedAuthorIdentity(h.archive[version - 1], uid, device, version);
+  const h = await prepared(t).catch(error => { throw new Error(error.message + '\n' + error.stack); });
+  const key = await crypto.randomBytes(32);
+  const resolve = (uid, device, version) => sharedAuthorIdentity(h.archive[version - 1], uid, device, version);
   const sealed = await createEncryptedSharedSnapshot(crypto, h.replica, h.originals, h.archive.at(-1), h.owner.options.identity, key, 'retention-snapshot', h.head(), resolve, h.archive);
   const opened = await openEncryptedSharedSnapshot(crypto, sealed, key, h.archive.at(-1), resolve, h.archive);
   assert.equal(opened.facts.some(fact => fact.operation.operationId === 'expired-work-report'), false);
@@ -215,14 +231,17 @@ test('an encrypted checkpoint physically removes expired reports and receipts on
     await applySharingSnapshot(device.database, groupId, opened, device.repository.project, checkpoint.cursor, h.now(), device.repository.evidenceForServerReceipts([...h.receipts.values()]));
     assert.equal(device.connection.prepare("SELECT operation_id FROM sharing_operations WHERE operation_id='expired-work-report'").get(), undefined);
     assert.equal(device.connection.prepare("SELECT operation_id FROM sharing_v2_server_receipts WHERE operation_id='expired-work-report'").get(), undefined);
-    const state = await device.repository.readState(); assert.equal(state.replica.operations.some(op => op.operationId === 'expired-work-report'), false);
-    assert.equal(state.assessment.view.ofType('completion').length, 0); assert.equal(state.replica.retention.proposal.operation.payload.checkpoint.anchors[0].date, '2026-09-02');
+    const state = await device.repository.readState();
+    assert.equal(state.replica.operations.some(op => op.operationId === 'expired-work-report'), false);
+    assert.equal(state.assessment.view.ofType('completion').length, 0);
+    assert.equal(state.replica.retention.proposal.operation.payload.checkpoint.anchors[0].date, '2026-09-02');
     const replay = buildSharedReplica(groupId, [h.originals.find(row => row.operation.operationId === 'expired-work-report').operation], opened.base);
     assert.equal(replay.operations.some(op => op.operationId === 'expired-work-report'), false);
   }
 });
 test('new completion and targeted undo keep working after old original reports are deleted', async t => {
-  const h = await prepared(t).catch(error => { throw new Error(error.message + '\n' + error.stack); }); const snapshot = { base: h.base, facts: h.originals.filter(fact => h.base.operations.some(op => op.operationId === fact.operation.operationId)), snapshotId: 'retention-new-operations', throughSequence: h.head() };
+  const h = await prepared(t).catch(error => { throw new Error(error.message + '\n' + error.stack); });
+  const snapshot = { base: h.base, facts: h.originals.filter(fact => h.base.operations.some(op => op.operationId === fact.operation.operationId)), snapshotId: 'retention-new-operations', throughSequence: h.head() };
   const checkpoint = await readSharingCheckpoint(h.owner.database, groupId);
   await applySharingSnapshot(h.owner.database, groupId, snapshot, h.owner.repository.project, checkpoint.cursor, h.now(), h.owner.repository.evidenceForServerReceipts([...h.receipts.values()]));
   const occurrenceId = v2OccurrenceId(groupId, 'floor', '2026-11-03');
@@ -260,29 +279,39 @@ test('legacy archive deletion checks the collective certificate every original i
   events.length = 0; await removeRetainedLegacyArchive(input);
   assert.equal(events.includes('remove'), false); assert.equal(events.includes('close'), true);
   events.length = 0; await h.owner.repository.commit([draft('unsent-name', 'chore', 'floor', { name: '未送信' })]);
-  await assert.rejects(removeRetainedLegacyArchive(input), /未送信/); assert.equal(events.includes('remove'), false); assert.equal(events.includes('close'), true);
+  await assert.rejects(removeRetainedLegacyArchive(input), /未送信/);
+  assert.equal(events.includes('remove'), false);
+  assert.equal(events.includes('close'), true);
   events.length = 0; await assert.rejects(removeRetainedLegacyArchive({ ...input, groupId: 'foreign-group' })); assert.deepEqual(events, []);
   const bad = structuredClone(snapshot); bad.base.retention.approvals.pop();
   await assert.rejects(removeRetainedLegacyArchive({ ...input, snapshot: bad }), /every current member/); assert.deepEqual(events, []);
 });
 
 test('audit100 physically compacted completion reports retain their Google completed state and real completion instant', async t => {
-  const h = await prepared(t, '2026-11-05'); const checkpoint = await readSharingCheckpoint(h.owner.database, groupId); const ids = new Set(h.base.operations.map(op => op.operationId));
+  const h = await prepared(t, '2026-11-05');
+  const checkpoint = await readSharingCheckpoint(h.owner.database, groupId);
+  const ids = new Set(h.base.operations.map(op => op.operationId));
   await applySharingSnapshot(h.owner.database, groupId, { base: h.base, facts: h.originals.filter(fact => ids.has(fact.operation.operationId)), snapshotId:'google-retained', throughSequence:h.head() }, h.owner.repository.project, checkpoint.cursor, h.now(), h.owner.repository.evidenceForServerReceipts([...h.receipts.values()]));
-  const state = await h.owner.repository.readState(); const plan = buildV2CommonPlan(state, { from:'2026-11-05', through:'2026-11-05', asOfDate:'2026-11-01' });
-  assert.equal(plan.history.length, 0); const subject = plan.occurrences.find(row => row.anchorDate==='2026-11-05').subjects[0]; assert.equal(subject.completed,true);
+  const state = await h.owner.repository.readState();
+  const plan = buildV2CommonPlan(state, { from:'2026-11-05', through:'2026-11-05', asOfDate:'2026-11-01' });
+  assert.equal(plan.history.length, 0);
+  const subject = plan.occurrences.find(row => row.anchorDate==='2026-11-05').subjects[0];
+  assert.equal(subject.completed,true);
   const { v2GoogleTaskItems } = await import('../src/features/sharing/v2/google-tasks-projection.ts');
   const item = v2GoogleTaskItems(plan,'owner').find(row => row.target.anchorDate==='2026-11-05');
   assert.equal(item.completedAt,'2026-09-02T01:00:00.000Z'); assert.ok(item.retainedCompletion);
 });
 
 test('audit100 Google Undo can cancel the owners acknowledged retained completion after the original report was deleted', async t => {
-  const h = await prepared(t, '2026-11-05'); const checkpoint = await readSharingCheckpoint(h.owner.database, groupId); const ids = new Set(h.base.operations.map(op => op.operationId));
+  const h = await prepared(t, '2026-11-05');
+  const checkpoint = await readSharingCheckpoint(h.owner.database, groupId);
+  const ids = new Set(h.base.operations.map(op => op.operationId));
   await applySharingSnapshot(h.owner.database, groupId, { base:h.base, facts:h.originals.filter(fact=>ids.has(fact.operation.operationId)), snapshotId:'google-undo-retained', throughSequence:h.head() }, h.owner.repository.project, checkpoint.cursor, h.now(), h.owner.repository.evidenceForServerReceipts([...h.receipts.values()]));
   const { createV2GoogleTaskStore } = await import('../src/platform/storage/sharing-v2-google-tasks.ts'); let sequence=0;
   const store=createV2GoogleTaskStore({repository:h.owner.repository,userId:'owner',groupId,assertAccess(){},makeId:()=>`retained-google-undo-${++sequence}`,now:()=>new Date(h.now())});
   const control=await store.configure(0,{subject:'owner-google',label:'QA'},true); const namespace=control.state.householdId;
-  const item=(await store.port.listEntriesForGoogleSync('2026-11-01',namespace)).find(row=>row.target.anchorDate==='2026-11-05'); assert.ok(item.completedAt);
+  const item=(await store.port.listEntriesForGoogleSync('2026-11-01',namespace)).find(row=>row.target.anchorDate==='2026-11-05');
+  assert.ok(item.completedAt);
   const link={householdId:namespace,choreId:item.target.choreId,scheduleEntryId:item.entry.id,googleTaskListId:'list',googleTaskId:'task',lastSyncedStatus:'completed',observedLocalRevision:item.localRevision,createdAt:new Date(h.now()).toISOString(),updatedAt:new Date(h.now()).toISOString()};
   await store.port.upsertGoogleTaskLink(link); await store.port.acknowledgeGoogleTaskStatus(link,'completed');
   const imported=await store.port.importGoogleTaskChanges([{...link,status:'needsAction'}]); assert.equal(imported,1);
@@ -295,17 +324,25 @@ test('audit100 Google Undo can cancel the owners acknowledged retained completio
 
 test('audit100 shared history certificates and packed authority positions remain identical across real English and Danish collation rules',async t=>{
  const h=await prepared(t,'2026-09-01',false);
- await h.owner.repository.commit([draft('Case.a','chore','floor',{name:'lower case'})]);await h.owner.repository.commit([draft('Case.A','chore','floor',{name:'upper case'})]);await h.deliver(h.owner,await loadSharedFacts(h.owner.database,groupId));
+ await h.owner.repository.commit([draft('Case.a','chore','floor',{name:'lower case'})]);
+ await h.owner.repository.commit([draft('Case.A','chore','floor',{name:'upper case'})]);
+ await h.deliver(h.owner,await loadSharedFacts(h.owner.database,groupId));
  const state=await h.owner.repository.readState();const input={...state,archive:h.archive,cutoff:'2026-10-01',throughSequence:h.head()};
  const original=String.prototype.localeCompare;const english=new Intl.Collator('en').compare,danish=new Intl.Collator('da').compare;
  try{String.prototype.localeCompare=function(other){return english(String(this),String(other));};const first=planV2HistoryRetention(input);
- String.prototype.localeCompare=function(other){return danish(String(this),String(other));};const next=planV2HistoryRetention(input);assert.deepEqual(next.body,first.body);assert.equal(next.body.format,2);
+ String.prototype.localeCompare=function(other){return danish(String(this),String(other));};
+   const next=planV2HistoryRetention(input);
+   assert.deepEqual(next.body,first.body);
+   assert.equal(next.body.format,2);
  }finally{String.prototype.localeCompare=original;}
 });
 
 test('audit100 legacy format-one signed history checkpoints still verify and restore without rewriting their certificate',async t=>{
- const h=await prepared(t,'2026-09-01',true,1);assert.equal(h.plan.body.format,1);assert.deepEqual(assertV2RetentionBase(h.replica,h.witness,h.archive),h.plan.body);
- const assessment=buildV2CommonPlan({replica:h.replica,assessment:(await h.owner.repository.readState()).assessment,archive:h.archive,receipts:h.receipts},{from:'2026-11-01',through:'2026-11-05',asOfDate:'2026-11-01'});assert.ok(assessment.initialized);
+ const h=await prepared(t,'2026-09-01',true,1);
+ assert.equal(h.plan.body.format,1);
+ assert.deepEqual(assertV2RetentionBase(h.replica,h.witness,h.archive),h.plan.body);
+ const assessment=buildV2CommonPlan({replica:h.replica,assessment:(await h.owner.repository.readState()).assessment,archive:h.archive,receipts:h.receipts},{from:'2026-11-01',through:'2026-11-05',asOfDate:'2026-11-01'});
+ assert.ok(assessment.initialized);
 });
 
 

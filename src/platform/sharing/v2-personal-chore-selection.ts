@@ -53,7 +53,13 @@ export function createNativeV2PersonalChoreSelection(workspace: Extract<SharedWo
           userId, groupId, administratorUserId: roster.body.ownerUserId, rosterDigest: sharedRosterDigest(roster),
           groupName: String(view.field('settings', 'settings', 'name', at)?.value ?? ''),
           timeZone: String(view.field('settings', 'settings', 'timeZone', at)?.value ?? ''),
-        }, [personalChoreId], 'common', () => { if (first) { first = false; return choreId; } return randomUUID(); }, new Date());
+        }, [personalChoreId], 'common', () => {
+          if (first) {
+          first = false;
+          return choreId;
+        }
+          return randomUUID();
+        }, new Date());
         created = true; await guard(); return v2PersonalCopyDrafts(review);
       });
       await guard();

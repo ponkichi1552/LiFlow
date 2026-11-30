@@ -54,7 +54,10 @@ test('cold home recovery distinguishes an empty saved plan from incomplete setup
 });
 
 async function dependencyInitials(t) {
-  const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database); await installFrozenSchedulerFixture(h.database);
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await repository.initializeLocalDatabase(h.database);
+  await installFrozenSchedulerFixture(h.database);
   const first = await repository.loadPlannerSnapshot(h.database, '2026-11-04');
   const chores = first.chores.filter(chore => !chore.archived && !chore.requiresCycleSelection).slice(0, 4);
   for (const chore of chores) await repository.updateChoreDefinition(h.database, { ...chore, load: 'heavy', holidayPriority: false,
@@ -109,7 +112,10 @@ test('dependency changes invalidate pending transitive successors but reject cyc
 });
 
 test('reopening a current personal database does no seed writes while a missing local member is still repaired', async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database); await installFrozenSchedulerFixture(h.database);
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await repository.initializeLocalDatabase(h.database);
+  await installFrozenSchedulerFixture(h.database);
   const initial = h.connection.prepare('SELECT id,definition_json FROM chore_definitions ORDER BY id').all();
   h.writes.length = 0; await repository.initializeLocalDatabase({ ...h.database }); await installFrozenSchedulerFixture({ ...h.database });
   assert.equal(h.writes.length, 0, 'each cold connection must not rewrite an already initialized household');

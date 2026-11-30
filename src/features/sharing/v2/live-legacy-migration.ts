@@ -51,7 +51,8 @@ export function createLiveLegacyMigration(deps: LiveLegacyMigrationDependencies)
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
     if (running) return Promise.reject(new Error('移行の処理中です。完了をお待ちください。'));
     const task = work(); running = task;
-    void task.finally(() => { if (running === task) running = undefined; }).catch(() => undefined); return task;
+    void task.finally(() => { if (running === task) running = undefined; }).catch(() => undefined);
+    return task;
   };
   async function initialize() {
     deps.assertAccess();
@@ -95,7 +96,10 @@ export function createLiveLegacyMigration(deps: LiveLegacyMigrationDependencies)
     return { ...value, chores: value.chores.map(chore => ({ ...chore, name: typeof names.get(chore.id) === 'string' ? names.get(chore.id) as string : chore.name })) };
   }
   return {
-    resumeReview: () => serial(async () => { const job = await readJob(); return job ? checkedReview(job) : null; }),
+    resumeReview: () => serial(async () => {
+      const job = await readJob();
+      return job ? checkedReview(job) : null;
+    }),
     prepare: (kind: GroupKind) => serial(async () => {
       createGroupPolicy(kind); await deps.catchUp(); deps.assertAccess();
       const record = await deps.readRecord();
@@ -109,7 +113,8 @@ export function createLiveLegacyMigration(deps: LiveLegacyMigrationDependencies)
         || sharedRosterDigest(previous) !== sharedRosterDigest(metadata.roster) || metadata.group.rotationRequired) throw new Error('未送信の変更・参加状態を同期してから移行してください。');
       const replica = await loadPublishedSharedReplica(deps.database, deps.groupId);
       const facts = await loadSharedFacts(deps.database, deps.groupId);
-      const key = await deps.readKey(previous.body.keyVersion); if (!key) throw new Error('元の共有鍵を確認してください。');
+      const key = await deps.readKey(previous.body.keyVersion);
+      if (!key) throw new Error('元の共有鍵を確認してください。');
       const id = `migration.${deps.makeId()}`;
       const author = (user: string, device: string, version: number) => sharedAuthorIdentity(archive[version - 1], user, device, version);
       try {
@@ -201,7 +206,8 @@ export async function verifyKnownLegacyHistory(database: SQLiteDatabase, groupId
     const pending = await transaction.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sharing_outbox q JOIN sharing_operations o USING(operation_id) WHERE o.group_id=?', groupId);
     if (pending?.count) throw new Error('移行前の未送信変更がこの端末に残っています。保持した内容を管理者と確認してください。');
     for (const row of facts) {
-      const operation = JSON.parse(row.operation_json); const receipt = incoming.get(operation.operationId);
+      const operation = JSON.parse(row.operation_json);
+      const receipt = incoming.get(operation.operationId);
       if (!receipt || receipt.deviceId !== operation.authorDeviceId || receipt.sequence !== operation.deviceSequence || receipt.digest !== sharedOperationDigest(operation)) throw new Error('受信済みの元の履歴が移行データに含まれていません。元の保存先を保持しています。');
     }
     const saved = await transaction.getFirstAsync<{ snapshot_json: string }>('SELECT snapshot_json FROM sharing_snapshot_state WHERE group_id=?', groupId);

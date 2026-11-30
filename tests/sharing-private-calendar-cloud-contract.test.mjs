@@ -14,9 +14,14 @@ async function fixture() {
 }
 
 test('private Calendar Cloud metadata is a bounded owned public copy and cannot substitute for protected verified authority', async () => {
-  const f = await fixture(); const fields = privateCalendarCloudFields(f.root); const parsed = parsePrivateCalendarCloudHead(fields, 'private-cloud-owner');
+  const f = await fixture();
+  const fields = privateCalendarCloudFields(f.root);
+  const parsed = parsePrivateCalendarCloudHead(fields, 'private-cloud-owner');
   assertPrivateCalendarCloudAuthority(parsed, f.root); fields.deviceIds[0] = 'mutable-device';
-  assert.equal(parsed.deviceIds[0], f.main.deviceId); assert.equal('anchor' in parsed, false); assert.equal('signer' in parsed, false); assert.equal('signed' in parsed, false);
+  assert.equal(parsed.deviceIds[0], f.main.deviceId);
+  assert.equal('anchor' in parsed, false);
+  assert.equal('signer' in parsed, false);
+  assert.equal('signed' in parsed, false);
   for (const secret of [f.main.signingSecretKey, f.main.agreementSecretKey, 'calendarBinding', 'intervals']) assert.equal(JSON.stringify(parsed).includes(secret), false);
 });
 
@@ -37,7 +42,8 @@ test('private Calendar Cloud cache metadata bounds all pieces and sequences and 
 });
 
 test('private Calendar wrapped-key transport authenticates its public envelope without accessing a recipient secret and owns that checked copy', async () => {
-  const f = await fixture(); const authority = advancePrivateCalendarAuthority(f.root, { devices: [f.main, f.second], mainDeviceId: f.main.deviceId, keyVersion: 1 }, f.main);
+  const f = await fixture();
+  const authority = advancePrivateCalendarAuthority(f.root, { devices: [f.main, f.second], mainDeviceId: f.main.deviceId, keyVersion: 1 }, f.main);
   const wrapped = await wrapPrivateCalendarKey(crypto, new Uint8Array(32).fill(7), authority, f.main, f.second.deviceId);
   const owned = verifyPrivateCalendarWrappedKey(wrapped, authority, f.second.deviceId); const before = owned.body.encryptedKey;
   wrapped.body.encryptedKey = '0'.repeat(96); assert.equal(owned.body.encryptedKey, before);

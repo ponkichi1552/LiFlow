@@ -5,7 +5,9 @@ import { AppButton, BackButton, Card, Page, ScreenHeading, typography } from '@/
 
 /** A stable Native entry for device tests. Release builds never show controls or open a QA context. */
 export default function DevelopmentChecks() {
-  const [host, setHost] = useState(''); const [run, setRun] = useState('phase6-v38-a1'); const [role, setRole] = useState<'owner' | 'member'>('owner');
+  const [host, setHost] = useState('');
+  const [run, setRun] = useState('phase6-v38-a1');
+  const [role, setRole] = useState<'owner' | 'member'>('owner');
   if (!__DEV__) return <Text>この画面は開発ビルド専用です。</Text>;
   return <Page header={<BackButton onPress={() => router.back()} />}><ScreenHeading title="開発検査" />
     <AppButton title="UI確認用データ" onPress={() => router.push('/development/ui-review')} variant="secondary" />

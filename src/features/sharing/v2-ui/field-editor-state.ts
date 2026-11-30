@@ -89,17 +89,24 @@ export function createV2FieldEditorState(initial: V2FieldEditorInput) {
       const parsed = exact ? exact.value : codecs[field].parse(nextRaw); const currentToken = token;
       if (known[field].kind === 'conflict' && resolveOperationIds === undefined) throw new Error('競合している候補を確認して解決してください。');
       queue.enqueue({ [field]: { value: parsed, token: currentToken, ...(resolveOperationIds ? { resolveOperationIds: [...resolveOperationIds] } : {}) } }, resolveOperationIds !== undefined);
-    } catch (cause) { queue.remove(field); nextErrors[field] = cause instanceof Error ? cause.message : '入力内容を確認してください。'; }
+    } catch (cause) {
+      queue.remove(field);
+      nextErrors[field] = cause instanceof Error ? cause.message : '入力内容を確認してください。';
+    }
     errors = nextErrors; publish();
   }
   const flush = async () => await queue.flush() && Object.keys(errors).length === 0;
   return {
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    }, getSnapshot: () => snapshot,
     updateInput(next: V2FieldEditorInput) {
       input = next; codecs = { ...codecs, ...next.codecs }; let changed = false;
       for (const [field, current] of Object.entries(next.fields)) {
         if (!known[field]) {
-          known = { ...known, [field]: current }; raw = { ...raw, [field]: codecs[field].format(value(current)) };
+          known = { ...known, [field]: current };
+          raw = { ...raw, [field]: codecs[field].format(value(current)) };
           bases.set(field, ids(current)); changed = true; continue;
         }
         // Authenticated operation IDs bind immutable values; avoid copying long procedures on every render.

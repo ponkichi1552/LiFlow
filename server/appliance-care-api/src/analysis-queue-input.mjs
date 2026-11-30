@@ -27,7 +27,8 @@ export function readAnalysisQueueKeys(env = process.env) {
     if (!values || typeof values !== 'object' || Array.isArray(values) || Object.keys(values).length > 4) throw unavailable();
     const keys = new Map(Object.entries(values).map(([id, value]) => {
       if (!keyId(id) || typeof value !== 'string' || value.length !== 44) throw unavailable();
-      const bytes = Buffer.from(value, 'base64'); if (bytes.length !== 32 || bytes.toString('base64') !== value) throw unavailable();
+      const bytes = Buffer.from(value, 'base64');
+      if (bytes.length !== 32 || bytes.toString('base64') !== value) throw unavailable();
       return [id, bytes];
     }));
     return captureAnalysisQueueKeys({ activeKeyId: env.APPLIANCE_CARE_QUEUE_ACTIVE_KEY_ID, keys });
@@ -65,7 +66,8 @@ export function prepareAnalysisQueueInput(request, requestKey, keys, context) {
   header.copy(bytes, HEADER_LENGTH_BYTES);
   manual.copy(bytes, HEADER_LENGTH_BYTES + header.length);
   const manifest = { version: 2, keyId: keys.activeKeyId, bytes: bytes.length, sha256: publicKey(bytes), chunks: Math.ceil(bytes.length / CHUNK_BYTES) };
-  const nonce = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', keys.keys.get(keys.activeKeyId), nonce, { authTagLength: 16 });
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', keys.keys.get(keys.activeKeyId), nonce, { authTagLength: 16 });
   cipher.setAAD(aad(manifest, context));
   let encrypted;
   try { encrypted = Buffer.concat([cipher.update(bytes), cipher.final()]); }

@@ -41,7 +41,11 @@ test('automatic device authorization cannot add another account or elevate the m
   for (const change of [
     body => { body.ownerUserId = 'member-user'; body.ownerDeviceId = h.phone.deviceId; },
     body => { body.members.push({ userId: 'new-user', joinedKeyVersion: body.keyVersion, devices: [{ identity: validateDevicePublicIdentity(h.owner), joinedKeyVersion: body.keyVersion }] }); },
-    body => { body.members = body.members.filter(member => member.userId !== 'owner-user'); body.ownerUserId = 'member-user'; body.ownerDeviceId = h.phone.deviceId; },
+    body => {
+      body.members = body.members.filter(member => member.userId !== 'owner-user');
+      body.ownerUserId = 'member-user';
+      body.ownerDeviceId = h.phone.deviceId;
+    },
     body => { body.schedulerVersion += '-changed'; },
     body => { body.groupId = 'other-group'; },
     body => { body.members.find(member => member.userId === 'member-user').devices = [{ identity: validateDevicePublicIdentity(h.tablet), joinedKeyVersion: 3 }]; },
@@ -73,7 +77,8 @@ test('same-account enrollment preserves independent device authorship and cannot
 });
 
 test('automatic authorization is bounded to four devices and a removed sponsor cannot authorize a new device', async () => {
-  const h = await fixture(); const third = await createDeviceIdentity(crypto), fourth = await createDeviceIdentity(crypto), fifth = await createDeviceIdentity(crypto);
+  const h = await fixture();
+  const third = await createDeviceIdentity(crypto), fourth = await createDeviceIdentity(crypto), fifth = await createDeviceIdentity(crypto);
   const next = approveOwnSharedDevice(h.current, h.phone, 'member-user', h.tablet, 'a'.repeat(64));
   const three = approveOwnSharedDevice(next, h.tablet, 'member-user', third, 'a'.repeat(64));
   const four = approveOwnSharedDevice(three, h.phone, 'member-user', fourth, 'a'.repeat(64));

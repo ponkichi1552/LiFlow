@@ -58,7 +58,9 @@ test('v2 accepting a counteroffer rechecks later fixed schedules and leaves its 
     const before = (await listSharingOutbox(f.member.database, groupId)).length;
     await assert.rejects(f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId), { code: 'sharing/v2-authority-denied' });
     assert.equal((await listSharingOutbox(f.member.database, groupId)).length, before);
-    const request = (await f.b.readModel(range)).requests[0]; assert.equal(request.kind, 'counteroffered'); assert.deepEqual(request.formal, f.request.payload.original);
+    const request = (await f.b.readModel(range)).requests[0];
+    assert.equal(request.kind, 'counteroffered');
+    assert.deepEqual(request.formal, f.request.payload.original);
   } finally { f.close(); }
 });
 
@@ -134,7 +136,9 @@ test('v2 a thousand projected request cards keep source traversals bounded inste
       Object.defineProperty(view, 'ready', { get() { traversals++; return source.assessment.view.ready; } });
       // This stresses already-projected UI states, not authentication or receipt verification.
       const state = { ...source, assessment: { ...source.assessment, view, requestStates: Array.from({ length: count }, (_, index) => ({ ...actual, requestId: `projected-${index}` })) } };
-      const entries = v2DateDecisionReviews(state, 'owner'); assert.equal(entries.length, count); assert.ok(traversals <= 4, `source traversed ${traversals} times for ${count} cards`);
+      const entries = v2DateDecisionReviews(state, 'owner');
+      assert.equal(entries.length, count);
+      assert.ok(traversals <= 4, `source traversed ${traversals} times for ${count} cards`);
       assert.equal(new Set(entries.map((entry) => entry.revision)).size, count);
     }
   } finally { f.close(); }

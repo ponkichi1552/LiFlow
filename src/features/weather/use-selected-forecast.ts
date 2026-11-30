@@ -2,22 +2,24 @@ import { useFocusEffect } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { readRegionalWeatherInside } from '../../platform/storage/regional-weather';
+import { publishRegionalWeatherCache, readRegionalWeatherInside, saveRegionalWeatherInside } from '../../platform/storage/regional-weather';
 import { MetServerForecastProvider, weatherDisplaySources, supabaseWeatherUrl, type RegionalWeatherCache } from './met-server-provider';
-import { municipalityWeatherLocation, type WeatherRegionCandidate } from './municipality-search';
+import { municipalityById, municipalityWeatherLocation, type WeatherRegionCandidate } from './municipality-search';
 import { japanWeatherDayStart } from '../../../server/appliance-care-api/src/weather/forecast-details.mjs';
 
 const provider = new MetServerForecastProvider();
 const pendingRetryDelays = [60_000, 120_000];
 
-/** A preview never writes weather settings, planner state or the home cache. */
-export function useSelectedForecast(database: SQLiteDatabase | undefined, selection: WeatherRegionCandidate | null) {
+/** Store public forecasts for the selected home region. Other regions are previewed in memory only. */
+export function useSelectedForecast(database: SQLiteDatabase | undefined, selection: WeatherRegionCandidate | null, persist = false) {
   const preview = useRef(new Map<string, RegionalWeatherCache>());
   const [result, setResult] = useState<{ regionId: string; cache: RegionalWeatherCache | null; loading: boolean; now: number }>();
+  const selectedId = selection?.id;
   useFocusEffect(useCallback(() => {
-    if (!selection) return;
-    const { id, name } = selection;
-    const location = municipalityWeatherLocation(selection, name);
+    const candidate = municipalityById(selectedId);
+    if (!candidate) return;
+    const { id, name } = candidate;
+    const location = municipalityWeatherLocation(candidate, name);
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let midnight: ReturnType<typeof setTimeout> | undefined;
@@ -48,7 +50,7 @@ export function useSelectedForecast(database: SQLiteDatabase | undefined, select
         } else {
           setResult({ regionId: id, cache: null, loading: true, now: Date.now() });
         }
-        const remote = await provider.refresh(location, cached).catch(() => null);
+        const remote = await provider.refresh(location, cached, true).catch(() => null);
         if (!active) return;
         const usable = remote && Number.isFinite(weatherDisplaySources(remote, Date.now()).expires) ? remote : null;
         if (usable) {
@@ -56,16 +58,29 @@ export function useSelectedForecast(database: SQLiteDatabase | undefined, select
           preview.current.set(id, usable);
           if (preview.current.size > 8) preview.current.delete(preview.current.keys().next().value!);
         }
-        const delay = usable || !(supabase || process.env.EXPO_PUBLIC_WEATHER_SELF_HOST_URL?.trim()) ? undefined : pendingRetryDelays[attempts++];
-        setResult({ regionId: id, cache: usable, loading: delay !== undefined, now: Date.now() });
+        if (usable && usable !== cached && persist && database && weatherDisplaySources(usable, Date.now()).openMeteoDetails) {
+          void saveRegionalWeatherInside(database, usable).then(saved => {
+            if (saved) publishRegionalWeatherCache(database, usable);
+          }).catch(() => {});
+        }
+        const sourceMissing = usable && supabase && !weatherDisplaySources(usable, Date.now()).openMeteoDetails;
+        const shouldRetry = !usable || sourceMissing;
+        const configured = supabase || process.env.EXPO_PUBLIC_WEATHER_SELF_HOST_URL?.trim();
+        const delay = configured && shouldRetry ? pendingRetryDelays[attempts++] : undefined;
+        setResult({ regionId: id, cache: usable, loading: !usable && delay !== undefined, now: Date.now() });
         if (delay !== undefined) timer = setTimeout(() => void refresh(), delay);
       } finally { running = false; }
     };
     void refresh();
     scheduleMidnight();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
-    return () => { active = false; clearTimeout(timer); clearTimeout(midnight); subscription.remove(); };
-  }, [database, selection]));
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearTimeout(midnight);
+      subscription.remove();
+    };
+  }, [database, selectedId, persist]));
   return result?.regionId === selection?.id && result
     ? result : { cache: null, loading: Boolean(selection), now: 0 };
 }

@@ -65,7 +65,8 @@ export function createGroupChoreSettingsSource(selection: SharingSelection, open
     },
     async resetSchedules() {
       const { workspace } = await authorize();
-      const session = createV2SettingsSession(workspace); const model = await session.readModel({ choreSettings: true });
+      const session = createV2SettingsSession(workspace);
+      const model = await session.readModel({ choreSettings: true });
       const chores = model.plan.chores.filter(chore => !chore.archived);
       await workspace.session.controller.actions.resetChoreSchedules(chores.map(chore => chore.id),
         Object.fromEntries(chores.map(chore => [chore.id, model.configurations.find(row => row.choreId === chore.id)?.configuration?.ruleVersion])));

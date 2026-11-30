@@ -44,7 +44,8 @@ function Details({ model, choreId, controller, source, onSaved, onBack, onConfig
     </AccordionSection>)}
   </View>;
   const field = (key: V2ChoreDetailField, label: string, multiline = false, displayLabel?: string | false) => {
-    const current = conflict(key); return <View style={styles.group}>{current ? choose(key, current) : <V2TextField label={label} value={textValue(key)} multiline={multiline}
+    const current = conflict(key);
+    return <View style={styles.group}>{current ? choose(key, current) : <V2TextField label={label} value={textValue(key)} multiline={multiline}
       displayLabel={displayLabel} placeholder={multiline && unfolded ? key === 'description' ? '説明を追加' : key === 'instructions' ? '1行に1手順' : '1行に1項目' : undefined}
       maxLength={key === 'name' ? 500 : undefined} editable={!disabled} onChangeText={(value) => autosave.change(key, value)} onEndEditing={() => void autosave.flush()} />}{fieldError(key)}</View>;
   };

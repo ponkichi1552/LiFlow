@@ -50,7 +50,8 @@ test('startup display refuses an authenticated pre-backlog plan instead of queue
   const ciphertext = await crypto.encrypt(f.key, nonce, plaintext, new TextEncoder().encode(scope));
   const raw = JSON.stringify({ version: 1, scope, encoding: 'base64', nonce: Buffer.from(nonce).toString('base64'), ciphertext: Buffer.from(ciphertext).toString('base64') });
   f.values.set('owner:house', raw);
-  assert.equal(await f.cache.read(f.record), undefined); assert.equal(f.values.get('owner:house'), raw, 'rejecting an old presentation never edits source data');
+  assert.equal(await f.cache.read(f.record), undefined);
+  assert.equal(f.values.get('owner:house'), raw, 'rejecting an old presentation never edits source data');
   await f.cache.write(f.record, f.model); assert.deepEqual(await f.cache.read(f.record), f.model);
 });
 test('compact encrypted display bytes retain older hex caches and reject malformed encodings without changing saved content', async () => {
@@ -100,7 +101,10 @@ test('saved home rejects changed ciphertext keys account membership generation o
 test('saved home falls back to a fresh authenticated read on missing keys future dates expiry midnight and incomplete data', async () => {
   const f = await fixture(); assert.equal(await f.cache.read(f.record), undefined); await f.cache.write(f.record, f.model);
   const missingKey = createStartupDisplayCache({ ...f.dependencies, key: async () => null }); assert.equal(await missingKey.read(f.record), undefined);
-  for (const value of ['2026-10-31T09:59:00Z', '2026-10-31T15:00:00Z', '2026-11-02T10:00:00Z']) { f.setNow(value); assert.equal(await f.cache.read(f.record), undefined); }
+  for (const value of ['2026-10-31T09:59:00Z', '2026-10-31T15:00:00Z', '2026-11-02T10:00:00Z']) {
+    f.setNow(value);
+    assert.equal(await f.cache.read(f.record), undefined);
+  }
   f.setNow('2026-10-31T10:00:00Z'); f.values.set('owner:house', '{'); assert.equal(await f.cache.read(f.record), undefined);
 });
 test('saved home expires at the personal midnight even while the shared household is still on the same date', async () => {

@@ -8,7 +8,10 @@ import { fixture, seeds, draft, groupId, now } from './helpers/sharing-v2-reposi
 
 const range = () => ({ from: '2026-10-27', through: '2026-11-03', asOfDate: '2026-10-27' });
 function gate() { let release; const promise = new Promise(done => { release = done; }); return { promise, release }; }
-function controller(device) { let id = 0; return createV2GroupController(device.repository, { makeId: () => `capture-${++id}`, now, sync: async () => {} }); }
+function controller(device) {
+  let id = 0;
+  return createV2GroupController(device.repository, { makeId: () => `capture-${++id}`, now, sync: async () => {} });
+}
 
 test('v2 native command captures the reviewed nested edit before waiting for account authorization', async () => {
   const f = await fixture(); const d = await f.device(); const wait = gate();

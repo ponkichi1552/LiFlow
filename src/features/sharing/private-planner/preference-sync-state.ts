@@ -19,16 +19,19 @@ export function emptyPrivatePreferenceSyncState(ownerUserId: string): PrivatePre
   return { schemaVersion: 2, ownerUserId, local: null, baseline: null, review: null, pending: null, retry: null };
 }
 function accepted(value: AcceptedPrivatePreferences): AcceptedPrivatePreferences {
-  exactRecord(value, ['cursor', 'preferences']); return { cursor: snapshotPrivatePreferenceCursor(value.cursor), preferences: snapshotPrivatePlannerPreferences(value.preferences) };
+  exactRecord(value, ['cursor', 'preferences']);
+  return { cursor: snapshotPrivatePreferenceCursor(value.cursor), preferences: snapshotPrivatePlannerPreferences(value.preferences) };
 }
 export function snapshotPrivatePreferenceSyncState(value: PrivatePreferenceSyncState, ownerUserId: string): PrivatePreferenceSyncState {
   exactRecord(value, ['schemaVersion', 'ownerUserId', 'local', 'baseline', 'review', 'pending', 'retry']);
   if (value.schemaVersion !== 2 || value.ownerUserId !== ownerUserId) throw new Error('本人設定の保存先を確認してください。');
   const local = value.local === null ? null : snapshotSavedPrivatePlannerPreferences(value.local, ownerUserId);
-  const baseline = value.baseline === null ? null : accepted(value.baseline); const review = value.review === null ? null : accepted(value.review);
+  const baseline = value.baseline === null ? null : accepted(value.baseline);
+  const review = value.review === null ? null : accepted(value.review);
   let pending: PrivatePreferenceSyncState['pending'] = null;
   if (value.pending !== null) {
-    exactRecord(value.pending, ['localRevision', 'encrypted']); positiveInteger(value.pending.localRevision);
+    exactRecord(value.pending, ['localRevision', 'encrypted']);
+    positiveInteger(value.pending.localRevision);
     const encrypted = snapshotEncryptedPrivatePreferences(value.pending.encrypted);
     if (!local || encrypted.body.ownerUserId !== ownerUserId || value.pending.localRevision > local.revision
       || !samePrivatePreferenceCursor(encrypted.body.parent, baseline?.cursor ?? null)) throw new Error('保存済みの本人設定と送信待ちの内容が一致しません。');
@@ -37,7 +40,8 @@ export function snapshotPrivatePreferenceSyncState(value: PrivatePreferenceSyncS
   if (!local && (baseline || review || pending) || review && (baseline && review.cursor.revision <= baseline.cursor.revision)) throw new Error('本人設定の確認位置が異なります。');
   let retry: PrivatePreferenceSyncState['retry'] = null;
   if (value.retry !== null) {
-    exactRecord(value.retry, ['localRevision', 'digest', 'count', 'attemptedAt', 'nextAt']); positiveInteger(value.retry.count);
+    exactRecord(value.retry, ['localRevision', 'digest', 'count', 'attemptedAt', 'nextAt']);
+    positiveInteger(value.retry.count);
     if (!local || value.retry.localRevision !== local.revision || value.retry.count > 32 || !Number.isSafeInteger(value.retry.nextAt)
       || !Number.isSafeInteger(value.retry.attemptedAt) || value.retry.attemptedAt < 0 || value.retry.nextAt <= value.retry.attemptedAt || value.retry.nextAt - value.retry.attemptedAt > 4320_000
       || value.retry.digest !== (pending ? privatePreferenceCursor(pending.encrypted).digest : null)) throw new Error('本人設定の再送位置を確認してください。');
@@ -52,7 +56,10 @@ function withLocal(state: PrivatePreferenceSyncState, preferences: PrivatePlanne
 }
 /** A remote snapshot cannot silently select a winner between independent local edits. */
 export function observePrivatePreferences(state: PrivatePreferenceSyncState, remote: AcceptedPrivatePreferences | null): PrivatePreferenceSyncState {
-  if (!remote) { if (state.baseline || state.review) throw new Error('本人設定のサーバー保存位置が失われています。再作成せず確認してください。'); return state; }
+  if (!remote) {
+    if (state.baseline || state.review) throw new Error('本人設定のサーバー保存位置が失われています。再作成せず確認してください。');
+    return state;
+  }
   remote = accepted(remote); const prior = state.review ?? state.baseline;
   if (prior && (remote.cursor.revision < prior.cursor.revision || remote.cursor.revision === prior.cursor.revision && remote.cursor.digest !== prior.cursor.digest)) throw new Error('本人設定の古い内容または分岐した内容を検出しました。');
   if (prior && samePrivatePreferenceCursor(remote.cursor, prior.cursor) && !samePreferenceValues(remote.preferences, prior.preferences)) throw new Error('同じ本人設定の確認位置に別の内容があります。');

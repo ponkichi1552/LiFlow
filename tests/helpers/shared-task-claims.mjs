@@ -5,7 +5,11 @@ export function memoryTaskClaims(namespace) {
   const rows = new Map(); let tail = Promise.resolve(); const calls = [];
   const atomic = work => { const result = tail.then(work); tail = result.catch(() => {}); return result; };
   const key = identity => sharedTaskClaimKey(namespace, identity);
-  const update = (identity, change) => atomic(() => { const k = key(identity); const value = change(rows.get(k.occurrenceHash) ?? null, k); if (value) rows.set(k.occurrenceHash, value); });
+  const update = (identity, change) => atomic(() => {
+    const k = key(identity);
+    const value = change(rows.get(k.occurrenceHash) ?? null, k);
+    if (value) rows.set(k.occurrenceHash, value);
+  });
   return { rows, calls, cloud: {
     read: identity => atomic(() => structuredClone(rows.get(key(identity).occurrenceHash) ?? null)),
     reserveBatch: intents => atomic(() => { calls.push(['reserveBatch', intents.length]); return intents.map(intent => {

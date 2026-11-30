@@ -16,7 +16,10 @@ test('distant calendar preview seeks directly to the next unfinished long round 
   const { personalLongCalendarPreviews } = loadNativeModule('src/features/calendar/long-cycle-preview.ts', {
     '../../domain/scheduling/local-date.ts': dates, '../../domain/chores/cycle-policy.ts': cycles,
     '../../domain/scheduling/completion-matching.ts': matching,
-    '../../domain/scheduling/adaptive/models.ts': { ...models, predictAdaptiveDate: (...args) => { predictions++; return models.predictAdaptiveDate(...args); } },
+    '../../domain/scheduling/adaptive/models.ts': { ...models, predictAdaptiveDate: (...args) => {
+      predictions++;
+      return models.predictAdaptiveDate(...args);
+    } },
   });
   for (const model of [{ method: 'median', days: 90 }, { method: 'exponential', days: 90 },
     { method: 'weekly', weeks: 13, weekday: 4, anchor: '2016-01-07' },
@@ -24,7 +27,10 @@ test('distant calendar preview seeks directly to the next unfinished long round 
     { method: 'alternating', even: 90, odd: 100, nextOrdinal: 1 }]) {
     const base = model.anchor ?? '2016-01-01'; const snapshot = input(model, base); const before = structuredClone(snapshot);
     let expected = base, phase = model;
-    do { if (phase.method === 'alternating') phase = { ...phase, nextOrdinal: phase.nextOrdinal + 1 }; expected = models.predictAdaptiveDate(phase, expected); } while (dates.addDays(expected, 2) < '2026-11-07');
+    do {
+      if (phase.method === 'alternating') phase = { ...phase, nextOrdinal: phase.nextOrdinal + 1 };
+      expected = models.predictAdaptiveDate(phase, expected);
+    } while (dates.addDays(expected, 2) < '2026-11-07');
     predictions = 0;
     const row = personalLongCalendarPreviews(snapshot, '2026-11-07')[0];
     assert.equal(row?.entry.suggestedDate, expected, model.method); assert.deepEqual(snapshot, before);

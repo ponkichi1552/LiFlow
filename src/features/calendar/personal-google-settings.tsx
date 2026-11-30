@@ -86,7 +86,11 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
     const current = scope.current;
     return subscribeToGoogleAccountChanges(database, () => {
       if (!current.active || current !== scope.current) return;
-      setCheckedConnection(null); setNeedsReauth(false); setConflicts([]); setError(null); setStatusError(null);
+      setCheckedConnection(null);
+      setNeedsReauth(false);
+      setConflicts([]);
+      setError(null);
+      setStatusError(null);
       void refresh(runtime, current).catch(() => { /* A failed status read must not restore the old authenticated action. */ });
     });
   }, [database, runtime]);
@@ -100,7 +104,8 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
     setNeedsReauth(false);
     try { await work(runtime, isCurrent); await refresh(runtime, current); }
     catch (cause) { if (cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError') return;
-      if (isCurrent()) { setNeedsReauth(isGoogleAuthenticationError(cause)); setError(cause instanceof Error && cause.name === 'CalendarPermissionRequiredError'
+      if (isCurrent()) { setNeedsReauth(isGoogleAuthenticationError(cause));
+        setError(cause instanceof Error && cause.name === 'CalendarPermissionRequiredError'
       ? 'Googleカレンダーへのアクセスを許可してから、もう一度接続してください。'
       : 'Googleカレンダーの接続を確認できませんでした。'); } }
     finally { accountOperation?.release(); if (isCurrent()) { lock.current = false; setBusy(false); } }
@@ -112,7 +117,10 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
   const connectAndSync = async (value: PersonalGoogleCalendarSync, isCurrent: () => boolean) => {
     const prepared = await value.prepareConnection(); if (!isCurrent()) return;
     await value.connect(prepared); if (!isCurrent()) return;
-    try { const { registerGoogleSyncBackgroundTask } = await import('../google-sync/background-task'); await registerGoogleSyncBackgroundTask(); } catch { /* Foreground/resume synchronization remains available. */ }
+    try {
+      const { registerGoogleSyncBackgroundTask } = await import('../google-sync/background-task');
+      await registerGoogleSyncBackgroundTask();
+    } catch { /* Foreground/resume synchronization remains available. */ }
     if (isCurrent()) backgroundSync(value);
   };
   const destination = control?.calendars.find(calendar => calendar.id === control.targetCalendarId);
@@ -161,7 +169,10 @@ export function PersonalGoogleCalendarSettings({ database, embedded = false }: {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {(['local', 'google'] as const).filter(choice => choice !== 'local' || row.canKeepLocal).map(choice => <Pressable key={choice} accessibilityRole="button" disabled={disabled}
           accessibilityLabel={`${row.local?.title ?? row.remote.summary ?? '予定'}に${choice === 'local' ? 'LiFlow' : 'Google'}の変更を採用`}
-          onPress={() => void run(async (value, isCurrent) => { await value.resolveConflict(row, choice); if (isCurrent()) backgroundSync(value); })} style={{ minHeight: 44, justifyContent: 'center' }}>
+          onPress={() => void run(async (value, isCurrent) => {
+            await value.resolveConflict(row, choice);
+            if (isCurrent()) backgroundSync(value);
+          })} style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ ...typography.label, color: palette.accent }}>{choice === 'local' ? 'LiFlowを採用' : 'Googleを採用'}</Text>
         </Pressable>)}
       </View>

@@ -15,10 +15,14 @@ test('a coherent native personal status snapshot pushes completion and Undo with
     const dependencies={...h.dependencies,readLocalStatusSnapshot:(day,id)=>repository.readPersonalGoogleStatusSnapshot(h.database,day,id),verifyTaskListForLocalChanges:async()=>true};
     await repository.completeChore(h.database,h.entries[0]);h.calls.length=0;
     const completed=await syncGoogleTasksWithDependencies(dependencies,{now,recoverInterruptedAttempt:true});
-    assert.equal(completed.localStatusesOnly,true);assert.equal(h.calls.filter(row=>row.method==='GET').length,0);assert.equal(h.calls.filter(row=>row.method==='PATCH').length,1);
+    assert.equal(completed.localStatusesOnly,true);
+    assert.equal(h.calls.filter(row=>row.method==='GET').length,0);
+    assert.equal(h.calls.filter(row=>row.method==='PATCH').length,1);
     await repository.undoCompletedChore(h.database,h.history()[0].id);h.calls.length=0;
     const undone=await syncGoogleTasksWithDependencies(dependencies,{now,recoverInterruptedAttempt:true});
-    assert.equal(undone.localStatusesOnly,true);assert.equal(h.calls.filter(row=>row.method==='GET').length,0);assert.equal(h.calls.filter(row=>row.method==='PATCH').length,1);
+    assert.equal(undone.localStatusesOnly,true);
+    assert.equal(h.calls.filter(row=>row.method==='GET').length,0);
+    assert.equal(h.calls.filter(row=>row.method==='PATCH').length,1);
     assert.equal((await repository.loadGoogleSyncState(h.database)).lastSuccessfulSyncAt,last);
   }finally{h.connection.close();}
 });

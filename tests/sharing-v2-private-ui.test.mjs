@@ -18,7 +18,10 @@ const repository = await import('../src/platform/storage/repository.ts');
 const { bindAdaptiveOwnerReader, AdaptiveOwnerInputsChangedError } = await import('../src/platform/storage/adaptive-owner-inputs.ts');
 
 async function setup({ common = false, liveClock = false } = {}) {
-  const personal = await privateFixture({ commonHistory: common }); const shared = await fixture(common || liveClock ? { clock: () => new Date() } : undefined); const d = await shared.device(); let id = 0;
+  const personal = await privateFixture({ commonHistory: common });
+  const shared = await fixture(common || liveClock ? { clock: () => new Date() } : undefined);
+  const d = await shared.device();
+  let id = 0;
   const initial = seeds(); initial[1].payload.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   initial[1].payload.anchorDate = privateToday; initial[3].payload.configuration.anchorDate = privateToday;
   if (common) initial[2].payload.name = personal.chore.name;
@@ -204,8 +207,15 @@ for (const platform of ['ios', 'android']) {
       const { privateOverlay, personal, ...sharedModel } = model; const before = await listSharingOutbox(f.d.database, groupId);
       let sharedActions = 0;
       const props = { model: sharedModel, personal, privateOverlay, privateSource: f.personal.source, month: privateToday, selectedDate: privateToday, busy: false,
-        actions: new Proxy({}, { get: () => () => { sharedActions++; throw new Error('private card used a shared action'); } }), onMonth: () => {}, onSelectDate: () => {}, onRound: () => {},
-        run: async (work) => { await work(); const { privateOverlay, personal, ...next } = await f.session.readModel(readOptions); Object.assign(props, { model: next, personal, privateOverlay }); } };
+        actions: new Proxy({}, { get: () => () => {
+          sharedActions++;
+          throw new Error('private card used a shared action');
+        } }), onMonth: () => {}, onSelectDate: () => {}, onRound: () => {},
+        run: async (work) => {
+          await work();
+          const { privateOverlay, personal, ...next } = await f.session.readModel(readOptions);
+          Object.assign(props, { model: next, personal, privateOverlay });
+        } };
       const screen = screenHarness('src/features/sharing/v2-ui/calendar.tsx', { exportName: 'V2Calendar', props, platform });
       await openCalendarDay(screen, privateToday);
       assert.ok(screen.nodes().some((node) => /、個人家事1件(?:、|$)/u.test(node.props.accessibilityLabel ?? '')));
@@ -291,7 +301,10 @@ for (const [platform, name] of [
     screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
       props: { purpose: 'workspace', view: 'home', lifecycleManaged: true, initialDisplay: { session: f.session, model },
         loadSession: async () => f.session, personalCompletion: runtime, onBack() {}, onConfiguration() {}, onHistory() {} },
-      mocks: { '../../planner/completion-command': { ...commands, personalCompletionKey(value) { decodes++; return commands.personalCompletionKey(value); } } } });
+      mocks: { '../../planner/completion-command': { ...commands, personalCompletionKey(value) {
+        decodes++;
+        return commands.personalCompletionKey(value);
+      } } } });
     assert.equal(decodes, 0); assert.equal(scans, 0); assert.equal(checkbox(screen, f.personal.chore.name).props.accessibilityState.checked, false);
     const key = commands.personalCompletionKey(row.revision);
     pending = { ...pending, values: new Map([[key, true]]) }; screen.render();
@@ -313,7 +326,12 @@ test('shared display recovers a typed mirror race without replaying committed sh
     const definitions = f.personal.connection.prepare('SELECT id,definition_json FROM chore_definitions ORDER BY id').all();
     let mirrorCalls = 0, changed = 0, afterChanges = 0, overlayCalls = 0;
     const source = createV2PrivateTaskSource({ ownerUserId: 'owner', assertAccess() {},
-      mirrorShared: async (value, guard) => { mirrorCalls++; const count = await repository.mirrorSharedChoreCompletions(f.personal.database, value, guard); changed += count; return count; },
+      mirrorShared: async (value, guard) => {
+        mirrorCalls++;
+        const count = await repository.mirrorSharedChoreCompletions(f.personal.database, value, guard);
+        changed += count;
+        return count;
+      },
       afterChange() { afterChanges++; throw new AdaptiveOwnerInputsChangedError(); },
       readSnapshot: async instant => {
         overlayCalls++;

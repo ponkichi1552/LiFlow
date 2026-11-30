@@ -209,8 +209,15 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
   return <SampleBook key={`${panel.view}:${appliance.source}:${appliance.id}`} appliance={appliance} reviewing={panel.view === 'review'} onBack={back} backLabel={backLabel}
     onOpenSaved={panel.view === 'review' && appliance.id === missingModel.id ? () => open({ view: 'detail', appliance }) : undefined}
     onReanalyze={() => open({ view: 'manual', appliance, reanalysis: true })}
-    onDelete={() => { setItems(current => current.filter(item => item.source !== appliance.source || item.id !== appliance.id)); setPanels([library]); }}
-    onSave={updated => { remember(updated); if (updated.id === missingModel.id) setWork(null); setPanels([library, { view: 'detail', appliance: updated }]); }} />;
+    onDelete={() => {
+      setItems(current => current.filter(item => item.source !== appliance.source || item.id !== appliance.id));
+      setPanels([library]);
+    }}
+    onSave={updated => {
+      remember(updated);
+      if (updated.id === missingModel.id) setWork(null);
+      setPanels([library, { view: 'detail', appliance: updated }]);
+    }} />;
 }
 
 const unreadableName = '見本_文字が読み取れない説明書.pdf';
@@ -284,7 +291,10 @@ function SampleBook({ appliance, reviewing, onBack, backLabel, onOpenSaved, onRe
         onValueChange={value => setChosen(before => value ? [...before, item.name] : before.filter(name => name !== item.name))} />
       : reviewing ? <View style={styles.row}><Text style={styles.rowLabel}>周期</Text>
         <NumberInputField value={cycles[index] ?? ''} placeholder="任意" accessibilityLabel={`${item.name}の周期`}
-          onChangeText={value => { setCycles(before => ({ ...before, [index]: value })); setError(undefined); }} /></View>
+          onChangeText={value => {
+            setCycles(before => ({ ...before, [index]: value }));
+            setError(undefined);
+          }} /></View>
       : shared ? null : undefined
     } />}
     footer={<View style={styles.block}>

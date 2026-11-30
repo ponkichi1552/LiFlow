@@ -16,8 +16,17 @@ test('a restored V2 selection waits for one shared initial receive before exposi
     const workspace = await h.api.openSharedWorkspace(h.record);
     await updateSharingWorkspace(h.index.database, h.record.userId, h.record.groupId, old => ({ ...old, status: 'active' }));
     let ready = false, receives = 0;
-    workspace.readOverview = async () => { if (!ready) throw new Error('グループの地域を確認してください。'); return { timeZone: 'Asia/Tokyo', members: [], chores: [] }; };
-    workspace.sync = async options => { receives++; assert.ok(options.budgetMs > 0 && options.budgetMs <= 20_000); await new Promise(resolve => { release = resolve; }); ready = true; return { complete: true, pending: 0, sent: 0, received: 1 }; };
+    workspace.readOverview = async () => {
+      if (!ready) throw new Error('グループの地域を確認してください。');
+      return { timeZone: 'Asia/Tokyo', members: [], chores: [] };
+    };
+    workspace.sync = async options => {
+      receives++;
+      assert.ok(options.budgetMs > 0 && options.budgetMs <= 20_000);
+      await new Promise(resolve => { release = resolve; });
+      ready = true;
+      return { complete: true, pending: 0, sent: 0, received: 1 };
+    };
     const first = h.api.saveSharingSelection(h.record).then(() => null, error => error);
     const second = h.api.saveSharingSelection(h.record).then(() => null, error => error);
     for (let i = 0; i < 10; i++) await new Promise(setImmediate);
@@ -34,7 +43,10 @@ test('an incomplete initial V2 receive stays pending and a later signal can fini
     const workspace = await h.api.openSharedWorkspace(h.record);
     await updateSharingWorkspace(h.index.database, h.record.userId, h.record.groupId, old => ({ ...old, status: 'active' }));
     let ready = false, receives = 0;
-    workspace.readOverview = async () => { if (!ready) throw new Error('グループの地域を確認してください。'); return { timeZone: 'Asia/Tokyo', members: [], chores: [] }; };
+    workspace.readOverview = async () => {
+      if (!ready) throw new Error('グループの地域を確認してください。');
+      return { timeZone: 'Asia/Tokyo', members: [], chores: [] };
+    };
     workspace.sync = async () => { receives++; return { complete: false, pending: 0, sent: 0, received: 0 }; };
     await assert.rejects(h.api.saveSharingSelection(h.record), error => error.code === 'sharing/initial-sync-pending');
     assert.equal(await h.api.readSharingSelection(), null); assert.equal(receives, 1);
@@ -52,7 +64,12 @@ test('initial V2 preparation preserves established errors and refuses a substitu
       await updateSharingWorkspace(h.index.database, h.record.userId, h.record.groupId, old => ({ ...old, status: 'active', lastSuccessfulSyncAt: replaced ? null : 123 }));
       let ready = false, receives = 0;
       workspace.readOverview = async () => { if (!ready) throw new Error('地域設定の競合'); return {}; };
-      workspace.sync = async () => { receives++; ready = true; h.auth.uid = 'another-account'; return { complete: true, pending: 0, sent: 0, received: 1 }; };
+      workspace.sync = async () => {
+        receives++;
+        ready = true;
+        h.auth.uid = 'another-account';
+        return { complete: true, pending: 0, sent: 0, received: 1 };
+      };
       await assert.rejects(h.api.saveSharingSelection(h.record), replaced ? /アカウント/ : /地域設定の競合/);
       assert.equal(receives, replaced ? 1 : 0); assert.equal(h.vault.has('active-workspace'), false);
     } finally { await h.close(); }
@@ -100,7 +117,8 @@ function fixture(options = {}) {
     '../../features/sharing/v2/controller-access.ts': {},
     '../../features/sharing/crypto.ts': {},
     '../../features/sharing/conflict-resolution.ts': { planSharedConflictResolution: () => {
-      events.push('resolve-plan'); return { operationId: 'resolution', entityType: 'waste', entityId: 'waste', operationType: 'patch', payload: { label: '缶' } };
+      events.push('resolve-plan');
+      return { operationId: 'resolution', entityType: 'waste', entityId: 'waste', operationType: 'patch', payload: { label: '缶' } };
     } },
     '../../features/sharing/synchronizer.ts': { createSharedSynchronizer: (deps) => { synchronizers.push(deps); return { sync: async (runOptions) => {
       syncBudgets.push(runOptions.budgetMs);
@@ -136,7 +154,10 @@ function fixture(options = {}) {
       project: async () => { events.push('resolve-project'); options.afterProjection?.(); },
     }) },
     '../storage/shared-repository-adapter.ts': { registerSharedRepositoryAdapter: () => {} },
-    '../storage/repository.ts': { LOCAL_HOUSEHOLD_ID: 'home', withPlannerDatabaseOperation: async (_database, work) => { await options.beforeQueuedWork?.(); return work(); }, loadGoogleSyncState: async (db) => {
+    '../storage/repository.ts': { LOCAL_HOUSEHOLD_ID: 'home', withPlannerDatabaseOperation: async (_database, work) => {
+      await options.beforeQueuedWork?.();
+      return work();
+    }, loadGoogleSyncState: async (db) => {
       events.push(`google-state:${db.groupId}`);
       if (options.failGoogleState === db.groupId) throw new Error(`google state failed:${db.groupId}`);
       return { enabled: options.googleEnabled === true };

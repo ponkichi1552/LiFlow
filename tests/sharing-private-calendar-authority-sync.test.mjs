@@ -26,17 +26,29 @@ function server() {
       if (loseReply) { loseReply = false; throw new Error('lost control receipt'); }
       return { head: privateCalendarCloudFields(current), accepted: true };
     },
-    async authorityPage(after) { pages.push(after); return { head: privateCalendarCloudFields(current), authorities: history.slice(after, after + 100) }; },
+    async authorityPage(after) {
+      pages.push(after);
+      return { head: privateCalendarCloudFields(current), authorities: history.slice(after, after + 100) };
+    },
   };
 }
 const control = (f, cloud) => createPrivateCalendarAuthoritySync({ userId: f.userId, secrets: f.secrets, intents: f.changes, cloud });
-const configuration = authority => { const { devices, mainDeviceId, keyVersion } = authority.signed.body; return { devices, mainDeviceId, keyVersion }; };
+const configuration = authority => {
+  const { devices, mainDeviceId, keyVersion } = authority.signed.body;
+  return { devices, mainDeviceId, keyVersion };
+};
 async function fixture(t, options = {}) {
   const f = privateCalendarSetupFixture(t, options); const cloud = server(); await f.controller(cloud).prepareAndResume();
-  const root = await f.secrets.authority(f.userId); const identity = await f.secrets.identity(f.userId); const second = await createDeviceIdentity(crypto);
+  const root = await f.secrets.authority(f.userId);
+  const identity = await f.secrets.identity(f.userId);
+  const second = await createDeviceIdentity(crypto);
   return { f, cloud, root, identity, second, add: { ...configuration(root), devices: [...root.signed.body.devices, second] } };
 }
-function file(t) { const dir = mkdtempSync(join(tmpdir(), 'liflow-control-')); t.after(() => rmSync(dir, { force: true, recursive: true })); return join(dir, 'control.db'); }
+function file(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'liflow-control-'));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  return join(dir, 'control.db');
+}
 
 test('private Calendar reuses only verified authority prefixes and one work scope while fresh scopes still check the current cloud head', async t => {
   const { f, cloud, identity } = await fixture(t); let corruptHead = false;
@@ -46,7 +58,8 @@ test('private Calendar reuses only verified authority prefixes and one work scop
   } });
   await sync.refresh(); assert.deepEqual(cloud.pages, [0]);
   for (let n = 0; n < 104; n++) {
-    const before = cloud.current; const next = advancePrivateCalendarAuthority(before, configuration(before), identity, { purpose: 'calendarSourceChange' });
+    const before = cloud.current;
+    const next = advancePrivateCalendarAuthority(before, configuration(before), identity, { purpose: 'calendarSourceChange' });
     await cloud.commitAuthority(before, next);
   }
   const signal = new AbortController().signal;
@@ -87,13 +100,16 @@ test('private Calendar lost authority receipts resume the same SQL intent after 
   const pending = await f.changes.readPending(); assert.equal((await f.secrets.authority(f.userId)).digest, root.digest);
   const after = privateCalendarSetupFixture(t, { path, values: f.values, state: f.state }); const generations = f.state.generations;
   const ready = await control(after, cloud).resume(); assert.equal(ready.intentDigest, pending.digest); assert.equal(ready.kind, 'accepted');
-  assert.equal(f.state.generations, generations); assert.deepEqual(await after.secrets.currentKey(after.userId, ready.authority), originalKey); originalKey.fill(0);
+  assert.equal(f.state.generations, generations);
+  assert.deepEqual(await after.secrets.currentKey(after.userId, ready.authority), originalKey);
+  originalKey.fill(0);
 });
 
 test('private Calendar authority receipt recovery handles failure after protected update but before the SQL acknowledgement', async t => {
   let fail = false;
   const path = file(t); const { f, cloud, add } = await fixture(t, { path, decorate: db => ({ ...db, async runAsync(sql, ...args) {
-    if (fail && sql.startsWith('UPDATE private_calendar_authority_intents')) throw new Error('SQL acknowledgement failed'); return db.runAsync(sql, ...args);
+    if (fail && sql.startsWith('UPDATE private_calendar_authority_intents')) throw new Error('SQL acknowledgement failed');
+    return db.runAsync(sql, ...args);
   } }) });
   fail = true; await assert.rejects(() => control(f, cloud).change(add), /SQL acknowledgement/u);
   assert.equal((await f.secrets.authority(f.userId)).digest, cloud.current.digest); assert.ok(await f.changes.readPending());
@@ -109,7 +125,8 @@ test('private Calendar competing device changes preserve the losing draft for ex
   assert.equal(await f.changes.dismissReviewed(pending.digest, root.digest), false);
   assert.equal(await f.changes.dismissReviewed('a'.repeat(64), winner.digest), false);
   assert.equal(await f.changes.dismissReviewed(pending.digest, review.observedCurrentDigest), true);
-  assert.equal(await f.changes.readPending(), null); assert.equal(f.connection.prepare('SELECT status FROM private_calendar_authority_intents').get().status, 'dismissed');
+  assert.equal(await f.changes.readPending(), null);
+  assert.equal(f.connection.prepare('SELECT status FROM private_calendar_authority_intents').get().status, 'dismissed');
   const next = await control(f, cloud).change({ ...add, keyVersion: 2 }); assert.equal(next.kind, 'accepted');
   assert.equal(await f.changes.dismissReviewed(next.intentDigest, next.authority.digest), false);
 });
@@ -125,14 +142,23 @@ test('private Calendar two SQLite runtimes cannot prepare competing changes or o
 
 test('private Calendar authority history paginates 103 signed revisions and validates every link from the protected root before applying', async t => {
   const { f, cloud, identity, root } = await fixture(t);
-  for (let i = 2; i <= 103; i++) { const next = advancePrivateCalendarAuthority(cloud.current, { ...configuration(cloud.current), keyVersion: i }, identity); await cloud.commitAuthority(cloud.current, next); }
-  const read = await collectPrivateCalendarAuthorityHistory(cloud, root); assert.equal(read.history.length, 103); assert.deepEqual(cloud.pages, [0, 100]);
-  const synced = await control(f, cloud).refresh(); assert.equal(synced.authority.digest, cloud.current.digest); assert.equal(synced.authority.keyIssuer.revision, 103);
+  for (let i = 2; i <= 103; i++) {
+    const next = advancePrivateCalendarAuthority(cloud.current, { ...configuration(cloud.current), keyVersion: i }, identity);
+    await cloud.commitAuthority(cloud.current, next);
+  }
+  const read = await collectPrivateCalendarAuthorityHistory(cloud, root);
+  assert.equal(read.history.length, 103);
+  assert.deepEqual(cloud.pages, [0, 100]);
+  const synced = await control(f, cloud).refresh();
+  assert.equal(synced.authority.digest, cloud.current.digest);
+  assert.equal(synced.authority.keyIssuer.revision, 103);
   assert.equal((await f.readProtected()).hasCurrentKey, false); assert.equal((await f.readProtected()).hasStoredKeys, true);
 });
 
 test('private Calendar missing reordered forked and substituted authority history never advances a protected checkpoint', async t => {
-  const { f, cloud, root, identity, add } = await fixture(t); const next = advancePrivateCalendarAuthority(root, add, identity); await cloud.commitAuthority(root, next);
+  const { f, cloud, root, identity, add } = await fixture(t);
+  const next = advancePrivateCalendarAuthority(root, add, identity);
+  await cloud.commitAuthority(root, next);
   const correct = await cloud.authorityPage(0);
   for (const page of [null, { ...correct, authorities: [] }, { ...correct, authorities: [next.signed, root.signed] },
     { ...correct, authorities: [root.signed] }, { ...correct, head: { ...correct.head, rootDigest: 'a'.repeat(64) } },
@@ -149,10 +175,19 @@ test('private Calendar authority input is copied before authentication awaits an
   const { f, cloud, root, add, identity, second } = await fixture(t); let enter; let release;
   const entered = new Promise(done => { enter = done; }); const gate = new Promise(done => { release = done; });
   const originalRead = f.secrets.authority; let first = true;
-  f.secrets.authority = async (...args) => { const value = await originalRead(...args); if (first) { first = false; enter(); await gate; } return value; };
+  f.secrets.authority = async (...args) => {
+    const value = await originalRead(...args);
+    if (first) {
+    first = false;
+    enter();
+    await gate;
+  }
+    return value;
+  };
   const mutable = structuredClone(add); const work = control(f, cloud).change(mutable); await entered;
   mutable.mainDeviceId = second.deviceId; mutable.devices.length = 0; release(); const accepted = await work;
-  assert.equal(accepted.authority.signed.body.mainDeviceId, root.signed.body.mainDeviceId); assert.equal(accepted.authority.signed.body.devices.length, 2);
+  assert.equal(accepted.authority.signed.body.mainDeviceId, root.signed.body.mainDeviceId);
+  assert.equal(accepted.authority.signed.body.devices.length, 2);
   await assert.rejects(() => f.changes.prepare({ ...configuration(accepted.authority), devices: [identity] }, identity), /新しい鍵/u);
   assert.equal(await f.changes.readPending(), null);
 });
@@ -165,7 +200,9 @@ test('private Calendar authority intents fail closed on corrupted SQL, owner swi
   f.connection.prepare('UPDATE private_calendar_authority_intents SET authority_json = ?').run(json); f.state.currentUser = 'other-owner';
   await assert.rejects(() => f.changes.readPending(), /account changed/u); f.state.currentUser = f.userId;
   assert.equal((await f.changes.readPending()).digest, saved.digest); assert.equal((await f.secrets.identity(f.userId)).deviceId, identity.deviceId);
-  const blank = privateCalendarSetupFixture(t); await assert.rejects(() => control(blank, cloud).change(add), /信頼/u); assert.equal(blank.values.size, 0);
+  const blank = privateCalendarSetupFixture(t);
+  await assert.rejects(() => control(blank, cloud).change(add), /信頼/u);
+  assert.equal(blank.values.size, 0);
 });
 
 test('private Calendar authority production refuses a new revision past the readable history limit while preserving an identical no-op', async () => {
@@ -190,7 +227,12 @@ test('private Calendar authority delivery refuses a signed append that would mak
   let commits = 0; let acknowledged = false;
   const cloud = { authorityPage: async after => ({ head: privateCalendarCloudFields(current), authorities: history.slice(after, after + 100) }),
     commitAuthority: async () => { commits++; current = next; history.push(next.signed); } };
-  const intents = { readPending: async () => ({ current, digest: next.digest, signed: next.signed }), markAccepted: async () => { acknowledged = true; return true; } };
+  const intents = { readPending: async () => ({ current, digest: next.digest, signed: next.signed }), markAccepted: async () => {
+    acknowledged = true;
+    return true;
+  } };
   const control = createPrivateCalendarAuthoritySync({ userId: current.anchor.ownerUserId, cloud, intents, secrets: { authority: async () => current } });
-  await assert.rejects(() => control.resume(), /履歴.*上限/u); assert.equal(commits, 0, 'must refuse before publishing an unreadable history'); assert.equal(acknowledged, false);
+  await assert.rejects(() => control.resume(), /履歴.*上限/u);
+  assert.equal(commits, 0, 'must refuse before publishing an unreadable history');
+  assert.equal(acknowledged, false);
 });

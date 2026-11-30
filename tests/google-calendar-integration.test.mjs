@@ -74,7 +74,7 @@ test('v14 upgrade and repeated migration preserve mappings and Google completion
   await h.sync();const history=h.history();const links=await repository.listGoogleTaskLinks(h.database);
   h.connection.exec('DROP TABLE calendar_availability_days; DROP TABLE calendar_availability_state; PRAGMA user_version=14;');
   await migrateLocalDatabase(h.database);await migrateLocalDatabase(h.database);
-  assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version,34);
+  assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version,35);
   assert.deepEqual(h.history(),history);assert.deepEqual(await repository.listGoogleTaskLinks(h.database),links);
   assert.equal(h.history().filter((c)=>c.schedule_entry_id===entry.id).length,1);
   assert.equal(h.connection.prepare('PRAGMA foreign_key_check').all().length,0);
@@ -92,7 +92,10 @@ test('Calendar aggregate replace is atomic and a failure keeps both cache and su
   const before=await repository.listCalendarAvailabilityDays(h.database);
   const state=await repository.loadCalendarAvailabilityState(h.database);
   const run=h.database.runAsync;let inserts=0;
-  h.database.runAsync=async(sql,...params)=>{if(sql.startsWith('INSERT INTO calendar_availability_days')&&++inserts===2)throw new Error('fixture write failure');return run(sql,...params);};
+  h.database.runAsync=async(sql,...params)=>{
+    if(sql.startsWith('INSERT INTO calendar_availability_days')&&++inserts===2)throw new Error('fixture write failure');
+    return run(sql,...params);
+  };
   await assert.rejects(repository.commitCalendarAvailabilitySuccess(h.database,days.map((d)=>({...d,busyMinutes:60})),{...state,lastSuccessfulSyncAt:'2026-10-26T03:00:00.000Z'}));
   h.database.runAsync=run;
   assert.deepEqual(await repository.listCalendarAvailabilityDays(h.database),before);

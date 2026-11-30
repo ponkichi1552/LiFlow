@@ -8,7 +8,10 @@ import { createHash } from 'node:crypto';
 
 test('private Calendar development audit exercises the same encryption contracts without accessing accounts and release mode rejects before generating keys', async () => {
   let generated = 0;
-  await assert.rejects(() => auditPrivateCalendarNative({ ...crypto, randomBytes: async length => { generated++; return crypto.randomBytes(length); } }, false), /開発/u);
+  await assert.rejects(() => auditPrivateCalendarNative({ ...crypto, randomBytes: async length => {
+    generated++;
+    return crypto.randomBytes(length);
+  } }, false), /開発/u);
   assert.equal(generated, 0);
   const result = await auditPrivateCalendarNative({ ...crypto, digestSha256: async bytes => new Uint8Array(createHash('sha256').update(bytes).digest()) }, true);
   assert.equal(result.checks.length, 12); assert.equal(result.intervalCount, 20_000); assert.ok(result.chunkCount > 10);

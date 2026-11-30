@@ -66,7 +66,10 @@ export function createAutosaveQueue<Patch extends object>({ save, delayMs = 450 
   };
   return {
     getSnapshot: () => state,
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     enqueue(patch: Partial<Patch>, immediate = false) {
       for (const key of Object.keys(patch)) discarded.delete(key as keyof Patch);
       pending = { ...pending, ...patch };

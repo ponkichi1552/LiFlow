@@ -12,7 +12,10 @@ test('normal owner compatibility upgrade preserves 106 proofs and original keys 
   assert.equal(h.record().rosterArchive.at(-1).body.schedulerVersion, 'liflow-shared-2-draft-58');
   assert.deepEqual(h.counters, { readGroup: 3, readRoster: 0, readSnapshot: 1, readReceipts: 0, pull: 2, upload: 0, acknowledge: 2, prepare: 1, commit: 1 });
   const currentKey = h.keyDigest(4); assert.notEqual(currentKey, h.initialKeyDigest);
-  await h.manager.upgradeScheduler(); assert.equal(h.counters.commit, 1); assert.equal(h.counters.prepare, 1); assert.equal(h.keyDigest(4), currentKey);
+  await h.manager.upgradeScheduler();
+  assert.equal(h.counters.commit, 1);
+  assert.equal(h.counters.prepare, 1);
+  assert.equal(h.keyDigest(4), currentKey);
 });
 
 test('retrying interrupted membership preparation submits the original encrypted snapshot', async t => {
@@ -45,7 +48,10 @@ test('a manager waits for already active old-epoch delivery and coalesces one hu
   h.state.hooks.readGroup = async value => { if (!held) { held = true; entered.resolve(); await release.promise; } return value; };
   let readsDuringPreparation;
   h.state.hooks.prepare = async () => {
-    const before = h.counters.readGroup; for (let i = 0; i < 100; i++) h.listener(); await flush(); readsDuringPreparation = h.counters.readGroup - before;
+    const before = h.counters.readGroup;
+    for (let i = 0; i < 100; i++) h.listener();
+    await flush();
+    readsDuringPreparation = h.counters.readGroup - before;
   };
   const active = h.listener(); await entered.promise; const upgrading = h.manager.upgradeScheduler(); await flush();
   assert.equal(h.counters.commit, 0); release.resolve(); await active;
@@ -69,13 +75,16 @@ test('local edits remain writable during epoch maintenance and their exact origi
 });
 
 for (const failure of ['prepare', 'commit', 'cancel']) test(`a ${failure} failure releases epoch maintenance without changing proofs archive or saved keys and a bounded retry succeeds`, async t => {
-  const h = await groupMaintenanceFixture(t); const error = Object.assign(new Error(`synthetic ${failure} failure`), failure === 'cancel' ? { name: 'AbortError', code: 'cancelled' } : {});
+  const h = await groupMaintenanceFixture(t);
+  const error = Object.assign(new Error(`synthetic ${failure} failure`), failure === 'cancel' ? { name: 'AbortError', code: 'cancelled' } : {});
   let rejected;
   if (failure === 'commit') h.state.hooks.beforeCommit = async () => { h.listener(); throw error; };
   else h.state.hooks.prepare = async () => { h.listener(); throw error; };
   try { await h.manager.upgradeScheduler(); } catch (cause) { rejected = cause; }
   assert.equal(rejected, error); await Promise.allSettled(h.state.pending);
-  assert.equal(h.record().rosterArchive.at(-1).body.keyVersion, 3); assert.equal(h.state.roster.body.keyVersion, 3); assert.equal(h.keyDigest(4), null);
+  assert.equal(h.record().rosterArchive.at(-1).body.keyVersion, 3);
+  assert.equal(h.state.roster.body.keyVersion, 3);
+  assert.equal(h.keyDigest(4), null);
   await h.verifyOriginals(); h.state.hooks.prepare = undefined; h.state.hooks.beforeCommit = undefined;
   await h.manager.upgradeScheduler(); await h.settled(); assert.equal(h.state.roster.body.keyVersion, 4);
 });
@@ -89,7 +98,10 @@ for (const failure of ['lost-commit-reply', 'key-save', 'archive-save']) test(`a
   await assert.rejects(h.manager.upgradeScheduler(), cause => cause === error);
   assert.equal(h.state.roster.body.keyVersion, 4); await h.verifyOriginals();
   h.state.hooks.afterCommit = undefined; h.state.hooks.beforeKey = undefined; h.state.hooks.beforeArchive = undefined;
-  await h.manager.upgradeScheduler(); await h.settled(); assert.equal(h.counters.commit, 1); assert.equal(h.record().rosterArchive.at(-1).body.keyVersion, 4);
+  await h.manager.upgradeScheduler();
+  await h.settled();
+  assert.equal(h.counters.commit, 1);
+  assert.equal(h.record().rosterArchive.at(-1).body.keyVersion, 4);
 });
 
 for (const failure of ['read-unavailable', 'true-rollback', 'permission']) test(`post-commit ${failure} is still rejected without unbounded retries or weakened membership validation`, async t => {
@@ -101,14 +113,21 @@ for (const failure of ['read-unavailable', 'true-rollback', 'permission']) test(
   };
   await assert.rejects(h.manager.upgradeScheduler(), cause => failure === 'true-rollback' ? /rollback/.test(cause.message)
     : cause.code === (failure === 'permission' ? 'permission-denied' : 'unavailable'));
-  assert.equal(requestsAfterCommit, 1); assert.equal(h.state.roster.body.keyVersion, 4); assert.equal(h.record().rosterArchive.at(-1).body.keyVersion, 4);
+  assert.equal(requestsAfterCommit, 1);
+  assert.equal(h.state.roster.body.keyVersion, 4);
+  assert.equal(h.record().rosterArchive.at(-1).body.keyVersion, 4);
   assert.ok(h.keyDigest(4)); await h.verifyOriginals(); h.state.hooks.readGroup = undefined;
   await h.synchronizer.sync({ force: true }); await h.settled(); assert.equal(h.counters.commit, 1);
 });
 
 for (const action of ['remove-member', 'remove-device', 'transfer-owner', 'retained-snapshot']) test(`the shared ${action} rotation uses the same listener exclusion while retaining all original facts`, async t => {
   const h = await groupMaintenanceFixture(t);
-  h.state.hooks.prepare = async () => { const before = h.counters.readGroup; h.listener(); await flush(); assert.equal(h.counters.readGroup, before); };
+  h.state.hooks.prepare = async () => {
+    const before = h.counters.readGroup;
+    h.listener();
+    await flush();
+    assert.equal(h.counters.readGroup, before);
+  };
   if (action === 'remove-member') await h.manager.removeMembers(['member']);
   else if (action === 'remove-device') await h.manager.removeDevice(h.tablet.deviceId);
   else if (action === 'transfer-owner') await h.manager.transferOwnership({ userId: 'member', deviceId: h.f.member.deviceId });
@@ -120,13 +139,21 @@ test('shared member admission stays signature checked while using epoch maintena
   const h = await groupMaintenanceFixture(t); const identity = await createDeviceIdentity(crypto);
   const invitation = await createSharedInvitation(crypto, h.state.roster, h.f.owner, 'maintenance-invitation', Date.now());
   const request = createSharedJoinRequest(invitation, 'new-member', identity, Date.now());
-  h.state.hooks.prepare = async () => { const before = h.counters.readGroup; h.listener(); await flush(); assert.equal(h.counters.readGroup, before); };
+  h.state.hooks.prepare = async () => {
+    const before = h.counters.readGroup;
+    h.listener();
+    await flush();
+    assert.equal(h.counters.readGroup, before);
+  };
   await h.manager.approve(invitation.invitation, request); await Promise.all(h.state.pending); await h.settled();
   assert.ok(h.state.roster.body.members.some(member => member.userId === 'new-member')); assert.equal(h.counters.commit, 1);
 });
 
 test('owner departure closes its epoch without recursively syncing inside maintenance or deleting its retained local proofs', async t => {
   const h = await groupMaintenanceFixture(t, { ownerOnly: true }); await h.manager.leave();
-  assert.equal(h.state.roster.body.closed, true); assert.equal(h.record().status, 'left'); assert.equal(h.counters.commit, 1); assert.equal(h.counters.prepare, 0);
+  assert.equal(h.state.roster.body.closed, true);
+  assert.equal(h.record().status, 'left');
+  assert.equal(h.counters.commit, 1);
+  assert.equal(h.counters.prepare, 0);
   assert.equal(sharedDocumentDigest(await loadSharedFacts(h.database, h.repository.scope.groupId)), h.originalDigest);
 });

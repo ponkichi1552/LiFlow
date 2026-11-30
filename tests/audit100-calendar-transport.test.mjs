@@ -19,7 +19,10 @@ async function setup(t) {
 
 test('audit100 repeated CalendarList rows across pages do not block connection or duplicate synchronization', async t => {
   const h = await setup(t); let calendarsRead = 0;
-  h.api.calendars = async page => { calendarsRead++; return page ? { items: [{ ...owned, summary: '更新後' }] } : { items: [owned], nextPageToken: 'second' }; };
+  h.api.calendars = async page => {
+    calendarsRead++;
+    return page ? { items: [{ ...owned, summary: '更新後' }] } : { items: [owned], nextPageToken: 'second' };
+  };
   const review = await h.sync.prepareConnection();
   assert.equal(review.calendars.length, 1); assert.equal(review.calendars[0].summary, '更新後');
   await h.sync.connect(review);
@@ -31,7 +34,11 @@ test('audit100 refreshing a thousand Google calendars stays below Android SQLite
   const h = await setup(t); const control = await h.connect();
   const calendars = [owned, ...Array.from({ length: 999 }, (_, n) => ({ id: `calendar-${n}`, summary: '共有', accessRole: 'reader' }))];
   const run = h.database.runAsync; let largest = 0;
-  h.database.runAsync = async (sql, ...params) => { largest = Math.max(largest, params.length); assert.ok(params.length <= 999, `SQLite variables: ${params.length}`); return run(sql, ...params); };
+  h.database.runAsync = async (sql, ...params) => {
+    largest = Math.max(largest, params.length);
+    assert.ok(params.length <= 999, `SQLite variables: ${params.length}`);
+    return run(sql, ...params);
+  };
   const refreshed = await refreshPersonalGoogleCalendars(h.database, control, calendars);
   assert.equal(refreshed.control.calendars.length, 1000); assert.ok(largest <= 999);
 });
@@ -65,7 +72,14 @@ test('audit100 listing a thousand changed local Google events does not reread th
   const original = h.connection.prepare('SELECT * FROM calendar_events WHERE id=?').get(saved);
   const insert = h.connection.prepare('INSERT INTO calendar_events(id,definition_json,revision,deleted) VALUES(?,?,1,0)');
   for (let n = 0; n < 999; n++) insert.run(`additional-${n}`,original.definition_json);
-  let reads = 0; for (const name of ['getFirstAsync','getAllAsync']) { const read = h.database[name]; h.database[name] = async (...args) => { reads++; return read(...args); }; }
+  let reads = 0;
+  for (const name of ['getFirstAsync','getAllAsync']) {
+    const read = h.database[name];
+    h.database[name] = async (...args) => {
+    reads++;
+    return read(...args);
+  };
+  }
   const items = await listPersonalGoogleItems(h.database,control);
   assert.equal(items.length,1000); assert.ok(reads <= 4, `candidate SQLite reads: ${reads}`);
   assert.ok(items.every(item => item.value.title==='予定' && item.revision===1));

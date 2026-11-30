@@ -77,7 +77,10 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
           author: await secrets.identity(ownerUserId), accountKey: key, parent: state.baseline?.cursor ?? null });
         await ensureAuthority(a, assertBudget);
         state = await store.prepareUpload(state.local.revision, state.baseline?.cursor ?? null, encrypted);
-      } catch (error) { if (error instanceof PrivatePlannerPreferenceConflict) return { kind: 'changed' }; throw error; }
+      } catch (error) {
+        if (error instanceof PrivatePlannerPreferenceConflict) return { kind: 'changed' };
+        throw error;
+      }
       finally { key.fill(0); }
     }
     const pending = state.pending!; const digest = privatePreferenceCursor(pending.encrypted).digest;
@@ -103,14 +106,19 @@ export function createPrivatePreferenceSync(port: { ownerUserId: string; assertO
     }
   }
   function synchronize(force = false, assertBudget: () => void = () => {}): Promise<PrivatePreferenceSyncResult> {
-      if (running) { const current = running; return force && !current.force ? current.promise.then(result => result.kind === 'waiting' ? (assertBudget(), synchronize(true, assertBudget)) : result) : current.promise; }
+      if (running) {
+        const current = running;
+        return force && !current.force ? current.promise.then(result => result.kind === 'waiting' ? (assertBudget(), synchronize(true, assertBudget)) : result) : current.promise;
+      }
       const pending = execute(force, assertBudget); running = { force, promise: pending };
       void pending.finally(() => { if (running?.promise === pending) running = null; }).catch(() => undefined);
       return pending;
   }
   return { cloud, store, synchronize,
     async readStatus() {
-      const state = await ownedState(); const configured = Boolean(await authority()); await port.assertOwner();
+      const state = await ownedState();
+      const configured = Boolean(await authority());
+      await port.assertOwner();
       return { configured, local: state.local, baseline: state.baseline?.cursor ?? null, review: state.review,
         kind: state.review ? 'conflict' as const : state.pending || state.local && !samePreferenceValues(state.local, state.baseline?.preferences ?? null)
           ? 'pending' as const : state.baseline ? 'synchronized' as const : 'empty' as const,

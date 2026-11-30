@@ -41,7 +41,8 @@ function fieldsOnly(value: unknown, fields: Set<string>) {
 /** Private bindings live in the already isolated v2 DB. No Google identifiers enter the signed ledger or group snapshot. */
 export function createV2GoogleTaskStore(input: { repository: Repository; userId: string; groupId: string; assertAccess(): void | Promise<void>;
   makeId(): string; now(): Date; personalize?(plan: V2CommonPlan, calendar?: readonly SharedCalendarRecord[]): V2PersonalPlan; planningRevision?(): string }) {
-  const { repository, userId, groupId } = input; const namespace = v2NativeWorkspaceNamespace(userId, groupId);
+  const { repository, userId, groupId } = input;
+  const namespace = v2NativeWorkspaceNamespace(userId, groupId);
   if (repository.scope.userId !== userId || repository.scope.groupId !== groupId) throw new Error('Google家事の保存先を確認してください。');
   let issuedItems = new Map<string, V2GoogleTaskItem>();
   let cached: { key: string; items: Map<string, V2GoogleTaskItem>; plans: V2CommonPlan[] } | undefined;
@@ -135,7 +136,9 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
     return sharedLocalDate(input.now(), zone);
   }
   async function catalog(state: State, transaction: SQLiteDatabase, rows: LinkRecord[]) {
-    const today = localToday(state); const from = addDays(today, -5); const through = addDays(today, 14);
+    const today = localToday(state);
+    const from = addDays(today, -5);
+    const through = addDays(today, 14);
     const anchors = [...new Set(rows.map(row => row.target.anchorDate).filter(date => date < from || date > through))].sort();
     const projection = await transaction.getFirstAsync<{ fact_hash: string }>('SELECT fact_hash FROM sharing_v2_projection WHERE singleton=1');
     const key = sharedDocumentDigest(JSON.stringify([projection?.fact_hash, today, anchors, input.planningRevision?.() ?? 'common']));
@@ -236,7 +239,12 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
       return result;
     })),
     taskCreateJournal: {
-      ...createGoogleTaskCreateJournal(work => privateStorage(async transaction => { await initialize(transaction); const result = await work(transaction); await check(transaction); return result; }), input.makeId, input.now),
+      ...createGoogleTaskCreateJournal(work => privateStorage(async transaction => {
+        await initialize(transaction);
+        const result = await work(transaction);
+        await check(transaction);
+        return result;
+      }), input.makeId, input.now),
       reserve: async identity => (await reserveCreates([identity]))[0],
       reserveBatch: reserveCreates,
       reject: intent => rejectCreates([intent]), rejectBatch: rejectCreates,
@@ -254,7 +262,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
     async listEntriesForGoogleSync(_today, householdId) {
       if (householdId !== namespace) throw new Error('Google家事の作業領域を確認してください。');
       return repository.readCurrent(async (state, transaction) => {
-        const { rows, projected } = await stageRows(state, transaction); return entriesFrom(rows, projected);
+        const { rows, projected } = await stageRows(state, transaction);
+        return entriesFrom(rows, projected);
       });
     },
     async readLocalStatusSnapshot(_today, householdId) {
@@ -275,7 +284,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
         const duplicate = await transaction.getFirstAsync<{ schedule_entry_id: string }>(`SELECT schedule_entry_id FROM sharing_v2_private_google_links
           WHERE json_extract(link_json,'$.googleTaskListId')=? AND json_extract(link_json,'$.googleTaskId')=? AND schedule_entry_id<>?`,
         link.googleTaskListId, link.googleTaskId, link.scheduleEntryId);
-        const item = issuedItems.get(link.scheduleEntryId); const target = item?.target ?? previous?.target;
+        const item = issuedItems.get(link.scheduleEntryId);
+        const target = item?.target ?? previous?.target;
         if (!target || link.choreId !== target.choreId || link.householdId !== namespace || !boundedText(link.googleTaskListId) || !boundedText(link.googleTaskId)
           || !validRevision(link.observedLocalRevision) || duplicate) throw new Error('Google家事の対応先を確認してください。');
         if (previous) await writeRow(transaction, { ...previous, target, link: { ...previous.link, ...link,
@@ -286,7 +296,11 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
     },
     deleteGoogleTaskLink: id => privateStorage(async transaction => {
       const row = (await rowsInside(transaction, id))[0];
-      if (row) { await check(transaction); await transaction.runAsync('DELETE FROM sharing_v2_private_google_links WHERE schedule_entry_id=?', id); await check(transaction); }
+      if (row) {
+        await check(transaction);
+        await transaction.runAsync('DELETE FROM sharing_v2_private_google_links WHERE schedule_entry_id=?', id);
+        await check(transaction);
+      }
     }),
     acknowledgeGoogleTaskStatus: (sent, remoteStatus) => acknowledgeStatuses([{ link: sent, status: remoteStatus }]),
     acknowledgeGoogleTaskStatuses: acknowledgeStatuses,
@@ -314,7 +328,8 @@ export function createV2GoogleTaskStore(input: { repository: Repository; userId:
             || !item.retainedCompletion.recorderUserIds.includes(userId) || row.baselineRevision !== item.localRevision)) return [];
           const drafts = await build(state, transaction); if (!drafts.length) return [];
           const after = v2GoogleRevisionAfterImport(item, drafts);
-          row.baselineRevision = after.revision; row.acknowledgedCompletionIds = after.undoCompletionIds;
+          row.baselineRevision = after.revision;
+          row.acknowledgedCompletionIds = after.undoCompletionIds;
           row.link = { ...row.link, lastSyncedStatus: change.status, observedLocalRevision: after.revision, pendingStatus: undefined, pendingStatusRevision: undefined };
           await writeRow(transaction, row); return drafts;
         }) }, { makeId: input.makeId, now: input.now });

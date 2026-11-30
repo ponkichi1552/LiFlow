@@ -15,7 +15,11 @@ export function createOwnerRhythmSettings(input: { store: PrivatePlannerPreferen
 }) {
   let saved = input.saved; let local = input.local;
   let tail: Promise<unknown> = Promise.resolve();
-  const exclusive = <T,>(work: () => Promise<T>): Promise<T> => { const next = tail.then(work, work); tail = next.catch(() => {}); return next; };
+  const exclusive = <T,>(work: () => Promise<T>): Promise<T> => {
+    const next = tail.then(work, work);
+    tail = next.catch(() => {});
+    return next;
+  };
   const placement = () => snapshotPersonalPlacementPreferences({ allowedBands: saved?.allowedBands ?? [], dayOverrides: saved?.dayOverrides ?? [],
     ...(saved?.maximumMinutes !== undefined ? { maximumMinutes: saved.maximumMinutes } : {}),
     ...(saved?.dayTypes !== undefined ? { dayTypes: saved.dayTypes } : {}) });
@@ -29,7 +33,8 @@ export function createOwnerRhythmSettings(input: { store: PrivatePlannerPreferen
     heavyDailyLimit: saved.loadLimits.heavyDailyLimit, normalDailyLimit: saved.loadLimits.normalDailyLimit } : {}) });
   return { settings: view, placement, timeZone: () => saved?.timeZone ?? input.timeZone,
     async savePlacement(value: PersonalPlacementPreferences, expected: PersonalPlacementPreferences) {
-      const own = snapshotPersonalPlacementPreferences(value); const before = snapshotPersonalPlacementPreferences(expected);
+      const own = snapshotPersonalPlacementPreferences(value);
+      const before = snapshotPersonalPlacementPreferences(expected);
       return exclusive(async () => {
       await resume();
       const current = placement();

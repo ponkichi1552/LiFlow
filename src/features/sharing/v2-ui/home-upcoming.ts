@@ -16,7 +16,8 @@ export type V2HomeUpcomingRow = ({ source: 'shared'; key: string } & SharedRow) 
 export function v2HomeUpcomingRows(model: V2GroupScreenModel, projection: Projection, privateValue: V2PrivateOverlayState | undefined,
   range: { from: LocalDate; through: LocalDate }, order: LoadOrder, values?: ReadonlyMap<string, boolean>) {
   const overlay = privateOverlayForViewer(privateValue, model.viewerUserId);
-  const chores = new Map(model.plan.chores.map(chore => [chore.id, chore])); const visible = createV2RoundVisibility(model);
+  const chores = new Map(model.plan.chores.map(chore => [chore.id, chore]));
+  const visible = createV2RoundVisibility(model);
   const homeSharedIds = new Set((projection.byDate.get(model.plan.range.asOfDate) ?? [])
     .filter(row => row.subject.automaticBacklog !== 'later').map(row => row.subject.id));
   const homePrivateIds = new Set(overlay?.status === 'ready' ? overlay.home.flatMap(row => {

@@ -21,14 +21,33 @@ const typeInput = screen => {
 async function settle(screen, predicate) { for (let n = 0; n < 45 && !predicate(); n++) await screen.flush(); assert.ok(predicate(), screen.text()); }
 async function receive(device, facts) { const checkpoint = await readSharingCheckpoint(device.database, groupId);
   await applyReceivedSharedFacts(device.database, groupId, facts, String(facts.length), device.repository.project, checkpoint.cursor, now().getTime(), device.repository.evidenceForServerReceipts(receiptsFor(facts))); }
-function controller(device) { let n = 0; return createV2GroupController(device.repository, { makeId: () => `waste-ui-${device.options.userId}-${++n}`, now, sync: async () => {} }); }
+function controller(device) {
+  let n = 0;
+  return createV2GroupController(device.repository, { makeId: () => `waste-ui-${device.options.userId}-${++n}`, now, sync: async () => {} });
+}
 async function setup() {
   const base = await fixture(); const owner = await base.device(); await owner.repository.commit(seeds()); const c = controller(owner);
   let failAfterAdd = false; let failRead = false; let preferences = 0; const mounted = [];
-  const decorated = { ...c, actions: { ...c.actions, addWasteSchedule: async value => { const result = await c.actions.addWasteSchedule(value); if (failAfterAdd) { failRead = true; failAfterAdd = false; } return result; } } };
+  const decorated = { ...c, actions: { ...c.actions, addWasteSchedule: async value => {
+    const result = await c.actions.addWasteSchedule(value);
+    if (failAfterAdd) {
+    failRead = true;
+    failAfterAdd = false;
+  }
+    return result;
+  } } };
   const source = createV2ScreenSession({ controller: decorated, groupId, userId: 'owner', now,
-    readPreferences: () => { preferences++; return { ownerUserId: 'owner', settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } }; } });
-  const session = { ...source, readModel: async options => { if (failRead) { failRead = false; throw new Error('injected view failure'); } return source.readModel(options); } };
+    readPreferences: () => {
+      preferences++;
+      return { ownerUserId: 'owner', settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } };
+    } });
+  const session = { ...source, readModel: async options => {
+    if (failRead) {
+    failRead = false;
+    throw new Error('injected view failure');
+  }
+    return source.readModel(options);
+  } };
   async function mount(platform, view = 'waste') {
     let focus; const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
       props: { purpose: 'workspace', view, lifecycleManaged: true, loadSession: async () => session, onBack() {}, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; },
@@ -53,7 +72,10 @@ for (const platform of ['ios', 'android']) {
       screen = screenHarness('src/features/settings/chore-settings-sources.tsx', { exportName: 'ChoreSettingsSources', platform,
         props: { group: record }, personalData: () => { throw new Error('inline shared waste must not load the personal planner'); }, mocks: {
           '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { userId: 'owner', group: record } } },
-          './use-group-chore-settings': { useGroupChoreSettings: (_selection, includeWaste) => { assert.equal(includeWaste, true); return { ...source.getSnapshot(), source }; } },
+          './use-group-chore-settings': { useGroupChoreSettings: (_selection, includeWaste) => {
+            assert.equal(includeWaste, true);
+            return { ...source.getSnapshot(), source };
+          } },
         } });
       assert.ok(screen.text().includes('ゴミ収集日')); assert.ok(typeInput(screen));
       assert.equal(screen.nodes().some(node => ['FlatList', 'ScrollView'].includes(node.type)), false);
@@ -61,16 +83,24 @@ for (const platform of ['ios', 'android']) {
       await settle(screen, () => typeInput(screen).props.value === '' && screen.text().includes('1種類'));
       let value = await f.read(); const id = value.waste.schedules[0].id;
       const standalone = await f.mount(platform);
-      await standalone.press('「可燃ごみ」の共有収集日を編集'); await standalone.press('毎月'); await standalone.change('毎月の収集日', '21'); await standalone.press('変更を保存');
+      await standalone.press('「可燃ごみ」の共有収集日を編集');
+      await standalone.press('毎月');
+      await standalone.change('毎月の収集日', '21');
+      await standalone.press('変更を保存');
       await settle(standalone, () => typeInput(standalone).props.value === '');
       await source.refresh(); await screen.flush();
       value = source.getSnapshot().snapshot.model;
-      assert.equal(value.waste.schedules.length, 1); assert.equal(value.waste.schedules[0].id, id); assert.equal(value.waste.schedules[0].monthlyDay, 21);
+      assert.equal(value.waste.schedules.length, 1);
+      assert.equal(value.waste.schedules[0].id, id);
+      assert.equal(value.waste.schedules[0].monthlyDay, 21);
       await screen.press('「可燃ごみ」の共有収集日を編集'); await screen.change('毎月の収集日', '19'); await screen.press('変更を保存');
       await settle(screen, () => typeInput(screen).props.value === '');
       const reopened = await f.mount(platform); await reopened.press('「可燃ごみ」の共有収集日を編集');
       assert.equal(reopened.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '毎月の収集日').props.value, '19');
-      value = await f.read(); assert.equal(value.waste.schedules.length, 1); assert.equal(value.waste.schedules[0].id, id); assert.equal(f.preferences(), 0);
+      value = await f.read();
+      assert.equal(value.waste.schedules.length, 1);
+      assert.equal(value.waste.schedules[0].id, id);
+      assert.equal(f.preferences(), 0);
     } finally { screen?.unmount(); f.close(); }
   });
   test(`${platform} shared waste management registers all recurrence modes with the group date and never reads private planning`, async () => {
@@ -100,7 +130,8 @@ for (const platform of ['ios', 'android']) {
     const f = await setup();
     try {
       await f.c.actions.addWasteSchedule(weekly); const before = await f.read(); const home = await f.mount(platform, 'home');
-      const list = home.nodes().find(node => node.type === 'FlatList'); const todayRows = list.props.data.filter(row => row.kind === 'today').map(row => row.item);
+      const list = home.nodes().find(node => node.type === 'FlatList');
+      const todayRows = list.props.data.filter(row => row.kind === 'today').map(row => row.item);
       assert.equal(todayRows[0].source, 'waste'); assert.equal(todayRows[1].source, 'shared');
       assert.equal(checkbox(home), undefined);
       const management = await f.mount(platform);
@@ -153,7 +184,10 @@ for (const platform of ['ios', 'android']) {
       await f.c.actions.editWasteSchedule(base.id, [{ field: 'rule', value: rule({ recurrence: 'monthly', collectionWeekdays: [], monthlyDay: 28 }), basisOperationIds: ids(base.fields.rule) }]);
       await selectType(screen, 'しげん', '資源ごみ'); await screen.press('変更を保存');
       await settle(screen, () => typeInput(screen).props.value === '');
-      let row = (await f.read()).waste.rows[0]; assert.equal(row.schedule.recurrence, 'monthly'); assert.equal(row.schedule.monthlyDay, 28); assert.equal(row.label, '資源ごみ');
+      let row = (await f.read()).waste.rows[0];
+      assert.equal(row.schedule.recurrence, 'monthly');
+      assert.equal(row.schedule.monthlyDay, 28);
+      assert.equal(row.label, '資源ごみ');
       await screen.press('「資源ごみ」の共有収集日を編集');
       await f.c.actions.editWasteSchedule(row.id, [{ field: 'label', value: '缶', basisOperationIds: ids(row.fields.label) }]);
       const before = await listSharingOutbox(f.owner.database, groupId);
@@ -183,7 +217,9 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} shared waste conflicts reveal whole candidates only on request and reject an obsolete resolution button`, async () => {
     const f = await setup(); const member = await f.base.device('member', f.base.member);
     try {
-      await f.c.actions.addWasteSchedule(weekly); await receive(member, await loadSharedFacts(f.owner.database, groupId)); const b = controller(member);
+      await f.c.actions.addWasteSchedule(weekly);
+      await receive(member, await loadSharedFacts(f.owner.database, groupId));
+      const b = controller(member);
       const base = (await f.read()).waste.rows[0];
       await f.c.actions.editWasteSchedule(base.id, [{ field: 'rule', value: rule({ recurrence: 'monthly', collectionWeekdays: [], monthlyDay: 15 }), basisOperationIds: ids(base.fields.rule) }]);
       await b.actions.editWasteSchedule(base.id, [{ field: 'rule', value: rule({ recurrence: 'biweekly', collectionWeekdays: [2], anchorDate: day }), basisOperationIds: ids(base.fields.rule) }]);
@@ -194,7 +230,9 @@ for (const platform of ['ios', 'android']) {
       await f.c.actions.editWasteSchedule(row.id, [{ field: 'rule', value: chosen, basisOperationIds: ids(row.fields.rule), resolveOperationIds: ids(row.fields.rule) }]);
       const before = await listSharingOutbox(f.owner.database, groupId); await obsolete.props.onPress();
       await settle(screen, () => !screen.text().includes('収集ルールの候補'));
-      row = (await f.read()).waste.rows[0]; assert.equal(row.schedule.recurrence, chosen.recurrence); assert.deepEqual(await listSharingOutbox(f.owner.database, groupId), before);
+      row = (await f.read()).waste.rows[0];
+      assert.equal(row.schedule.recurrence, chosen.recurrence);
+      assert.deepEqual(await listSharingOutbox(f.owner.database, groupId), before);
       assert.match(screen.text(), /別の変更が届いています/u);
     } finally { member.connection.close(); f.close(); }
   });
@@ -202,7 +240,9 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} an unresolved shared waste hide decision stays read-only on home and is resolved only in management`, async () => {
     const f = await setup(); const member = await f.base.device('member', f.base.member);
     try {
-      await f.c.actions.addWasteSchedule(weekly); let entry = (await f.read()).waste.occurrences[0]; await f.c.actions.setWasteOccurrenceHidden(entry.selection, true);
+      await f.c.actions.addWasteSchedule(weekly);
+      let entry = (await f.read()).waste.occurrences[0];
+      await f.c.actions.setWasteOccurrenceHidden(entry.selection, true);
       await receive(member, await loadSharedFacts(f.owner.database, groupId)); const b = controller(member);
       await f.c.actions.setWasteOccurrenceHidden((await f.read()).waste.occurrences[0].selection, false);
       await b.actions.setWasteOccurrenceHidden((await b.readModel(range, { waste: true })).waste.occurrences[0].selection, false);
@@ -222,7 +262,8 @@ for (const platform of ['ios', 'android']) {
     try {
       await f.c.actions.addWasteSchedule({ label: '粗大ごみ', recurrence: 'monthly', collectionWeekdays: [], monthlyDay: 28 });
       const screen = await f.mount(platform); await screen.press('「粗大ごみ」の共有収集日を編集');
-      const save = screen.button('変更を保存'); const input = screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '毎月の収集日');
+      const save = screen.button('変更を保存');
+      const input = screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '毎月の収集日');
       input.props.onChangeText('17'); save.props.onPress();
       await settle(screen, () => typeInput(screen).props.value === '');
       assert.equal((await f.read()).waste.schedules[0].monthlyDay, 17);
@@ -232,7 +273,9 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} a shared deletion conflict needs a reviewed restoration form and removing the schedule still keeps its signed history`, async () => {
     const f = await setup(); const member = await f.base.device('member', f.base.member);
     try {
-      await f.c.actions.addWasteSchedule(weekly); await receive(member, await loadSharedFacts(f.owner.database, groupId)); const b = controller(member);
+      await f.c.actions.addWasteSchedule(weekly);
+      await receive(member, await loadSharedFacts(f.owner.database, groupId));
+      const b = controller(member);
       const base = (await f.read()).waste.rows[0]; await f.c.actions.deleteWasteSchedule(base.id, base.revision);
       await b.actions.editWasteSchedule(base.id, [{ field: 'label', value: '資源ごみ', basisOperationIds: ids(base.fields.label) }]);
       await receive(f.owner, await loadSharedFacts(member.database, groupId)); const screen = await f.mount(platform);

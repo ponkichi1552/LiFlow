@@ -24,7 +24,10 @@ test('canonical serialization reuses bounded property-name checks while reading 
     './group-clock.ts': {}, './identifier.ts': {}, './v2/payload-schema.ts': {}, './v2/date-target.ts': {},
   });
   const replace = String.prototype.replace; let checks = 0;
-  String.prototype.replace = function (...args) { if (args[0] instanceof RegExp && args[0].source === '[_\\s-]') checks++; return Reflect.apply(replace, this, args); };
+  String.prototype.replace = function (...args) {
+    if (args[0] instanceof RegExp && args[0].source === '[_\\s-]') checks++;
+    return Reflect.apply(replace, this, args);
+  };
   try {
     for (let i = 0; i < 300; i++) {
       const value = { operationId: `check-${i}`, context: { first: i }, payload: { name: `浴室-${i}`, enabled: i % 2 === 0 } };
@@ -73,7 +76,9 @@ test('shared document and operation digests preserve the original canonical SHA2
     const value = { operationId: `operation-${i}`, groupId: `group-${i % 7}`, context: { first: i, second: i % 9 },
       payload: { name: ['浴室', 'café', 'a\ud800', '🧹'][i % 4], enabled: i % 2 === 0, days: [i % 7, null, i / 3] } };
     const expected = createHash('sha256').update(canonicalJson(value)).digest('hex');
-    assert.equal(sharedContentDigest(value), expected); assert.equal(sharedDocumentDigest(value), expected); assert.equal(sharedOperationDigest(value), expected);
+    assert.equal(sharedContentDigest(value), expected);
+    assert.equal(sharedDocumentDigest(value), expected);
+    assert.equal(sharedOperationDigest(value), expected);
   }
 });
 

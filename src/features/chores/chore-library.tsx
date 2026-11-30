@@ -17,7 +17,8 @@ export const normalizeChoreName = normalizeSearchText;
 type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; chore: ChoreDefinition }
   | { kind: 'trivia'; id: string; count: number };
 export function useChoreLibraryState(initialQuery = '') {
-  const [query, setQuery] = useState(initialQuery); const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [query, setQuery] = useState(initialQuery);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   return { query, setQuery, expanded, setExpanded };
 }
 
@@ -29,7 +30,10 @@ export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: R
   const edgeBack = useEdgeBackGesture(goBack);
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'android' || !goBack) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { goBack(); return true; });
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack();
+      return true;
+    });
     return () => subscription.remove();
   }, [goBack]));
   if (!covered && !hasVisited) setHasVisited(true);
@@ -45,7 +49,8 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   onTrivia?: () => void; triviaCount?: number; disabled?: boolean; state?: ReturnType<typeof useChoreLibraryState>;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
-  const local = useChoreLibraryState(); const { query, setQuery, expanded, setExpanded } = state ?? local;
+  const local = useChoreLibraryState();
+  const { query, setQuery, expanded, setExpanded } = state ?? local;
   const groups = useMemo(() => groupChores(chores.filter(chore => !chore.archived && hasChoreGuide(chore))), [chores]);
   const index = useMemo(() => groups.flatMap(([, values]) => values).map((chore, index) => ({ chore, index, text: normalizeChoreName(chore.name) })), [groups]);
   const canSearch = index.length > 0;
@@ -76,7 +81,11 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
         <Text style={[styles.name, styles.choreName]}>{item.chore.name}</Text><Chevron />
       </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={item.kind === 'trivia' ? `豆知識、${item.count}件の豆知識` : `${item.name}、${item.count}件`}
         accessibilityState={item.kind === 'category' ? { expanded: item.expanded } : undefined}
-        onPress={() => item.kind === 'trivia' ? onTrivia && openFromList(onTrivia) : setExpanded(before => { const next = new Set(before); if (next.has(item.name)) next.delete(item.name); else next.add(item.name); return next; })} style={({ pressed }) => [styles.row, item.kind === 'category' && item.expanded && styles.openCategory, pressed && styles.pressed]}>
+        onPress={() => item.kind === 'trivia' ? onTrivia && openFromList(onTrivia) : setExpanded(before => {
+          const next = new Set(before);
+          if (next.has(item.name)) next.delete(item.name); else next.add(item.name);
+          return next;
+        })} style={({ pressed }) => [styles.row, item.kind === 'category' && item.expanded && styles.openCategory, pressed && styles.pressed]}>
         <Text style={styles.name}>{item.kind === 'trivia' ? '豆知識' : item.name}</Text><Text style={styles.caption}>{item.count}件</Text><Chevron direction={item.kind === 'category' ? item.expanded ? 'up' : 'down' : 'right'} />
       </Pressable>} />{footer ? <View style={styles.footer}>{footer}</View> : null}</View>;
 }

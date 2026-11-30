@@ -11,7 +11,10 @@ function fixture(platform = 'android') {
   const directory = platform === 'android' ? '/data/user/0/jp.test/files/SQLite' : 'file:///var/mobile/Containers/Data/Application/app/Documents/SQLite';
   let marker = null, registryPresent = false; const opens = [];
   const module = loadNativeModule('src/platform/sharing/database-location.ts', {
-    'expo-file-system': { File: class { constructor(uri, name) { assert.ok(uri.startsWith('file:///'), 'FileSystem must receive an absolute file URI'); this.name = name; }
+    'expo-file-system': { File: class { constructor(uri, name) {
+      assert.ok(uri.startsWith('file:///'), 'FileSystem must receive an absolute file URI');
+      this.name = name;
+    }
       get exists() { return this.name === 'sharing-index.db' ? registryPresent : marker !== null; }
       async text() { return JSON.stringify(marker); } } },
     'expo-sqlite': { defaultDatabaseDirectory: directory, async openDatabaseAsync(...args) { opens.push(args); return { name: args[0] }; } },
@@ -47,7 +50,9 @@ test('private Calendar Native files remain account-scoped and backup-excluded on
       await assert.rejects(() => h.module.openPrivateCalendarDatabase('private-owner'), /ビルド/u); assert.equal(h.opens.length, 0);
       h.ready(); const own = await h.module.openPrivateCalendarDatabase('private-owner');
       const other = await h.module.openPrivateCalendarDatabase('another-owner');
-      assert.equal(own.kind, 'private-calendar'); assert.equal(own.ownerUserId, 'private-owner'); assert.equal(own.filename, privateCalendarNames.privateCalendarDatabaseFilename('private-owner'));
+      assert.equal(own.kind, 'private-calendar');
+      assert.equal(own.ownerUserId, 'private-owner');
+      assert.equal(own.filename, privateCalendarNames.privateCalendarDatabaseFilename('private-owner'));
       assert.notEqual(own.filename, other.filename); assert.notEqual(own.filename, h.module.sharingV2DatabaseFilename('private-owner', 'a-group'));
       assert.equal(h.opens[0][2], `file://${h.path}`); assert.deepEqual(h.opens[0][1], { useNewConnection: true });
       globalThis.__DEV__ = false; const count = h.opens.length;

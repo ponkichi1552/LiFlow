@@ -59,7 +59,10 @@ async function synchronized(t) {
     return structuredClone(value);
   };
   const api = {
-    calendars: async () => { calls.push('calendars'); return { items: [{ id: 'owned', summary: '本人', accessRole: 'owner', primary: true, timeZone: 'UTC' }] }; },
+    calendars: async () => {
+      calls.push('calendars');
+      return { items: [{ id: 'owned', summary: '本人', accessRole: 'owner', primary: true, timeZone: 'UTC' }] };
+    },
     events: async (_id, cursor) => { calls.push('events'); const since = Number(cursor.syncToken?.slice(1) ?? 0);
       return { items: cursor.syncToken ? changes.filter(row => row.version > since).map(row => structuredClone(row.value)) : [...remote.values()].map(value => structuredClone(value)), nextSyncToken: `S${version}` }; },
     instances: async () => ({ items: [] }),
@@ -118,7 +121,8 @@ test('normalized identical Calendar content keeps both series and existing occur
 });
 
 test('identical Calendar saves still reject stale series exceptions and current Google read-only authority before clearing drafts or reminders', async t => {
-  const h = await synchronized(t); const pending = { eventId: h.id, anchorDate: null, revision: 1, exceptionRevision: 0, scope: 'series', value: h.value };
+  const h = await synchronized(t);
+  const pending = { eventId: h.id, anchorDate: null, revision: 1, exceptionRevision: 0, scope: 'series', value: h.value };
   await saveCalendarDraft(h.database, pending); h.writes.length = 0;
   await assert.rejects(saveCalendarEvent(h.database, { id: h.id, expectedRevision: 0, value: h.value, reminderMinutes: 10 }), /別の画面/);
   assert.equal(h.writes.length, 0); assert.equal((await readLocalCalendar(h.database)).draft.eventId, h.id);
@@ -138,7 +142,8 @@ test('an unchanged Calendar body saves only changed private reminders clears its
   const h = await fixture(t); const value = draft(); const id = await saveCalendarEvent(h.database, { expectedRevision: 0, value });
   const submitted = { eventId: id, anchorDate: null, revision: 1, exceptionRevision: 0, scope: 'series', value, reminderMinutes: 10 };
   const shared = { ...submitted, audience: 'group', groupId: 'test-group', ownerScope: calendarReminderScope('viewer', 'test-group') };
-  await saveCalendarDraft(h.database, submitted); await saveCalendarDraft(h.database, shared, false, row => assert.equal(row.ownerScope, shared.ownerScope));
+  await saveCalendarDraft(h.database, submitted);
+  await saveCalendarDraft(h.database, shared, false, row => assert.equal(row.ownerScope, shared.ownerScope));
   const changes = []; let reminders = 0;
   t.after(subscribeLocalCalendar(h.database, kind => changes.push(kind))); t.after(subscribeCalendarReminders(h.database, () => reminders++));
   await saveCalendarEvent(h.database, { id, expectedRevision: 1, value, reminderMinutes: 10 });
@@ -152,7 +157,9 @@ test('an unchanged Calendar body saves only changed private reminders clears its
   await saveCalendarEvent(h.database, { id, expectedRevision: 1, value, reminderMinutes: null });
   current = await readLocalCalendar(h.database, shared.ownerScope); assert.ok(current.drafts.some(row => row.value.notes === newer.value.notes));
   assert.ok(current.drafts.some(row => row.audience === 'group')); assert.equal(current.events[0].revision, 1);
-  assert.equal((await readCalendarReminders(h.database)).rules.find(row => row.eventId === id).minutes, null); assert.equal(reminders, 2); assert.deepEqual(changes, []);
+  assert.equal((await readCalendarReminders(h.database)).rules.find(row => row.eventId === id).minutes, null);
+  assert.equal(reminders, 2);
+  assert.deepEqual(changes, []);
 });
 
 test('an unchanged Calendar save rolls back reminder and submitted-draft changes together and emits no premature notification', async t => {

@@ -22,7 +22,10 @@ test('display projection reuses wall-time candidates only within one projection 
   const gap = { ...newEventDraft('2027-03-14', 'America/Los_Angeles'), id: 'dst-gap', revision: 1, title: '夏時間の欠落', startMinute: 150, endMinute: 210 };
   const fold = { ...newEventDraft('2027-11-07', 'America/Los_Angeles'), id: 'dst-fold', revision: 1, title: '夏時間の重複', startMinute: 90, endMinute: 150 };
   const events = [overnight, gap, fold]; const exceptions = [exception]; const calls = [];
-  const resolver = input => { calls.push(JSON.stringify([input.date, input.hour, input.minute, input.timeZone, input.second ?? 0, input.millisecond ?? 0])); return v2WallTimeCandidates(input); };
+  const resolver = input => {
+    calls.push(JSON.stringify([input.date, input.hour, input.minute, input.timeZone, input.second ?? 0, input.millisecond ?? 0]));
+    return v2WallTimeCandidates(input);
+  };
   const expected = calendarEventsInTimeZone(projectPrivateCalendarEvents(events, exceptions, from, through), timeZone);
   const actual = projectPrivateCalendarDisplayEvents(events, exceptions, from, through, timeZone, resolver);
   assert.deepEqual(actual, expected, 'a shared per-projection resolver preserves exact legacy rows and ordering');
@@ -268,7 +271,10 @@ for (const platform of ['ios', 'android']) {
     const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
       effectDependencies: true, effect: work => work(), props: {
         today, timeZone: 'Asia/Tokyo', onMonth: day => requested.push(day), monthLoaded: () => false,
-        dayInfo: day => { assert.ok(day <= '2027-01-31', `unnecessary housework calculation: ${day}`); return { loaded: true, total: 3, pending: 3 }; }, renderChores: () => null,
+        dayInfo: day => {
+          assert.ok(day <= '2027-01-31', `unnecessary housework calculation: ${day}`);
+          return { loaded: true, total: 3, pending: 3 };
+        }, renderChores: () => null,
         local: { database: {}, snapshot: { events: [far], exceptions: [], categories: [], draft: null, drafts: [] }, loading: false, error: null, refresh: async () => {} },
       } });
     await jumpCalendarMonth(screen, 2027, 11);

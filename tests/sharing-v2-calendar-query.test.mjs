@@ -17,7 +17,8 @@ test('v2 calendar queries retain recurrence anchors outside the month for both e
     const f = await setup(); const date = addDays(ref.anchorDate, offset);
     try {
       await f.a.changeDate(ref, { mode: 'day', target: { precision: 'date', date }, selector: { scope: 'ongoing', from: ref.anchorDate } });
-      const plan = await f.a.readPlan(query(date)); const original = plan.occurrences.find((entry) => entry.choreId === ref.choreId && entry.anchorDate === ref.anchorDate);
+      const plan = await f.a.readPlan(query(date));
+      const original = plan.occurrences.find((entry) => entry.choreId === ref.choreId && entry.anchorDate === ref.anchorDate);
       assert.ok(original); assert.equal(original.subjects[0].suggestedDate, date);
       assert.equal(new Set(plan.occurrences.map((entry) => entry.id)).size, plan.occurrences.length);
     } finally { f.close(); }

@@ -17,7 +17,11 @@ class BoundedAppleSubscriptionClient extends AppStoreServerAPIClient {
 }
 
 export function createFirebaseSubscriptionRuntime({ firestore, auth, env = process.env }) {
-  const required = name => { const value = env[name]?.trim(); if (!value) throw new Error(`Subscription configuration is required: ${name}`); return value; };
+  const required = name => {
+    const value = env[name]?.trim();
+    if (!value) throw new Error(`Subscription configuration is required: ${name}`);
+    return value;
+  };
   const production = env.NODE_ENV?.trim().toLowerCase() === 'production';
   const signer = createSubscriptionSigner(readFileSync(required('LIFLOW_SUBSCRIPTION_SIGNING_KEY_FILE')));
   const tokenKey = readFileSync(required('LIFLOW_BILLING_TOKEN_KEY_FILE'));
@@ -41,7 +45,8 @@ export function createFirebaseSubscriptionRuntime({ firestore, auth, env = proce
   if (googleProduct) {
     if (production && env.LIFLOW_GOOGLE_ALLOW_TEST_PURCHASES === 'true') throw new Error('Production cannot accept Google Play test purchases');
     const google = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/androidpublisher'] });
-    const audience = required('LIFLOW_GOOGLE_PUBSUB_AUDIENCE'); const email = required('LIFLOW_GOOGLE_PUBSUB_SERVICE_ACCOUNT');
+    const audience = required('LIFLOW_GOOGLE_PUBSUB_AUDIENCE');
+    const email = required('LIFLOW_GOOGLE_PUBSUB_SERVICE_ACCOUNT');
     const oidc = new OAuth2Client();
     providers.google = createGoogleSubscriptionProvider({ request: async options => (await google.getClient()).request(options), packageName: 'jp.jphacks.tkb2633', productId: googleProduct,
       basePlanId: required('LIFLOW_GOOGLE_SUBSCRIPTION_BASE_PLAN_ID'), allowTestPurchases: env.LIFLOW_GOOGLE_ALLOW_TEST_PURCHASES === 'true',

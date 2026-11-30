@@ -8,7 +8,13 @@ const { createCalendarFreeBusyClient } = await import('../src/platform/google-ta
 test('audit50 Google transports stop oversized streamed bodies before parsing or retaining their full content', async () => {
   for (const provider of ['Tasks', 'Calendar', 'FreeBusy']) {
     let pulls = 0; let cancelled = false;
-    const response = () => new Response(new ReadableStream({ pull(controller) { pulls++; if (pulls <= 150) controller.enqueue(new Uint8Array(100_000).fill(32)); else { controller.enqueue(new TextEncoder().encode('{}')); controller.close(); } }, cancel() { cancelled = true; } }));
+    const response = () => new Response(new ReadableStream({ pull(controller) {
+      pulls++;
+      if (pulls <= 150) controller.enqueue(new Uint8Array(100_000).fill(32)); else {
+      controller.enqueue(new TextEncoder().encode('{}'));
+      controller.close();
+    }
+    }, cancel() { cancelled = true; } }));
     const tasks = createGoogleTasksApi(async () => response());
     const calendar = createGoogleCalendarApi({ token: async () => 'test', assertCurrent: async () => {}, fetch: async () => response() });
     const freebusy = createCalendarFreeBusyClient(async () => response());

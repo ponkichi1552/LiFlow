@@ -21,7 +21,8 @@ function CompletionEditor({ model, round, subject, actions, busy, run, now = () 
   const input = useRef(draft); const inFlight = useRef(false);
   const { when, day, clock, clockChoice, performer } = draft;
   const nameOf = v2MemberLabels(model.plan.members);
-  const [error, setError] = useState<string | null>(null); const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [displayed] = useState(() => ({ ref: { choreId: round.choreId, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion,
     subjectUserId: subject.subjectUserId, expectedConfigurationIds: model.configurations.find((entry) => entry.choreId === round.choreId)?.candidates.map((entry) => entry.operationId),
     expectedTimeZone: model.plan.timeZone } satisfies V2RoundReference, assignees: [...subject.assigneeIds], timeZone: model.plan.timeZone }));
@@ -29,7 +30,11 @@ function CompletionEditor({ model, round, subject, actions, busy, run, now = () 
   const performers = model.plan.members.filter((member) => member.active && (canRecordOthers || member.userId === model.viewerUserId));
   const zoneChanged = displayed.timeZone !== model.plan.timeZone;
   const disabled = busy || submitted || zoneChanged || !model.plan.members.some((member) => member.active && member.userId === model.viewerUserId);
-  const edit = (patch: Partial<typeof draft>) => { if (inFlight.current) return; input.current = { ...input.current, ...patch }; setDraft(input.current); };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (inFlight.current) return;
+    input.current = { ...input.current, ...patch };
+    setDraft(input.current);
+  };
   const submit = async () => {
     if (disabled || inFlight.current) return;
     const { when, day, clock, clockChoice, performer } = input.current;

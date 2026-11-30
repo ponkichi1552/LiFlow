@@ -53,8 +53,14 @@ export function summarizeOperationTraceRows(rows) {
       total.completion_receipts[row.receipt] = (total.completion_receipts[row.receipt] ?? 0) + 1;
       current.completion_receipts[row.receipt] = (current.completion_receipts[row.receipt] ?? 0) + 1;
     }
-    if (row.action_input?.type === 'settings') { total.settings_operation_rows++; current.settings_operation_rows++; }
-    if (row.action_input?.type === 'undo') { total.undo_operation_rows++; current.undo_operation_rows++; }
+    if (row.action_input?.type === 'settings') {
+      total.settings_operation_rows++;
+      current.settings_operation_rows++;
+    }
+    if (row.action_input?.type === 'undo') {
+      total.undo_operation_rows++;
+      current.undo_operation_rows++;
+    }
     if (row.plan_after) total.published_plan_results++, current.published_plan_results++;
     else {
       total.no_plan_results++; current.no_plan_results++;

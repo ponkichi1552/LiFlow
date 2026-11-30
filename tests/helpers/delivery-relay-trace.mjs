@@ -12,7 +12,12 @@ import { loadNativeModule } from './native-module.mjs';
 export function tracedDeliveryRelay(context, deviceId, archive) {
   const counts = { queries: 0, queryDocuments: 0, documentReads: 0, transactions: 0, writes: 0, ciphertextCharsWritten: 0, listeners: 0, activeListeners: 0 };
   const sdk = { ...firestore,
-    getDocsFromServer: async target => { counts.queries++; const value = await firestore.getDocsFromServer(target); counts.queryDocuments += value.size; return value; },
+    getDocsFromServer: async target => {
+      counts.queries++;
+      const value = await firestore.getDocsFromServer(target);
+      counts.queryDocuments += value.size;
+      return value;
+    },
     getDocFromServer: async target => { counts.documentReads++; return firestore.getDocFromServer(target); },
     setDoc: async (target, data, ...options) => {
       counts.writes++; if (typeof data.data === 'string') counts.ciphertextCharsWritten += data.data.length;

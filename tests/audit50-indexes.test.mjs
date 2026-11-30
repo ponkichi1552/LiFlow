@@ -12,7 +12,10 @@ import { newEventDraft } from '../src/domain/calendar/events.ts';
 
 test('audit50 repeated shared read boundaries reuse verified frontier without revisiting every historical clock', () => {
   const { view, accept } = createV2AuthorityIndex('group'); let inspected = 0;
-  const make = n => ({ groupId: 'group', operationId: `op-${n}`, entityType: 'chore', entityId: 'chore', operationType: 'patch', authorDeviceId: 'device', deviceSequence: n, get logicalClock() { inspected++; return n; }, payload: { name: 'title' } });
+  const make = n => ({ groupId: 'group', operationId: `op-${n}`, entityType: 'chore', entityId: 'chore', operationType: 'patch', authorDeviceId: 'device', deviceSequence: n, get logicalClock() {
+    inspected++;
+    return n;
+  }, payload: { name: 'title' } });
   for (let n = 1; n <= 1000; n++) accept(make(n));
   inspected = 0;
   const roster = { body: { schemaVersion: 2, groupId: 'group', ownerUserId: 'owner', ownerDeviceId: 'device', keyVersion: 1 } };
@@ -26,7 +29,11 @@ test('audit50 repeated shared read boundaries reuse verified frontier without re
 });
 
 test('audit50 a thousand changed Calendar items index calendar membership once without exporting unselected items', async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database); await initializePersonalGoogleCalendar(h.database);
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await initializeLocalDatabase(h.database);
+  await readLocalCalendar(h.database);
+  await initializePersonalGoogleCalendar(h.database);
   let inspected = 0;
   const calendars = Array.from({ length: 1000 }, (_, n) => ({ get id() { inspected++; return `calendar-${n}`; }, accessRole: 'owner' }));
   const value = { ...newEventDraft('2026-11-07', 'UTC'), title: 'saved' };

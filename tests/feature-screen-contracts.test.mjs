@@ -61,7 +61,11 @@ test('feature screen contract: onboarding can register weekly, biweekly and mont
     await reachWasteStep(screen);
     await screen.change('ゴミの種類', 'かね'); await screen.press('可燃ごみを選択'); await screen.press('火曜'); await screen.press('収集日を追加');
     await screen.change('ゴミの種類', 'びん'); await screen.press('びんを選択'); await screen.press('隔週'); await screen.press('木曜'); await screen.press('収集日を追加');
-    await screen.change('ゴミの種類', 'そだい'); await screen.press('粗大ごみを選択'); await screen.press('毎月'); await screen.change('毎月の収集日', '31'); await screen.press('収集日を追加');
+    await screen.change('ゴミの種類', 'そだい');
+    await screen.press('粗大ごみを選択');
+    await screen.press('毎月');
+    await screen.change('毎月の収集日', '31');
+    await screen.press('収集日を追加');
     await screen.press('設定を続ける'); await screen.press('設定して始める');
     assert.equal(completed, 1);
     const saved = await repository.loadPlannerSnapshot(h.database, today);
@@ -272,7 +276,8 @@ test('feature screen contract: chore categories, kana heading search and trivia 
   try {
     const kitchen = h.snapshot.chores.find(chore => chore.name === 'キッチンマットの洗濯'); assert.ok(kitchen);
     kitchen.trivia = [{ id: 'qa-kitchen-tip', title: '掃除の豆知識', body: '片付けてから作業を始めます。' }];
-    const routes = []; const screen = screenHarness('src/app/(tabs)/guide.tsx', { database: h.database, snapshot: () => h.snapshot, flatListItemHeight: 100, navigate: (...args) => routes.push(args) });
+    const routes = [];
+    const screen = screenHarness('src/app/(tabs)/guide.tsx', { database: h.database, snapshot: () => h.snapshot, flatListItemHeight: 100, navigate: (...args) => routes.push(args) });
     const category = choreDisplayCategory(kitchen);
     const count = h.snapshot.chores.filter((chore) => !chore.archived && choreDisplayCategory(chore) === category).length;
     await screen.press(`${category}、${count}件`);

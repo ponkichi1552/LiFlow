@@ -14,7 +14,10 @@ const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27
 const value = { policy: chorePolicyFromPreset('common'), anchorDate: range.from, intervalDays: 7, windowBeforeDays: 0, windowAfterDays: 0, effectiveFrom: range.from, active: true };
 const bootstrap = () => v2GroupBootstrap({ groupId, ownerUserId: 'owner', ownerDisplayName: '所有者', name: '新版検査', timeZone: 'Asia/Tokyo', anchorDate: range.from, kind: 'family' });
 const parent = `${groupId}.liflow-catalog-6.001`, child = `${groupId}.liflow-catalog-6.062`;
-function controller(device) { let id = 0; return createV2GroupController(device.repository, { makeId: () => `${device.options.userId}-catalog-${++id}`, now, sync: async () => {} }); }
+function controller(device) {
+  let id = 0;
+  return createV2GroupController(device.repository, { makeId: () => `${device.options.userId}-catalog-${++id}`, now, sync: async () => {} });
+}
 async function receive(device, facts) {
   const checkpoint = await readSharingCheckpoint(device.database, groupId);
   await applyReceivedSharedFacts(device.database, groupId, facts, String(facts.length), device.repository.project, checkpoint.cursor, now().getTime(), device.repository.evidenceForServerReceipts(receiptsFor(facts)));
@@ -58,7 +61,8 @@ test('shared split selection atomically deactivates its parent and reactivation 
   assert.equal(model.plan.chores.find(chore => chore.id === child).enabled, false);
   const version = model.configurations.find(row => row.choreId === parent).configuration.ruleVersion;
   await c.actions.patchChoreConfiguration(parent, version, { intervalDays: 19 }, range.from);
-  model = await c.readModel(range); await c.actions.resetChoreSchedules([parent], { [parent]: model.configurations.find(row => row.choreId === parent).configuration.ruleVersion });
+  model = await c.readModel(range);
+  await c.actions.resetChoreSchedules([parent], { [parent]: model.configurations.find(row => row.choreId === parent).configuration.ruleVersion });
   assert.equal((await c.readModel(range)).configurations.find(row => row.choreId === parent).configuration.intervalDays, 7);
 });
 

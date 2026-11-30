@@ -49,22 +49,44 @@ function createRailControl() {
     if (target.id !== lastId) { lastId = target.id; onSelect(target.id); }
     setEdge(progress < 0.12 && start > 0 ? -1 : progress > 0.88 && start + count() < targets.length ? 1 : 0);
   };
-  const end = () => { gestureGeneration++; active = false; stopEdge(); selectedId = lastId || selectedId; lastId = ''; onPreview(null); onScrubChange(false); alignSelected(); };
+  const end = () => {
+    gestureGeneration++;
+    active = false;
+    stopEdge();
+    selectedId = lastId || selectedId;
+    lastId = '';
+    onPreview(null);
+    onScrubChange(false);
+    alignSelected();
+  };
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: (_event, state) => state.numberActiveTouches === 1,
     onMoveShouldSetPanResponderCapture: (_event, state) => state.numberActiveTouches === 1 && Math.abs(state.dy) > 3,
     onPanResponderGrant: (event, state) => {
-      active = true; lastId = ''; pageY = state.moveY || event.nativeEvent.pageY; top = null; onScrubChange(true);
+      active = true;
+      lastId = '';
+      pageY = state.moveY || event.nativeEvent.pageY;
+      top = null;
+      onScrubChange(true);
       const generation = ++gestureGeneration;
       // Measure the parent, rather than trusting locationY from one of its small child ticks.
       element?.measureInWindow((_x, y, _width, measuredHeight) => { if (!active || generation !== gestureGeneration) return; top = y; height = measuredHeight;
         capacity = Math.max(2, Math.floor((height - 16) / 16)); publishWindow(); select(); });
     },
-    onPanResponderMove: (_event, state) => { if (state.numberActiveTouches === 1) { pageY = state.moveY; select(); } },
+    onPanResponderMove: (_event, state) => { if (state.numberActiveTouches === 1) {
+      pageY = state.moveY;
+      select();
+    } },
     onPanResponderRelease: end, onPanResponderTerminate: end, onPanResponderTerminationRequest: () => true,
   });
   return { panHandlers: pan.panHandlers,
-    attach: (value: ComponentRef<typeof View> | null) => { element = value; if (!value) { end(); top = null; } },
+    attach: (value: ComponentRef<typeof View> | null) => {
+      element = value;
+      if (!value) {
+      end();
+      top = null;
+    }
+    },
     update: (value: { targets: readonly RailTarget[]; selectedId: string; onSelect(id: string): void; onScrubChange(active: boolean): void; onPreview(value: RailPreview): void; onWindow(value: RailWindow): void }) => {
       const keys = value.targets.map(target => target.key).join('\u0000');
       if (targetKeys && keys !== targetKeys) end();
@@ -79,7 +101,8 @@ function createRailControl() {
     layout: (event: LayoutChangeEvent) => { if (active) end(); height = event.nativeEvent.layout.height; top = null;
       capacity = Math.max(2, Math.floor((height - 16) / 16)); alignSelected(); },
     accessibilityAction: (event: AccessibilityActionEvent) => {
-      const name = event.nativeEvent.actionName; if (name !== 'increment' && name !== 'decrement') return;
+      const name = event.nativeEvent.actionName;
+      if (name !== 'increment' && name !== 'decrement') return;
       const chores = targets.filter(target => target.kind === 'chore');
       const current = chores.findIndex(target => target.id === selectedId);
       const target = chores[Math.max(0, Math.min(chores.length - 1, current < 0 ? 0 : current + (name === 'increment' ? 1 : -1)))];

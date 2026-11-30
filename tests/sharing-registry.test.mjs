@@ -54,7 +54,10 @@ test('unchanged registry bytes reuse validation while every read still checks SQ
   const h = await fixture(); let validations = 0; let reads = 0;
   const api = loadNativeModule('src/platform/storage/sharing-registry.ts', {
     '../../features/sharing/operations.ts': operations,
-    '../../features/sharing/roster.ts': { ...rosters, validateSharedRoster: (value) => { validations++; return rosters.validateSharedRoster(value); } },
+    '../../features/sharing/roster.ts': { ...rosters, validateSharedRoster: (value) => {
+      validations++;
+      return rosters.validateSharedRoster(value);
+    } },
     '../../domain/scheduling/local-date.ts': localDates,
     '../../features/sharing/v2/workspace-copy-origin.ts': workspaceCopyOrigin,
   });
@@ -148,7 +151,10 @@ test('late sync metadata cannot implicitly rejoin or overwrite another account w
     await registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => ({ ...record, status: 'left' }));
     await registry.saveSharingWorkspace(h.database, h.record);
     await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => ({ ...record, status: 'active' })), /Explicitly/);
-    await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => { record.status = 'active'; return record; }), /Explicitly/);
+    await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => {
+      record.status = 'active';
+      return record;
+    }), /Explicitly/);
     await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => ({ ...record, userId: 'another-account' })), /identity/);
     assert.equal((await registry.readSharingWorkspace(h.database, 'owner', 'group-test')).status, 'left');
   } finally { h.connection.close(); }
@@ -160,7 +166,11 @@ test('a fresh rejoin generation is allowed only after departure and must retain 
     await registry.saveSharingWorkspace(h.database, h.record);
     await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => ({ ...record, localGeneration: 'replacement', status: 'joining' })), /preserve/);
     await registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => ({ ...record, status: 'removed' }));
-    await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => { record.localGeneration = 'replacement'; record.status = 'joining'; return record; }), /preserve/);
+    await assert.rejects(registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => {
+      record.localGeneration = 'replacement';
+      record.status = 'joining';
+      return record;
+    }), /preserve/);
     const joined = await registry.updateSharingWorkspace(h.database, 'owner', 'group-test', (record) => ({ ...record, status: 'joining', localGeneration: 'replacement', archivedLocalGenerations: ['initial'] }));
     assert.equal(joined.localGeneration, 'replacement'); assert.deepEqual(joined.archivedLocalGenerations, ['initial']);
     assert.deepEqual(joined.anchor, h.record.anchor);

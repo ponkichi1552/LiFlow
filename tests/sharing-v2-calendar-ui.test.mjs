@@ -16,7 +16,8 @@ async function setup(platform = 'ios', anchorDate = '2026-10-27', hideStatus = f
   Object.assign(initial[3].payload.configuration, { anchorDate, intervalDays: 30 }); await d.repository.commit(initial);
   const controller = createV2GroupController(d.repository, { makeId: () => `calendar-ui-${++id}`, now, sync: async () => {} });
   const grid = v2CalendarMonth('2026-10-27'); const range = { from: grid.from, through: grid.through, asOfDate: '2026-10-27' };
-  const navigation = []; const props = { model: await controller.readModel(range), month: grid.month, selectedDate: anchorDate, busy: false, actions: controller.actions,
+  const navigation = [];
+  const props = { model: await controller.readModel(range), month: grid.month, selectedDate: anchorDate, busy: false, actions: controller.actions,
     onRound: (...args) => navigation.push(args), onSelectDate: (date) => { props.selectedDate = date; }, onMonth: () => {},
     run: async (work) => { await work(); props.model = await controller.readModel(range); } };
   const screen = screenHarness('src/features/sharing/v2-ui/calendar.tsx', { exportName: 'V2Calendar', props, platform });
@@ -184,7 +185,10 @@ test('v2 model clock ranges use the timezone from the same authenticated read in
   const f = await setup();
   try {
     await f.d.repository.commit([draft('clock-zone', 'settings', 'settings', { timeZone: 'America/New_York' })]);
-    const model = await f.controller.readModel(({ timeZone }) => { const date = sharedLocalDate(now(), timeZone); return { from: date, through: date, asOfDate: date }; });
+    const model = await f.controller.readModel(({ timeZone }) => {
+      const date = sharedLocalDate(now(), timeZone);
+      return { from: date, through: date, asOfDate: date };
+    });
     assert.equal(model.plan.timeZone, 'America/New_York'); assert.equal(model.plan.range.asOfDate, '2026-10-26');
   } finally { f.close(); }
 });
@@ -251,7 +255,8 @@ for (const platform of ['ios', 'android']) {
         model: f.props.model, round, subject: round.subjects[0], actions: f.props.actions, busy: false, run: f.props.run, home: true, onOpen: () => {},
       } });
       try {
-        const checkbox = home.nodes().find(node => node.props.accessibilityRole === 'checkbox'); assert.ok(checkbox, 'home keeps its existing completion control');
+        const checkbox = home.nodes().find(node => node.props.accessibilityRole === 'checkbox');
+        assert.ok(checkbox, 'home keeps its existing completion control');
         await checkbox.props.onPress(); await home.flush(); await f.screen.flush();
       } finally { home.unmount(); }
       assert.ok(f.screen.nodes().some((node) => node.props.accessibilityLabel === '2026年10月27日、確認できる未完了の共有家事0件'));
@@ -263,7 +268,8 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 calendar retains the oldest pending round beyond five days and opens its real group identity`, async () => {
     const f = await setup(platform, '2026-10-12');
     try {
-      const round = f.props.model.plan.occurrences.find((entry) => entry.anchorDate === '2026-10-12'); assert.equal(round.subjects[0].showExpiredOnHome, true);
+      const round = f.props.model.plan.occurrences.find((entry) => entry.anchorDate === '2026-10-12');
+      assert.equal(round.subjects[0].showExpiredOnHome, true);
       await f.screen.press('床を掃除するの説明を開く'); assert.deepEqual(f.navigation, [[round.id, round.subjects[0].id, '2026-10-12']]);
       assert.equal(f.props.model.plan.history.length, 0);
     } finally { f.close(); }
@@ -302,7 +308,8 @@ for (const platform of ['ios', 'android']) test(`${platform} a shared monthly wa
   const day = () => screen.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith('2027年3月15日'));
   assert.doesNotMatch(day().props.accessibilityLabel, /収集未取得|粗大/);
   assert.doesNotMatch(screen.text(), /収集未取得/);
-  screen.render(); assert.doesNotMatch(day().props.accessibilityLabel, /収集未取得|粗大/, 'an unavailable refresh cannot replace internal unknown with a guessed mark');
+  screen.render();
+  assert.doesNotMatch(day().props.accessibilityLabel, /収集未取得|粗大/, 'an unavailable refresh cannot replace internal unknown with a guessed mark');
   loaded = await f.controller.readModel(far, { waste: true }); props.model = loaded; screen.render();
   assert.equal(loaded.waste.occurrences.find(entry => entry.occurrence.date === '2027-03-15').hidden, true);
   assert.doesNotMatch(day().props.accessibilityLabel, /収集未取得|粗大/);

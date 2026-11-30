@@ -27,7 +27,8 @@ export function createPrivateCalendarSourceStorage(port: PrivateCalendarSourcePo
   assertSharedIdentifier(ownerUserId);
   const key = `private-calendar-source:${ownerUserId}`;
   function decode(raw: string | null, state: ProtectedPrivateCalendarDeviceState): PrivateCalendarSourceProfile | null {
-    if (raw === null) return null; if (raw.length > 24_000) throw new Error('本人用Calendarの取得元設定が大きすぎます。');
+    if (raw === null) return null;
+    if (raw.length > 24_000) throw new Error('本人用Calendarの取得元設定が大きすぎます。');
     const value = JSON.parse(raw) as PrivateCalendarSourceProfile;
     exactRecord(value, ['schemaVersion', 'ownerUserId', 'rootDigest', 'active', 'pending']);
     if (!state.authority || value.schemaVersion !== 1 || value.ownerUserId !== ownerUserId || value.rootDigest !== state.authority.anchor.rootDigest) throw new Error('本人用Calendarの取得元と確認済みpinが異なります。');

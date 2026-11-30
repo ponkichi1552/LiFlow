@@ -15,13 +15,17 @@ export function CalendarDayPicker({ today, initialDate = today, selected, marked
   const [month, setMonth] = useState(() => `${initialDate.slice(0, 7)}-01` as LocalDate);
   const colors = plannerColorsForScheme(useColorScheme());
   const cells = useMemo(() => {
-    const date = parseLocalDate(month); const dates = monthDates(date.getUTCFullYear(), date.getUTCMonth());
-    const leading = weekdayOf(month) % 7; const result: (LocalDate | null)[] = [...Array<null>(leading).fill(null), ...dates];
+    const date = parseLocalDate(month);
+    const dates = monthDates(date.getUTCFullYear(), date.getUTCMonth());
+    const leading = weekdayOf(month) % 7;
+    const result: (LocalDate | null)[] = [...Array<null>(leading).fill(null), ...dates];
     while (result.length % 7) result.push(null);
     return Array.from({ length: result.length / 7 }, (_, row) => result.slice(row * 7, row * 7 + 7));
   }, [month]);
   const move = (by: number) => setMonth(current => {
-    const date = parseLocalDate(current); date.setUTCMonth(date.getUTCMonth() + by); return date.toISOString().slice(0, 10) as LocalDate;
+    const date = parseLocalDate(current);
+    date.setUTCMonth(date.getUTCMonth() + by);
+    return date.toISOString().slice(0, 10) as LocalDate;
   });
   return <View style={styles.calendar}>
     <View style={styles.header}>

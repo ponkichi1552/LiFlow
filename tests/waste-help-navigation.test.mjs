@@ -168,7 +168,7 @@ test('appliance focus reads ignore stale results and retain mounted content on r
   const context = { appliance: { id: 'saved', manufacturer: 'Dyson', displayName: 'V12', modelNumber: 'SV20', officialManualUrl: 'https://www.dyson.co.jp/support', analysis: { tasks: [], analyzedAt: '2026-10-26T00:00:00Z' } }, chores: [] };
   const screen = screenHarness('src/app/(tabs)/manual/appliances/[id]/index.tsx', {
     params: { id: 'saved', returnTo: '/manual' }, focusEffect: (callback) => { focused = callback; },
-    mocks: { '@/platform/storage/repository': { loadApplianceCareReviewContext: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) } },
+    mocks: { '@/hooks/use-workspace': { useWorkspace: () => ({ userId: null }) }, '@/platform/storage/repository': { loadApplianceCareReviewContext: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) } },
   });
   const leave = focused(); leave(); pending[0].resolve(context); await screen.flush();
   assert.ok(screen.text().includes('読み込んでいます'), 'leaving must cancel state application');

@@ -102,7 +102,8 @@ export async function listPersonalGoogleItems(tx: SQLiteDatabase, control: Perso
   const result: PersonalGoogleItem[] = [];
   for (const link of links) {
     if (!calendarIds.has(link.calendar_id) || link.read_only || link.conflict_json) continue;
-    const item = projectStoredGoogleItem(link, link.event_id, link.anchor_date); result.push({ ...item, link,
+    const item = projectStoredGoogleItem(link, link.event_id, link.anchor_date);
+    result.push({ ...item, link,
       ...(item.revision < 0 ? { inheritedRemoteJson: link.parent_remote_json } : {}) });
   }
   // A previous account's imports and mappings must never become new exports for another account.
@@ -121,7 +122,8 @@ export async function listPersonalGoogleItems(tx: SQLiteDatabase, control: Perso
       AND NOT EXISTS(SELECT 1 FROM calendar_google_links i WHERE i.subject=l.subject AND i.event_id=x.event_id AND i.anchor_date=x.anchor_date)`, control.subject);
   for (const row of exceptions) {
     if (!calendarIds.has(row.calendar_id)) continue;
-    const item = projectStoredGoogleItem(row, row.event_id, row.exception_anchor); result.push({ ...item,
+    const item = projectStoredGoogleItem(row, row.event_id, row.exception_anchor);
+    result.push({ ...item,
       link: { ...row, anchor_date: row.exception_anchor, google_id: '', local_revision: 0, base_json: null, etag: null, remote_json: null,
         pending_json: null, local_base_json: null } });
   }
@@ -257,14 +259,18 @@ export async function receivePersonalGoogleEvent(tx: SQLiteDatabase, control: Pe
   if (known && local && localChanged && (remoteBody !== known.base_json || explicitZoneChange)
     && (localBody !== comparableRemoteBody || explicitZoneChange && remoteZone !== local.value?.timeZone)) {
     await writePersonalGoogleLink(tx, { ...known, etag: remote.etag ?? known.etag, remote_json: JSON.stringify(source), read_only: Number(readOnly),
-      conflict_json: JSON.stringify({ revision: local.revision, remote: remoteBody, etag: remote.etag ?? null }) }); return 'applied';
+      conflict_json: JSON.stringify({ revision: local.revision, remote: remoteBody, etag: remote.etag ?? null }) });
+    return 'applied';
   }
   // A remote edit to attendees/reminders alone must not overwrite a pending local content edit.
   const pending = localChanged && remoteBody === known?.base_json && !explicitZoneChange;
   let body: EventDraft | null = null;
   if (remote.status !== 'cancelled') {
     try { body = googleImportedEvent(remote, local?.value?.categoryId ?? await category(tx, control, calendar), calendar.timeZone ?? 'UTC', Boolean(anchor) || options.expanded); }
-    catch (error) { if (error instanceof GoogleEventExpansionRequired && !options.expanded) return 'expand'; throw error; }
+    catch (error) {
+      if (error instanceof GoogleEventExpansionRequired && !options.expanded) return 'expand';
+      throw error;
+    }
     if (local?.value) body = { ...body, categoryId: local.value.categoryId,
       birthday: local.value.birthday && body.allDay && body.recurrence === 'yearly' && body.startDate === body.endDate };
     // A manual Google rename no longer matches the stored label or proof.

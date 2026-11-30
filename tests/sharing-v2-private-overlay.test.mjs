@@ -40,7 +40,8 @@ test('private overlay follows the existing personal selectors including legacy c
     ];
     const personal = { ...snapshot, chores: [active, disabled, archived], scheduleEntries: [...entries,
       ...[disabled, archived].map((chore) => ({ ...entries[8], id: chore.id, choreId: chore.id }))], completions };
-    const before = JSON.stringify(personal); const projection = projectV2PrivateTasks({ ownerUserId: 'owner', snapshot: personal, today, timeZone }, 'owner', range);
+    const before = JSON.stringify(personal);
+    const projection = projectV2PrivateTasks({ ownerUserId: 'owner', snapshot: personal, today, timeZone }, 'owner', range);
     const expected = (date, grace) => orderDateTasks(selectDateTasks(personal.scheduleEntries, personal.completions, date, grace, personal.chores), date, personal.chores);
     assert.deepEqual(projection.home.map((row) => row.revision), expected(today, 3).map(dateTaskRevision));
     for (let day = range.from; day <= range.through; day = addDays(day, 1)) {
@@ -118,7 +119,8 @@ test('private overlay stale selections, repeated taps and changed access cannot 
 test('the personal queue validates a displayed checkbox after concurrent edits and rolls back if access changes before saving', async () => {
   const f = await privateFixture();
   try {
-    const row = (await f.read()).home[0]; const command = { date: row.date, graceDays: row.graceDays, choreId: row.chore.id, revision: row.revision, completed: true };
+    const row = (await f.read()).home[0];
+    const command = { date: row.date, graceDays: row.graceDays, choreId: row.chore.id, revision: row.revision, completed: true };
     let checks = 0; const guard = () => { if (++checks === 2) throw new Error('account changed in queue'); };
     await assert.rejects(repository.setPersonalDateTaskCompleted(f.database, command, guard), /account changed/);
     assert.equal(f.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n, 0);
@@ -155,7 +157,8 @@ test('same-zone private load changes only the personal recommendation and cannot
   try {
     const initial = seeds(); initial[1].payload.timeZone = timeZone; initial[1].payload.anchorDate = today;
     initial[2].payload.load = 'heavy'; initial[3].payload.configuration.anchorDate = today;
-    await d.repository.commit(initial); const controller = createV2GroupController(d.repository, { now: () => new Date(), makeId: () => 'unused', sync: async () => {} });
+    await d.repository.commit(initial);
+    const controller = createV2GroupController(d.repository, { now: () => new Date(), makeId: () => 'unused', sync: async () => {} });
     const input = { controller, groupId, userId: 'owner', now: () => new Date(), readPreferences: () => preferences };
     const base = await createV2ScreenSession(input).readModel(); const before = await listSharingOutbox(d.database, input.groupId);
     const combined = await createV2ScreenSession({ ...input, privateTasks: f.source }).readModel();

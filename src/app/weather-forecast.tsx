@@ -13,8 +13,8 @@ export default function WeatherForecastRoute() {
   const [selection, setSelection] = useState<WeatherRegionCandidate | null>(null);
   const homeRegion = resolveWeatherMunicipality(snapshot?.settings.weatherLocation);
   const other = selection?.id === homeRegion?.id ? null : selection;
-  const preview = useSelectedForecast(database, other);
-  return <WeatherForecastScreen cache={other ? preview.cache : forecast.cache} now={Math.max(forecast.now, preview.now)}
-    region={other?.label ?? homeRegion?.label ?? ''} loading={other ? preview.loading : !snapshot}
+  const preview = useSelectedForecast(database, other ?? homeRegion, !other);
+  return <WeatherForecastScreen cache={preview.cache ?? (other ? null : forecast.cache)} now={Math.max(forecast.now, preview.now)}
+    region={other?.label ?? homeRegion?.label ?? ''} loading={preview.loading || !snapshot}
     onRegionChange={setSelection} onBack={() => backOrReplace(router, '/')} />;
 }

@@ -62,7 +62,10 @@ test('a newer rhythm edit after a partial save uses the accepted protected revis
 test('ordinary settings cannot overwrite a concurrent private edit or a different authenticated account', async t => {
   const h = await fixture(t); await h.store.save(1, { ...own, restDays: [2] });
   await assert.rejects(h.source.save({ ...local, restDays: [3] }), /別の操作/u); assert.equal(h.calls.length, 0);
-  assert.deepEqual((await h.store.read()).restDays, [2]); h.f.state.currentUser = 'other'; await assert.rejects(h.source.save(local)); assert.equal(h.calls.length, 0);
+  assert.deepEqual((await h.store.read()).restDays, [2]);
+  h.f.state.currentUser = 'other';
+  await assert.rejects(h.source.save(local));
+  assert.equal(h.calls.length, 0);
 });
 test('opening ordinary settings does not create a private profile or any permitted time bands', async t => {
   const h = await fixture(t, false); assert.equal(await h.store.read(), null); assert.deepEqual(h.source.settings(), local);

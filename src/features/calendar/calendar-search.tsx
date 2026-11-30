@@ -60,8 +60,17 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
   const closing = useRef(false);
   const finished = useRef(false);
   const pending = useRef<CalendarSearchDestination | null>(null);
-  const finish = () => { if (finished.current) return; finished.current = true; if (pending.current) onSelect(pending.current); else onClose(); };
-  const close = () => { if (closing.current) return; closing.current = true; setVisible(false); if (Platform.OS !== 'ios') finish(); };
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    if (pending.current) onSelect(pending.current); else onClose();
+  };
+  const close = () => {
+    if (closing.current) return;
+    closing.current = true;
+    setVisible(false);
+    if (Platform.OS !== 'ios') finish();
+  };
   const hasSearchTerms = searchTerms(query).length > 0;
   const readHistoryPage = local.readHistoryPage;
   const historyGeneration = local.historyGeneration ?? 0;
@@ -77,7 +86,8 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
     let live = true; let afterId: string | undefined;
     let retryCount = 0;
     let timer: ReturnType<typeof setTimeout>;
-    const events = new Map<string, CalendarEvent>(); const exceptions = new Map<string, CalendarException>();
+    const events = new Map<string, CalendarEvent>();
+    const exceptions = new Map<string, CalendarException>();
     const active = () => live && !closing.current;
     const run = async () => {
       if (!active()) return;
@@ -150,7 +160,11 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
       renderItem={({ item }) => {
         if (!('draft' in item)) {
           const detail = `${formatJapaneseDate(item.date, { year: true })}${item.minute == null ? '' : ` ${minuteLabel(item.minute)}`} · ${item.source === 'personal' ? '個人の家事' : '共有の家事'}`;
-          return <Pressable accessibilityRole="button" accessibilityLabel={`${item.title}の検索結果を開く`} accessibilityValue={{ text: detail }} onPress={() => { if (closing.current) return; pending.current = { date: item.date, minute: item.minute ?? null, choreKey: item.key, timedChoreId: item.timedChoreId }; close(); }}
+          return <Pressable accessibilityRole="button" accessibilityLabel={`${item.title}の検索結果を開く`} accessibilityValue={{ text: detail }} onPress={() => {
+            if (closing.current) return;
+            pending.current = { date: item.date, minute: item.minute ?? null, choreKey: item.key, timedChoreId: item.timedChoreId };
+            close();
+          }}
           style={{ padding: 14, minHeight: 64, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, gap: 4 }}><Text style={{ ...typography.body, color: colors.ink }} numberOfLines={2}>{item.title}</Text>
             <Text style={{ ...typography.caption, color: colors.muted }}>{detail}</Text>

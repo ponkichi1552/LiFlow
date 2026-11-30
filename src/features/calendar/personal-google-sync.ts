@@ -25,6 +25,7 @@ type Result = { kind: 'success' | 'pending' | 'error' | 'skipped'; received: num
 export function createPersonalGoogleCalendarSync(input: { database: SQLiteDatabase; currentSubject(): Promise<string | null>;
   hasSession?(subject: string): Promise<boolean>;
   authorize(): Promise<{ subject: string; label: string }>;
+  bindBudget?(budget: ReturnType<typeof createGoogleOperationBudget>): void;
   createApi(context: { subject: string; assertCurrent(): Promise<void>; signal: AbortSignal }): GoogleCalendarApi;
   today(): LocalDate; readTitleShortening?(): boolean; now?: () => number; random?: () => number }) {
   const now = input.now ?? Date.now; const random = input.random ?? Math.random;
@@ -38,8 +39,12 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       const previous = await readPersonalGoogleCalendarControl(input.database);
       const account = await input.authorize();
       const budget = createGoogleOperationBudget(20_000, now);
+      input.bindBudget?.(budget);
       try {
-        const guard = async () => { budget.assert(); if (await withinGoogleOperationBudget(budget, () => input.currentSubject()) !== account.subject) throw new GoogleAccountMismatchError(); };
+        const guard = async () => {
+          budget.assert();
+          if (await withinGoogleOperationBudget(budget, () => input.currentSubject()) !== account.subject) throw new GoogleAccountMismatchError();
+        };
         const api = input.createApi({ subject: account.subject, assertCurrent: guard, signal: budget.signal });
         const calendars: GoogleCalendarListEntry[] = [];
         let page: string | undefined;
@@ -62,7 +67,10 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       if (options.budgetMs !== undefined) activeBudget?.shrink(options.budgetMs);
       if (!options.force && !options.interactive) return running;
       const active = running; const following = followups.get(active);
-      if (following) { if (options.budgetMs !== undefined) following.budget.shrink(options.budgetMs); return following.promise; }
+      if (following) {
+        if (options.budgetMs !== undefined) following.budget.shrink(options.budgetMs);
+        return following.promise;
+      }
       // An edit/conflict resolution may arrive after this pass selected its
       // candidates. Coalesce one trailing pass, within this caller's own budget.
       const limit=options.interactive?90_000:20_000;
@@ -79,13 +87,17 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
           }
           retryBudget.assert();
           return await withinGoogleOperationBudget(retryBudget,()=>sync({...options,budgetMs:Math.floor(retryBudget.remaining())}));
-        } catch(error) { if(error instanceof Error && error.name==='AbortError')return{kind:'pending',received:0,sent:0};throw error; }
+        } catch(error) {
+          if(error instanceof Error && error.name==='AbortError')return{kind:'pending',received:0,sent:0};
+          throw error;
+        }
         finally { retryBudget.close();followups.delete(active); }
       })();
       followups.set(active,{promise,budget:retryBudget});return promise;
     }
     const limit = options.interactive ? 90_000 : 20_000;
     const budget = createGoogleOperationBudget(Math.min(limit, options.budgetMs ?? limit), now);
+    input.bindBudget?.(budget);
     activeBudget = budget;
     const work = (async (): Promise<Result> => {
       let control = await traceStartup('googleCalendar.control', () => readPersonalGoogleCalendarControl(input.database));
@@ -542,7 +554,10 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
               if (!(cause instanceof GoogleCalendarHttpError && [404, 410, 412].includes(cause.status))) throw cause;
               let current: GoogleCalendarEvent;
               try { current = await request(() => api.get(calendarId, link!.google_id)); }
-              catch (error) { if (!(error instanceof GoogleCalendarHttpError && [404, 410].includes(error.status))) throw error; current = { id: link!.google_id, status: 'cancelled' }; }
+              catch (error) {
+                if (!(error instanceof GoogleCalendarHttpError && [404, 410].includes(error.status))) throw error;
+                current = { id: link!.google_id, status: 'cancelled' };
+              }
               if (await transact(tx => receivePersonalGoogleEvent(tx, control, calendar, current)) === 'applied') recordCalendarChange();
               continue;
             }
@@ -576,10 +591,17 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
           const error = pending ? null : authRequired ? PERSONAL_GOOGLE_CALENDAR_RECONNECT_MESSAGE : PERSONAL_GOOGLE_CALENDAR_RETRY_MESSAGE;
           try { await updatePersonalGoogleCalendarStatus(input.database, control, { error, authRequired, retryAt: pending ? 0 : now() + Math.ceil(wait), retryCount: pending ? 0 : control.retryCount + 1 }); }
           catch { /* A disconnected account cannot write status or data into its replacement. */ }
-          publishCalendarChanges(); return finish({ kind: pending ? 'pending' : 'error', received, sent });
+          publishCalendarChanges();
+          return finish({ kind: pending ? 'pending' : 'error', received, sent });
         }
       }, 'googleCalendar.sync');
-    })().finally(() => { budget.close(); if (running === work) { running = null; activeBudget = undefined; } });
+    })().finally(() => {
+      budget.close();
+      if (running === work) {
+      running = null;
+      activeBudget = undefined;
+    }
+    });
     running = work; return work;
   };
   return { sync, prepareConnection, readControl: () => readPersonalGoogleCalendarControl(input.database),
@@ -590,12 +612,14 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       catch { return false; }
     },
     async requestRange(from: LocalDate, through: LocalDate) {
-      const control = await readPersonalGoogleCalendarControl(input.database); if (!control.enabled) return false;
+      const control = await readPersonalGoogleCalendarControl(input.database);
+      if (!control.enabled) return false;
       return withPersonalGoogleCalendar(input.database, control, tx => retainGoogleDisplayRange(tx, control.subject, from, through));
     },
     async readConflicts({ currentAccountOnly = false }: { currentAccountOnly?: boolean } = {}) {
       if (currentAccountOnly && !await input.database.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='calendar_google_control'")) return [];
-      const control = await readPersonalGoogleCalendarControl(input.database); if (!control.enabled) return [];
+      const control = await readPersonalGoogleCalendarControl(input.database);
+      if (!control.enabled) return [];
       if (currentAccountOnly && control.authRequired) return [];
       const conflicts = await withPersonalGoogleCalendar(input.database, control, async tx => {
         const rows = await tx.getAllAsync<PersonalGoogleLink>('SELECT * FROM calendar_google_links WHERE subject=? AND conflict_json IS NOT NULL AND active=1', control.subject);
@@ -651,7 +675,10 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
       reviews.delete(review);
       return value;
     },
-    async disable(expected: PersonalGoogleCalendarControl) { activeBudget?.cancel(); return disablePersonalGoogleCalendar(input.database, expected); },
+    async disable(expected: PersonalGoogleCalendarControl) {
+      activeBudget?.cancel();
+      return disablePersonalGoogleCalendar(input.database, expected);
+    },
   };
 }
 export type PersonalGoogleCalendarSync = ReturnType<typeof createPersonalGoogleCalendarSync>;

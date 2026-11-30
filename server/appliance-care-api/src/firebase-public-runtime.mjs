@@ -11,6 +11,8 @@ import { configureAppleApplianceDevice } from './apple-appliance-device.mjs';
 import { configureAndroidApplianceDevice } from './android-appliance-device.mjs';
 import { createNativeDeviceAuthorization } from './native-device-authorization.mjs';
 import { createSupabaseAnalysisInputStore } from './supabase-analysis-input.mjs';
+import { QueuedAnalysisAuthorizationError } from './analysis-queue-worker.mjs';
+import { SubscriptionError } from './subscription-service.mjs';
 
 export function createFirebasePublicRuntime(env = process.env, { worker = false } = {}) {
   const projectId = env.APPLIANCE_CARE_FIREBASE_PROJECT_ID;
@@ -44,11 +46,22 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false 
   const billingEnabled = env.LIFLOW_SUBSCRIPTIONS_ENABLED === 'true';
   if (worker) {
     const entitlements = billingEnabled ? createFirestoreEntitlementReader({ firestore }) : null;
-    return Object.freeze({ store, analysisQueueReady, entitlements, async authorizeQueuedAnalysis(uid, admittedAt) {
-      const user = await auth.getUser(uid);
-      if (user.disabled || !Number.isSafeInteger(admittedAt)
-        || Date.parse(user.tokensValidAfterTime ?? '') > admittedAt || !entitlements) throw new Error('Queued analysis authorization expired');
-      await entitlements.assertActive(uid);
+    return Object.freeze({ store, analysisQueueReady, entitlements, async authorizeQueuedAnalysis(uid, authTimeMs) {
+      if (!Number.isSafeInteger(authTimeMs) || authTimeMs <= 0) throw new QueuedAnalysisAuthorizationError();
+      const user = await auth.getUser(uid).catch(error => {
+        if (error?.code === 'auth/user-not-found') throw new QueuedAnalysisAuthorizationError();
+        throw error;
+      });
+      const validAfter = user.tokensValidAfterTime === undefined ? 0 : Date.parse(user.tokensValidAfterTime);
+      if (user.disabled || !Number.isFinite(validAfter) || validAfter > authTimeMs || !entitlements) {
+        throw new QueuedAnalysisAuthorizationError();
+      }
+      try {
+        await entitlements.assertActive(uid);
+      } catch (error) {
+        if (error instanceof SubscriptionError && error.code === 'SUBSCRIPTION_REQUIRED') throw new QueuedAnalysisAuthorizationError();
+        throw error;
+      }
     } });
   }
   const subscriptions = billingEnabled ? createFirebaseSubscriptionRuntime({ firestore, auth, env }) : undefined;
@@ -56,7 +69,13 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false 
   const android = configureAndroidApplianceDevice({ firestore, env });
   const nativeDevice = ios || android ? createNativeDeviceAuthorization({ secret: env.APPLIANCE_CARE_DEVICE_SECRET,
     providers: { ...(ios ? { ios } : {}), ...(android ? { android } : {}) } }) : undefined;
-  const access = createPublicApiAccess({ verifyIdToken: (token, checkRevoked) => auth.verifyIdToken(token, checkRevoked),
+  const access = createPublicApiAccess({ async verifyIdToken(token, checkRevoked) {
+    const decoded = await auth.verifyIdToken(token, checkRevoked);
+    if (!Number.isSafeInteger(decoded.auth_time) || !Number.isSafeInteger(decoded.auth_time * 1000) || decoded.auth_time <= 0) {
+      throw new Error('Missing Firebase authentication time');
+    }
+    return decoded;
+  },
     verifyDevice: nativeDevice?.verifyDevice, store, subscriptions });
   return Object.freeze({ ...access, uploadKeyIds, analysisQueueReady, nativeDevice });
 }

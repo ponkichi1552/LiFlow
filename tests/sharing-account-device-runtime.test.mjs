@@ -24,16 +24,23 @@ async function fixture() {
     snapshotId: 'snapshot-at-2', snapshotThroughSequence: 0, lastOperationId: null } });
   const api = {
     read: async () => structuredClone(records), request: async input => { records = [{ slot: input.slot, request: input.request, receivedAt: Date.now(), status: 'requested' }]; },
-    accept: async input => { archive.push(input.grant.body.roster); records[0] = { ...records[0], status: 'accepted', grant: input.grant, acceptedAt: Date.now() }; },
+    accept: async input => {
+      archive.push(input.grant.body.roster);
+      records[0] = { ...records[0], status: 'accepted', grant: input.grant, acceptedAt: Date.now() };
+    },
     acknowledge: async () => { records[0] = { ...records[0], status: 'acknowledged' }; delete records[0].grant; delete records[0].acceptedAt; },
   };
   async function device(identity, approved = false) {
     const database = createDatabase(); handles.push(database); await registry.initializeSharingRegistry(database.database);
-    const vault = new Map(), keys = new Map(approved ? [[2, key.slice()]] : []); const user = { uid: 'same-account', getIdToken: async () => 'synthetic-token' };
+    const vault = new Map(), keys = new Map(approved ? [[2, key.slice()]] : []);
+    const user = { uid: 'same-account', getIdToken: async () => 'synthetic-token' };
     const auth = { currentUser: user }; let notifications = 0, blockDiscovery;
     if (approved) await registry.saveSharingWorkspace(database.database, { userId: user.uid, groupId: root.body.groupId, status: 'active', displayName: '端末検査',
       anchor: root, rosterArchive: archive, createdAt: new Date().toISOString(), lastSuccessfulSyncAt: null, lastErrorCode: null });
-    const cloud = { readMembership: async () => { if (blockDiscovery) await blockDiscovery; return root.body.groupId; }, readGroup: async () => metadata(), readRoster: async (_id, revision) => archive[revision - 1],
+    const cloud = { readMembership: async () => {
+      if (blockDiscovery) await blockDiscovery;
+      return root.body.groupId;
+    }, readGroup: async () => metadata(), readRoster: async (_id, revision) => archive[revision - 1],
       readSnapshotManifest: async () => ({ body: { keyVersion: 2, throughSequence: 0 } }),
       readGroupKey: async () => { throw new Error('Missing device key envelope'); }, watchAccountDeviceRestores: () => () => {} };
     const mocks = {
@@ -63,7 +70,13 @@ test('waiting account device approval uses change signals rather than five secon
   try {
     const d = await h.device(h.tablet); let changed, failed, reads = 0, watches = 0, detachments = 0;
     const original = d.cloud.readMembership; d.cloud.readMembership = async (...args) => { reads++; return original(...args); };
-    d.cloud.watchAccountDeviceRestores = (onChange, onError) => { watches++; changed = onChange; failed = onError; onChange(); return () => { detachments++; }; };
+    d.cloud.watchAccountDeviceRestores = (onChange, onError) => {
+      watches++;
+      changed = onChange;
+      failed = onError;
+      onChange();
+      return () => { detachments++; };
+    };
     stop = d.reload().startAccountDeviceForeground(d.user.uid);
     const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
     await flush(); assert.equal(reads, 1);
@@ -81,7 +94,8 @@ test('native account restoration persists its pin across reloads and activates o
     await second.database.database.execAsync("CREATE TABLE unrelated_personal_data(value TEXT); INSERT INTO unrelated_personal_data VALUES ('keep settings and history')");
     const saved = second.database.connection.prepare('SELECT * FROM unrelated_personal_data').all();
     const runtime = second.reload(); assert.equal(await runtime.syncAccountDeviceRestoration(), 'waiting');
-    assert.ok(second.vault.has('account-group-restore:same-account')); assert.equal(runtime.accountDeviceRestoreStatus('same-account').phase, 'waiting');
+    assert.ok(second.vault.has('account-group-restore:same-account'));
+    assert.equal(runtime.accountDeviceRestoreStatus('same-account').phase, 'waiting');
     assert.equal(await first.reload().syncAccountDeviceRestoration(), 'sent');
     assert.equal(await second.reload().syncAccountDeviceRestoration(), 'restored');
     const record = await registry.readCurrentSharingWorkspace(second.database.database, 'same-account');
@@ -99,7 +113,10 @@ test('native restoration fences an account replacement during discovery and neve
     const second = await h.device(h.tablet); let release; second.block(new Promise(resolve => { release = resolve; }));
     const runtime = second.reload(), first = runtime.syncAccountDeviceRestoration(); assert.equal(runtime.syncAccountDeviceRestoration(), first);
     await new Promise(resolve => setImmediate(resolve)); second.auth.currentUser = { uid: 'another-account' }; release();
-    await assert.rejects(first, /session changed/); assert.equal(second.keys.size, 0); assert.equal(second.vault.size, 0); assert.equal(second.notifications(), 0);
+    await assert.rejects(first, /session changed/);
+    assert.equal(second.keys.size, 0);
+    assert.equal(second.vault.size, 0);
+    assert.equal(second.notifications(), 0);
     assert.equal(await registry.readCurrentSharingWorkspace(second.database.database, 'same-account'), null);
   } finally { h.close(); reset(); }
 });

@@ -7,7 +7,7 @@ import { typography } from '../../components/planner-typography';
 import { minuteLabel } from '../../domain/calendar/events';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock';
 import type { LocalDate } from '../../domain/shared/types';
-import { isDailyMetric, measurementLabels, metricValue, metricChartSamples, metricSampleAt, windRangeBands, type MetricAxis, type MetricSample } from './weather-metrics';
+import { isDailyMetric, measurementLabels, metricValue, metricChartSamples, metricSampleAt, weatherLineRuns, windRangeBands, type MetricAxis, type MetricSample } from './weather-metrics';
 
 const temperatures: [SFSymbol, AndroidSymbol] = ['thermometer.medium', 'thermostat'];
 const rain: [SFSymbol, AndroidSymbol] = ['drop', 'water_drop'];
@@ -28,8 +28,8 @@ export function MetricIcon({ metric, size = 16 }: { metric: string; size?: numbe
   return <SymbolView name={{ ios, android, web: android }} size={size} tintColor={colors.accent} aria-hidden />;
 }
 
-export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, onSelect }: {
-  metric: string; samples: readonly MetricSample[]; axis?: MetricAxis; day: LocalDate; time: number; forecastTimes: readonly number[]; onSelect(time: number): void;
+export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, instantTimes = forecastTimes, onSelect }: {
+  metric: string; samples: readonly MetricSample[]; axis?: MetricAxis; day: LocalDate; time: number; forecastTimes: readonly number[]; instantTimes?: readonly number[]; onSelect(time: number): void;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const plotWidth = useRef(0);
@@ -77,19 +77,9 @@ export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, o
     const stamp = dayStart + ((offset / plotWidth.current * 300 - 4) / 292) * 86_400_000;
     onSelect(selectable.reduce((closest, candidate) => Math.abs(candidate - stamp) < Math.abs(closest - stamp) ? candidate : closest));
   };
-  const runs: MetricSample[][] = [];
-  if (!isDirection && !intervalMetric) {
-    const points = new Map(plotted.filter(point => point.end === undefined).map(point => [point.time, point]));
-    let run: MetricSample[] | undefined;
-    for (const stamp of forecastTimes) {
-      const point = points.get(stamp);
-      if (!point) { run = undefined; continue; }
-      if (!run) { run = []; runs.push(run); }
-      run.push(point);
-    }
-  }
+  const runs = !isDirection && !intervalMetric ? weatherLineRuns(plotted, instantTimes) : [];
   return <View testID={`weather-metric-${metric}`} style={[styles.graph, { borderColor: colors.border }]}>
-    <MetricSummary metric={metric} label={label} value={`${value}${interval}`} period={period} />
+    <MetricSummary metric={metric} label={label} value={`${value}${interval}`} period={sample?.supplemental ? `${period}・補完` : period} />
     <View style={styles.plot}>
       <View style={styles.plotBody}>
         <Pressable testID={`weather-plot-${metric}`} accessibilityRole="adjustable" accessibilityLabel={`${label}のグラフで時刻を選択`}
@@ -122,7 +112,8 @@ export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, o
                 {runs.map(run => run.length === 1
                   ? <Circle key={run[0].time} cx={x(run[0].time)} cy={y(run[0].value)} r={2.5} fill={colors.accent} />
                   : <Polyline key={run[0].time} points={run.map(point => `${x(point.time)},${y(point.value)}`).join(' ')}
-                    stroke={colors.accent} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" fill="none" />)}
+                    stroke={colors.accent} strokeWidth={run[0].supplemental ? 2 : 3}
+                    strokeDasharray={run[0].supplemental ? '4 3' : undefined} strokeLinecap="round" strokeLinejoin="round" fill="none" />)}
                 {sample && !intervalMetric && sample.end === undefined ? <Circle cx={x(time)} cy={y(sample.value)} r={5} fill={colors.accent} stroke={colors.surface} strokeWidth={2} /> : null}
               </>}
         </Svg>

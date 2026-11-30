@@ -14,7 +14,10 @@ export function CalendarOptionPicker({ title, value, options, onSelect, onClose,
   renderCustom?: (close: () => void) => ReactNode;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
-  const [selected, setSelected] = useState(value); const [initialValue] = useState(value); const scheme = useColorScheme(); const insets = useSafeAreaInsets();
+  const [selected, setSelected] = useState(value);
+  const [initialValue] = useState(value);
+  const scheme = useColorScheme();
+  const insets = useSafeAreaInsets();
   const pressColors = plannerPressColorsForScheme(scheme);
   const latest = useRef(value); const closed = useRef(false);
   const [customOpen, setCustomOpen] = useState(false);
@@ -37,7 +40,13 @@ export function CalendarOptionPicker({ title, value, options, onSelect, onClose,
     <View style={[styles.panel, { paddingBottom: Math.max(12, insets.bottom) }]}>
       <View style={styles.header}><View style={styles.actionSlot} /><Text style={styles.title}>{title}</Text>
         {customOpen ? <View style={styles.actionSlot} /> : <CalendarTextAction title={selected === 'custom' && (onCustom || renderCustom) ? '次へ' : '完了'} label={`${title}の選択を完了`}
-          onPress={() => { if (latest.current === 'custom' && renderCustom) { setCustomOpen(true); return; } if (close() && latest.current === 'custom') onCustom?.(); }} />}</View>
+          onPress={() => {
+            if (latest.current === 'custom' && renderCustom) {
+            setCustomOpen(true);
+            return;
+          }
+            if (close() && latest.current === 'custom') onCustom?.();
+          }} />}</View>
       {customOpen && renderCustom ? renderCustom(onClose) : Platform.OS === 'ios' ? <Host colorScheme={scheme === 'dark' ? 'dark' : 'light'} seedColor={palette.accent} style={styles.wheel}>
         {/* Feeding intermediate JS events back into SwiftUI interrupts its wheel motion. */}
         <Picker testID="calendar-option-wheel" appearance="wheel" selectedValue={initialValue} onValueChange={choose}>{options.map(option => <Picker.Item key={option.value} value={option.value} label={option.label} />)}</Picker>

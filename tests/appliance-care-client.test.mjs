@@ -184,7 +184,11 @@ test('mobile analysis sends a deletion receipt only after durable storage and re
   let saved = null, jobId = null, acknowledged = false, failSave = true, failReceipt = true, receipts = 0; const admissions = [];
   const deliveries = { read: async () => null, admission: async (_owner, _key, id) => ({ id, jobId }),
     recordJob: async (_owner, _request, _id, accepted) => { jobId = accepted; }, completeAdmission: async () => {},
-    save: async (owner, _request, delivery, result) => { assert.equal(owner, 'synthetic-owner'); if (failSave) throw new Error('synthetic disk full'); saved = { delivery, result }; },
+    save: async (owner, _request, delivery, result) => {
+      assert.equal(owner, 'synthetic-owner');
+      if (failSave) throw new Error('synthetic disk full');
+      saved = { delivery, result };
+    },
     pending: async () => saved && !acknowledged ? [saved.delivery] : [], acknowledged: async () => { acknowledged = true; } };
   try {
     globalThis.fetch = async (url, options) => {
@@ -200,7 +204,8 @@ test('mobile analysis sends a deletion receipt only after durable storage and re
     assert.equal(receipts, 0, 'no deletion on a failed SQLite commit');
     failSave = false;
     assert.deepEqual(await analyzeApplianceCareRequest(input, 'https://api.example.test', 1000, undefined, undefined, deliveries), value);
-    await new Promise(resolve => setImmediate(resolve)); assert.equal(admissions.length, 1, 'retry resumes the accepted job without posting the PDF again');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(admissions.length, 1, 'retry resumes the accepted job without posting the PDF again');
     assert.ok(saved); assert.equal(acknowledged, false);
     failReceipt = false;
     await flushAnalysisReceipts(deliveries, { userId: 'synthetic-owner', headers: async () => ({ authorization: 'Bearer synthetic' }) }, 'https://api.example.test');
@@ -388,7 +393,11 @@ for(const phase of ['start-fetch','start-body','poll-fetch','poll-body'])test(`a
       if(phase===`${target}-body`)return {ok:true,json:()=>new Promise(resolve=>{release=()=>resolve({status:'not_found',message:'遅れた合成応答'});})};
       return Response.json({jobId:'synthetic-stalled-transport'});
     };
-    const run=analyzeApplianceCareRequest({...request,modelNumber:`SYNTHETIC-${phase}`},'https://api.example.test',1000).then(value=>{settled=true;answer=value;return value;});
+    const run=analyzeApplianceCareRequest({...request,modelNumber:`SYNTHETIC-${phase}`},'https://api.example.test',1000).then(value=>{
+      settled=true;
+      answer=value;
+      return value;
+    });
     while(!release)await new Promise(resolve=>setImmediate(resolve));
     t.mock.timers.tick(1000);await new Promise(resolve=>setImmediate(resolve));
     const timely=settled;release();await run;
@@ -414,7 +423,11 @@ for(const phase of ['fetch','body'])test(`account usage binding also respects it
     const pending=module.bindApplianceAccount(user.uid).then(value=>{settled=true;return value;},error=>{settled=true;return error;});
     while(!release)await new Promise(resolve=>setImmediate(resolve));t.mock.timers.tick(10000);await new Promise(resolve=>setImmediate(resolve));
     const timely=settled;release();const result=await pending;assert.equal(timely,true);assert.ok(result instanceof Error);
-  }finally{release?.();globalThis.fetch=original;if(previous===undefined)delete process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL;else process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL=previous;}
+  }finally{
+    release?.();
+    globalThis.fetch=original;
+    if(previous===undefined)delete process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL;else process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL=previous;
+  }
 });
 
 test('malformed API results are rejected before screens dereference them', async () => {

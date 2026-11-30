@@ -19,7 +19,8 @@ export interface V2GoogleTaskItem extends GoogleSyncEntry {
 }
 const completionRevision = (records: V2GoogleTaskItem['completionRevisionRecords'], retained?: V2GoogleTaskItem['retainedCompletion']) => {
   const ordered = records.map(row => [row.operationId, row.active, row.acceptance, row.outcome]).sort(([a], [b]) => compareOperationIds(String(a), String(b)));
-  const pages: string[] = []; for (let offset = 0; offset < ordered.length; offset += 1000) pages.push(sharedDocumentDigest(ordered.slice(offset, offset + 1000)));
+  const pages: string[] = [];
+  for (let offset = 0; offset < ordered.length; offset += 1000) pages.push(sharedDocumentDigest(ordered.slice(offset, offset + 1000)));
   return sharedDocumentDigest(retained?.recorderUserIds.length ? [pages, retained.checkpointId, [...retained.recorderUserIds].sort()] : pages);
 };
 /** The normal completion authorizer still validates these drafts before this private metadata can commit. */
@@ -47,10 +48,15 @@ export function validateV2GoogleTaskTarget(value: V2GoogleTaskTarget, ownerUserI
 export function v2GoogleTaskItems(plan: V2CommonPlan, ownerUserId: string, personal?: V2PersonalPlan): V2GoogleTaskItem[] {
   if (!plan.initialized || !plan.members.some(member => member.userId === ownerUserId && member.active)) throw new Error('Google家事の共有設定と参加状態を確認してください。');
   if (personal && (personal.viewerUserId !== ownerUserId || personal.groupId !== plan.groupId || personal.commonPlanHash !== plan.planHash)) throw new Error('Google家事の本人推奨日を確認してください。');
-  const namespace = v2NativeWorkspaceNamespace(ownerUserId, plan.groupId); const chores = new Map(plan.chores.map(chore => [chore.id, chore]));
+  const namespace = v2NativeWorkspaceNamespace(ownerUserId, plan.groupId);
+  const chores = new Map(plan.chores.map(chore => [chore.id, chore]));
   const recommendations = new Map(personal?.recommendations.map(row => [row.subjectOccurrenceId, row]) ?? []);
   const history = new Map<string, V2CommonPlan['history']>();
-  for (const row of plan.history) { const bucket = history.get(row.subjectOccurrenceId) ?? []; bucket.push(row); history.set(row.subjectOccurrenceId, bucket); }
+  for (const row of plan.history) {
+    const bucket = history.get(row.subjectOccurrenceId) ?? [];
+    bucket.push(row);
+    history.set(row.subjectOccurrenceId, bucket);
+  }
   const result: V2GoogleTaskItem[] = [];
   for (const round of plan.occurrences) {
     const chore = chores.get(round.choreId); if (!chore?.enabled || chore.archived) continue;

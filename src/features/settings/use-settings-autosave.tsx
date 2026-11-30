@@ -21,7 +21,10 @@ export function useSettingsAutosave<Patch extends object>(save: (patch: Patch) =
   const disablePrevention = usePreventRemove(unsettled, ({ repeat }) => {
     void queue.navigateAfterSave(repeat);
   });
-  useFocusEffect(useCallback(() => { queue.resumeNavigation(); return () => { void queue.navigateAfterSave(() => {}); }; }, [queue]));
+  useFocusEffect(useCallback(() => {
+    queue.resumeNavigation();
+    return () => { void queue.navigateAfterSave(() => {}); };
+  }, [queue]));
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => { if (state !== 'active') void queue.flush(); });
     return () => { subscription.remove(); void queue.navigateAfterSave(() => {}); };

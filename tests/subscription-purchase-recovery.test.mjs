@@ -53,7 +53,10 @@ test('audit100 store verification uses the authenticated subscription clock afte
 test('audit100 an expired finished purchase is verified again before reporting a restored grant', async () => {
   let at = 1000; let checks = 0; let accepts = 0;
   const flow = purchaseFlow.createSubscriptionPurchaseFlow({ userId: 'person-a', productId: 'monthly', currentUserId: () => 'person-a', now: () => at,
-    verify: async () => { checks++; return { body: { userId: 'person-a', status: 'active', checkedAt: at, expiresAt: at + 1000, validUntil: at + 1000 } }; },
+    verify: async () => {
+      checks++;
+      return { body: { userId: 'person-a', status: 'active', checkedAt: at, expiresAt: at + 1000, validUntil: at + 1000 } };
+    },
     accept: async () => { accepts++; }, finish: async () => {} });
   const receipt = { id: 'same-token', productId: 'monthly', store: 'google', proof: 'synthetic-proof', state: 'purchased' };
   assert.equal(await flow.process(receipt), 'granted'); at = 2001;

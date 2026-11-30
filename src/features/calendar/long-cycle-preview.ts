@@ -56,7 +56,8 @@ export function personalLongCalendarPreviews(snapshot: PlannerSnapshot, today: L
       } else if (model.method === 'alternating') {
         const pairDays = roundedAdaptiveDays(model.even) + roundedAdaptiveDays(model.odd);
         const pairs = Math.max(0, Math.floor((gap - 1) / pairDays));
-        base = addDays(base, pairs * pairDays); model = { ...model, nextOrdinal: model.nextOrdinal + pairs * 2 };
+        base = addDays(base, pairs * pairDays);
+        model = { ...model, nextOrdinal: model.nextOrdinal + pairs * 2 };
       } else if (threshold > base) base = addDays(threshold, -1);
     } catch { continue; }
     for (let count = 0; count < 3; count++) {
@@ -64,7 +65,10 @@ export function personalLongCalendarPreviews(snapshot: PlannerSnapshot, today: L
       let start: LocalDate; let end: LocalDate;
       try {
         const next = predictAdaptiveDate(model, base); if (next <= base) break; base = next;
-        start = addDays(base, -radius); end = addDays(base, radius); parseLocalDate(start); parseLocalDate(end);
+        start = addDays(base, -radius);
+        end = addDays(base, radius);
+        parseLocalDate(start);
+        parseLocalDate(end);
       } catch { break; } // A date beyond the supported calendar cannot break other saved appointments.
       if (end < today) continue;
       result.push({ chore, provisional: true, entry: { ...expired, id: `calendar-preview:${expired.id}:${base}`, cycleBaseDate: base,

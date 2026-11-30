@@ -24,7 +24,10 @@ async function setup(userId = 'owner') {
   const actions = createV2PlannerActions(d.repository, { makeId: () => `choice-action-${++ordinal}`, now });
   const workspace = { userId, groupId, session: { repository: d.repository, controller: { actions } } };
   const module = loadNativeModule('src/platform/sharing/v2-personal-chore-selection.ts', {
-    'expo-sqlite': { openDatabaseAsync: async (name, options) => { reads.push({ name, options }); return { closeAsync: async () => closes.push(true) }; } },
+    'expo-sqlite': { openDatabaseAsync: async (name, options) => {
+      reads.push({ name, options });
+      return { closeAsync: async () => closes.push(true) };
+    } },
     'expo-crypto': { randomUUID: () => `choice-operation-${++ordinal}` },
     '../storage/repository': { readPersonalChoreCopySource: async (_db, ids) => {
       reads.push(ids ? [...ids] : 'definitions');
@@ -124,7 +127,11 @@ test('the group settings source saves inline choices through its signed source a
       if (failModel) throw new Error('read after commit failed');
       return { viewerUserId: 'owner', adminUserId: 'owner', plan: await h.actions.readPlan({ from: '2026-10-27', through: '2026-10-27', asOfDate: '2026-10-27' }) };
     } },
-      () => ({ ...h.selection, read: async () => { privateReads++; if (fail) throw new Error('private metadata unavailable'); return h.selection.read(); } }));
+      () => ({ ...h.selection, read: async () => {
+        privateReads++;
+        if (fail) throw new Error('private metadata unavailable');
+        return h.selection.read();
+      } }));
     await source.refresh();
     const selected = source.getSnapshot().snapshot.personalChoices[0].id;
     const { saveEnabled } = source; await saveEnabled([selected], true);
@@ -132,7 +139,10 @@ test('the group settings source saves inline choices through its signed source a
     assert.equal(value.personalChoices.length, 0); assert.equal(value.model.plan.chores.find(row => row.name === '植物の水やり').enabled, true);
     fail = true; await source.refresh(); value = source.getSnapshot().snapshot;
     assert.ok(value.model.plan.chores.length); assert.match(value.personalChoicesError, /読み込めません/u); assert.equal(source.getSnapshot().error, null);
-    const outcome = await source.perform(async () => { await h.actions.addWasteSchedule({ label: 'びん', recurrence: 'monthly', collectionWeekdays: [], monthlyDay: 21 }); failModel = true; });
+    const outcome = await source.perform(async () => {
+      await h.actions.addWasteSchedule({ label: 'びん', recurrence: 'monthly', collectionWeekdays: [], monthlyDay: 21 });
+      failModel = true;
+    });
     assert.equal(outcome.committed, true); assert.equal(outcome.refreshed, false);
     const saved = (await h.d.repository.readState()).replica.operations;
     failModel = false; await source.refresh(); assert.deepEqual((await h.d.repository.readState()).replica.operations, saved);
@@ -150,7 +160,12 @@ for (const platform of ['ios', 'android']) test(`${platform} group settings prev
   const wait = new Promise(resolve => { release = resolve; });
   const record = { userId: 'owner', groupId: 'family', status: 'active' };
   const value = { workspace: { session: { controller: { actions: {} } } }, model: { viewerUserId: 'owner', adminUserId: 'owner', configurations: [], plan: { chores: [] } }, personalChoices: [{ ...custom, id: choices.personalChoiceId(custom.id), enabled: false }] };
-  const source = { saveEnabled: async (ids, enabled) => { writes.push([ids, enabled]); await wait; value.personalChoices = []; value.model.plan.chores = [{ ...custom, id: 'shared-plants', enabled }]; },
+  const source = { saveEnabled: async (ids, enabled) => {
+    writes.push([ids, enabled]);
+    await wait;
+    value.personalChoices = [];
+    value.model.plan.chores = [{ ...custom, id: 'shared-plants', enabled }];
+  },
     refresh: async () => {} };
   const props = { group: record };
   const screen = screenHarness('src/features/settings/chore-settings-sources.tsx', { exportName: 'ChoreSettingsSources', platform, props,
@@ -167,7 +182,8 @@ for (const platform of ['ios', 'android']) test(`${platform} group settings prev
   const toggle = screen.nodes().find(row => row.props.accessibilityRole === 'checkbox');
   assert.equal(toggle.props.accessibilityState.checked, false);
   toggle.props.onPress(); toggle.props.onPress(); await screen.flush();
-  assert.equal(writes.length, 1); assert.equal(screen.nodes().find(row => row.props.accessibilityRole === 'checkbox').props.accessibilityState.checked, true);
+  assert.equal(writes.length, 1);
+  assert.equal(screen.nodes().find(row => row.props.accessibilityRole === 'checkbox').props.accessibilityState.checked, true);
   release(); await screen.flush(); await screen.flush();
   await screen.press('植物の水やりの設定を開く');
   assert.deepEqual(navigation.at(-1), ['push', { pathname: '/settings/chore/[id]', params: { id: 'shared-plants', source: 'shared', groupId: 'family' } }]);

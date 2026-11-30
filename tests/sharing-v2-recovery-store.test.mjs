@@ -58,7 +58,10 @@ test('recovery store rolls back original evidence and review together on an inte
   const repository = { scope: f.device.repository.scope,
     readCurrent: read => f.device.repository.readCurrent((state, db) => read(state, new Proxy(db, { get(target, key) {
       const value = target[key];
-      if (key === 'runAsync') return async (sql, ...params) => { if (sql.includes('INSERT INTO sharing_v2_recovery_review')) throw new Error('interrupted review write'); return value.call(target, sql, ...params); };
+      if (key === 'runAsync') return async (sql, ...params) => {
+        if (sql.includes('INSERT INTO sharing_v2_recovery_review')) throw new Error('interrupted review write');
+        return value.call(target, sql, ...params);
+      };
       return typeof value === 'function' ? value.bind(target) : value;
     } }))) };
   await assert.rejects(createV2RecoveryStore(repository).save(f.draft), /interrupted/);
@@ -76,7 +79,8 @@ test('recovery store detects altered persisted original bytes rather than replac
 
 test('recovery reload batches 201 immutable originals without per-original native reads or changing their signed order', async t => {
   const f = await setup(); t.after(() => f.device.connection.close());
-  const draft = structuredClone(f.draft); draft.rawEvents = Array.from({ length: 201 }, (_, index) => ({ ...draft.rawEvents[0], operationId: `original-${index}`, uploadSequence: index + 1 }));
+  const draft = structuredClone(f.draft);
+  draft.rawEvents = Array.from({ length: 201 }, (_, index) => ({ ...draft.rawEvents[0], operationId: `original-${index}`, uploadSequence: index + 1 }));
   draft.review.throughSequence = 201; draft.review.entries = draft.rawEvents.map(raw => ({ ...draft.review.entries[0], operationId: raw.operationId,
     uploadSequence: raw.uploadSequence, rawDigest: sharedDocumentDigest(raw) })); draft.review.unreadableChanges = 201;
   await f.store.save(draft); let singleReads = 0; let batches = 0;

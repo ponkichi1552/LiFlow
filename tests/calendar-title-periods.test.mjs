@@ -56,7 +56,10 @@ test('yearless and yearly dates seek the next actual date and explicit past year
 });
 
 test('explicit day and week durations count civil days and timed durations retain the written clock through year changes', () => {
-  const week = change('2026年12月29日から旅行1週間'); assert.equal(week.startDate, '2026-12-29'); assert.equal(week.endDate, '2027-01-04'); assert.equal(week.allDay, true);
+  const week = change('2026年12月29日から旅行1週間');
+  assert.equal(week.startDate, '2026-12-29');
+  assert.equal(week.endDate, '2027-01-04');
+  assert.equal(week.allDay, true);
   const timed = change('4月11日18時から1週間旅行');
   assert.equal(timed.startDate, '2027-04-11'); assert.equal(timed.endDate, '2027-04-18');
   assert.equal(timed.startMinute, 1080); assert.equal(timed.endMinute, 1080); assert.equal(timed.allDay, false);
@@ -115,7 +118,10 @@ for (const platform of ['ios', 'android']) test(`${platform} requested calendar 
     try {
       await ui.change('予定名', title); await ui.press('予定を保存'); for (let i = 0; i < 20; i++) await ui.flush();
       const value = (await storage.readLocalCalendar(h.database)).events.find(row => row.title === title); assert.ok(value, ui.text());
-      assert.equal(value.startDate, start); assert.equal(value.endDate, end); assert.equal(value.recurrence, recurrence); assert.equal(value.allDay, allDay);
+      assert.equal(value.startDate, start);
+      assert.equal(value.endDate, end);
+      assert.equal(value.recurrence, recurrence);
+      assert.equal(value.allDay, allDay);
       assert.equal(value.title, title); assert.equal(Object.hasOwn(value, 'displayTitle'), false);
     } finally { ui.unmount(); }
   }

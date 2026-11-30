@@ -24,7 +24,12 @@ async function boundedReads<T, R>(values: readonly T[], read: (value: T) => Prom
   const result: R[] = [];
   for (let offset = 0; offset < values.length; offset += 4) {
     guard();
-    result.push(...await Promise.all(values.slice(offset, offset + 4).map(async value => { guard(); const result = await read(value); guard(); return result; })));
+    result.push(...await Promise.all(values.slice(offset, offset + 4).map(async value => {
+      guard();
+      const result = await read(value);
+      guard();
+      return result;
+    })));
   }
   return result;
 }
@@ -56,7 +61,10 @@ function assertRetentionAdvance(current: ReturnType<typeof parseSharedCloudGroup
 export function createSharingManagement({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled = false, deliveryRelay }: SharingCloudContext) {
   const cleanupPositions = new Map<string, { createdAt: Timestamp; id: string }>();
   const eventCleanupPositions = new Map<string, number>();
-  const inviteRef = (id: string) => { assertSharedIdentifier(id); return doc(firestore, 'sharingInvites', id); };
+  const inviteRef = (id: string) => {
+    assertSharedIdentifier(id);
+    return doc(firestore, 'sharingInvites', id);
+  };
   const readInvitation = async (inviteId: string) => {
     checkAccount(); const result = await getDocFromServer(inviteRef(inviteId)); checkAccount();
     return invitationData(result.data());
@@ -64,7 +72,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
   const readSnapshotManifest = async (groupId: string, snapshotId: string, trustedArchive: readonly VerifiedSharedRoster[]): Promise<SignedSharedSnapshotManifest> => {
     const guard = sharingSequenceGuard(checkAccount);
       assertSharedIdentifier(snapshotId); guard();
-      const response = await getDocFromServer(doc(reference(groupId), 'snapshots', snapshotId)); guard();
+      const response = await getDocFromServer(doc(reference(groupId), 'snapshots', snapshotId));
+    guard();
       const raw = response.data();
       if (typeof raw?.manifestJson !== 'string' || raw.manifestJson.length > 100_000) throw new Error('Snapshot manifest is missing');
       const manifest = JSON.parse(raw.manifestJson) as SignedSharedSnapshotManifest;
@@ -87,7 +96,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
     assertSharedIdentifier(descriptor.id); guard();
     const saved = await relay?.archive.chunk(descriptor.id); guard();
     if (saved && matches(saved)) return saved;
-    const result = await getDocFromServer(doc(reference(groupId), 'snapshotChunks', descriptor.id)); guard();
+    const result = await getDocFromServer(doc(reference(groupId), 'snapshotChunks', descriptor.id));
+    guard();
     const data = result.data();
     let chunk: EncryptedSharedSnapshotChunk;
     if (relay && !result.exists()) {
@@ -120,7 +130,12 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
           checkAccount();
           if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.data()?.status !== 'open') notify();
         } catch (error) { failed(error); }
-      }, failed);
+      }, error => {
+        // The used invitation is private. A rejected listener still wakes the
+        // pending flow so it can check its own request and membership.
+        if (error.code === 'permission-denied') notify();
+        else failed(error);
+      });
       const stopRequest = onSnapshot(doc(invite, 'requests', userId), { includeMetadataChanges: true }, snapshot => {
         try {
           checkAccount();
@@ -158,7 +173,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         checkAccount();
         const ref = doc(inviteRef(invitation.body.inviteId), 'requests', userId);
         const membershipRef = doc(firestore, 'sharingUsers', userId, 'memberships', 'current');
-        const membership = await transaction.get(membershipRef); const old = await transaction.get(ref);
+        const membership = await transaction.get(membershipRef);
+        const old = await transaction.get(ref);
         if (old.exists()) {
           if (old.data().requestJson !== canonicalJson(request)) throw new Error('このアカウントには別の端末の参加要求があります。');
           return false;
@@ -231,20 +247,22 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       if (request.body.userId !== userId || request.body.inviteId !== invitation.body.inviteId) throw new Error('Invalid request cancellation');
       checkAccount();
       const cancelled = await runTransaction(firestore, async (transaction) => {
-        checkAccount(); const ref = inviteRef(invitation.body.inviteId);
-        const actual = invitationData((await transaction.get(ref)).data());
-        const requestRef = doc(ref, 'requests', userId); const stored = await transaction.get(requestRef);
-        if (actual.status === 'used' && actual.usedBy === userId) return false;
-        if (stored.exists() && stored.data().requestJson !== canonicalJson(request)) throw new Error('Join request changed during cancellation');
+        checkAccount();
+        const requestRef = doc(inviteRef(invitation.body.inviteId), 'requests', userId);
+        const stored = await transaction.get(requestRef);
         const membershipRef = doc(firestore, 'sharingUsers', userId, 'memberships', 'current');
-        const membership = await transaction.get(membershipRef);
+        const membership = (await transaction.get(membershipRef)).data();
+        if (membership?.groupId === invitation.body.groupId && membership.invitationId === null) return false;
+        if (stored.exists() && stored.data().requestJson !== canonicalJson(request)) throw new Error('Join request changed during cancellation');
         if (stored.exists()) transaction.delete(requestRef);
-        if (membership.data()?.invitationId === invitation.body.inviteId) transaction.delete(membershipRef);
+        if (membership?.invitationId === invitation.body.inviteId) transaction.delete(membershipRef);
         return true;
       }); checkAccount(); return cancelled;
     },
     async revokeInvitation(inviteId: string): Promise<void> {
-      checkAccount(); await updateDoc(inviteRef(inviteId), { status: 'revoked', usedBy: null }); checkAccount();
+      checkAccount();
+      await updateDoc(inviteRef(inviteId), { status: 'revoked', usedBy: null });
+      checkAccount();
     },
     /** Pre-upload encrypted future-epoch chunks. Only the final transaction makes them authoritative. */
     async prepareSnapshot(input: EncryptedSharedSnapshot, roster: VerifiedSharedRoster, checkBudget: () => void = () => {}, budgetMs = 25_000): Promise<void> {
@@ -303,10 +321,13 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       expectedHead: number, manifest?: SignedSharedSnapshotManifest,
       approval?: { invitation: SignedSharedInvitation; request: SharedJoinRequest },
       recovery?: { lock: SignedV2RecoveryLock; record: V2RecoveryCloudRecord }): Promise<void> {
-      verifySharedRosterTransition(previous, next); checkAccount(); const groupId = previous.body.groupId;
+      verifySharedRosterTransition(previous, next);
+      checkAccount();
+      const groupId = previous.body.groupId;
       if (recovery) {
         if (!recoveryEnabled) throw new Error('Owner recovery is not enabled for this deployment');
-        verifyV2RecoveryLock(recovery.lock, previous); recoveryRecordMatchesLock(recovery.record, recovery.lock);
+        verifyV2RecoveryLock(recovery.lock, previous);
+        recoveryRecordMatchesLock(recovery.record, recovery.lock);
         if (previous.body.schemaVersion !== 2 || approval || manifest?.body.snapshotId !== recovery.record.snapshotId
           || manifest.body.keyVersion !== recovery.record.keyVersion || expectedHead !== recovery.record.throughSequence) throw new Error('Recovery membership commit context differs');
       }
@@ -424,7 +445,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       guard(); const { group } = await readGroup(groupId); guard();
       if (group.ownerUserId !== userId || group.rotationRequired || !group.snapshotId) return { deleted: 0, waitingForDevices: false };
       const ref = reference(groupId);
-      const current = (await getDocFromServer(doc(ref, 'snapshots', group.snapshotId))).data(); guard();
+      const current = (await getDocFromServer(doc(ref, 'snapshots', group.snapshotId))).data();
+      guard();
       if (current?.keyVersion !== group.keyVersion || current.throughSequence !== group.snapshotThroughSequence || !(current.createdAt instanceof Timestamp)) throw new Error('Compaction requires a current-epoch snapshot');
       const acknowledgements = await getDocsFromServer(collection(ref, 'acknowledgements')); guard();
       const received = new Map(acknowledgements.docs.map((item) => [item.id, item.data()]));
@@ -438,14 +460,16 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       if (fallback) keepIds.add(fallback.id);
       const keepKeyVersions = new Set([group.keyVersion, ...(fallback ? [fallback.data().keyVersion] : [])]);
       const removals: DocumentReference[] = [];
-      const maintenanceRef = doc(ref, 'maintenance', 'keyCleanup'); let nextKeyProgress: number | undefined;
+      const maintenanceRef = doc(ref, 'maintenance', 'keyCleanup');
+      let nextKeyProgress: number | undefined;
       const eventPosition = eventCleanupPositions.get(groupId) ?? 0;
       // V2 receipts and post-retention events remain until the next certified cut.
       // Normal maintenance may still trim covered ciphertext, snapshots and old keys.
       const removableThrough = group.schemaVersion === 2 && group.retentionThroughSequence !== undefined
         ? Math.min(group.snapshotThroughSequence, group.retentionThroughSequence) : group.snapshotThroughSequence;
       const covered = await getDocsFromServer(query(collection(ref, 'events'), where('uploadSequence', '<=', removableThrough),
-        ...(eventPosition ? [where('uploadSequence', '>', eventPosition)] : []), orderBy('uploadSequence'), limit(100))); guard();
+        ...(eventPosition ? [where('uploadSequence', '>', eventPosition)] : []), orderBy('uploadSequence'), limit(100)));
+      guard();
       const lastEvent = covered.docs.at(-1);
       if (covered.size === 100 && lastEvent) eventCleanupPositions.set(groupId, lastEvent.data().uploadSequence); else eventCleanupPositions.delete(groupId);
       for (const item of covered.docs) {
@@ -457,17 +481,22 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         removals.push(item.ref);
       }
       if (removals.length < 100 && group.keyVersion > 1) {
-        const progress = (await getDocFromServer(maintenanceRef)).data()?.throughKeyVersion ?? 0; guard();
+        const progress = (await getDocFromServer(maintenanceRef)).data()?.throughKeyVersion ?? 0;
+        guard();
         if (!Number.isSafeInteger(progress) || progress < 0 || progress >= group.keyVersion) throw new Error('Invalid key cleanup position');
         const version = progress + 1;
         if (version < Math.min(...keepKeyVersions)) {
-          const stored = (await getDocFromServer(doc(ref, 'rosters', String(version)))).data(); guard();
+          const stored = (await getDocFromServer(doc(ref, 'rosters', String(version)))).data();
+          guard();
           if (!stored || typeof stored.rosterJson !== 'string') throw new Error('Missing key cleanup membership');
           const epoch = validateSharedRoster(JSON.parse(stored.rosterJson));
           if (epoch.body.groupId !== groupId || epoch.body.keyVersion !== version) throw new Error('Invalid key cleanup membership');
           // Derive IDs from public signed membership; the owner never lists another recipient's key ciphertexts.
           const keyRefs = epoch.body.members.flatMap((member) => member.devices.map((device) => doc(ref, 'keyEnvelopes', `${version}_${device.identity.deviceId}`)));
-          if ((acknowledged || oldEnough(stored)) && keyRefs.length + removals.length + 1 <= 100) { removals.push(...keyRefs); nextKeyProgress = version; }
+          if ((acknowledged || oldEnough(stored)) && keyRefs.length + removals.length + 1 <= 100) {
+            removals.push(...keyRefs);
+            nextKeyProgress = version;
+          }
         }
       }
       const deleteLimit = nextKeyProgress === undefined ? 100 : 99;
@@ -475,7 +504,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       if (removals.length < deleteLimit) {
         const position = cleanupPositions.get(groupId);
         const chunks = await getDocsFromServer(query(collection(ref, 'snapshotChunks'), where('createdAt', '<=', Timestamp.fromMillis(now - grace)),
-          orderBy('createdAt'), orderBy(documentId()), ...(position ? [startAfter(position.createdAt, position.id)] : []), limit(25))); guard();
+          orderBy('createdAt'), orderBy(documentId()), ...(position ? [startAfter(position.createdAt, position.id)] : []), limit(25)));
+        guard();
         const last = chunks.docs.at(-1);
         if (chunks.size === 25 && last?.data().createdAt instanceof Timestamp) cleanupPositions.set(groupId, { createdAt: last.data().createdAt, id: last.id });
         else cleanupPositions.delete(groupId);

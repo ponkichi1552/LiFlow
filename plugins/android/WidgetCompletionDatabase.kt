@@ -60,7 +60,10 @@ internal object WidgetCompletionDatabase {
           || currentEntry.optString("cycleBaseDate") != capturedEntry.optString("cycleBaseDate")) return false
         database.execSQL("""CREATE TABLE IF NOT EXISTS native_widget_completion_intents (
           operation_id TEXT PRIMARY KEY NOT NULL, operation_json TEXT NOT NULL)""")
-        val count = database.rawQuery("SELECT count(*) FROM native_widget_completion_intents", null).use { it.moveToFirst(); it.getInt(0) }
+        val count = database.rawQuery("SELECT count(*) FROM native_widget_completion_intents", null).use { cursor ->
+          cursor.moveToFirst()
+          cursor.getInt(0)
+        }
         if (count >= 1000) return false
         val id = "completion-intent.${UUID.randomUUID()}"
         val operation = JSONObject().put("id", id).put("accountScope", scope).put("householdCreatedAt", target.second)
@@ -68,8 +71,12 @@ internal object WidgetCompletionDatabase {
           .put("entry", capturedEntry).put("completionGeneration", chore.optLong("completionGeneration", 0))
         database.execSQL("INSERT INTO native_widget_completion_intents(operation_id,operation_json) VALUES (?,?)", arrayOf(id, operation.toString()))
         database.setTransactionSuccessful()
-      } finally { database.endTransaction() }
-    } finally { database.close() }
+      } finally {
+        database.endTransaction()
+      }
+    } finally {
+      database.close()
+    }
     return true
   }
 }

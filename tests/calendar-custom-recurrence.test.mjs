@@ -130,7 +130,11 @@ for (const platform of ['ios', 'android']) {
     params.draft = calendarDraftKey(second); await screen.flush(); assert.ok(hasApply());
     workspace._currentValue = identity('member', 'other-group'); screen.render(); assert.equal(hasApply(), false);
     auth.currentUser = null; workspace._currentValue = identity('member'); screen.render(); assert.equal(hasApply(), false);
-    auth.currentUser = { uid: 'owner' }; workspace._currentValue = identity('owner'); params.draft = calendarDraftKey(first); screen.render(); await screen.flush();
+    auth.currentUser = { uid: 'owner' };
+    workspace._currentValue = identity('owner');
+    params.draft = calendarDraftKey(first);
+    screen.render();
+    await screen.flush();
     await screen.change('繰り返しの間隔', '3'); await screen.press('カスタム繰り返しを適用');
     for (let n = 0; n < 20 && !navigation.length; n++) await screen.flush();
     const saved = (await readLocalCalendar(h.database, first.ownerScope)).drafts.find(row => row.ownerScope === first.ownerScope);
@@ -142,20 +146,33 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} custom repeat screen applies the latest interval weekdays and last monthly weekday and rejects incomplete input`, async () => {
-    const saved = []; const screen = screenHarness('src/features/calendar/custom-recurrence-screen.tsx', { exportName: 'CustomRecurrenceScreen', platform, props: { date, onBack() {}, onSave: async value => saved.push(value) } });
+    const saved = [];
+    const screen = screenHarness('src/features/calendar/custom-recurrence-screen.tsx', { exportName: 'CustomRecurrenceScreen', platform, props: { date, onBack() {}, onSave: async value => saved.push(value) } });
     await screen.change('繰り返しの間隔', '2'); await screen.press('月曜日に繰り返す');
     const apply = screen.button('カスタム繰り返しを適用'); apply.props.onPress(); apply.props.onPress(); await screen.flush();
     assert.equal(saved.length, 1); assert.deepEqual(saved[0], { unit: 'week', interval: 2, weekdays: [1, 4] });
     // Picking a monthly ordinal directly also selects the weekday pattern.
     await screen.press('月'); await screen.press('月の週を選択');
-    if (platform === 'ios') { screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('-1'); screen.render(); await screen.press('週の選択を完了'); }
+    if (platform === 'ios') {
+      screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('-1');
+      screen.render();
+      await screen.press('週の選択を完了');
+    }
     else await screen.press('最後');
     await screen.press('月の曜日を選択');
-    if (platform === 'ios') { screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('5'); screen.render(); await screen.press('曜日の選択を完了'); }
+    if (platform === 'ios') {
+      screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('5');
+      screen.render();
+      await screen.press('曜日の選択を完了');
+    }
     else await screen.press('金曜日');
     await screen.press('カスタム繰り返しを適用'); await screen.flush();
     assert.deepEqual(saved.at(-1), { unit: 'month', interval: 2, on: 'weekday', ordinal: -1, weekday: 5 });
-    await screen.change('繰り返しの間隔', '1e2'); const count = saved.length; await screen.press('カスタム繰り返しを適用'); await screen.flush(); assert.equal(saved.length, count);
+    await screen.change('繰り返しの間隔', '1e2');
+    const count = saved.length;
+    await screen.press('カスタム繰り返しを適用');
+    await screen.flush();
+    assert.equal(saved.length, count);
     assert.ok(screen.text().includes('1〜999'));
   });
   test(`${platform} choosing custom repeat saves unfinished private input before routing and keeps custom as the final option`, async t => {
@@ -164,13 +181,20 @@ for (const platform of ['ios', 'android']) {
       initial: { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: newEventDraft(date, 'Asia/Tokyo') }, local: h.local, repeatReturnTo: platform === 'ios' ? 'personal' : 'group', onClose: () => closed++, onSaved() {},
     } });
     await screen.change('予定名', '入力途中の予定'); await screen.change('予定のメモ', '送らない本文'); await screen.press('繰り返しを選択');
-    if (platform === 'ios') { assert.equal(screen.nodes().filter(node => node.type === 'NativePickerItem').at(-1).props.value, 'custom'); screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('custom'); }
+    if (platform === 'ios') {
+      assert.equal(screen.nodes().filter(node => node.type === 'NativePickerItem').at(-1).props.value, 'custom');
+      screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('custom');
+    }
     else await screen.press('カスタム');
     for (let n = 0; n < 20 && !navigation.length; n++) await screen.flush();
     assert.equal(closed, 1); assert.equal(navigation.length, 1); assert.equal(navigation[0][0], 'push');
-    assert.equal(navigation[0][1].pathname, '/calendar-repeat'); assert.equal(navigation[0][1].params.returnTo, platform === 'ios' ? 'personal' : 'group');
+    assert.equal(navigation[0][1].pathname, '/calendar-repeat');
+    assert.equal(navigation[0][1].params.returnTo, platform === 'ios' ? 'personal' : 'group');
     assert.equal(JSON.stringify(navigation).includes('送らない本文'), false);
-    const stored = await readLocalCalendar(h.database); assert.equal(stored.draft.value.title, '入力途中の予定'); assert.equal(stored.draft.value.notes, '送らない本文'); assert.equal(stored.events.length, 0);
+    const stored = await readLocalCalendar(h.database);
+    assert.equal(stored.draft.value.title, '入力途中の予定');
+    assert.equal(stored.draft.value.notes, '送らない本文');
+    assert.equal(stored.events.length, 0);
   });
 }
 test('returning from custom settings waits for the matching stored draft instead of reopening a stale rule', async t => {
@@ -198,7 +222,8 @@ test('iOS wheel keeps native motion authoritative while capturing every intermed
 });
 test('custom repeat route applies only a personal draft and returns to the original workspace with an exact content digest', async t => {
   const h = await fixture(t); const navigation = []; let disabled = 0;
-  await saveCalendarDraft(h.database, { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft(date, 'Asia/Tokyo'), title: '端末だけの予定' } }); await h.local.refresh();
+  await saveCalendarDraft(h.database, { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft(date, 'Asia/Tokyo'), title: '端末だけの予定' } });
+  await h.local.refresh();
   const screen = screenHarness('src/app/calendar-repeat.tsx', { database: h.database, params: { draft: 'new', returnTo: 'group' }, layoutEffect: fn => fn(), disablePrevention: () => disabled++, navigate: (...args) => navigation.push(args),
     mocks: { '@/features/calendar/use-local-calendar': { useLocalCalendar: () => h.local } } });
   await screen.change('繰り返しの間隔', '3'); await screen.press('月曜日に繰り返す'); await screen.press('カスタム繰り返しを適用');

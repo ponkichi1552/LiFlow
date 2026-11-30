@@ -17,7 +17,10 @@ export interface PrivateCalendarCloudHead {
 export const PRIVATE_CALENDAR_CLOUD_HEAD_FIELDS = ['schemaVersion', 'ownerUserId', 'accountGeneration', 'rootDigest', 'authorityRevision', 'authorityDigest', 'authorityJson', 'keyVersion', 'mainDeviceId', 'deviceIds', 'cacheHead'] as const;
 export class PrivateCalendarCloudConflict extends Error {
   readonly code = 'private-calendar/conflict';
-  constructor() { super('本人用Calendarの設定または送信内容が更新されています。再読込して確認してください。'); this.name = 'PrivateCalendarCloudConflict'; }
+  constructor() {
+    super('本人用Calendarの設定または送信内容が更新されています。再読込して確認してください。');
+    this.name = 'PrivateCalendarCloudConflict';
+  }
 }
 export function privateCalendarCloudFields(authority: VerifiedPrivateCalendarAuthority, cacheHead: PrivateCalendarCloudCacheHead | null = null): PrivateCalendarCloudHead {
   const body = authority.signed.body;
@@ -42,7 +45,9 @@ export function parsePrivateCalendarCloudAuthority(json: string): SignedPrivateC
 export function parsePrivateCalendarCloudHead(value: PrivateCalendarCloudHead, ownerUserId: string): PrivateCalendarCloudHead {
   exactRecord(value, PRIVATE_CALENDAR_CLOUD_HEAD_FIELDS); assertSharedIdentifier(ownerUserId);
   if (value.schemaVersion !== 1 || value.ownerUserId !== ownerUserId) throw new Error('本人用Calendarの所有アカウントが異なります。');
-  hexBytes(value.accountGeneration, 32); hexBytes(value.rootDigest, 32); hexBytes(value.authorityDigest, 32);
+  hexBytes(value.accountGeneration, 32);
+  hexBytes(value.rootDigest, 32);
+  hexBytes(value.authorityDigest, 32);
   positiveInteger(value.authorityRevision);
   positiveInteger(value.keyVersion);
   assertSharedIdentifier(value.mainDeviceId);

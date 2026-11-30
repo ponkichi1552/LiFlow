@@ -101,7 +101,8 @@ for (const platform of ['ios', 'android']) {
     assert.deepEqual(memberAgain.binding.snapshot.drafts.map(row => row.value.title), [second.value.title]);
     assert.ok(ownerAgain.binding.categoriesFor('group').some(row => row.id === categoryId));
     assert.deepEqual(await f.local.database.getFirstAsync('SELECT slot,draft_json FROM calendar_drafts WHERE slot=?', oldRow.slot), oldRow);
-    assert.equal((await f.local.database.getFirstAsync('SELECT COUNT(*) AS total FROM calendar_drafts')).total, 3); assert.equal((await f.records()).length, 0);
+    assert.equal((await f.local.database.getFirstAsync('SELECT COUNT(*) AS total FROM calendar_drafts')).total, 3);
+    assert.equal((await f.records()).length, 0);
   });
 
   test(`${platform} an account switch while editing a shared event stops queued draft writes and deferred signed submissions`, async t => {
@@ -237,7 +238,11 @@ for (const platform of ['ios', 'android']) {
     const groupId = f.d.options.groupId, scope = calendarReminderScope('owner', groupId);
     let signed = false;
     const editor = await f.open({ local: { database: h.database, snapshot: await readLocalCalendar(h.database, scope), refresh: async () => {} },
-      actions: { ...f.actions, async undoCalendarFutureEvent(command) { const result = await f.actions.undoCalendarFutureEvent(command); signed = true; return result; } } });
+      actions: { ...f.actions, async undoCalendarFutureEvent(command) {
+        const result = await f.actions.undoCalendarFutureEvent(command);
+        signed = true;
+        return result;
+      } } });
     const binding = editor.binding, source = binding.snapshot.events[0], anchor = '2026-11-03', future = '2026-11-10', later = '2026-11-17';
     await saveCalendarReminder(h.database, { scope, eventId: source.id, anchorDate: null, minutes: 60 });
     await saveCalendarReminder(h.database, { scope, eventId: source.id, anchorDate: future, minutes: 10 });
@@ -609,6 +614,7 @@ for (const platform of ['ios', 'android']) test(`${platform} shared event remind
     assert.ok(!JSON.stringify(records[0].heads[0].payload).includes('reminderMinutes'));
     assert.deepEqual(f.d.connection.prepare('PRAGMA table_info(sharing_v2_calendar_intent_results)').all().map(row => row.name), ['intent_id', 'event_id']);
     const rules = (await readCalendarReminders(f.local.database)).rules;
-    assert.equal(rules.length, 1); assert.deepEqual(rules[0], { scope: calendarReminderScope('owner', f.d.options.groupId), eventId: sharedCalendarEventId(f.d.options.groupId, records[0].id), anchorDate: null, minutes: 60 });
+    assert.equal(rules.length, 1);
+    assert.deepEqual(rules[0], { scope: calendarReminderScope('owner', f.d.options.groupId), eventId: sharedCalendarEventId(f.d.options.groupId, records[0].id), anchorDate: null, minutes: 60 });
   } finally { f.close(); }
 });

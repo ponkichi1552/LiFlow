@@ -40,7 +40,10 @@ test('own birthday registration rejects concurrent copies and restores a cleared
 });
 for (const platform of ['ios', 'android']) test(`${platform} own birthday settings save only the committed date and expose no other peoples inputs`, async t => {
   const h = await fixture(t); let snapshot = await readLocalCalendar(h.database); let nativePicker;
-  const local = { database: h.database, snapshot, loading: false, error: null, refresh: async () => { snapshot = await readLocalCalendar(h.database); local.snapshot = snapshot; } };
+  const local = { database: h.database, snapshot, loading: false, error: null, refresh: async () => {
+    snapshot = await readLocalCalendar(h.database);
+    local.snapshot = snapshot;
+  } };
   const ui = screenHarness('src/features/calendar/birthday-settings.tsx', { exportName: 'BirthdaySettings', platform,
     layoutEffect: fn => fn(), effectDependencies: true, props: { database: h.database, today: '2026-11-09', timeZone: 'Asia/Tokyo' },
     datePicker: value => { nativePicker = value; }, mocks: { './use-local-calendar': { useLocalCalendar: () => local } } });

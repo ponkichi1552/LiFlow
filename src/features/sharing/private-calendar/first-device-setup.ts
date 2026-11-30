@@ -21,7 +21,8 @@ export function createPrivateCalendarFirstDeviceSetup(port: PrivateCalendarFirst
     if (intent.signed.body.ownerUserId !== userId) throw new Error('初回設定のアカウントが異なります。');
     if (intent.status === 'ready') return { kind: 'ready' as const, rootDigest: intent.digest };
     const root = verifyPrivateCalendarRoot(intent.signed, { ownerUserId: userId, accountGeneration: intent.signed.body.accountGeneration, rootDigest: intent.digest });
-    const accepted = await privateCalendarWork(() => cloud.createRoot(root, control.assertBudget), control); assertPrivateCalendarCloudAuthority(accepted.head, root);
+    const accepted = await privateCalendarWork(() => cloud.createRoot(root, control.assertBudget), control);
+    assertPrivateCalendarCloudAuthority(accepted.head, root);
     assertPrivateCalendarWork(control);
     await secrets.confirmTrust(userId, root, 'firstDeviceSetup');
     let key = await secrets.currentKey(userId, root);
@@ -35,7 +36,9 @@ export function createPrivateCalendarFirstDeviceSetup(port: PrivateCalendarFirst
   }
   return {
     async prepareAndResume() {
-      const identity = await secrets.identity(userId); await intents.prepare(identity); return resume();
+      const identity = await secrets.identity(userId);
+      await intents.prepare(identity);
+      return resume();
     },
     resume,
   };

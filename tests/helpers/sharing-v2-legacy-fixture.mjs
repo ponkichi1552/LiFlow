@@ -23,7 +23,8 @@ export async function legacyMigrationFixture() {
       { choreId: 'floor', completedAt: '2026-10-02T10:00:00Z', outcome: 'completed' }, 'complete')];
   const author = (user, device, version) => sharedAuthorIdentity(archive[version - 1], user, device, version);
   const make = async (values = operations, id = 'legacy-snapshot') => {
-    const replica = buildSharedReplica(groupId, values); const facts = values.map(value => signSharedOperation(value, value.authorDeviceId === owner.deviceId ? owner : member));
+    const replica = buildSharedReplica(groupId, values);
+    const facts = values.map(value => signSharedOperation(value, value.authorDeviceId === owner.deviceId ? owner : member));
     return createEncryptedSharedSnapshot(crypto, replica, facts, roster, owner, key, id, values.length, author);
   };
   const encrypted = await make();

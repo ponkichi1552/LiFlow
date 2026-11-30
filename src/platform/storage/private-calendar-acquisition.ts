@@ -25,7 +25,10 @@ function timestamp(value: number) {
 }
 export function snapshotPrivateCalendarAcquisitionLease(input: PrivateCalendarAcquisitionLease) {
   exactRecord(input, ['token', 'authorityDigest', 'rangeDigest', 'startedAt', 'expiresAt']);
-  const owned = { ...input }; hexBytes(owned.token, 16); hexBytes(owned.authorityDigest, 32); hexBytes(owned.rangeDigest, 32);
+  const owned = { ...input };
+  hexBytes(owned.token, 16);
+  hexBytes(owned.authorityDigest, 32);
+  hexBytes(owned.rangeDigest, 32);
   timestamp(owned.startedAt); timestamp(owned.expiresAt);
   if (owned.expiresAt - owned.startedAt !== PRIVATE_CALENDAR_ACQUISITION_LEASE_MS) throw new Error('Calendarの取得処理を確認できません。');
   return owned;

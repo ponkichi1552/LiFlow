@@ -15,7 +15,10 @@ export function createCalendarTitleDisplayStore(storage: { getItemSync(key: stri
   };
   return {
     getSnapshot: read,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     select(next: boolean) {
       if (typeof next !== 'boolean') throw new Error('予定名の表示設定を確認してください。');
       if (read() === next) return;

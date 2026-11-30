@@ -11,12 +11,21 @@ export function useV2DraftLifecycle<Snapshot extends { removalAllowed: boolean; 
 }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const cache = useContext(V2SettingsDraftCache);
-  useFocusEffect(useCallback(() => { store.resumeNavigation(); return () => { if (cache) void store.flush(); else void store.navigateAfterSave(() => {}); }; }, [store, cache]));
+  useFocusEffect(useCallback(() => {
+    store.resumeNavigation();
+    return () => { if (cache) void store.flush(); else void store.navigateAfterSave(() => {}); };
+  }, [store, cache]));
   const disablePrevention = usePreventRemove(!snapshot.removalAllowed && (snapshot.hasDraft || snapshot.status.phase === 'saving' || snapshot.status.phase === 'pending'),
     ({ repeat }) => { void store.navigateAfterSave(repeat); });
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') void store.flush(); });
-    return () => { subscription.remove(); if (cache) void store.flush(); else void store.navigateAfterSave(() => {}); };
+    return () => {
+      subscription.remove();
+      if (cache) void store.flush(); else void store.navigateAfterSave(() => {});
+    };
   }, [store, cache]);
-  return { snapshot, navigateAfterSave: (navigate: () => void) => store.navigateAfterSave(() => { disablePrevention(); navigate(); }) };
+  return { snapshot, navigateAfterSave: (navigate: () => void) => store.navigateAfterSave(() => {
+    disablePrevention();
+    navigate();
+  }) };
 }

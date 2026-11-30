@@ -9,11 +9,17 @@ function fixture(signedIn = true) {
   const guest = { currentUser: null, async authStateReady() {} };
   const module = loadNativeModule('src/platform/appliance-care/auth.ts', {
     'firebase/app': { getApps: () => [], initializeApp: (_config, name) => { events.push(['app', name]); return { name }; } },
-    'firebase/auth': { getReactNativePersistence: storage => storage, initializeAuth: app => { assert.equal(app.name, 'liflow-appliance-guest'); return guest; },
+    'firebase/auth': { getReactNativePersistence: storage => storage, initializeAuth: app => {
+      assert.equal(app.name, 'liflow-appliance-guest');
+      return guest;
+    },
       getAuth: () => guest, async signInAnonymously(auth) { assert.equal(auth, guest); events.push(['anonymous-sign-in']); await Promise.resolve();
         guest.currentUser = user('guest-a'); return { user: guest.currentUser }; } },
     'expo-crypto': { randomUUID: () => 'synthetic-request-identifier' },
-    '../sharing/firebase-services': { isSharingConfigured: () => true, getSharingServices: () => { events.push(['sharing-service']); return { auth: shared }; } },
+    '../sharing/firebase-services': { isSharingConfigured: () => true, getSharingServices: () => {
+      events.push(['sharing-service']);
+      return { auth: shared };
+    } },
     '../sharing/secure-store': { sharingSecureVault: { protectedStorage: true } },
   });
   return { ...module, events, shared, guest, token: value => { token = value; }, block: value => { duringToken = value; } };

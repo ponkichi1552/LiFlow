@@ -20,8 +20,17 @@ export function createRestoringSessionGate() {
       for (const listener of waiting) void gate.get().then(listener.resolve, listener.reject);
       waiting.clear();
     },
-    fail(cause: Error) { failure = cause; for (const listener of waiting) listener.reject(cause); waiting.clear(); },
-    close() { closed = true; for (const listener of waiting) listener.reject(error()); waiting.clear(); source = undefined; },
+    fail(cause: Error) {
+      failure = cause;
+      for (const listener of waiting) listener.reject(cause);
+      waiting.clear();
+    },
+    close() {
+      closed = true;
+      for (const listener of waiting) listener.reject(error());
+      waiting.clear();
+      source = undefined;
+    },
   };
   return gate;
 }

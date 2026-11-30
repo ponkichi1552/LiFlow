@@ -22,15 +22,19 @@ export async function createPrivateCalendarRootAuditContext(platform: string, ho
   const userId = scenario === 'pairing' ? 'development-calendar-native-pairing-e2e-v1' : scenario === 'source'
     ? `development-calendar-native-source-${platform}-v1` : `development-calendar-native-root-${platform}-interruption-v1`;
   const tag = bytesToHex(await nativePrivateCalendarCrypto.randomBytes(12));
-  const apps: ReturnType<typeof initializeApp>[] = []; const databases: ReturnType<typeof initializeFirestore>[] = [];
+  const apps: ReturnType<typeof initializeApp>[] = [];
+  const databases: ReturnType<typeof initializeFirestore>[] = [];
   const close = async () => {
     try { await Promise.all(databases.map(db => terminate(db))); }
     finally { await Promise.all(apps.map(app => deleteApp(app))); }
   };
   function client(uid: string, suffix: string) {
-    const app = initializeApp({ projectId: 'demo-liflow-private-native', apiKey: 'development-only-emulator', appId: `development-root-${tag}` }, `private-root-audit-${tag}-${suffix}`); apps.push(app);
-    const db = initializeFirestore(app, { experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false }); databases.push(db);
-    connectFirestoreEmulator(db, endpoint.host, endpoint.port, { mockUserToken: { sub: uid } }); return db;
+    const app = initializeApp({ projectId: 'demo-liflow-private-native', apiKey: 'development-only-emulator', appId: `development-root-${tag}` }, `private-root-audit-${tag}-${suffix}`);
+    apps.push(app);
+    const db = initializeFirestore(app, { experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false });
+    databases.push(db);
+    connectFirestoreEmulator(db, endpoint.host, endpoint.port, { mockUserToken: { sub: uid } });
+    return db;
   }
   try {
     const db = client(userId, 'owner'); const outsider = client(`${userId}-other`, 'other');
@@ -38,7 +42,10 @@ export async function createPrivateCalendarRootAuditContext(platform: string, ho
       cloud: createPrivateCalendarCloud(db, userId, () => userId, nativePrivateCalendarCrypto), close,
       async assertOtherUserDenied() {
         try { await getDocFromServer(doc(outsider, 'privateCalendars', userId)); }
-        catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'permission-denied') return; throw error; }
+        catch (error) {
+          if (error && typeof error === 'object' && 'code' in error && error.code === 'permission-denied') return;
+          throw error;
+        }
         throw new Error('検査用Rulesが別UIDの読取を拒否していません。');
       } };
   } catch (error) { await close(); throw error; }

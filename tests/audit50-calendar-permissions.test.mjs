@@ -13,7 +13,8 @@ const { createPersonalGoogleCalendarSync } = await import('../src/features/calen
 const owned = { id: 'owned', summary: 'personal', accessRole: 'owner', primary: true, timeZone: 'UTC' };
 async function setup(t) {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database);
-  const control = await readPersonalGoogleCalendarControl(h.database); await connectPersonalGoogleCalendar(h.database, control.generation, 'owner', [owned], 'owned');
+  const control = await readPersonalGoogleCalendarControl(h.database);
+  await connectPersonalGoogleCalendar(h.database, control.generation, 'owner', [owned], 'owned');
   return h;
 }
 
@@ -27,7 +28,8 @@ test('audit50 a locked Google exception does not block editing a different occur
   h.connection.prepare('INSERT INTO calendar_event_exceptions VALUES(?,?,?,1)').run(id, '2026-11-14', JSON.stringify(exceptional));
   await assert.doesNotReject(saveCalendarEvent(h.database, { id, expectedRevision: 1, expectedExceptionRevision: 0, scope: 'one', anchorDate: '2026-11-21', value: { ...value, startDate: '2026-11-21', endDate: '2026-11-21', title: 'allowed occurrence' } }));
   await assert.rejects(deleteCalendarEvent(h.database, { id, expectedRevision: 1, expectedExceptionRevision: 1, anchorDate: '2026-11-14' }), /Google/u);
-  const saved = await readLocalCalendar(h.database); const rows = projectPrivateCalendarEvents(saved.events, saved.exceptions, '2026-11-14', '2026-11-21');
+  const saved = await readLocalCalendar(h.database);
+  const rows = projectPrivateCalendarEvents(saved.events, saved.exceptions, '2026-11-14', '2026-11-21');
   const locked = rows.find(row => row.anchorDate === '2026-11-14');
   assert.equal(locked.readOnly, true); assert.equal(locked.externalUrl, 'https://calendar.google.com/calendar/event?eid=locked');
   assert.notEqual(rows.find(row => row.anchorDate === '2026-11-21').readOnly, true);

@@ -30,7 +30,8 @@ export function clothingRegionFor(location: { countryCode?: string; prefectureCo
 export function clothingFixedDay(region: ClothingRegion, work: ClothingSeasonalWork, year: number) {
   if (!Object.hasOwn(table, region) || !['winterStorage', 'summerStorage'].includes(work)
     || !Number.isSafeInteger(year) || year < 1 || year > 9999) throw new Error('季節家事の日付表を確認してください。');
-  const row = table[region]; const special = region === 'amami' && work === 'summerStorage' && year === 2026;
+  const row = table[region];
+  const special = region === 'amami' && work === 'summerStorage' && year === 2026;
   const date = `${String(year).padStart(4, '0')}-${special ? '11-15' : work === 'winterStorage' ? row.warm : row.cold}` as LocalDate;
   parseLocalDate(date);
   return { date, region, work, year, version: CLOTHING_SEASONAL_TABLE_VERSION, verifiedOn: '2026-11-04' as LocalDate,
@@ -44,7 +45,8 @@ export interface PersonalSeasonalRound {
 export function personalSeasonalRound(choreId: string, work: ClothingSeasonalWork, year: number, region: ClothingRegion,
   fingerprint: (value: unknown) => string): PersonalSeasonalRound {
   if (!choreId) throw new Error('季節家事の識別子を確認してください。');
-  const day = clothingFixedDay(region, work, year); const season = work === 'winterStorage' ? 'spring' : 'autumn';
+  const day = clothingFixedDay(region, work, year);
+  const season = work === 'winterStorage' ? 'spring' : 'autumn';
   return { id: `seasonal-round.${fingerprint(['seasonal-round-v1', choreId, work, year, season])}`, choreId, work, year, season,
     region, date: day.date, tableVersion: day.version };
 }

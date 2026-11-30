@@ -3,6 +3,7 @@ import type { Auth } from 'firebase/auth';
 import { getSharingServices } from './firebase-services';
 import { openPrivateCalendarDevices } from './private-calendar-devices';
 import { createPrivateCalendarCloud } from './private-calendar-cloud';
+import { nativePrivateCalendarAuthorityWriter } from './private-calendar-authority-api';
 import { nativePrivateCalendarCrypto } from './native-private-calendar-crypto';
 import { nativePrivateCalendarSecrets, nativePrivateCalendarSource, nativePrivateCalendarAuthorityIntents, nativePrivateCalendarCache,
   nativePrivatePlannerPreferences, nativePrivateCalendarHistoryPrefix } from './private-calendar-secrets';
@@ -51,7 +52,10 @@ export function openPrivateCalendarRuntime(userId: string): PrivateCalendarRunti
         if (identity.deviceId !== deviceId) throw new Error('本人用の端末が変わりました。');
         return signSharedDocument(value, identity);
       },
-      state: async () => { const value = await secrets.publicState(userId); return value ? { identity: value.identity, authority: value.authority ?? null } : null; } });
+      state: async () => {
+        const value = await secrets.publicState(userId);
+        return value ? { identity: value.identity, authority: value.authority ?? null } : null;
+      } });
   };
   const loadDelivery = () => {
     if (deliveryPromise) return deliveryPromise;
@@ -70,7 +74,8 @@ export function openPrivateCalendarRuntime(userId: string): PrivateCalendarRunti
       return () => { disposed = true; unsubscribe?.(); };
     },
   } : undefined;
-  const cloud = createPrivateCalendarCloud(firestore, userId, () => auth.currentUser?.uid ?? null, nativePrivateCalendarCrypto, delivery);
+  const cloud = createPrivateCalendarCloud(firestore, userId, () => auth.currentUser?.uid ?? null, nativePrivateCalendarCrypto,
+    delivery, nativePrivateCalendarAuthorityWriter(auth, userId));
   const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets, intents, cloud, historyPrefix: nativePrivateCalendarHistoryPrefix(userId) });
   const client = createCalendarFreeBusyClient();
   const plannerPreferences = nativePrivatePlannerPreferences(userId);
@@ -80,15 +85,32 @@ export function openPrivateCalendarRuntime(userId: string): PrivateCalendarRunti
     plannerPreferences, plannerSync,
     cache: nativePrivateCalendarCache(userId), crypto: nativePrivateCalendarCrypto, sourceController: createPrivateCalendarSourceController({ userId, secrets, source, intents, authoritySync }),
     timeZone: getDeviceTimeZone,
-    currentGoogleAccount: () => withGoogleSyncOperation(async () => { assertOwner(); const account = await getCurrentGoogleCalendarAccount(); assertOwner(); return account; }),
-    restoreGoogleAccount: () => withGoogleSyncOperation(async () => { assertOwner(); const account = await restorePrivateGoogleCalendarAccount(); assertOwner(); return account; }),
-    authorizeGoogleSource: expected => withGoogleSyncOperation(async () => { assertOwner(); await authorizePrivateGoogleCalendarSource(expected); assertOwner(); }),
+    currentGoogleAccount: () => withGoogleSyncOperation(async () => {
+      assertOwner();
+      const account = await getCurrentGoogleCalendarAccount();
+      assertOwner();
+      return account;
+    }),
+    restoreGoogleAccount: () => withGoogleSyncOperation(async () => {
+      assertOwner();
+      const account = await restorePrivateGoogleCalendarAccount();
+      assertOwner();
+      return account;
+    }),
+    authorizeGoogleSource: expected => withGoogleSyncOperation(async () => {
+      assertOwner();
+      await authorizePrivateGoogleCalendarSource(expected);
+      assertOwner();
+    }),
     queryGoogle: (expected, range, options = {}) => withGoogleSyncOperation(async () => {
       const remaining = () => { const value = Math.min(60_000, options.deadline === undefined ? 60_000 : options.deadline - Date.now());
         options.assertBudget?.();
         if (options.signal?.aborted || value < 1) throw privateCalendarDeadlineError();
         return value; };
-      assertOwner(); remaining(); const token = await getGoogleCalendarAccessToken(expected); assertOwner();
+      assertOwner();
+      remaining();
+      const token = await getGoogleCalendarAccessToken(expected);
+      assertOwner();
       const busy = await client.query(token, range, { timeoutMs: remaining(), maxIntervals: 100_000, ...(options.signal ? { signal: options.signal } : {}) });
       assertOwner();
       remaining();

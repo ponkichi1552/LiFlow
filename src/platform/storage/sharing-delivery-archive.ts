@@ -16,7 +16,12 @@ export async function createSharedDeliveryArchive(database: SQLiteDatabase, grou
       CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_delivery_sequence ON sharing_delivery_archive(group_id,sequence) WHERE kind='event';
       CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_delivery_applied_sequence ON sharing_delivery_archive(group_id,sequence) WHERE kind='applied-event';`);
   });
-  const read = <T>(work: () => Promise<T>) => serialized(async () => { assertCurrent(); const value = await work(); assertCurrent(); return value; });
+  const read = <T>(work: () => Promise<T>) => serialized(async () => {
+    assertCurrent();
+    const value = await work();
+    assertCurrent();
+    return value;
+  });
   const events = (kind: 'event' | 'applied-event', after: number, through: number) => read(async () => {
     if (![after, through].every(Number.isSafeInteger) || after < 0 || through < after || through - after > 100) throw new Error('Invalid delivery recovery range');
     const rows = await database.getAllAsync<{ sequence: number; wire_json: string }>('SELECT sequence,wire_json FROM sharing_delivery_archive WHERE group_id=? AND kind=? AND sequence>? AND sequence<=? ORDER BY sequence', groupId, kind, after, through);
@@ -62,7 +67,12 @@ export async function createSharedDeliveryArchive(database: SQLiteDatabase, grou
     }),
     seedPosition: floor => read(async () => {
       const rows = await database.getAllAsync<{ sequence: number }>('SELECT sequence FROM sharing_delivery_archive WHERE group_id=? AND kind=? AND sequence>? ORDER BY sequence', groupId, 'applied-event', floor);
-      let next = floor; for (const row of rows) { if (row.sequence !== next + 1) break; next++; } return next;
+      let next = floor;
+      for (const row of rows) {
+        if (row.sequence !== next + 1) break;
+        next++;
+      }
+      return next;
     }),
   };
 }

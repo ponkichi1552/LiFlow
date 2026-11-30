@@ -73,7 +73,13 @@ for (const platform of ['ios', 'android']) test(`${platform} group requests reta
       },
     } };
   const screen = screenHarness('src/features/sharing/sharing-manager-screen.tsx', { platform, exportName: 'GroupDetail',
-    props: { workspace, section: 'members', busy: false, run: async work => { try { await work(); return true; } catch (error) { failures.push(error); return false; } } },
+    props: { workspace, section: 'members', busy: false, run: async work => { try {
+      await work();
+      return true;
+    } catch (error) {
+      failures.push(error);
+      return false;
+    } } },
     effectDependencies: true, focusDependencies: true, effect: callback => callback(), mocks: {
       '@/hooks/use-workspace': { useWorkspace: () => context }, 'expo-image': { Image: 'Image' },
       '@/features/sharing/v2-ui/workspace-data': { useOptionalWorkspaceDisplay: () => null },

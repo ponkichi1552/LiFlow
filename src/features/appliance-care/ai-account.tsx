@@ -38,7 +38,11 @@ export function ApplianceAiAccount({ disabled, visible = true, onReady, usageOve
       setChecking(Boolean(user && !user.isAnonymous));
       setName(user && !user.isAnonymous ? user.email ?? 'ログイン済み' : null);
       if (!user || user.isAnonymous) return;
-      void bindApplianceAccount(user.uid).then(next => { if (current === generation) { setUsage(next); setError(null); onReady?.(true); } })
+      void bindApplianceAccount(user.uid).then(next => { if (current === generation) {
+        setUsage(next);
+        setError(null);
+        onReady?.(true);
+      } })
         .catch(error => {
           if (current === generation) setError(error instanceof Error && 'code' in error && ['REINSTALL_ACCOUNT_LOCKED', 'DEVICE_VERIFICATION_TEMPORARY', 'SUBSCRIPTION_REQUIRED'].includes(String(error.code))
             ? error.message : '解析に接続できませんでした。');
@@ -82,6 +86,9 @@ export function ApplianceAiAccount({ disabled, visible = true, onReady, usageOve
       {apple ? <AppButton title="Appleでログイン" variant="secondary" disabled={disabled || busy} onPress={() => void login('apple')} /> : null}</> : null}
     {error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}
     {error && name ? <SettingsAction title={checking ? '接続を確認しています…' : '接続を再確認'} placement="page" disabled={disabled || busy || checking}
-      onPress={() => { if (!checking && !disabled && !busy) { setChecking(true); setRetry(value => value + 1); } }} /> : null}
+      onPress={() => { if (!checking && !disabled && !busy) {
+        setChecking(true);
+        setRetry(value => value + 1);
+      } }} /> : null}
   </View>;
 }

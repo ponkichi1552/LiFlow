@@ -19,12 +19,20 @@ export function createV2CompletionNoticePresenter(scope: { userId: string; group
 export function createNativeV2CompletionNotices(input: { repository: ReturnType<typeof createV2EventRepository>; userId: string; groupId: string; assertAccess(): void | Promise<void> }) {
   const store = createV2CompletionNoticeStore(input);
   return createV2CompletionNoticeRuntime({ ...input, store,
-    hasPermission: async () => { await input.assertAccess(); const value = await getPermissionsAsync(); await input.assertAccess(); return value.granted; },
+    hasPermission: async () => {
+      await input.assertAccess();
+      const value = await getPermissionsAsync();
+      await input.assertAccess();
+      return value.granted;
+    },
     present: createV2CompletionNoticePresenter(input) });
 }
 export function clearInactiveV2CompletionNotices(allowed: readonly { userId: string; groupId: string }[], assertCurrent: () => void | Promise<void> = () => {}) {
   const keep = new Set(allowed.map(scope => v2CompletionNoticePrefix(scope.userId, scope.groupId)));
-  return clearV2ImmediateNotices(id => { const prefix = /^liflow-v2-completed:[a-f0-9]{64}:/u.exec(id)?.[0]; return Boolean(prefix && !keep.has(prefix)); }, assertCurrent);
+  return clearV2ImmediateNotices(id => {
+    const prefix = /^liflow-v2-completed:[a-f0-9]{64}:/u.exec(id)?.[0];
+    return Boolean(prefix && !keep.has(prefix));
+  }, assertCurrent);
 }
 export function clearV2CompletionNoticesForScope(userId: string, groupId: string) {
   const prefix = v2CompletionNoticePrefix(userId, groupId);

@@ -106,7 +106,8 @@ export function validateV2PersonalCopyReview(value: V2PersonalCopyReview, contex
     choreIds.add(record.sharedChoreId);
   }
   for (const draft of v2PersonalCopyDrafts(review)) {
-    if (draftIds.has(draft.operationId)) throw new Error('コピーの操作番号を確認してください。'); draftIds.add(draft.operationId);
+    if (draftIds.has(draft.operationId)) throw new Error('コピーの操作番号を確認してください。');
+    draftIds.add(draft.operationId);
     validateSharedOperation({ ...draft, schemaVersion: 2, groupId: context.groupId, authorUserId: context.userId,
       authorDeviceId: 'copy-preview-validation', deviceSequence: 1, logicalClock: 1, context: {}, receiptContext: {},
       keyVersion: 1, recordedAt: review.createdAt } as SharedOperation, context.groupId);
@@ -119,7 +120,8 @@ export function validateV2PersonalCopyAgainstSource(value: V2PersonalCopyReview,
   source: V2PersonalCopySource, now: Date): V2PersonalCopyReview {
   const review = validateV2PersonalCopyReview(value, context);
   if (review.contextDigest !== v2PersonalCopyContextDigest(context) || review.anchorDate !== sharedLocalDate(now, context.timeZone)) throw new Error('コピー先の参加者・地域・日付が変わりました。内容をもう一度確認してください。');
-  const ids = review.records.flatMap(row => [row.sharedChoreId, row.choreOperationId, row.configurationOperationId]); ids.push(review.id);
+  const ids = review.records.flatMap(row => [row.sharedChoreId, row.choreOperationId, row.configurationOperationId]);
+  ids.push(review.id);
   const rebuilt = prepareV2PersonalCopy(source, context, review.records.map(row => row.personalChoreId), review.preset,
     () => ids.shift()!, new Date(review.createdAt));
   if (ids.length || rebuilt.digest !== review.digest) throw new Error('確認後に個人設定が変わりました。コピーする内容を読み直してください。');

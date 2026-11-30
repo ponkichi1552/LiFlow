@@ -6,7 +6,10 @@ const { weatherChangeDays } = await import('../src/features/planner/weather-chan
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 test('audit100 connected replan ranges use an interval sweep rather than repeated pairwise recruitment', () => {
   let reads=0;
-  const rows=Array.from({length:500},(_,i)=>({ get id(){reads++;return `chore-${i}`;},from:addDays('2026-01-01',i),through:addDays('2026-01-01',i+1),changed:i===0 }));
+  const rows=Array.from({length:500},(_,i)=>({ get id(){
+    reads++;
+    return `chore-${i}`;
+  },from:addDays('2026-01-01',i),through:addDays('2026-01-01',i+1),changed:i===0 }));
   rows.push({id:'isolated',from:'2030-01-01',through:'2030-01-02',changed:false});
   assert.equal(connectedReplanIds(rows).size,500);
   assert.ok(reads<5000,`pairwise chore reads: ${reads}`);

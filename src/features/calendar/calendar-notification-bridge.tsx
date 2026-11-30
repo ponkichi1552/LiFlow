@@ -59,8 +59,11 @@ function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited
 
 /** One app-wide observer reconciles only calendar keys; housework settings and queues remain independent. */
 export function CalendarNotificationBridge() {
-  const { database, snapshot: personalPlanner } = usePlannerData({ personal: true }); const local = useLocalCalendar(database, false, true);
-  const reminders = useCalendarReminders(database); const workspace = useWorkspace(); const display = useWorkspaceDisplay();
+  const { database, snapshot: personalPlanner } = usePlannerData({ personal: true });
+  const local = useLocalCalendar(database, false, true);
+  const reminders = useCalendarReminders(database);
+  const workspace = useWorkspace();
+  const display = useWorkspaceDisplay();
   const peek = useCallback(() => display.peek(), [display]);
   const prepared = useSyncExternalStore(display.subscribe, peek, peek);
   const active = workspace.active?.protocol === 2 ? workspace.active : null;
@@ -92,7 +95,11 @@ export function CalendarNotificationBridge() {
     return result;
   }, [personalEvents, personalExceptions, sameActive, preparedModel]);
   const identity = useMemo(() => ({ database, sameActive, restoringScope, userId: workspace.userId, sources, settings: reminders.settings, ready: workspace.ready }), [database, sameActive, restoringScope, workspace.userId, sources, reminders.settings, workspace.ready]);
-  const latest = useRef<typeof identity | null>(identity); useLayoutEffect(() => { latest.current = identity; return () => { latest.current = null; }; }, [identity]);
+  const latest = useRef<typeof identity | null>(identity);
+  useLayoutEffect(() => {
+    latest.current = identity;
+    return () => { latest.current = null; };
+  }, [identity]);
   useEffect(() => {
     if (!workspace.ready || reminders.loading || reminders.error || reminders.settings.enabled && !historyLimited && (local.loading || local.error)) return;
     let live = true;

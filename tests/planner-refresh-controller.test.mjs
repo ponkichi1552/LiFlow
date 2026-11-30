@@ -100,7 +100,10 @@ test('foreground observers wait for the existing first local read without starti
 
 test('a failed local attempt releases independent recovery while a cancelled stale read does not', async () => {
   const read = deferred(); let ready = false; let loads = 0;
-  const controller = createPlannerRefreshController({ load: async () => { if (++loads === 1) await read.promise; throw new Error('local read failed'); },
+  const controller = createPlannerRefreshController({ load: async () => {
+    if (++loads === 1) await read.promise;
+    throw new Error('local read failed');
+  },
     weather: async () => null, publish() {} });
   void controller.waitForInitialRead().then(() => { ready = true; });
   const pending = controller.refresh(); await Promise.resolve(); controller.invalidate(); read.resolve(); await pending;

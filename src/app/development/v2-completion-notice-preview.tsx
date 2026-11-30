@@ -9,7 +9,10 @@ export default function V2CompletionNoticePreviewRoute() {
   return <Preview />;
 }
 function Preview() {
-  const router = useRouter(); const [qa] = useState(createV2CompletionNoticePreview); const running = useRef(false); const live = useRef(true);
+  const router = useRouter();
+  const [qa] = useState(createV2CompletionNoticePreview);
+  const running = useRef(false);
+  const live = useRef(true);
   const [busy, setBusy] = useState(false); const [proof, setProof] = useState<string | null>(null);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   async function run(step: 'present' | 'inspect' | 'clear') {

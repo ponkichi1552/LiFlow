@@ -147,7 +147,10 @@ export function createSecureVault(gateway: SecureKeyValueGateway, randomBytes: (
         } catch (error) {
           let active: Manifest | null;
           try { active = await manifest(base); } catch { throw error; }
-          if (active?.generation !== next.generation) { await sweep(base, pending, active); throw error; }
+          if (active?.generation !== next.generation) {
+            await sweep(base, pending, active);
+            throw error;
+          }
         }
         // Once published, the save is committed. Failed obsolete cleanup stays journaled for the next access.
         await sweep(base, pending, next);

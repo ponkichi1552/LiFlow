@@ -40,7 +40,10 @@ export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | 
   for (let index = 0; index < visibleCompletions.length; index++) {
     const completion = visibleCompletions[index]; if (completion.outcome !== 'completed') continue;
     let bucket = completionsByChore.get(completion.choreId);
-    if (!bucket) { bucket = { exact: new Map(), legacy: [] }; completionsByChore.set(completion.choreId, bucket); }
+    if (!bucket) {
+      bucket = { exact: new Map(), legacy: [] };
+      completionsByChore.set(completion.choreId, bucket);
+    }
     const id = completion.scheduleEntryId;
     if (id) { if (!bucket.exact.has(id)) bucket.exact.set(id, { completion, index }); }
     else bucket.legacy.push({ completion, index });
@@ -84,7 +87,8 @@ export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | 
   }
 
   for (const completion of relevantCompletions) {
-    const key = meaningKey(completion.choreId, completion.seasonalWork); const previous = byChore.get(key);
+    const key = meaningKey(completion.choreId, completion.seasonalWork);
+    const previous = byChore.get(key);
     if (previous?.completion?.id === completion.id) continue;
     const task: DateTask = {
       id: `completed:${completion.id}`, choreId: completion.choreId,

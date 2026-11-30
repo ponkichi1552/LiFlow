@@ -25,7 +25,10 @@ async function read(f) {
 
 test('private Calendar acquisition persists pre-query failure backoff across runtime restart without storing provider content', async t => {
   const f = await configured(t); const head = f.port.cloud.readHead; let broken = true;
-  f.port.cloud.readHead = async () => { if (broken) throw Object.assign(new Error('private-provider-message'), { code: 'unavailable' }); return head(); };
+  f.port.cloud.readHead = async () => {
+    if (broken) throw Object.assign(new Error('private-provider-message'), { code: 'unavailable' });
+    return head();
+  };
   await assert.rejects(() => f.openCapture().capture({ range }), /private-provider-message/u);
   assert.equal(f.state.googleReads, 0); broken = false;
   const waiting = await f.openCapture().capture({ range }); assert.equal(waiting.kind, 'waiting');
@@ -76,7 +79,8 @@ test('private Calendar acquisition is exclusive across independent SQLite connec
   const authority = await f.f.secrets.authority(f.userId); const before = f.f.state.generations;
   const options = { rangeDigest: sharedDocumentDigest(range), now: f.state.now, force: true, automatic: true, randomFraction: 0.5 };
   const claims = await Promise.all(Array.from({ length: 40 }, (_, index) => (index % 2 ? other.cache : f.f.cache).beginAcquisition(authority, options)));
-  assert.equal(claims.filter(value => value.kind === 'acquired').length, 1); assert.equal(claims.filter(value => value.kind === 'inProgress').length, 39);
+  assert.equal(claims.filter(value => value.kind === 'acquired').length, 1);
+  assert.equal(claims.filter(value => value.kind === 'inProgress').length, 39);
   assert.equal(f.f.state.generations - before, 1); assert.equal(f.state.googleReads, 0);
 });
 
@@ -97,7 +101,11 @@ test('private Calendar cache and acquisition success roll back together if SQL f
   const f = await configured(t); await f.openCapture().capture({ range }); const authority = await f.f.secrets.authority(f.userId);
   const originalDigest = (await f.f.cache.status(authority)).cursor.manifestDigest; const run = f.f.database.runAsync; let breakWrite = true;
   f.f.database.runAsync = async (sql, ...params) => { const result = await run(sql, ...params);
-    if (breakWrite && sql.includes('INSERT INTO private_calendar_cache')) { breakWrite = false; throw new Error('synthetic write failure'); } return result; };
+    if (breakWrite && sql.includes('INSERT INTO private_calendar_cache')) {
+      breakWrite = false;
+      throw new Error('synthetic write failure');
+    }
+      return result; };
   await assert.rejects(() => f.openCapture().capture({ range, force: true }), /synthetic write failure/u);
   assert.equal((await f.f.cache.status(authority)).cursor.manifestDigest, originalDigest);
   const acquisition = f.f.connection.prepare('SELECT * FROM private_calendar_acquisition').get();

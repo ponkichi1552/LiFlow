@@ -17,16 +17,23 @@ export function createLocalCalendarAvailability(events: readonly CalendarEvent[]
   for (const row of projectPrivateCalendarEvents(events, exceptions, addDays(range.from, -2), addDays(range.through, 2))) {
     if (row.birthday || row.blocksTime === false) continue;
     if (row.allDay) {
-      const start = localDayBoundary(row.startDate, timeZone); const end = localDayBoundary(addDays(row.endDate, 1), timeZone);
+      const start = localDayBoundary(row.startDate, timeZone);
+      const end = localDayBoundary(addDays(row.endDate, 1), timeZone);
       if (start < end) intervals.push({ start, end });
       continue;
     }
-    if (row.timeIssue) { uncertain.push({ from: addDays(row.startDate, -2), through: addDays(row.endDate, 2) }); continue; }
+    if (row.timeIssue) {
+      uncertain.push({ from: addDays(row.startDate, -2), through: addDays(row.endDate, 2) });
+      continue;
+    }
     // All-day dates retain their civil date in the displayed workspace, as in the calendar UI.
     const clock = (date: LocalDate, minute: number) => v2WallTimeCandidates({ date, hour: Math.floor(minute / 60), minute: minute % 60, timeZone: row.timeZone });
     const start = clock(row.startDate, row.startMinute);
     const end = clock(row.endDate, row.endMinute);
-    if (!start.length || !end.length) { uncertain.push({ from: row.startDate, through: row.endDate }); continue; }
+    if (!start.length || !end.length) {
+      uncertain.push({ from: row.startDate, through: row.endDate });
+      continue;
+    }
     intervals.push({ start: start[0], end: end.at(-1)! });
   }
   const read = createIntervalCalendarAvailability(intervals, coverage);
@@ -34,7 +41,8 @@ export function createLocalCalendarAvailability(events: readonly CalendarEvent[]
     const value = read(target);
     if (value.conflict.kind !== 'clear' || !uncertain.length) return value;
     const interval = fixedInterval(target)!;
-    const from = sharedLocalDate(new Date(interval.start), timeZone); const through = sharedLocalDate(new Date(interval.end - 1), timeZone);
+    const from = sharedLocalDate(new Date(interval.start), timeZone);
+    const through = sharedLocalDate(new Date(interval.end - 1), timeZone);
     return uncertain.some(row => row.from <= through && row.through >= from) ? { conflict: { kind: 'unknown', reason: 'invalid' }, busyMinutes: null } : value;
   };
   availability.ranges = read.ranges; return availability;
@@ -54,7 +62,8 @@ export function createLocalCalendarPlanSource(input: { ownerUserId: string; asse
     return { ownerUserId: input.ownerUserId, availability: createLocalCalendarAvailability(value.events, value.exceptions, range, timeZone) };
   };
   return { readForPlan, async readOwnCalendar(target: Parameters<PrivateCalendarAvailability>[0], timeZone?: string) {
-    await input.assertAccess(); if (target.precision !== 'interval') return { kind: 'unknown' as const, reason: 'timeNotSpecified' as const };
+    await input.assertAccess();
+    if (target.precision !== 'interval') return { kind: 'unknown' as const, reason: 'timeNotSpecified' as const };
     if (!timeZone) throw new Error('共有予定の地域を読み直してください。');
     const range = localCalendarTargetRange(target, timeZone)!;
     return (await readForPlan(range, timeZone)).availability(target).conflict;

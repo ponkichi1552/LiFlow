@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { before, beforeEach, after, test } from 'node:test';
@@ -23,7 +24,7 @@ if (!/^(localhost|127\.0\.0\.1):\d+$/u.test(process.env.FIRESTORE_EMULATOR_HOST 
 let environment;
 before(async () => { environment = await initializeTestEnvironment({ projectId: 'demo-liflow-owner-recovery',
   firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await environment.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(environment));
 after(async () => { await environment?.cleanup(); });
 const groupId = 'owner-recovery-test';
 
@@ -83,7 +84,12 @@ test('owner recovery server proof downloads resume after each deadline without a
   let clock = Date.now(); const counts = {};
   for (const method of ['readRecoveryRecord', 'readRecoveryOriginals', 'readRecoveryQuarantines', 'readReceipts']) {
     const original = f.b.cloud[method].bind(f.b.cloud);
-    f.b.cloud[method] = async (...args) => { counts[method] = (counts[method] ?? 0) + 1; const result = await original(...args); clock += 1000; return result; };
+    f.b.cloud[method] = async (...args) => {
+      counts[method] = (counts[method] ?? 0) + 1;
+      const result = await original(...args);
+      clock += 1000;
+      return result;
+    };
   }
   const restart = () => createV2Synchronizer({ ...f.b.deps, repository: f.b.repository, now: () => clock });
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -216,7 +222,11 @@ test('cancelling an unacknowledged but committed recovery verifies its own signe
 test('a lost final recovery response uses the actual committed next key once and retry does not create another epoch', async t => {
   const f = await fixture(t); await f.send(f.a, 'corrupt-one', 'bad', true);
   const review = await f.owner.recovery.prepare(); const commit = f.cloud.commitMembership; let attempts = 0;
-  f.cloud.commitMembership = async (...args) => { attempts++; await commit(...args); throw Object.assign(new Error('lost final response'), { code: 'unavailable' }); };
+  f.cloud.commitMembership = async (...args) => {
+    attempts++;
+    await commit(...args);
+    throw Object.assign(new Error('lost final response'), { code: 'unavailable' });
+  };
   const id = await f.owner.recovery.confirm(review.id, review.reviewDigest);
   assert.equal(attempts, 1); assert.equal((await f.cloud.readGroup(groupId)).group.keyVersion, 4);
   const restarted = await f.owner.restart(); assert.equal(await restarted.recovery.confirm(review.id, review.reviewDigest), id);
@@ -301,7 +311,7 @@ test('disabled owner recovery preserves ordinary single-group v2 sync membership
   const legacy = await initializeTestEnvironment({ projectId: 'demo-liflow-owner-recovery-legacy',
     firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
   try {
-    await legacy.clearFirestore(); const f = await fixture(t, { recoveryEnabled: false, env: legacy });
+    await resetSharingCloudFixture(legacy); const f = await fixture(t, { recoveryEnabled: false, env: legacy });
     assert.equal(f.cloud.ownerRecoveryEnabled, false);
     await f.owner.repository.commit([{ operationId: 'ordinary', entityType: 'chore', entityId: 'floor', operationType: 'patch', payload: { name: '以前の接続先でも同期する' } }]);
     await f.owner.synchronizer.sync({ force: true }); await f.b.synchronizer.sync({ force: true });

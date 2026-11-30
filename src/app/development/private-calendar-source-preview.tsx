@@ -17,20 +17,39 @@ function Preview({ host, port }: { host: unknown; port: unknown }) {
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; void pending.current?.then(value => value.close()).catch(() => {}); }; }, []);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+    alive.current = false;
+    void pending.current?.then(value => value.close()).catch(() => {});
+  };
+  }, []);
   const context = useCallback(async () => {
     if (!alive.current) throw new Error('検査画面を閉じています。');
     pending.current ??= createPrivateCalendarSourcePreview(Platform.OS, host, port);
-    try { const value = await pending.current; if (!alive.current) throw new Error('検査画面を閉じています。'); return value; }
+    try {
+      const value = await pending.current;
+      if (!alive.current) throw new Error('検査画面を閉じています。');
+      return value;
+    }
     catch (error) { pending.current = null; throw error; }
   }, [host, port]);
   const loadRuntime = useCallback(async () => (await context()).runtime, [context]);
   async function run(mode: 'initialize' | 'verify' | 'automatic') {
-    if (!alive.current || running.current) return; running.current = true; setBusy(true); setResult(null);
+    if (!alive.current || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setResult(null);
     try {
       const value = await context(); let message: string;
-      if (mode === 'automatic') { const proof = await value.verifyAutomatic(); message = `自動同期検査 PASS：${proof.requests}要求・再取得${proof.queries}回`; }
-      else if (mode === 'verify') { const proof = await value.verify(); message = `本人日時判定 PASS：設定 ${proof.revision}・合成取得 ${proof.queries}回`; }
+      if (mode === 'automatic') {
+        const proof = await value.verifyAutomatic();
+        message = `自動同期検査 PASS：${proof.requests}要求・再取得${proof.queries}回`;
+      }
+      else if (mode === 'verify') {
+        const proof = await value.verify();
+        message = `本人日時判定 PASS：設定 ${proof.revision}・合成取得 ${proof.queries}回`;
+      }
       else { await value.initialize(); message = '検査端末の準備完了・取得元の設定を再読込してください。'; }
       if (alive.current) setResult(message);
     } catch { if (alive.current) setResult('検査は未完了です。保存済みの検査データを保持しています。'); }

@@ -16,7 +16,10 @@ const empty = () => ({ allowedBands: [], dayOverrides: [] });
 const changed = () => ({ allowedBands: [], maximumMinutes: 90, dayOverrides: [{ date: '2026-11-09', holiday: false, maximumMinutes: 0, allowedBands: [] }, { date: '2026-11-10', holiday: true }] });
 
 test('personal capacity settings preserve zero and explicit empty bands while rejecting invalid dates duplicates and hidden data', () => {
-  const raw = changed(); const before = structuredClone(raw); assert.deepEqual(snapshotPersonalPlacementPreferences(raw), raw); assert.deepEqual(raw, before);
+  const raw = changed();
+  const before = structuredClone(raw);
+  assert.deepEqual(snapshotPersonalPlacementPreferences(raw), raw);
+  assert.deepEqual(raw, before);
   for (const update of [{ maximumMinutes: -1 }, { maximumMinutes: Infinity }, { maximumMinutes: 1.5 }, { dayOverrides: null },
     { dayOverrides: [{ date: '2026-02-30', holiday: true }] }, { dayOverrides: [{ date: '2026-11-09', holiday: 'false' }] },
     { dayOverrides: [{ date: '2026-11-09', holiday: true }, { date: '2026-11-09', holiday: false }] },
@@ -35,7 +38,10 @@ test('capacity form autosaves without creating values on open and retains invali
   assert.equal(await editor.flush(), true); assert.equal(writes.length, 0);
   editor.change(raw => ({ ...raw, maximum: '９０' })); const flushing = editor.flush(); await started;
   editor.change(raw => ({ ...raw, maximum: '120' })); release(); assert.equal(await flushing, true); assert.equal(saved.maximumMinutes, 120);
-  editor.change(raw => ({ ...raw, maximum: '1a' })); let left = 0; assert.equal(await editor.navigateAfterSave(() => left++), true); assert.equal(left, 1);
+  editor.change(raw => ({ ...raw, maximum: '1a' }));
+  let left = 0;
+  assert.equal(await editor.navigateAfterSave(() => left++), true);
+  assert.equal(left, 1);
   assert.equal(saved.maximumMinutes, 120); assert.equal(editor.getSnapshot().raw.maximum, '120'); editor.resumeNavigation();
   editor.change(raw => ({ ...raw, maximum: '' })); assert.equal(await editor.flush(), true); assert.equal(saved.maximumMinutes, undefined);
 });
@@ -44,7 +50,9 @@ test('capacity date edits preserve per-date caps and bands and cannot save dupli
   let saved = changed(); const editor = createPersonalCapacityEditor({ initial: saved, delayMs: 60_000, save: async value => { saved = value; } });
   editor.addDate('2026-11-11'); editor.addDate('2026-11-11'); assert.equal(editor.getSnapshot().raw.days.length, 3);
   editor.change(raw => ({ ...raw, days: raw.days.map(day => day.date === '2026-11-11' ? { ...day, maximum: '30', holiday: false } : day) }));
-  assert.equal(await editor.flush(), true); assert.equal(saved.dayOverrides[2].maximumMinutes, 30); assert.equal(saved.dayOverrides[0].maximumMinutes, 0);
+  assert.equal(await editor.flush(), true);
+  assert.equal(saved.dayOverrides[2].maximumMinutes, 30);
+  assert.equal(saved.dayOverrides[0].maximumMinutes, 0);
   editor.change(raw => ({ ...raw, days: raw.days.map(day => ({ ...day, date: '2026-11-10' })) })); assert.equal(await editor.flush(), false);
   assert.equal(saved.dayOverrides.length, 3);
 });
@@ -62,20 +70,34 @@ test('actual anonymous SQLite capacity save is idempotent rejects stale changes 
   // Setup is not completed, so no speculative schedules are created by editing settings.
   assert.equal(context, null);
   const before = h.connection.serialize(); const run = h.database.runAsync;
-  h.database.runAsync = async (...args) => { if (args[0].includes('INSERT INTO personal_adaptive_preferences')) { await run(...args); throw new Error('disk failure after write'); } return run(...args); };
+  h.database.runAsync = async (...args) => {
+    if (args[0].includes('INSERT INTO personal_adaptive_preferences')) {
+    await run(...args);
+    throw new Error('disk failure after write');
+  }
+    return run(...args);
+  };
   await assert.rejects(repository.savePersonalPlacementPreferences(h.database, { ...value, maximumMinutes: 50 }, value), /disk failure/);
   assert.deepEqual(h.connection.serialize(), before); h.database.runAsync = run;
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: null, common: null, assertCurrent() {} })); t.after(stop);
-  await assert.rejects(repository.savePersonalPlacementPreferences(h.database, empty(), value), /本人/); assert.deepEqual(h.connection.serialize(), before);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: null, common: null, assertCurrent() {} }));
+  t.after(stop);
+  await assert.rejects(repository.savePersonalPlacementPreferences(h.database, empty(), value), /本人/);
+  assert.deepEqual(h.connection.serialize(), before);
 });
 
 test('owner rhythm and capacity saves serialize through one protected revision and legacy editors retain the new optional settings', async t => {
-  const h = await privatePlannerSyncFixture(t); const initial = privatePreferenceInput(); const local = { frequencyMode: 'balanced', restDays: [6, 7], heavyDailyLimit: 1, normalDailyLimit: 2 };
+  const h = await privatePlannerSyncFixture(t);
+  const initial = privatePreferenceInput();
+  const local = { frequencyMode: 'balanced', restDays: [6, 7], heavyDailyLimit: 1, normalDailyLimit: 2 };
   await h.left.store.save(0, initial); const source = createOwnerRhythmSettings({ store: h.left.store, saved: await h.left.store.read(), local,
     timeZone: 'Asia/Tokyo', saveLocal: async () => {} });
   const value = { ...changed(), allowedBands: initial.allowedBands };
   await Promise.all([source.savePlacement(value, source.placement()), source.save({ ...local, restDays: [1], heavyDailyLimit: 3 })]);
-  const saved = await h.left.store.read(); assert.equal(saved.revision, 3); assert.equal(saved.maximumMinutes, 90); assert.deepEqual(saved.dayOverrides, changed().dayOverrides); assert.deepEqual(saved.restDays, [1]);
+  const saved = await h.left.store.read();
+  assert.equal(saved.revision, 3);
+  assert.equal(saved.maximumMinutes, 90);
+  assert.deepEqual(saved.dayOverrides, changed().dayOverrides);
+  assert.deepEqual(saved.restDays, [1]);
   const editor = createPrivatePreferenceEditor({ store: h.left.store, saved, defaults: initial, delayMs: 60_000 });
   editor.change(raw => ({ ...raw, normal: '5' })); assert.equal(await editor.flush(), true);
   assert.deepEqual(source.placement(), value); assert.deepEqual((await h.left.store.read()).dayOverrides, changed().dayOverrides);
@@ -117,9 +139,12 @@ test('actual private geometry applies protected date holidays and zero day budge
   await repository.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [1], enabledChoreIds: [createPersonalChoreDefinitions(repository.LOCAL_HOUSEHOLD_ID)[1].id], previousDates: {}, weatherLocation: null });
   const before = h.connection.prepare('SELECT chore_id,state_json,active_round_id FROM personal_adaptive_state ORDER BY chore_id').all();
   const own = { ...privatePreferenceInput(), allowedBands: [], maximumMinutes: 90, dayOverrides: changed().dayOverrides };
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: { ...own, schemaVersion: 1, ownerUserId: 'owner', revision: 1 }, common: null, assertCurrent() {} })); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: { ...own, schemaVersion: 1, ownerUserId: 'owner', revision: 1 }, common: null, assertCurrent() {} }));
+  t.after(stop);
   const context = await readPersonalAdaptiveContextInside(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID, memberId: repository.LOCAL_MEMBER_ID, now: new Date(), timeZone: 'Asia/Tokyo' });
-  const geometry = context.prepareGeometry(); const work = geometry.days.find(day => day.date === '2026-11-09'); const rest = geometry.days.find(day => day.date === '2026-11-10');
+  const geometry = context.prepareGeometry();
+  const work = geometry.days.find(day => day.date === '2026-11-09');
+  const rest = geometry.days.find(day => day.date === '2026-11-10');
   assert.equal(work.holiday, false); assert.equal(work.maximumMinutes, 0); assert.deepEqual(work.allowed, []);
   assert.equal(rest.holiday, true); assert.equal(rest.maximumMinutes, 90); assert.equal(rest.allowed[0].end - rest.allowed[0].start, 10 * 3600_000);
   await repository.loadPlannerSnapshot(h.database);
@@ -137,7 +162,12 @@ test('encrypted private preference synchronization retains new date and minute s
 });
 
 for (const platform of ['ios', 'android']) test(`${platform} actual capacity controls autosave a date override and minute limit without a save button`, async t => {
-  let saved = empty(); const effects = []; const source = { initial: saved, save: async (value, expected) => { assert.deepEqual(expected, saved); saved = value; } };
+  let saved = empty();
+  const effects = [];
+  const source = { initial: saved, save: async (value, expected) => {
+    assert.deepEqual(expected, saved);
+    saved = value;
+  } };
   const ui = screenHarness('src/features/settings/personal-capacity-settings.tsx', { exportName: 'PersonalCapacitySettings', platform,
     effect: callback => effects.push(callback), props: { today: '2026-11-05', load: async () => source, onDraftChange() {} } });
   t.after(effects.shift()()); for (let i = 0; i < 8; i++) await ui.flush();
@@ -152,7 +182,9 @@ for (const platform of ['ios', 'android']) test(`${platform} actual capacity con
   field.props.onChangeText('60'); await ui.flush();
   ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.onBlur();
   for (let i = 0; i < 12; i++) await ui.flush();
-  assert.equal(saved.dayTypes.workday.maximumMinutes, 60); assert.deepEqual(saved.dayTypes.holiday, {}); assert.deepEqual(saved.dayOverrides, [{ date: '2026-11-05', maximumMinutes: 35, holiday: true }]);
+  assert.equal(saved.dayTypes.workday.maximumMinutes, 60);
+  assert.deepEqual(saved.dayTypes.holiday, {});
+  assert.deepEqual(saved.dayOverrides, [{ date: '2026-11-05', maximumMinutes: 35, holiday: true }]);
   assert.equal(ui.text().includes('保存する'), false); assert.equal(ui.text().includes('自動移動'), false);
 });
 
@@ -163,6 +195,8 @@ test('collapsing a settings section retains incomplete capacity input instead of
       onDraftChange() {}, children: content => open ? content : null } });
   t.after(effects.shift()()); for (let i = 0; i < 8; i++) await ui.flush();
   await ui.change('休日以外の家事時間上限', '1a'); open = false; ui.render(); assert.equal(ui.text(), '');
-  open = true; ui.render(); assert.equal(ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.value, '1a');
+  open = true;
+  ui.render();
+  assert.equal(ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.value, '1a');
   assert.match(ui.text(), /0以上/); assert.equal(saves, 0);
 });

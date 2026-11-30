@@ -17,7 +17,11 @@ const displayedTitle = '友達と食事';
 const event = (extra = {}) => ({ ...newEventDraft(day, 'Asia/Tokyo'), title: originalTitle, id: 'appointment', revision: 2, startMinute: 1080, endMinute: 1140, ...extra });
 function memory(initial) {
   const data = new Map(initial === undefined ? [] : [[CALENDAR_TITLE_SHORTENING_KEY, initial]]), writes = [];
-  return { data, writes, fail: false, getItemSync: key => data.get(key) ?? null, setItemSync(key, value) { if (this.fail) throw new Error('unavailable'); data.set(key, value); writes.push([key, value]); } };
+  return { data, writes, fail: false, getItemSync: key => data.get(key) ?? null, setItemSync(key, value) {
+    if (this.fail) throw new Error('unavailable');
+    data.set(key, value);
+    writes.push([key, value]);
+  } };
 }
 const storageMock = storage => ({ __esModule: true, default: storage });
 const checkbox = ui => {
@@ -42,7 +46,11 @@ test('calendar title shortening defaults on persists once and retains its accept
 });
 
 test('calendar display projection reuses repeated title parsing without rewriting source titles timezone originals or unchanged rows', () => {
-  let parses = 0; const display = createCalendarTitleDisplay((title, _reference, shorten) => { parses++; return shorten ? title.replace('毎週火曜日18時から', '') : title; });
+  let parses = 0;
+  const display = createCalendarTitleDisplay((title, _reference, shorten) => {
+    parses++;
+    return shorten ? title.replace('毎週火曜日18時から', '') : title;
+  });
   const base = projectPrivateCalendarEvents([event(), event({ id: 'plain', title: '学校' })], [], day, day);
   const original = { ...base[0], timeZone: 'UTC' }; base[0].original = original;
   const repeated = Array.from({ length: 100 }, (_, n) => ({ ...base[0], id: `round-${n}` }));
@@ -50,7 +58,9 @@ test('calendar display projection reuses repeated title parsing without rewritin
   assert.equal(parses, 1); assert.equal(projected[0].title, originalTitle); assert.equal(calendarDisplayedTitle(projected[0]), displayedTitle);
   assert.equal(projected[0].original, original); assert.deepEqual(repeated, before);
   assert.equal(display.occurrences(projected, day), projected); assert.equal(parses, 1);
-  const restored = display.occurrences(projected, day, false); assert.equal(calendarDisplayedTitle(restored[0]), originalTitle); assert.equal('displayTitle' in restored[0], false);
+  const restored = display.occurrences(projected, day, false);
+  assert.equal(calendarDisplayedTitle(restored[0]), originalTitle);
+  assert.equal('displayTitle' in restored[0], false);
   const plain = [base[1]]; assert.equal(display.occurrences(plain, day), plain); assert.equal(display.occurrences(base, day, false), base);
 });
 
@@ -84,19 +94,31 @@ for (const platform of ['ios', 'android']) {
     t.after(() => { ui.unmount(); settings.unmount(); });
     await scrollCalendarToDate(ui, day); ui.button(`${displayedTitle}、${day}の予定`); assert.doesNotMatch(ui.text(), /毎週火曜日/u);
     for (const view of ['1日表示', '2日表示', '3日表示', '7日表示', 'リスト表示']) {
-      await selectCalendarView(ui, view); ui.button(`${displayedTitle}を編集`); assert.match(ui.text(), /旅行/u); assert.doesNotMatch(ui.text(), /毎週火曜日|4月11日から1週間|元の地域/u);
+      await selectCalendarView(ui, view);
+      ui.button(`${displayedTitle}を編集`);
+      assert.match(ui.text(), /旅行/u);
+      assert.doesNotMatch(ui.text(), /毎週火曜日|4月11日から1週間|元の地域/u);
     }
     await toggleTitle(settings); assert.equal(checkbox(settings).props.accessibilityState.checked, false);
     await ui.flush(); ui.button(`${originalTitle}を編集`);
     for (const view of ['1日表示', '2日表示', '3日表示', '7日表示']) { await selectCalendarView(ui, view); ui.button(`${originalTitle}を編集`); }
     await ui.press('月表示に戻る'); await scrollCalendarToDate(ui, day); ui.button(`${originalTitle}、${day}の予定`);
-    assert.equal(writes, 0); assert.equal(requests, 0); assert.deepEqual(local.snapshot, before); assert.equal(createCalendarTitleDisplayStore(storage).getSnapshot(), false);
+    assert.equal(writes, 0);
+    assert.equal(requests, 0);
+    assert.deepEqual(local.snapshot, before);
+    assert.equal(createCalendarTitleDisplayStore(storage).getSnapshot(), false);
   });
 
   test(`${platform} failed title preference saves keep the accepted checkbox and calendar settings usable`, async t => {
     const storage = memory(), ui = preference(storage); t.after(() => ui.unmount());
-    storage.fail = true; await toggleTitle(ui); assert.equal(checkbox(ui).props.accessibilityState.checked, true); assert.match(ui.text(), /表示設定を保存できませんでした/u);
-    storage.fail = false; await toggleTitle(ui); assert.equal(checkbox(ui).props.accessibilityState.checked, false); assert.doesNotMatch(ui.text(), /表示設定を保存できませんでした/u);
+    storage.fail = true;
+    await toggleTitle(ui);
+    assert.equal(checkbox(ui).props.accessibilityState.checked, true);
+    assert.match(ui.text(), /表示設定を保存できませんでした/u);
+    storage.fail = false;
+    await toggleTitle(ui);
+    assert.equal(checkbox(ui).props.accessibilityState.checked, false);
+    assert.doesNotMatch(ui.text(), /表示設定を保存できませんでした/u);
   });
 
   test(`${platform} editing duplicating and dragging shortened titles preserve the full saved sentence`, async t => {
@@ -108,9 +130,18 @@ for (const platform of ['ios', 'android']) {
         await selectCalendarView(ui, '1日表示'); await ui.press(`${displayedTitle}を編集`);
         assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '予定名').props.defaultValue, originalTitle);
         await ui.press('予定を複製'); assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '予定名').props.defaultValue, originalTitle);
-        await ui.press('予定を保存'); assert.equal(writes.length, 1); assert.equal(writes[0].eventId, null); assert.equal(writes[0].value.title, originalTitle); assert.equal('displayTitle' in writes[0].value, false);
-        const button = ui.button(`${displayedTitle}を編集`); button.props.onAccessibilityAction({ nativeEvent: { actionName: 'moveLater' } }); await ui.flush();
-        assert.equal(writes.length, 2); assert.equal(writes[1].value.title, originalTitle); assert.equal(writes[1].value.startMinute, 1085); assert.equal('displayTitle' in writes[1].value, false);
+        await ui.press('予定を保存');
+        assert.equal(writes.length, 1);
+        assert.equal(writes[0].eventId, null);
+        assert.equal(writes[0].value.title, originalTitle);
+        assert.equal('displayTitle' in writes[0].value, false);
+        const button = ui.button(`${displayedTitle}を編集`);
+        button.props.onAccessibilityAction({ nativeEvent: { actionName: 'moveLater' } });
+        await ui.flush();
+        assert.equal(writes.length, 2);
+        assert.equal(writes[1].value.title, originalTitle);
+        assert.equal(writes[1].value.startMinute, 1085);
+        assert.equal('displayTitle' in writes[1].value, false);
         if (audience === 'group') for (const draft of writes) { assert.equal(draft.audience, 'group'); assert.equal(draft.groupId, 'group'); }
         assert.equal(local.snapshot.events[0].title, originalTitle);
       } finally { ui.unmount(); }
@@ -121,14 +152,19 @@ for (const platform of ['ios', 'android']) {
     for (const initial of [undefined, 'false']) {
       const storage = memory(initial), local = binding(); let selected, originalDraft;
       const ui = screenHarness('src/features/calendar/calendar-search.tsx', { exportName: 'CalendarSearch', platform, mocks: { 'expo-sqlite/kv-store': storageMock(storage) },
-        props: { local, focusDate: day, onClose() {}, onSelect: value => { selected = value; }, resolveSelection: draft => { originalDraft = draft; return { date: day, minute: 1080 }; } } });
+        props: { local, focusDate: day, onClose() {}, onSelect: value => { selected = value; }, resolveSelection: draft => {
+          originalDraft = draft;
+          return { date: day, minute: 1080 };
+        } } });
       try {
         for (const query of [displayedTitle, '毎週火曜日']) {
           await ui.change('予定を検索', query); const label = initial === 'false' ? originalTitle : displayedTitle; ui.button(`${label}の検索結果を開く`);
         }
         const label = initial === 'false' ? originalTitle : displayedTitle; await ui.press(`${label}の検索結果を開く`);
         if (platform === 'ios') { ui.nodes().find(node => node.type === 'Modal').props.onDismiss(); await ui.flush(); }
-        assert.equal(originalDraft.value, local.snapshot.events[0]); assert.equal(originalDraft.value.title, originalTitle); assert.deepEqual(selected, { date: day, minute: 1080 });
+        assert.equal(originalDraft.value, local.snapshot.events[0]);
+        assert.equal(originalDraft.value.title, originalTitle);
+        assert.deepEqual(selected, { date: day, minute: 1080 });
       } finally { ui.unmount(); }
     }
   });
@@ -136,7 +172,10 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} shortened yearly periods and monthly date sets retain manual values through search editing duplication and month drag`, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T03:00:00Z') });
     const today = '2026-11-16';
-    const inferred = title => { const base = newEventDraft(today, 'Asia/Tokyo'); return createTitleDateTimeInput(base, today).change(base, title, true); };
+    const inferred = title => {
+      const base = newEventDraft(today, 'Asia/Tokyo');
+      return createTitleDateTimeInput(base, today).change(base, title, true);
+    };
     const values = [
       inferred('毎年5月22日お父さん誕生日'),
       inferred('彼女の誕生日、毎年8月22日'),
@@ -174,7 +213,10 @@ for (const platform of ['ios', 'android']) {
         assert.equal(ui.button('開始日を選択').props.accessibilityValue.text, source.startDate.replaceAll('-', '/'));
         assert.equal(ui.button('終了日を選択').props.accessibilityValue.text, source.endDate.replaceAll('-', '/'));
         assert.equal(ui.button('繰り返しを選択').props.accessibilityValue.text, recurrenceLabel(source));
-        await ui.press('予定を保存'); assert.equal(writes.length, 1); assert.equal(writes[0].scope, 'series'); assert.deepEqual(body(writes[0].value), body(source));
+        await ui.press('予定を保存');
+        assert.equal(writes.length, 1);
+        assert.equal(writes[0].scope, 'series');
+        assert.deepEqual(body(writes[0].value), body(source));
         assert.equal('displayTitle' in writes[0].value, false);
         await ui.press(`${label}を編集`); await ui.press('予定を複製'); await ui.press('予定を保存');
         assert.equal(writes.length, 2); assert.equal(writes[1].eventId, null);

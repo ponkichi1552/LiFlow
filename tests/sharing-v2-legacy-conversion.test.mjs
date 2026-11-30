@@ -45,12 +45,14 @@ test('v2 legacy conversion requires one explicit choice for every current chore 
   assert.equal(drafts.at(-1).operationId, 'explicit-conversion.finish');
   assert.ok(drafts.filter(draft => draft.entityType === 'chorePolicy' || draft.entityType === 'chore').every(draft => draft.entityId === 'floor'));
   assert.equal(h.plan.records[0].configuration.effectiveFrom, '2026-10-29');
-  assert.equal(JSON.stringify(h.input.encrypted), sourceBefore); assert.equal(readVerifiedLegacyMigrationSource(h.bound.checkpoint).replica.operations.filter(op => op.entityType === 'completion').length, 3);
+  assert.equal(JSON.stringify(h.input.encrypted), sourceBefore);
+  assert.equal(readVerifiedLegacyMigrationSource(h.bound.checkpoint).replica.operations.filter(op => op.entityType === 'completion').length, 3);
   assert.deepEqual(validateLegacyMigrationPlan(h.plan, h.bound.checkpoint, now()), h.plan);
 });
 
 test('v2 migration review refuses missing choices foreign assignees unknown fields disabled ambiguity and invented cadence', async () => {
-  const h = await prepared(); const input = { id: h.plan.id, userId: 'owner', groupPolicy: createGroupPolicy('roommates'), choices: h.choices, now: now() };
+  const h = await prepared();
+  const input = { id: h.plan.id, userId: 'owner', groupPolicy: createGroupPolicy('roommates'), choices: h.choices, now: now() };
   for (const choices of [[], [...h.choices, h.choices[0]], [{ ...h.choices[0], choreId: 'foreign' }],
     [{ ...h.choices[0], configuration: { ...config(), intervalDays: 0 } }], [{ ...h.choices[0], configuration: { ...config(), active: undefined } }],
     [{ ...h.choices[0], configuration: { ...config(), ruleVersion: 99 } }],
@@ -81,25 +83,37 @@ test('v2 isolated legacy conversion stages signed settings and the exact origina
   const h = await prepared(); const target = createDatabase(); const before = canonicalJson(h.input.encrypted);
   try {
     const stager = createV2LegacyMigrationStager(target.database, h.options); const done = await stager.stage();
-    assert.equal(done.phase, 'ready'); assert.equal(done.completedDrafts, 4); assert.equal((await listSharingOutbox(target.database, h.groupId)).length, 4);
+    assert.equal(done.phase, 'ready');
+    assert.equal(done.completedDrafts, 4);
+    assert.equal((await listSharingOutbox(target.database, h.groupId)).length, 4);
     const facts = await loadSharedFacts(target.database, h.groupId); const originals = facts.filter(fact => fact.operation.schemaVersion === 1);
     assert.equal(originals.length, h.bound.snapshot.facts.length);
     for (const fact of h.bound.snapshot.facts) assert.deepEqual(originals.find(row => row.operation.operationId === fact.operation.operationId), fact);
     assert.equal(target.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_server_receipts').get().n, 0);
     const after = dump(target); await stager.stage(); assert.deepEqual(dump(target), after);
-    assert.equal(canonicalJson(h.input.encrypted), before); assert.equal(target.connection.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    assert.equal(canonicalJson(h.input.encrypted), before);
+    assert.equal(target.connection.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   } finally { target.connection.close(); }
 });
 
 test('v2 legacy staging commits at most one hundred operations at once and resumes next day from the last durable page', async () => {
   const h = await prepared(130); const target = createDatabase(); const pages = []; let fail = true;
   try {
-    const first = createV2LegacyMigrationStager(target.database, { ...h.options, afterBatch: status => { pages.push(status.completedDrafts); if (fail) { fail = false; throw new Error('foreground interrupted'); } } });
+    const first = createV2LegacyMigrationStager(target.database, { ...h.options, afterBatch: status => {
+      pages.push(status.completedDrafts);
+      if (fail) {
+      fail = false;
+      throw new Error('foreground interrupted');
+    }
+    } });
     await assert.rejects(first.stage(), /foreground interrupted/u); assert.equal((await first.readStatus()).completedDrafts, 100);
     const initial = (await loadSharedFacts(target.database, h.groupId)).filter(fact => fact.operation.schemaVersion === 2);
     assert.equal(initial.length, 100); h.time('2026-10-30T00:00:00Z');
     const resumed = createV2LegacyMigrationStager(target.database, { ...h.options, afterBatch: status => { pages.push(status.completedDrafts); } });
-    const done = await resumed.stage(); assert.equal(done.totalDrafts, 262); assert.equal(done.phase, 'ready'); assert.deepEqual(pages, [100, 200, 262]);
+    const done = await resumed.stage();
+    assert.equal(done.totalDrafts, 262);
+    assert.equal(done.phase, 'ready');
+    assert.deepEqual(pages, [100, 200, 262]);
     const facts = await loadSharedFacts(target.database, h.groupId); const added = facts.filter(fact => fact.operation.schemaVersion === 2);
     assert.equal(added.length, 262); assert.equal(new Set(added.map(fact => fact.operation.operationId)).size, 262);
     for (const fact of initial) assert.deepEqual(added.find(row => row.operation.operationId === fact.operation.operationId), fact);
@@ -123,9 +137,13 @@ test('v2 account change during private migration leaves the completed page resum
 test('v2 migration source import and its private preparation row roll back together on a write failure', async () => {
   const h = await prepared(); const target = createDatabase(); const run = target.database.runAsync;
   try {
-    target.database.runAsync = async (sql, ...args) => { if (sql.startsWith('INSERT INTO sharing_v2_migration_stage')) throw new Error('journal full'); return run(sql, ...args); };
+    target.database.runAsync = async (sql, ...args) => {
+      if (sql.startsWith('INSERT INTO sharing_v2_migration_stage')) throw new Error('journal full');
+      return run(sql, ...args);
+    };
     await assert.rejects(createV2LegacyMigrationStager(target.database, h.options).stage(), /journal full/u);
-    assert.equal((await readSharingCheckpoint(target.database, h.groupId)).cursor, null); assert.equal((await loadSharedFacts(target.database, h.groupId)).length, 0);
+    assert.equal((await readSharingCheckpoint(target.database, h.groupId)).cursor, null);
+    assert.equal((await loadSharedFacts(target.database, h.groupId)).length, 0);
     assert.equal(target.connection.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='sharing_v2_migration_stage'").get().n, 0);
     target.database.runAsync = run; assert.equal((await createV2LegacyMigrationStager(target.database, h.options).stage()).phase, 'ready');
   } finally { target.database.runAsync = run; target.connection.close(); }
@@ -143,7 +161,9 @@ test('v2 legacy conversion refuses personal existing v1 and nonempty unrelated v
         const repo = createV2EventRepository(target.database, { ...h.options, anchor: h.history[0], assertWritable: h.options.assertAccess });
         await repo.commit([{ operationId: 'unrelated-v2', entityType: 'chore', entityId: 'unrelated', operationType: 'patch', payload: { name: '既存の設定', enabled: false } }]);
       }
-      const before = dump(target); await assert.rejects(createV2LegacyMigrationStager(target.database, h.options).stage()); assert.deepEqual(dump(target), before);
+      const before = dump(target);
+      await assert.rejects(createV2LegacyMigrationStager(target.database, h.options).stage());
+      assert.deepEqual(dump(target), before);
     } finally { target.connection.close(); }
   }
 });
@@ -151,10 +171,13 @@ test('v2 legacy conversion refuses personal existing v1 and nonempty unrelated v
 test('v2 interrupted migration rejects a different reviewed plan and refuses a progress counter without the actual expected operations', async () => {
   const h = await prepared(130); const target = createDatabase();
   try {
-    const first = createV2LegacyMigrationStager(target.database, { ...h.options, afterBatch: () => { throw new Error('pause'); } }); await assert.rejects(first.stage(), /pause/u);
+    const first = createV2LegacyMigrationStager(target.database, { ...h.options, afterBatch: () => { throw new Error('pause'); } });
+    await assert.rejects(first.stage(), /pause/u);
     const changed = prepareLegacyMigrationPlan(h.bound.checkpoint, { id: h.plan.id, userId: 'owner', groupPolicy: h.plan.groupPolicy,
       choices: h.choices.map((choice, index) => index ? choice : { ...choice, configuration: { ...choice.configuration, intervalDays: 14 } }), now: now() });
-    const before = dump(target); await assert.rejects(createV2LegacyMigrationStager(target.database, { ...h.options, plan: changed }).stage(), /異なります/u); assert.deepEqual(dump(target), before);
+    const before = dump(target);
+    await assert.rejects(createV2LegacyMigrationStager(target.database, { ...h.options, plan: changed }).stage(), /異なります/u);
+    assert.deepEqual(dump(target), before);
     target.connection.prepare('UPDATE sharing_v2_migration_stage SET completed_drafts=total_drafts').run();
     await assert.rejects(createV2LegacyMigrationStager(target.database, h.options).stage(), /検査を完了/u);
   } finally { target.connection.close(); }
@@ -168,16 +191,28 @@ test('v2 concurrent migration preparations converge to one source journal and on
     assert.ok(results.every(status => status.phase === 'ready' && status.completedDrafts === 262));
     assert.equal((await listSharingOutbox(target.database, h.groupId)).length, 100);
     assert.equal(target.connection.prepare('SELECT COUNT(*) AS n FROM sharing_outbox').get().n, 262);
-    const replica = await loadSharedReplica(target.database, h.groupId); assert.equal(replica.operations.filter(op => op.schemaVersion === 2).length, 262);
+    const replica = await loadSharedReplica(target.database, h.groupId);
+    assert.equal(replica.operations.filter(op => op.schemaVersion === 2).length, 262);
     assert.equal(target.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_migration_stage').get().n, 1);
   } finally { target.connection.close(); }
 });
 
 test('v2 simultaneous store initialization captures its original scope coalesces setup and rejects a competing account', async () => {
   const target = createDatabase(); const all = target.database.getAllAsync;
-  let begin; let release; const started = new Promise(resolve => { begin = resolve; }); const gate = new Promise(resolve => { release = resolve; }); let paused = false;
+  let begin;
+  let release;
+  const started = new Promise(resolve => { begin = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  let paused = false;
   try {
-    target.database.getAllAsync = async (sql, ...args) => { if (!paused && sql.includes('SELECT name FROM sqlite_master')) { paused = true; begin(); await gate; } return all(sql, ...args); };
+    target.database.getAllAsync = async (sql, ...args) => {
+      if (!paused && sql.includes('SELECT name FROM sqlite_master')) {
+      paused = true;
+      begin();
+      await gate;
+    }
+      return all(sql, ...args);
+    };
     const scope = { userId: 'owner', groupId: 'isolated', householdId: 'shared-v2' };
     const first = initializeV2EventStore(target.database, scope); await started; scope.userId = 'different';
     const same = Array.from({ length: 100 }, () => initializeV2EventStore(target.database, { ...scope, userId: 'owner' }));
@@ -192,7 +227,13 @@ test('v2 a failed initialization releases its pending state and retries without 
   const target = createDatabase(); const run = target.database.runAsync; let fail = true;
   const scope = { userId: 'owner', groupId: 'isolated', householdId: 'shared-v2' };
   try {
-    target.database.runAsync = async (sql, ...args) => { if (fail && sql.includes('INSERT OR IGNORE INTO sharing_v2_binding')) { fail = false; throw new Error('interrupted setup'); } return run(sql, ...args); };
+    target.database.runAsync = async (sql, ...args) => {
+      if (fail && sql.includes('INSERT OR IGNORE INTO sharing_v2_binding')) {
+      fail = false;
+      throw new Error('interrupted setup');
+    }
+      return run(sql, ...args);
+    };
     await assert.rejects(initializeV2EventStore(target.database, scope), /interrupted setup/u);
     await initializeV2EventStore(target.database, scope);
     assert.equal(target.connection.prepare('SELECT user_id FROM sharing_v2_binding').get().user_id, 'owner');

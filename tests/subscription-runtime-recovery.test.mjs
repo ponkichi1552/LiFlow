@@ -11,13 +11,20 @@ async function fixture(run, options = {}) {
   const previous = fields.map(key => process.env[key]); const originalFetch = globalThis.fetch;
   const { privateKey } = generateKeyPairSync('ed25519');
   const signer = createSubscriptionSigner(privateKey.export({ format: 'pem', type: 'pkcs8' }));
-  const at = Date.now(); const saved = new Map(); let watcherCount = 0; let failures = options.failures ?? 0; const timers = new Map(); let timerId = 0;
+  const at = Date.now();
+  const saved = new Map();
+  let watcherCount = 0;
+  let failures = options.failures ?? 0;
+  const timers = new Map();
+  let timerId = 0;
   let write = async (key, value) => saved.set(key, value);
   const proof = (revision, status = 'active', checkedAt = at) => signer.sign({ schemaVersion: 1, userId: 'person-a', revision,
     status, store: 'google', productId: 'monthly', autoRenew: false, checkedAt, expiresAt: at + 86400_000, validUntil: at + 3600_000 });
   if (options.cached !== false) saved.set('subscription-certificate:person-a', JSON.stringify({ entitlement: proof(10), lastWall: at }));
   process.env[fields[0]] = 'required'; process.env[fields[1]] = signer.publicKey; process.env[fields[2]] = 'https://billing.example.invalid';
-  let reply = () => new Promise(() => {}); globalThis.fetch = (...args) => reply(...args);
+  const validAccount = { appAccountToken: '12345678-1234-1234-1234-123456789012', obfuscatedAccountId: 'a'.repeat(64) };
+  let reply = () => Promise.resolve({ ok: true, json: async () => ({ entitlement: proof(10), account: validAccount }) });
+  globalThis.fetch = (...args) => reply(...args);
   const auth = { currentUser: { uid: 'person-a', getIdToken: async () => 'synthetic-token' },
     authStateReady: async () => { if (failures-- > 0) throw new Error('temporary auth failure'); } };
   try {
@@ -38,14 +45,17 @@ async function fixture(run, options = {}) {
 
 test('subscription initialization retries after a partial auth failure and leaves exactly one observer', async () => fixture(async h => {
   await h.runtime.startSubscriptions();
+  await h.runtime.refreshSubscription();
   assert.equal(h.watcherCount(), 0, 'a failed initialization must release its auth listener');
   await h.runtime.startSubscriptions();
+  await h.runtime.refreshSubscription();
   assert.equal(h.watcherCount(), 1);
   assert.equal(h.runtime.subscriptionSnapshot().phase, 'active');
 }, { failures: 1 }));
 
 test('concurrent signed entitlement acceptance cannot roll back a newer persisted revocation', async () => fixture(async h => {
   await h.runtime.startSubscriptions();
+  await h.runtime.refreshSubscription();
   let release; const writes = [];
   h.setWrite(async (key, value) => {
     const revision = JSON.parse(value).entitlement.body.revision; writes.push(revision);
@@ -67,6 +77,7 @@ test('concurrent signed entitlement acceptance cannot roll back a newer persiste
 
 test('verified revocation denies local access despite a failed secure write while forged revocation cannot lock an account', async () => fixture(async h => {
   await h.runtime.startSubscriptions();
+  await h.runtime.refreshSubscription();
   const forged = h.proof(11, 'revoked'); forged.signature = '0'.repeat(128);
   await assert.rejects(h.runtime.acceptSubscription(forged));
   assert.equal(h.runtime.subscriptionSnapshot().phase, 'active');
@@ -99,6 +110,7 @@ test('audit100 a failed subscription observer cannot prevent granting or schedul
   h.runtime.subscribeSubscription(() => { throw new Error('disposed view'); });
   h.runtime.subscribeSubscription(() => { updates++; });
   await h.runtime.startSubscriptions();
+  await h.runtime.refreshSubscription();
   assert.equal(h.runtime.subscriptionSnapshot().phase, 'active');
   assert.equal(h.watcherCount(), 1);
   assert.ok(updates >= 2);

@@ -11,7 +11,9 @@ export function createPrivateCalendarConnectionStorage(port: { ownerUserId: stri
   const uid = port.ownerUserId; assertSharedIdentifier(uid);
   const key = `private-calendar-connections:${uid}`;
   async function readLocked() {
-    await port.assertOwner(uid); const text = await port.vault.getItem(key); await port.assertOwner(uid);
+    await port.assertOwner(uid);
+    const text = await port.vault.getItem(key);
+    await port.assertOwner(uid);
     if (text === null) return { revision: 0, state: { issued: null, joining: null } as PrivateCalendarConnectionState };
     if (text.length > 32_000) throw new Error('保存した接続コードを確認できません。');
     const raw = JSON.parse(text);
@@ -21,7 +23,12 @@ export function createPrivateCalendarConnectionStorage(port: { ownerUserId: stri
     return { revision: raw.revision as number, state: snapshotConnectionState(raw.state as PrivateCalendarConnectionState, uid) };
   }
   return {
-    async read() { await port.assertOwner(uid); const value = await port.exclusive(uid, readLocked); await port.assertOwner(uid); return value; },
+    async read() {
+      await port.assertOwner(uid);
+      const value = await port.exclusive(uid, readLocked);
+      await port.assertOwner(uid);
+      return value;
+    },
     async save(expectedRevision: number, state: PrivateCalendarConnectionState) {
       const owned = snapshotConnectionState(state, uid); await port.assertOwner(uid);
       const value = await port.exclusive(uid, async () => {

@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -24,7 +25,7 @@ const { reconcileGoogleTasks } = await import('../src/features/google-sync/recon
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Use the isolated Firestore emulator only.');
 let env;
 before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await env.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(env));
 after(async () => { await env?.cleanup(); });
 const namespace = 'private-test-scope';
 const identity = { accountSubject: 'private-provider-account', taskListId: 'private-task-list', occurrenceMarker: sharedGoogleOccurrenceNote(namespace, 'one') };
@@ -40,10 +41,25 @@ test('Firestore arbitration covers the first shared Tasks list before independen
   const lists = []; const tasks = new Map(); const budgets = devices.map(() => createGoogleOperationBudget(100_000));
   let reads = 0; let resume; const initialRead = new Promise(resolve => { resume = resolve; });
   const api = {
-    async listTaskLists() { const result = structuredClone(lists); if (++reads <= 2) { if (reads === 2) resume(); await initialRead; } return result; },
-    async createTaskList(_token, title) { const row = { id: `private-provider-list-${lists.length + 1}`, title }; lists.push(row); return { ...row }; },
+    async listTaskLists() {
+      const result = structuredClone(lists);
+      if (++reads <= 2) {
+      if (reads === 2) resume();
+      await initialRead;
+    }
+      return result;
+    },
+    async createTaskList(_token, title) {
+      const row = { id: `private-provider-list-${lists.length + 1}`, title };
+      lists.push(row);
+      return { ...row };
+    },
     async listTasks(_token, list) { return structuredClone([...tasks.values()].filter(row => row.list === list)); },
-    async createTask(_token, list, draft) { const row = { ...draft, id: `private-provider-task-${tasks.size + 1}`, list, status: 'needsAction' }; tasks.set(row.id, row); return { ...row }; },
+    async createTask(_token, list, draft) {
+      const row = { ...draft, id: `private-provider-task-${tasks.size + 1}`, list, status: 'needsAction' };
+      tasks.set(row.id, row);
+      return { ...row };
+    },
     async getTask(_token, _list, id) { return structuredClone(tasks.get(id)); },
     async patchTask() { throw new Error('unexpected patch'); }, async deleteTask() { throw new Error('unexpected delete'); },
   };
@@ -64,7 +80,8 @@ test('Firestore arbitration covers the first shared Tasks list before independen
     await sync(0); await sync(1);
     assert.equal(lists.length, 1); assert.equal(tasks.size, 3);
     const mappings = await Promise.all(devices.map(h => h.links()));
-    assert.equal(mappings[0].length, 3); assert.deepEqual(mappings[0].map(row => row.googleTaskId).sort(), mappings[1].map(row => row.googleTaskId).sort());
+    assert.equal(mappings[0].length, 3);
+    assert.deepEqual(mappings[0].map(row => row.googleTaskId).sort(), mappings[1].map(row => row.googleTaskId).sort());
     await env.withSecurityRulesDisabled(async admin => {
       const rows = await sdk.getDocs(sdk.collection(admin.firestore(), 'privateGoogleTaskClaims', 'owner', 'occurrences'));
       assert.equal(rows.size, 4); assert.ok(rows.docs.every(row => row.data().phase === 'linked'));
@@ -90,7 +107,11 @@ test('canonical list reads require fresh owner-authorized server data and reject
   await sdk.enableNetwork(owner.firestore);
   let current = 'owner';
   const module = loadNativeModule('src/platform/sharing/google-task-claims.ts', {
-    'firebase/firestore': { ...sdk, async getDocFromServer(...args) { const result = await sdk.getDocFromServer(...args); current = 'other'; return result; } },
+    'firebase/firestore': { ...sdk, async getDocFromServer(...args) {
+      const result = await sdk.getDocFromServer(...args);
+      current = 'other';
+      return result;
+    } },
     '../../features/google-sync/shared-task-claim.ts': await import('../src/features/google-sync/shared-task-claim.ts'),
     '../../features/sharing/identifier.ts': await import('../src/features/sharing/identifier.ts'),
   });
@@ -176,11 +197,11 @@ test('private Tasks creation receipts obey paid access expiry without releasing 
   await assertFails(owner.cloud.reject(intent('original')));
   const other = { ...intent('new'), occurrenceMarker: sharedGoogleOccurrenceNote(namespace, 'new') };
   await assertFails(owner.cloud.reserveBatch([other]));
-  await configure({ userId: 'owner', status: 'active', validUntil: 1, expiresAt: 1 });
+  await configure({ schemaVersion: 1, userId: 'owner', status: 'active', validUntil: 1, expiresAt: 1 });
   await assertFails(owner.cloud.linked(identity, 'not-authorized'));
   await configure({ userId: 'someone-else', status: 'active', validUntil: Date.now() + 60000, expiresAt: Date.now() + 60000 });
   await assertFails(sdk.getDocFromServer(ref));
-  await configure({ userId: 'owner', status: 'grace', validUntil: Date.now() + 60000, expiresAt: Date.now() + 60000 });
+  await configure({ schemaVersion: 1, userId: 'owner', status: 'grace', validUntil: Date.now() + 60000, expiresAt: Date.now() + 60000 });
   assert.deepEqual((await sdk.getDocFromServer(ref)).data(), original);
   assert.deepEqual(await owner.cloud.reserveBatch([intent('another-device')]), [false]);
 });
@@ -200,7 +221,10 @@ test('Cloud Tasks receipts preserve ambiguous grants across a stopped device and
 test('a Cloud commit with a lost response or a subsequent owner change never grants another device an unsafe retry', async () => {
   const owner = client(); let current = 'owner';
   const module = loadNativeModule('src/platform/sharing/google-task-claims.ts', {
-    'firebase/firestore': { ...sdk, async runTransaction(...args) { await sdk.runTransaction(...args); throw Object.assign(new Error('lost Cloud response'), { code: 'unavailable' }); } },
+    'firebase/firestore': { ...sdk, async runTransaction(...args) {
+      await sdk.runTransaction(...args);
+      throw Object.assign(new Error('lost Cloud response'), { code: 'unavailable' });
+    } },
     '../../features/google-sync/shared-task-claim.ts': await import('../src/features/google-sync/shared-task-claim.ts'),
     '../../features/sharing/identifier.ts': await import('../src/features/sharing/identifier.ts'),
   });
@@ -212,7 +236,8 @@ test('a Cloud commit with a lost response or a subsequent owner change never gra
 });
 
 test('Cloud Tasks reserves one bounded100-item chunk and rejects duplicates or overflow without any claim writes', async () => {
-  const h = client(); const intents = Array.from({ length: 100 }, (_, n) => ({ ...intent(n), occurrenceMarker: sharedGoogleOccurrenceNote(namespace, `round-${n}`) }));
+  const h = client();
+  const intents = Array.from({ length: 100 }, (_, n) => ({ ...intent(n), occurrenceMarker: sharedGoogleOccurrenceNote(namespace, `round-${n}`) }));
   assert.deepEqual(await h.cloud.reserveBatch(intents), Array(100).fill(true));
   assert.deepEqual(await client().cloud.reserveBatch(intents.map(row => ({ ...row, attemptId: `other.${row.attemptId}` }))), Array(100).fill(false));
   await assert.rejects(h.cloud.reserveBatch([intents[0], intents[0]]), /同じGoogle家事/u);
@@ -228,7 +253,8 @@ test('Cloud Tasks captures caller identities before async waits and cancels a la
   const cloud = createSharedGoogleTaskClaims({ firestore: owner.firestore, userId: 'owner', namespace, currentUserId: () => 'owner', assertCurrent: () => waiting });
   const request = intent('captured'); const accepted = cloud.reserveBatch([request]);
   request.accountSubject = 'changed-after-call'; request.occurrenceMarker = sharedGoogleOccurrenceNote(namespace, 'changed-after-call'); resume();
-  assert.deepEqual(await accepted, [true]); assert.equal((await sdk.getDocFromServer(reference(owner.firestore))).data().attemptId, 'device-attempt-captured');
+  assert.deepEqual(await accepted, [true]);
+  assert.equal((await sdk.getDocFromServer(reference(owner.firestore))).data().attemptId, 'device-attempt-captured');
   assert.equal((await sdk.getDocFromServer(sdk.doc(owner.firestore, 'privateGoogleTaskClaims', 'owner', 'occurrences', sharedTaskClaimKey(namespace, request).occurrenceHash))).exists(), false);
 
   let tick = 0; const budget = createGoogleOperationBudget(100, () => tick);

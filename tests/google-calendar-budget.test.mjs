@@ -15,14 +15,16 @@ test('FreeBusy optional total budget aborts the actual active transport and neve
   t.mock.timers.enable({ apis: ['setTimeout'] }); let calls = 0; let signal;
   const client = createCalendarFreeBusyClient(async (_url, options) => { calls++; signal = options.signal;
     return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('synthetic abort', 'AbortError')), { once: true })); });
-  const pending = client.query('synthetic-token', range, { timeoutMs: 37 }); const rejected = assert.rejects(() => pending, error => error.code === 'calendar_timeout');
+  const pending = client.query('synthetic-token', range, { timeoutMs: 37 });
+  const rejected = assert.rejects(() => pending, error => error.code === 'calendar_timeout');
   await new Promise(setImmediate); t.mock.timers.tick(37); await rejected; assert.equal(signal.aborted, true); assert.equal(calls, 1);
 });
 test('FreeBusy optional interval bound covers all chunks together and rejects an oversized response instead of returning partial data', async () => {
   let calls = 0;
   const client = createCalendarFreeBusyClient(async (_url, options) => { calls++; const window = JSON.parse(options.body); const start = Date.parse(window.timeMin);
     return Response.json({ calendars: { primary: { busy: Array.from({ length: 2 }, (_, index) => ({ start: new Date(start + index * 120_000).toISOString(), end: new Date(start + index * 120_000 + 60_000).toISOString() })) } } }); });
-  await assert.rejects(() => client.query('synthetic-token', range, { maxIntervals: 3 }), error => error.code === 'calendar_response_too_large'); assert.equal(calls, 2);
+  await assert.rejects(() => client.query('synthetic-token', range, { maxIntervals: 3 }), error => error.code === 'calendar_response_too_large');
+  assert.equal(calls, 2);
 });
 test('FreeBusy refuses invalid optional budgets and bounds before any HTTP request', async () => {
   let calls = 0; const client = createCalendarFreeBusyClient(async () => { calls++; return Response.json({ calendars: { primary: { busy: [] } } }); });
@@ -37,7 +39,8 @@ test('FreeBusy total timeout still aborts the active request after the wall cloc
   t.mock.timers.enable({ apis: ['setTimeout'] }); let now = 100_000; t.mock.method(Date, 'now', () => now); let calls = 0; let signal;
   const client = createCalendarFreeBusyClient(async (_url, options) => { calls++; signal = options.signal;
     return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('synthetic abort', 'AbortError')), { once: true })); });
-  const pending = client.query('synthetic-token', range, { timeoutMs: 37 }); const rejected = assert.rejects(() => pending, error => error.code === 'calendar_timeout');
+  const pending = client.query('synthetic-token', range, { timeoutMs: 37 });
+  const rejected = assert.rejects(() => pending, error => error.code === 'calendar_timeout');
   await new Promise(setImmediate); now = 1_000; t.mock.timers.tick(37); await rejected; assert.equal(signal.aborted, true); assert.equal(calls, 1);
 });
 
@@ -46,11 +49,13 @@ test('FreeBusy external cancellation aborts the actual active request and preven
   const entered = new Promise(done => { started = done; });
   const client = createCalendarFreeBusyClient(async (_url, options) => { calls++; started();
     return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('synthetic external cancel', 'AbortError')), { once: true })); });
-  const pending = client.query('synthetic-token', range, { signal: external.signal }); const rejected = assert.rejects(() => pending, error => error.code === 'calendar_timeout');
+  const pending = client.query('synthetic-token', range, { signal: external.signal });
+  const rejected = assert.rejects(() => pending, error => error.code === 'calendar_timeout');
   await entered; external.abort(); await rejected; assert.equal(calls, 1);
 });
 test('FreeBusy already cancelled external requests never start an HTTP request', async () => {
   const external = new AbortController(); external.abort(); let calls = 0;
   const client = createCalendarFreeBusyClient(async () => { calls++; throw new Error('must not send'); });
-  await assert.rejects(() => client.query('synthetic-token', range, { signal: external.signal }), error => error.code === 'calendar_timeout'); assert.equal(calls, 0);
+  await assert.rejects(() => client.query('synthetic-token', range, { signal: external.signal }), error => error.code === 'calendar_timeout');
+  assert.equal(calls, 0);
 });

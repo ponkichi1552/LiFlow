@@ -89,7 +89,12 @@ test('restoring the named sharing Auth starts Firestore only when the first data
     'firebase/app': { getApps: () => [app] },
     'firebase/auth': {
       getReactNativePersistence: value => { assert.equal(value, vault); return persistence; },
-      initializeAuth: (namedApp, options) => { assert.equal(namedApp, app); assert.equal(options.persistence, persistence); calls.push('auth'); return auth; },
+      initializeAuth: (namedApp, options) => {
+        assert.equal(namedApp, app);
+        assert.equal(options.persistence, persistence);
+        calls.push('auth');
+        return auth;
+      },
     },
     'firebase/firestore': { initializeFirestore: (namedApp, options) => {
       assert.equal(namedApp, app); assert.deepEqual(options, { experimentalAutoDetectLongPolling: true });

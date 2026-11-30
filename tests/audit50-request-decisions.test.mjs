@@ -11,7 +11,8 @@ test('audit50 repeated request conflict reviews inspect only decisions for that 
   const occurrence = { id: 'round', choreId: 'floor', anchorDate: '2026-11-07', ruleVersion: 1, windowStart: '2026-11-07', windowEnd: '2026-11-09' };
   const proposal = { choreId: 'floor', subjectUserId: null, proposedMode: 'day', proposed: { precision: 'date', date: '2026-11-07' },
     proposedOptions: { strict: false, adminLocked: false, forbidEarlier: false }, selector: { scope: 'once', occurrenceId: 'round', anchorDate: '2026-11-07' } };
-  const request = { ...stamp, operationId: 'request', entityType: 'changeRequest', entityId: 'request', operationType: 'patch', payload: proposal }; index.accept(request);
+  const request = { ...stamp, operationId: 'request', entityType: 'changeRequest', entityId: 'request', operationType: 'patch', payload: proposal };
+  index.accept(request);
   for (let n = 0; n < 1000; n++) index.accept({ ...stamp, operationId: `other-${n}`, entityType: 'requestDecision', entityId: `other-${n}`, operationType: 'patch',
     payload: { get requestId() { reads++; return `foreign-${n}`; }, decision: 'counteroffer' } });
   reads = 0;

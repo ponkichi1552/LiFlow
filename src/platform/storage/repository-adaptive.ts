@@ -133,7 +133,8 @@ export async function readPersonalAdaptiveContextInside(database: SQLiteDatabase
   const completedEntries = new Set(completions.map(row => row.schedule_entry_id));
   const seasonalPendingRoundIds = new Set<string>();
   const fixedLoads: AdaptivePlacementLoad[] = entryRows.flatMap(row => {
-    const entry = JSON.parse(row.entry_json) as ChoreScheduleEntry; const chore = choresById.get(entry.choreId);
+    const entry = JSON.parse(row.entry_json) as ChoreScheduleEntry;
+    const chore = choresById.get(entry.choreId);
     if (!chore || shared.suppressedPersonalChoreIds.has(chore.id) || usesPersonalAdaptivePlanner(chore) && chore.personalSchedulingKind !== 'seasonal' || !chore.enabled || chore.archived || completedEntries.has(entry.id)) return [];
     if (chore.personalSchedulingKind === 'seasonal') seasonalPendingRoundIds.add(entry.id);
     return [{ roundId: entry.id, date: entry.suggestedDate, minutes: chore.estimatedMinutes ?? null, load: chore.load, slot: null }];
@@ -164,7 +165,11 @@ export async function readPersonalAdaptiveContextInside(database: SQLiteDatabase
   return { householdId: input.householdId, ownerId, today, now, clothingRegion, mode: settings.frequency_mode, chores, states, fixedLoads, seasonalPendingRoundIds,
     assignedMemberIds: id => assignments.get(id) ?? [], fingerprint: adaptivePersonalDigest,
     suppressedChoreIds: shared.suppressedPersonalChoreIds,
-    assertInputsCurrent: async () => { owner?.assertCurrent(); await input.assertInputsCurrent?.(); owner?.assertCurrent(); },
+    assertInputsCurrent: async () => {
+      owner?.assertCurrent();
+      await input.assertInputsCurrent?.();
+      owner?.assertCurrent();
+    },
     sourceRevision: personalAdaptiveSourceRevision({ mode: settings.frequency_mode, timeZone, preferences,
       calendarTiming: [adaptiveCalendarTiming(calendarInput.events, calendarInput.exceptions), privateBusy.busy, [...opaqueDates], Boolean(sharedCalendar?.conflicted),
         weather ? [municipality?.id, weatherPlanningIntervals(weather.forecast)] : null], sharedLoads: [owner?.ownerUserId ?? null, shared.loads, [...shared.suppressedPersonalChoreIds].sort()] }, adaptivePersonalDigest),

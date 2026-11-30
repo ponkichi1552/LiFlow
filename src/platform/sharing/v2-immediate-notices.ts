@@ -48,13 +48,27 @@ export function createV2ImmediateNoticePresenter(scope: { userId: string; groupI
   };
 }
 
-export function clearV2ImmediateNotices(matches: (id: string) => boolean, assertCurrent: () => void | Promise<void>) {
+export function clearV2ImmediateNotices(matches: (id: string, data: unknown) => boolean,
+  assertCurrent: () => void | Promise<void>, { presentedOnly = false } = {}) {
   return withLocalNotificationOperation(expoLocalNotificationGateway, async () => {
-    await assertCurrent(); const pending = await expoLocalNotificationGateway.getScheduledRequests(); await assertCurrent();
     const failures: unknown[] = [];
-    for (const notification of pending) if (matches(notification.key)) { await assertCurrent(); try { await cancelScheduledNotificationAsync(notification.key); } catch (error) { failures.push(error); } }
-    const presented = await getPresentedNotificationsAsync(); await assertCurrent();
-    for (const notification of [...presented]) if (matches(notification.request.identifier)) { await assertCurrent(); try { await dismissNotificationAsync(notification.request.identifier); } catch (error) { failures.push(error); } }
+    await assertCurrent();
+    const pending = presentedOnly ? [] : await expoLocalNotificationGateway.getScheduledRequests().catch(error => {
+      failures.push(error);
+      return [];
+    });
+    for (const notification of pending) {
+      if (!matches(notification.key, notification.data)) continue;
+      await assertCurrent();
+      try { await cancelScheduledNotificationAsync(notification.key); } catch (error) { failures.push(error); }
+    }
+    await assertCurrent();
+    const presented = [...await getPresentedNotificationsAsync()];
+    for (const { request } of presented) {
+      if (!matches(request.identifier, request.content?.data)) continue;
+      await assertCurrent();
+      try { await dismissNotificationAsync(request.identifier); } catch (error) { failures.push(error); }
+    }
     if (failures.length) throw failures[0];
   });
 }

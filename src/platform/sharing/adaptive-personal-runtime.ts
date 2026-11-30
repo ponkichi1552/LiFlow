@@ -39,7 +39,10 @@ const readAdaptiveOwnerInputs: AdaptiveOwnerReader = async (now, database) => {
     });
     if (ownerUserId) {
       calendarRuntime = openPrivateCalendarRuntime(ownerUserId);
-      stopCalendar = calendarRuntime.subscribe(() => { calendarRevision++; notifyGooglePlannerChanges(); });
+      stopCalendar = calendarRuntime.subscribe(() => {
+        calendarRevision++;
+        notifyGooglePlannerChanges();
+      });
     }
   }
   const preferencesAt = preferenceRevision;
@@ -56,7 +59,9 @@ const readAdaptiveOwnerInputs: AdaptiveOwnerReader = async (now, database) => {
   const runtime = calendarRuntime!;
   const readCalendarInput = async (): Promise<PrivateBusyPlacementInput> => {
     try {
-      const settings = await runtime.readSettings(); const busy = await runtime.readForPlan(); assertCurrent();
+      const settings = await runtime.readSettings();
+      const busy = await runtime.readForPlan();
+      assertCurrent();
       if (settings.ownerUserId !== ownerUserId || busy && (busy.ownerUserId !== ownerUserId
         || busy.binding.ownerUserId !== ownerUserId || busy.cache.ownerUserId !== ownerUserId)) throw new AdaptiveOwnerInputsChangedError();
       return { ownerUserId, connected: settings.connected || Boolean(busy), cache: busy?.cache ?? null, binding: busy?.binding ?? null };
@@ -77,7 +82,8 @@ const readAdaptiveOwnerInputs: AdaptiveOwnerReader = async (now, database) => {
   const acceptedRecord = workspace ? await workspace.record() : null;
   const sharedVersion = async () => {
     const value = (await workspace!.database.getFirstAsync<{ data_version: number }>('PRAGMA data_version'))?.data_version;
-    if (!Number.isSafeInteger(value) || value! < 1) throw new AdaptiveOwnerInputsChangedError(); return value;
+    if (!Number.isSafeInteger(value) || value! < 1) throw new AdaptiveOwnerInputsChangedError();
+    return value;
   };
   const version = workspace ? await sharedVersion() : undefined;
   const model = workspace ? await workspace.session.controller.readModel(({ timeZone }) => {

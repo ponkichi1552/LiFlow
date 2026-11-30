@@ -23,7 +23,8 @@ test('v2 a displayed assignment review becomes stale when its fixed date changes
   const f = await decisionFixture({ fixed: true });
   try {
     await f.a.actions.assign(ref, ['member'], 'this', true); await f.deliver(f.owner);
-    const [request] = await f.b.actions.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false }); await f.deliver(f.member);
+    const [request] = await f.b.actions.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false });
+    await f.deliver(f.member);
     const old = (await f.a.readModel(range)).assignmentReviews[0]; assert.equal(old.canVote, true);
     const interval = { precision: 'interval', start: '2026-10-27T12:00:00.000Z', end: '2026-10-27T12:30:00.000Z' };
     await f.a.actions.changeDate(ref, { mode: 'fixed', target: interval });
@@ -41,7 +42,8 @@ test('v2 combined date and assignment reviews share one source index and match t
   const f = await decisionFixture({ fixed: true });
   try {
     await f.a.actions.assign(ref, ['member'], 'this', true); await f.deliver(f.owner);
-    const [request] = await f.b.actions.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false }); await f.deliver(f.member);
+    const [request] = await f.b.actions.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false });
+    await f.deliver(f.member);
     const source = await f.owner.repository.readState(); let traversals = 0; const view = Object.create(source.assessment.view);
     Object.defineProperty(view, 'ready', { get() { traversals++; return source.assessment.view.ready; } });
     const state = { ...source, assessment: { ...source.assessment, view } }; const reviews = v2DecisionReviews(state, 'owner');

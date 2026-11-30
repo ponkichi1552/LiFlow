@@ -68,7 +68,11 @@ test('every resolved legacy minimatch copy avoids amplification without replacin
   assert.ok(inventory.some(row => row.name === 'minimatch' && row.version === '11.0.5'));
   for (const row of inventory) {
     assert.ok(row.files.every(file => /^[a-f0-9]{64}$/u.test(file.sha256)));
-    if (row.name === 'glob') { assert.equal(row.version, '14.0.4', 'review new copies before assuming the root version covers them'); assert.equal(row.path, 'node_modules/glob'); continue; }
+    if (row.name === 'glob') {
+      assert.equal(row.version, '14.0.4', 'review new copies before assuming the root version covers them');
+      assert.equal(row.path, 'node_modules/glob');
+      continue;
+    }
     assert.ok(['3.1.5', '11.0.5'].includes(row.version), 'new versions need an explicit security/behavior review');
     if (row.version !== '3.1.5') { assert.equal(row.path, 'node_modules/minimatch'); continue; }
     const child = spawnSync(process.execPath, ['-e', `

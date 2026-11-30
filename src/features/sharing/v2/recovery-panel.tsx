@@ -12,8 +12,10 @@ export function V2RecoveryPanel({ groupId, recovery, isOwner, devices, busy, run
   groupId: string; recovery: Recovery; isOwner: boolean; devices: { deviceId: string; displayName: string }[];
   busy: boolean; run: (work: () => Promise<void>) => Promise<boolean>; initiallyExpanded?: boolean; embedded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(initiallyExpanded); const [saved, setSaved] = useState<Saved>(null);
-  const [acknowledged, setAcknowledged] = useState(false); const [loading, setLoading] = useState(initiallyExpanded || embedded);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  const [saved, setSaved] = useState<Saved>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [loading, setLoading] = useState(initiallyExpanded || embedded);
   const [error, setError] = useState<string | null>(null); const mounted = useRef(false);
   const [showEvidence, setShowEvidence] = useState(false); const [page, setPage] = useState(0);
   const refresh = useCallback(async () => {
@@ -87,7 +89,10 @@ export function V2RecoveryPanel({ groupId, recovery, isOwner, devices, busy, run
     {!saved || ['review', 'cancelled', 'applied'].includes(saved.status) ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="復旧の影響を検査" disabled={busy || loading}
       onPress={() => action(async () => { await recovery.prepare(); })} /> : null}
   </View>;
-  return embedded ? content : <AccordionSection title="同期の復旧" expanded={expanded} onToggle={() => { if (!expanded) setLoading(true); setExpanded(!expanded); }}>{content}</AccordionSection>;
+  return embedded ? content : <AccordionSection title="同期の復旧" expanded={expanded} onToggle={() => {
+    if (!expanded) setLoading(true);
+    setExpanded(!expanded);
+  }}>{content}</AccordionSection>;
 }
 const styles = StyleSheet.create({
   body: { ...typography.body, color: palette.ink }, caption: { ...typography.caption, color: palette.muted },

@@ -10,23 +10,28 @@ export class AccountDeviceRequestError extends Error {
   }
 }
 /** Never redirects an identity token or includes a provider response in an error. */
-export function createAccountDeviceApi(input: { url: string; userId: string; assertCurrent(): void;
-  getToken(): Promise<string>; fetch?: typeof fetch; budgetMs?: number; testLoopback?: boolean }): AccountDeviceRestoreApi {
+type AccountDeviceTransportOptions = { url: string; assertCurrent(): void;
+  getToken(): Promise<string>; fetch?: typeof fetch; budgetMs?: number; testLoopback?: boolean };
+
+export function createAccountDeviceTransport(input: AccountDeviceTransportOptions) {
   const base = new URL(input.url);
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/'
     || !(base.protocol === 'https:' || input.testLoopback === true && base.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(base.hostname))) throw new Error('Invalid account restoration endpoint');
   const transport = input.fetch ?? fetch, budgetMs = Math.max(1000, Math.min(input.budgetMs ?? 15_000, 20_000));
-  async function post(method: string, body: unknown) {
+  return async function post(path: `/v1/${string}`, body: unknown) {
     input.assertCurrent(); const controller = new AbortController(); let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = () => { input.assertCurrent(); if (timedOut) throw new AccountDeviceRequestError('request_timeout'); };
+    const check = () => {
+      input.assertCurrent();
+      if (timedOut) throw new AccountDeviceRequestError('request_timeout');
+    };
     try {
       const task = (async () => {
         const token = await input.getToken(); check();
         if (!token || token.length > 12000 || !/^[A-Za-z0-9._-]+$/u.test(token)) throw new AccountDeviceRequestError('identity_required');
         const encoded = canonicalJson(body);
         if (new TextEncoder().encode(encoded).length > 256000) throw new AccountDeviceRequestError('request_too_large');
-        const response = await transport(new URL(`/v1/restore/${method}`, base).href, { method: 'POST', redirect: 'error',
+        const response = await transport(new URL(path, base).href, { method: 'POST', redirect: 'error',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: encoded, signal: controller.signal });
         check();
         if (response.redirected || response.url && new URL(response.url).origin !== base.origin) throw new AccountDeviceRequestError('endpoint_changed');
@@ -40,7 +45,7 @@ export function createAccountDeviceApi(input: { url: string; userId: string; ass
           const hint = response.status === 429 || response.status === 503 ? response.headers.get('retry-after') : null;
           const at = Date.now();
           const supplied = !hint ? NaN : /^\d{1,8}$/u.test(hint) ? at + Number(hint) * 1000 : Date.parse(hint);
-          throw new AccountDeviceRequestError(typeof code === 'string' && /^[a-z_]{1,80}$/u.test(code) ? code : 'retry_later',
+          throw new AccountDeviceRequestError(typeof code === 'string' && (/^[a-z_]{1,80}$/u.test(code) || code === 'private-calendar/conflict') ? code : 'retry_later',
             Number.isFinite(supplied) && supplied > at ? supplied : undefined);
         }
         return result;
@@ -52,14 +57,18 @@ export function createAccountDeviceApi(input: { url: string; userId: string; ass
       if (error instanceof AccountDeviceRequestError) throw error;
       throw new AccountDeviceRequestError('retry_later');
     } finally { clearTimeout(timer); }
-  }
+  };
+}
+
+export function createAccountDeviceApi(input: AccountDeviceTransportOptions & { userId: string }): AccountDeviceRestoreApi {
+  const post = createAccountDeviceTransport(input);
   const status = async (method: string, body: unknown, expected: string) => {
-    const result = await post(method, body);
+    const result = await post(`/v1/restore/${method}`, body);
     if (!result || typeof result !== 'object' || Object.keys(result).join(',') !== 'status'
       || (result as { status: unknown }).status !== expected) throw new AccountDeviceRequestError('invalid_response');
   };
   return {
-    read: async groupId => parseAccountDeviceRestoreReceipts(await post('read', { groupId }), input.userId, groupId),
+    read: async groupId => parseAccountDeviceRestoreReceipts(await post('/v1/restore/read', { groupId }), input.userId, groupId),
     request: body => status('request', body, 'requested'), accept: body => status('accept', body, 'accepted'),
     acknowledge: body => status('acknowledge', body, 'acknowledged'),
   };

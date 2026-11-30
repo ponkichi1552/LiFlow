@@ -28,7 +28,10 @@ export function createAnalysisRunner({ dependencies, analyze = analyzeApplianceC
         try { onStage(existing.stage); } catch { /* progress observers cannot fail an analysis */ }
         return existing.promise.then((result) => structuredClone(result));
       }
-      if (timestamp - windowStartedAt >= 60 * 60_000) { windowStartedAt = timestamp; startedThisHour = 0; }
+      if (timestamp - windowStartedAt >= 60 * 60_000) {
+        windowStartedAt = timestamp;
+        startedThisHour = 0;
+      }
       if (inFlight.size >= maxConcurrent || startedThisHour >= maxPerHour) return Promise.resolve(limited());
       startedThisHour += 1;
       const job = { stage: 'product_verification', listeners: new Set([onStage]), promise: null };

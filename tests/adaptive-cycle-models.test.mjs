@@ -17,7 +17,8 @@ test('adaptive learning chooses its bounded reference count once from the previo
   }
   assert.equal(roundedAdaptiveDays(0.99), 1); assert.equal(roundedAdaptiveDays(8.99), 8);
   assert.equal(fit([60, 60, 60])[0].days, 60); assert.equal(fit([14, 14, 180])[0].days, 14);
-  assert.deepEqual(fit([60, 60]), []); assert.equal(fit([...Array(10).fill(7), ...Array(5).fill(180)], { previousRepresentativeDays: 91 })[0].days, 180);
+  assert.deepEqual(fit([60, 60]), []);
+  assert.equal(fit([...Array(10).fill(7), ...Array(5).fill(180)], { previousRepresentativeDays: 91 })[0].days, 180);
   for (const value of [0, -1, NaN, Infinity]) assert.throws(() => adaptiveReferenceLimit(value));
 });
 test('adaptive weighted median handles exact half ties and finite exponential mean keeps the oldest and newest weights within 1 to 1.5', () => {

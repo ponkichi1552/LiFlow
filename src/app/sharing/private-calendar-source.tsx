@@ -10,7 +10,10 @@ import { openPrivateCalendarRuntime } from '../../platform/sharing/private-calen
 
 export default function PrivateCalendarSourceRoute() {
   const { ready, userId } = useWorkspace(); const router = useRouter();
-  const loadRuntime = useCallback(async () => { if (!userId) throw new Error('本人用アカウントを確認してください。'); return openPrivateCalendarRuntime(userId); }, [userId]);
+  const loadRuntime = useCallback(async () => {
+    if (!userId) throw new Error('本人用アカウントを確認してください。');
+    return openPrivateCalendarRuntime(userId);
+  }, [userId]);
   const onBack = () => router.canGoBack() ? router.back() : router.replace(ready && userId ? '/sharing/private-calendar' : '/sharing');
   if (!ready || !userId) return <Page header={<SettingsHeader title="空き時間の端末間同期" wrapTitle onBack={onBack} />}>
     <Card><Text style={typography.body}>{ready ? '本人用カレンダーを設定するには、以前のアカウントで復元してください。' : '共有の状態を確認中…'}</Text>{ready ? <AppButton title="以前のグループの復元へ" onPress={() => router.replace(sharingRestoreDestination)} /> : null}</Card></Page>;

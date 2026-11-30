@@ -42,22 +42,45 @@ test('private Calendar one connection serializes concurrent callbacks and keeps 
 });
 
 test('private Calendar two SQLite connections cannot overlap vault callbacks while the first awaits native I/O', { timeout: 10_000 }, async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'liflow-private-calendar-lock-')); const path = join(directory, privateCalendarDatabaseFilename(userId, true));
-  const a = fixture(path); const b = fixture(path); t.after(() => { a.connection.close(); b.connection.close(); rmSync(directory, { recursive: true, force: true }); });
+  const directory = mkdtempSync(join(tmpdir(), 'liflow-private-calendar-lock-'));
+  const path = join(directory, privateCalendarDatabaseFilename(userId, true));
+  const a = fixture(path);
+  const b = fixture(path);
+  t.after(() => {
+    a.connection.close();
+    b.connection.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
   const order = []; let enter; const started = new Promise(resolve => { enter = resolve; });
   const first = a.storage.exclusive(userId, async () => { order.push('first-start'); enter(); await sleep(80); order.push('first-end'); return 1; });
-  await started; const second = b.storage.exclusive(userId, async () => { order.push('second-start'); await sleep(5); order.push('second-end'); return 2; });
+  await started;
+  const second = b.storage.exclusive(userId, async () => {
+    order.push('second-start');
+    await sleep(5);
+    order.push('second-end');
+    return 2;
+  });
   assert.deepEqual(await Promise.all([first, second]), [1, 2]);
   assert.deepEqual(order, ['first-start', 'first-end', 'second-start', 'second-end']);
 });
 
 test('private Calendar independent runtimes share the SQLite lock and cannot generate competing device identities or current keys', { timeout: 10_000 }, async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'liflow-private-calendar-vault-')); const path = join(directory, privateCalendarDatabaseFilename(userId, true));
-  const a = fixture(path); const b = fixture(path); t.after(() => { a.connection.close(); b.connection.close(); rmSync(directory, { recursive: true, force: true }); });
+  const directory = mkdtempSync(join(tmpdir(), 'liflow-private-calendar-vault-'));
+  const path = join(directory, privateCalendarDatabaseFilename(userId, true));
+  const a = fixture(path);
+  const b = fixture(path);
+  t.after(() => {
+    a.connection.close();
+    b.connection.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
   const values = new Map(); let generations = 0;
   const makeStore = storage => {
     const vault = createSecureVault({ get: async key => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); }, remove: async key => { values.delete(key); } }, crypto.randomBytes);
-    return createPrivateCalendarSecretStore({ vault, crypto: { ...crypto, randomBytes: async length => { generations++; return crypto.randomBytes(length); } },
+    return createPrivateCalendarSecretStore({ vault, crypto: { ...crypto, randomBytes: async length => {
+      generations++;
+      return crypto.randomBytes(length);
+    } },
       exclusive: storage.exclusive, assertOwner: expected => { assert.equal(expected, userId); } });
   };
   const left = makeStore(a.storage); const right = makeStore(b.storage);
@@ -75,7 +98,10 @@ test('private Calendar retries contention before the vault callback but never re
     return database.runAsync(sql, ...params);
   } })); t.after(() => h.connection.close());
   let calls = 0; assert.equal(await h.storage.exclusive(userId, async () => { calls++; return 3; }), 3); assert.equal(calls, 1);
-  await assert.rejects(() => h.storage.exclusive(userId, async () => { calls++; throw new Error('SQLITE_BUSY after a durable vault write'); }), /SQLITE_BUSY/u);
+  await assert.rejects(() => h.storage.exclusive(userId, async () => {
+    calls++;
+    throw new Error('SQLITE_BUSY after a durable vault write');
+  }), /SQLITE_BUSY/u);
   assert.equal(calls, 2, 'the second callback must not be retried');
   assert.equal(await h.storage.exclusive(userId, async () => 4), 4);
 });
@@ -92,7 +118,8 @@ test('private Calendar a persisted foreign owner blocks access without relabelin
   const h = fixture(); t.after(() => h.connection.close()); await h.storage.exclusive(userId, async () => {});
   h.connection.prepare('UPDATE private_calendar_scope SET owner_user_id = ?').run('another-user'); let entered = false;
   await assert.rejects(() => h.storage.exclusive(userId, async () => { entered = true; }), /本人/u);
-  assert.equal(entered, false); assert.equal(h.connection.prepare('SELECT owner_user_id FROM private_calendar_scope').get().owner_user_id, 'another-user');
+  assert.equal(entered, false);
+  assert.equal(h.connection.prepare('SELECT owner_user_id FROM private_calendar_scope').get().owner_user_id, 'another-user');
 });
 
 test('private Calendar SQL callbacks receive the exclusive transaction connection rather than using the base connection', async t => {

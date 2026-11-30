@@ -23,7 +23,8 @@ function decode(data: DocumentData): EncryptedPrivatePreferences {
   exactRecord(data, fields);
   if (!(data.createdAt instanceof Timestamp) || !(data.updatedAt instanceof Timestamp) || typeof data.encryptedJson !== 'string'
     || data.encryptedJson.length > MAX_PRIVATE_PREFERENCE_ENVELOPE_CHARS) throw new Error('本人設定のサーバー受付を確認できません。');
-  const own = snapshotEncryptedPrivatePreferences(JSON.parse(data.encryptedJson)); const expected = content(own);
+  const own = snapshotEncryptedPrivatePreferences(JSON.parse(data.encryptedJson));
+  const expected = content(own);
   for (const [key, value] of Object.entries(expected)) if (data[key] !== value) throw new Error('本人設定の公開情報と暗号文が異なります。');
   return own;
 }
@@ -77,7 +78,8 @@ export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: str
       if (value && (value.body.ownerUserId !== ownerUserId || value.body.accountGeneration !== authority.anchor.accountGeneration
         || value.body.rootDigest !== authority.anchor.rootDigest || value.body.keyVersion > authority.signed.body.keyVersion)) throw new Error('本人設定の信頼・鍵世代を確認してください。');
     if (value && delivery && value.body.authorityDigest === authority.digest) {
-      verifyEncryptedPrivatePreferences(value, authority); const digest = privatePreferenceCursor(value).digest;
+      verifyEncryptedPrivatePreferences(value, authority);
+      const digest = privatePreferenceCursor(value).digest;
       await delivery.remember(authority, `preferences.${digest}`, value); guard();
     }
     guard(); return value;
@@ -91,7 +93,10 @@ export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: str
       const own = verifyEncryptedPrivatePreferences(incoming, authority);
       const wanted = privatePreferenceCursor(own);
       const body = content(own);
-      if (delivery) { await delivery.remember(authority, `preferences.${wanted.digest}`, own); guard(); }
+      if (delivery) {
+        await delivery.remember(authority, `preferences.${wanted.digest}`, own);
+        guard();
+      }
       try {
         const result = await runTransaction(firestore, async transaction => {
           guard();
@@ -109,7 +114,10 @@ export function createPrivatePlannerCloud(firestore: Firestore, ownerUserId: str
         guard(); if (error instanceof PrivatePreferenceCloudConflict) throw error;
         // The server can have committed before a lost reply. Read the exact envelope, never reseal/rebase in a transaction retry.
         if (error && typeof error === 'object' && 'code' in error && ['aborted', 'failed-precondition', 'unavailable', 'deadline-exceeded', 'permission-denied'].includes(String(error.code))) {
-          try { const saved = await read(authority, assertBudget); if (saved && samePrivatePreferenceCursor(privatePreferenceCursor(saved), wanted)) return { published: false }; }
+          try {
+            const saved = await read(authority, assertBudget);
+            if (saved && samePrivatePreferenceCursor(privatePreferenceCursor(saved), wanted)) return { published: false };
+          }
           catch { guard(); }
         }
         throw error;

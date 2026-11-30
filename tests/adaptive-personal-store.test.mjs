@@ -103,7 +103,8 @@ test('adaptive personal completion binds the displayed frozen plan rather than a
     let current = await h.initialize(); let date = current.plan.recommendedDate;
     for (let i = 0; i < 4; i++) { const completed = await h.complete(date); current = completed.view; date = addDays(date, 60); }
     const old = await h.view(); assert.equal(old.state.model.days, 60);
-    h.bump(); const newer = await h.transact(() => store.replanAdaptivePersonalInside(h.database, h.policy.choreId, h.context({ radius: 14 }), fingerprint));
+    h.bump();
+    const newer = await h.transact(() => store.replanAdaptivePersonalInside(h.database, h.policy.choreId, h.context({ radius: 14 }), fingerprint));
     assert.notEqual(newer.planRevision, old.planRevision);
     const completed = await h.complete(old.plan.recommendedDate, { planRevision: old.planRevision });
     const record = h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?').get(completed.operation.operationId);

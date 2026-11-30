@@ -11,12 +11,24 @@ export default function PrivateCalendarDevicePreviewRoute() {
   return <Preview key={JSON.stringify([params.host, params.port, params.attempt])} host={params.host} port={params.port} />;
 }
 function Preview({ host, port }: { host: unknown; port: unknown }) {
-  const router = useRouter(); const pending = useRef<ReturnType<typeof createPrivateCalendarDevicePreview> | null>(null); const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; void pending.current?.then(value => value.close()).catch(() => {}); }; }, []);
+  const router = useRouter();
+  const pending = useRef<ReturnType<typeof createPrivateCalendarDevicePreview> | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+    alive.current = false;
+    void pending.current?.then(value => value.close()).catch(() => {});
+  };
+  }, []);
   const loadSession = useCallback(async () => {
     if (!alive.current) throw new Error('検査画面を閉じています。');
     pending.current ??= createPrivateCalendarDevicePreview(Platform.OS, host, port);
-    try { const value = await pending.current; if (!alive.current) throw new Error('検査画面を閉じています。'); return value.session; }
+    try {
+      const value = await pending.current;
+      if (!alive.current) throw new Error('検査画面を閉じています。');
+      return value.session;
+    }
     catch (error) { pending.current = null; throw error; }
   }, [host, port]);
   return <PrivateCalendarDeviceScreen loadSession={loadSession} onBack={() => router.back()}

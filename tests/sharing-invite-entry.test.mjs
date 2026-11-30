@@ -15,7 +15,12 @@ function entry(platform, link, overrides = {}) {
       'expo-linking': { useLinkingURL: () => state.url },
       '@/hooks/use-workspace': { useWorkspace: () => ({ ready: state.ready, userId: state.uid, group: state.group,
         refreshSharing: async () => { calls.refresh++; } }) },
-      '@/platform/sharing/auth': { startSharingOnDevice: async () => { calls.login++; if (state.login) return state.login(); state.uid = 'member'; return { uid: state.uid }; } },
+      '@/platform/sharing/auth': { startSharingOnDevice: async () => {
+        calls.login++;
+        if (state.login) return state.login();
+        state.uid = 'member';
+        return { uid: state.uid };
+      } },
       '@/platform/sharing/workspaces': { enableSharingSession: async () => {}, sharingSessionUser: async () => state.uid ? { uid: state.uid } : null,
         isWorkspaceCopyInvitation: async () => false,
         sharingFailureMessage: () => '申請できませんでした。', requestSharingWorkspace: async url => {

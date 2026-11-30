@@ -24,15 +24,22 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
       if (controller.signal.aborted) { discard(response); throw new Error('met_timeout'); }
       // The canonical endpoint is pinned. An unexpected redirect is not a
       // license to make an unbudgeted extra HTTP request or contact another host.
-      if ([301, 302, 303, 307, 308].includes(response.status)) { discard(response); return { code: 'met_redirect' }; }
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        discard(response);
+        return { code: 'met_redirect' };
+      }
       const stamp = now();
       if (response.status === 403) { discard(response); return { code: 'met_forbidden' }; }
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
         const retryAt = /^\d+$/u.test(retry ?? '') ? stamp + Math.min(Number(retry), 7 * 86400) * 1000 : Date.parse(retry);
-        discard(response); return { code: 'met_rate_limited', ...(Number.isFinite(retryAt) ? { retryAt } : {}) };
+        discard(response);
+        return { code: 'met_rate_limited', ...(Number.isFinite(retryAt) ? { retryAt } : {}) };
       }
-      if (response.status !== 304 && response.status !== 200 && response.status !== 203) { discard(response); return { code: 'met_http_error', httpStatus: response.status }; }
+      if (response.status !== 304 && response.status !== 200 && response.status !== 203) {
+        discard(response);
+        return { code: 'met_http_error', httpStatus: response.status };
+      }
       const expiresHeader = response.headers.get('expires');
       const lastModifiedHeader = response.headers.get('last-modified');
       const expiresAt = Number.isFinite(Date.parse(expiresHeader)) ? new Date(Date.parse(expiresHeader)).toISOString() : null;
@@ -51,8 +58,15 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
       return { cache: { forecast, body, fetchedAt: new Date(stamp).toISOString(), checkedAt: new Date(stamp).toISOString(),
         expiresAt, lastModified } };
     })();
-    work.finally(() => { settled = true; if (timedOut) void store.releaseTransport(claim).catch(() => {}); }).catch(() => {});
-    const deadline = new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; controller.abort(); reject(new Error('met_timeout')); }, timeoutMs); });
+    work.finally(() => {
+      settled = true;
+      if (timedOut) void store.releaseTransport(claim).catch(() => {});
+    }).catch(() => {});
+    const deadline = new Promise((_, reject) => { timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      reject(new Error('met_timeout'));
+    }, timeoutMs); });
     try { return await Promise.race([work, deadline]); }
     catch { return { code: timedOut ? 'met_timeout' : 'met_unavailable', transportUnsettled: !settled }; }
     finally { clearTimeout(timer); }
@@ -92,7 +106,10 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
   };
 }
 async function limitedJson(response, signal) {
-  if (Number(response.headers.get('content-length') ?? 0) > MAX_BODY) { discard(response); throw new Error('met_body_too_large'); }
+  if (Number(response.headers.get('content-length') ?? 0) > MAX_BODY) {
+    discard(response);
+    throw new Error('met_body_too_large');
+  }
   const reader = response.body?.getReader(); if (!reader) throw new Error('met_body_missing');
   const parts = []; let bytes = 0;
   try {
@@ -101,9 +118,14 @@ async function limitedJson(response, signal) {
       const { value, done } = await reader.read();
       if (signal.aborted) throw new Error('met_timeout');
       if (done) break;
-      bytes += value.byteLength; if (bytes > MAX_BODY) throw new Error('met_body_too_large'); parts.push(value);
+      bytes += value.byteLength;
+      if (bytes > MAX_BODY) throw new Error('met_body_too_large');
+      parts.push(value);
     }
     return JSON.parse(Buffer.concat(parts).toString('utf8'));
-  } finally { if (signal.aborted || bytes > MAX_BODY) void reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } finally {
+    if (signal.aborted || bytes > MAX_BODY) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 function discard(response) { try { void response.body?.cancel().catch(() => {}); } catch { /* Preserve the actual HTTP result. */ } }

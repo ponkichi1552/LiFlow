@@ -12,10 +12,20 @@ async function chooseFamily(screen) {
 }
 
 test('a cold group notification retries when the matching workspace opens after ready was already true',async()=>{
-  const context={ready:true,userId:'owner',group:{userId:'owner',groupId:'group-test',status:'active'},active:null};let stored={actionIdentifier:'default',notification:{request:{identifier:'deferred-group',content:{data:{kind:'daily-housework-digest',workspace:sharedGoogleNamespace('owner','group-test')}}}}};
-  const routes=[];const screen=screenHarness('src/components/notification-workspace-bridge.tsx',{exportName:'NotificationWorkspaceBridge',effectDependencies:true,effect:fn=>fn(),navigate:(...args)=>routes.push(args),mocks:{
+  const context={ready:true,userId:'owner',group:{userId:'owner',groupId:'group-test',status:'active'},active:null};
+  let stored={actionIdentifier:'default',notification:{request:{identifier:'deferred-group',content:{data:{kind:'daily-housework-digest',workspace:sharedGoogleNamespace('owner','group-test')}}}}};
+  const routes=[];
+  const screen=screenHarness('src/components/notification-workspace-bridge.tsx',{exportName:'NotificationWorkspaceBridge',effectDependencies:true,effect:fn=>fn(),navigate:(...args)=>routes.push(args),mocks:{
     '@/hooks/use-workspace':{useWorkspace:()=>context},'expo-notifications':{addNotificationResponseReceivedListener:()=>({remove(){}}),getLastNotificationResponse:()=>stored,clearLastNotificationResponse:()=>{stored=null;}}}});
-  try{await screen.flush();assert.equal(routes.length,0);context.active={userId:'owner',groupId:'group-test'};screen.render();await screen.flush();assert.deepEqual(routes,[['replace','/']]);assert.equal(stored,null);}
+  try{
+    await screen.flush();
+    assert.equal(routes.length,0);
+    context.active={userId:'owner',groupId:'group-test'};
+    screen.render();
+    await screen.flush();
+    assert.deepEqual(routes,[['replace','/']]);
+    assert.equal(stored,null);
+  }
   finally{screen.unmount();}
 });
 
@@ -100,7 +110,10 @@ for (const platform of ['ios', 'android']) test(`${platform} a cold notification
     react: { useRef: (value) => refs[index++] ??= { current: value }, useEffect: (callback) => { effect = callback; } },
     'expo-router': { router: { replace: (route) => events.push(['route', route]) } },
     '@/hooks/use-workspace': { useWorkspace: () => context }, '@/features/notifications/workspace-response': { notificationWorkspace, isPlannerNotification },
-    'expo-notifications': { addNotificationResponseReceivedListener: (callback) => { listener = callback; return { remove: () => events.push(['remove']) }; },
+    'expo-notifications': { addNotificationResponseReceivedListener: (callback) => {
+      listener = callback;
+      return { remove: () => events.push(['remove']) };
+    },
       getLastNotificationResponse: () => stored, clearLastNotificationResponse: () => { stored = null; events.push(['clear']); } },
   });
   stored = { actionIdentifier: 'default', notification: { request: { identifier: 'group-notification', content: { data: { kind: 'daily-housework-digest',

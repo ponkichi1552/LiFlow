@@ -74,15 +74,19 @@ for (const scenario of ['three', 'week']) test(`${scenario} review opens mixed-s
 
   const edit = `${filter}の今回の日付を変更`;
   const contents = descendants(ui.button(edit));
-  const labels = contents.filter(node => node.type === 'Text');
-  assert.deepEqual(labels.map(node => node.children.join('')), [filter]);
-  assert.equal(labels[0].props.numberOfLines, 3, 'the third line is measured outside the two-line preview');
-  assert.equal(labels[0].props.ellipsizeMode, 'clip');
+  const texts = contents.filter(node => node.type === 'Text');
+  const measurement = texts.find(node => node.props.onTextLayout);
+  const title = texts.find(node => node !== measurement);
+  assert.equal(title.children.join(''), filter);
+  assert.equal(title.props.numberOfLines, 2);
+  assert.equal(title.props.ellipsizeMode, 'clip');
+  assert.equal(measurement.props.importantForAccessibility, 'no-hide-descendants');
+  assert.equal(measurement.props.numberOfLines, 3, 'the third line is measured outside the two-line preview');
   assert.equal(contents.some(node => node.type === 'SymbolView' || node.type === 'Svg' || node.props.accessibilityRole === 'button'), false);
-  labels[0].props.onTextLayout({ nativeEvent: { lines: [{}, {}] } });
+  measurement.props.onTextLayout({ nativeEvent: { lines: [{}, {}] } });
   ui.render();
   assert.equal(descendants(ui.button(edit)).some(node => node.type === 'Svg'), false);
-  labels[0].props.onTextLayout({ nativeEvent: { lines: [{}, {}, {}] } });
+  measurement.props.onTextLayout({ nativeEvent: { lines: [{}, {}, {}] } });
   ui.render();
   assert.ok(descendants(ui.button(edit)).some(node => node.type === 'LinearGradient'), 'only overflowing names fade');
   await ui.press('2026年11月25日の家事を開く');

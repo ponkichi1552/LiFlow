@@ -50,14 +50,21 @@ export function V2CalendarChoreRegistration({ model, actions, busy, run, readOwn
   // save result explicit too, including a coordinator that refuses busy work.
   const commit = async (work: () => Promise<unknown>) => {
     let ran = false; let failure: unknown;
-    await run(async () => { ran = true; try { return await work(); } catch (cause) { failure = cause; throw cause; } });
+    await run(async () => {
+      ran = true;
+      try { return await work(); } catch (cause) {
+      failure = cause;
+      throw cause;
+    }
+    });
     if (failure) throw failure;
     if (!ran) throw new Error('保存中の操作が終わってから、もう一度お試しください。');
   };
   const renderForm = (form: CalendarSheetForm) => {
     const name = selected ? model.plan.chores.find(chore => chore.id === selected.choreId)?.name ?? '選択した家事' : form.entry?.value.title ?? '';
     const entry = form.entry ? { ...form.entry, detailsExpanded, onDetailsToggle: () => setDetailsExpanded(before => !before), value: { ...form.entry.value, title: name }, onChange: (value: typeof form.entry.value) => {
-      form.entry!.onChange(value); if (selected) setSelected(before => before && ({ ...before, date: value.startDate, value }));
+      form.entry!.onChange(value);
+      if (selected) setSelected(before => before && ({ ...before, date: value.startDate, value }));
     }, ...(form.entry.clocks ? { clocks: { ...form.entry.clocks, onChange: (field: 'start' | 'end', minute: number) => {
       form.entry!.clocks!.onChange(field, minute);
       if (selected) { const next = changeChoreClock(form.entry!.value, form.entry!.clocks!, field, minute);
@@ -69,7 +76,10 @@ export function V2CalendarChoreRegistration({ model, actions, busy, run, readOwn
     return <CalendarEditor key={selected?.choreId ?? form.entry?.id ?? 'new'} initial={{ eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', audience: 'group', groupId: model.plan.groupId, ownerScope: local?.shared?.notificationScope, value: entry.value }}
       local={binding} choreForm={{ ...form, entry, hasInput: Boolean(selected) || form.hasInput }} displayTimeZone={model.plan.timeZone}
       onChoreInputChange={sheet.onInputChange} onClose={sheet.onClose} onSaved={sheet.onSaved}
-      onChooseChore={selected ? () => { setSelected(null); setRepeating(false); } : form.entry?.onChoose} onClearChore={() => sheet.onCancel ? sheet.onCancel() : sheet.onBack()} onChoreAudience={audience => {
+      onChooseChore={selected ? () => {
+        setSelected(null);
+        setRepeating(false);
+      } : form.entry?.onChoose} onClearChore={() => sheet.onCancel ? sheet.onCancel() : sheet.onBack()} onChoreAudience={audience => {
         const input = form.entry?.readInput?.() ?? selected?.input ?? sheet.initialInput ?? { value: entry.value, clocks: emptyChoreClocks(), repeat: repeating, interval: '7', monthly: false, options: initialCustomChoreOptions,
           selections: { group: selected?.choreId ?? null }, recipeId: selected ? sharedRecipeId(model.plan.groupId, selected.choreId) : undefined };
         if (sheet.onAudienceChange) sheet.onAudienceChange(audience, { ...input, detailsExpanded }); else sheet.onBack(audience);
@@ -82,11 +92,15 @@ export function V2CalendarChoreRegistration({ model, actions, busy, run, readOwn
       {subject?.completed ? 'この回は完了済みです。' : 'この家事の予定が更新されました。家事を選び直してください。'}</Text> });
     const chore = model.plan.chores.find(row => row.id === selected.choreId);
     if (repeating && chore) return <V2AddChore model={model} actions={actions} busy={busy} run={commit} calendarDate={selected.date} calendarValue={selected.value} calendarClocks={selected.clocks} calendarInput={selected.input} initialChore={chore}
-      onBack={() => setRepeating(false)} onRepeatChange={(repeat, value, clocks, input) => { if (value) setSelected(before => before && ({ ...before, date: value.startDate, value, clocks: clocks ?? before.clocks, input: input && { ...input, repeat } })); setRepeating(repeat); }} onBusyChange={sheet.onBusyChange} renderCalendarForm={renderForm}
+      onBack={() => setRepeating(false)} onRepeatChange={(repeat, value, clocks, input) => {
+        if (value) setSelected(before => before && ({ ...before, date: value.startDate, value, clocks: clocks ?? before.clocks, input: input && { ...input, repeat } }));
+        setRepeating(repeat);
+      }} onBusyChange={sheet.onBusyChange} renderCalendarForm={renderForm}
       onCreated={savedRegistration(selected.date)} />;
     return <V2DateForm model={model} round={round} subject={subject} actions={actions} busy={busy} run={commit} readOwnCalendar={readOwnCalendar}
       initialDate={selected.date} calendarValue={selected.value} calendarClocks={selected.clocks} calendarInput={selected.input} onSaved={date => sheet.onSaved(date ?? selected.date)} onRepeatChange={(repeat, value, clocks, input) => {
-        if (value) setSelected(before => before && ({ ...before, date: value.startDate, value, clocks: clocks ?? before.clocks, input: input && { ...input, repeat } })); setRepeating(repeat);
+        if (value) setSelected(before => before && ({ ...before, date: value.startDate, value, clocks: clocks ?? before.clocks, input: input && { ...input, repeat } }));
+        setRepeating(repeat);
       }} onBusyChange={sheet.onBusyChange} renderCalendarForm={renderForm} />;
   }
   return <View style={{ flex: 1 }}>

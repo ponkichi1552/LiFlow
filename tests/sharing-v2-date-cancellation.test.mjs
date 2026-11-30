@@ -20,7 +20,8 @@ test('v2 a one-round cancellation preserves the repeating date on both sides and
   const { d, a, rule } = await setup();
   try {
     await a.complete(ref, { performedAt: '2026-10-26T23:00:00Z' }); const before = (await a.readPlan(range)).history;
-    const targetRef = { ...ref, anchorDate: '2026-10-29' }; const target = (await a.readPlan(range)).occurrences.find((round) => round.anchorDate === targetRef.anchorDate);
+    const targetRef = { ...ref, anchorDate: '2026-10-29' };
+    const target = (await a.readPlan(range)).occurrences.find((round) => round.anchorDate === targetRef.anchorDate);
     const selector = { scope: 'once', occurrenceId: target.id, anchorDate: target.anchorDate };
     const [cancel] = await a.cancelDates(targetRef, [rule.operationId], { selector, expectedRuleIds: [rule.operationId] });
     assert.deepEqual(cancel.payload.selector, selector); const plan = await a.readPlan(range);
@@ -64,7 +65,8 @@ test('v2 signed scoped cancellations converge after reverse and duplicate delive
     const facts = await loadSharedFacts(d.database, groupId); const receipts = receiptsFor(facts);
     let cursor = null;
     for (const incoming of [[...facts].reverse(), facts]) {
-      await applyReceivedSharedFacts(member.database, groupId, incoming, String(facts.length), member.repository.project, cursor, now().getTime(), member.repository.evidenceForServerReceipts(receipts)); cursor = String(facts.length);
+      await applyReceivedSharedFacts(member.database, groupId, incoming, String(facts.length), member.repository.project, cursor, now().getTime(), member.repository.evidenceForServerReceipts(receipts));
+      cursor = String(facts.length);
     }
     await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, null, now().getTime(), d.repository.evidenceForServerReceipts(receipts));
     assert.deepEqual(await actions(member).readPlan(range), await a.readPlan(range));
@@ -95,8 +97,13 @@ test('v2 cancelling an approved future window expansion removes only the chosen 
 test('v2 a scoped date removal is bound to its subject and cannot borrow another chores rule or inject projection fields', async () => {
   const f = await fixture(); const d = await f.device();
   try {
-    const initial = seeds(); initial[3].payload.configuration.intervalDays = 1; initial[3].payload.configuration.policy = chorePolicyFromPreset('eachMember');
-    await d.repository.commit(initial); const a = actions(d); const own = { ...ref, subjectUserId: 'owner' }; const other = { ...ref, subjectUserId: 'member' };
+    const initial = seeds();
+    initial[3].payload.configuration.intervalDays = 1;
+    initial[3].payload.configuration.policy = chorePolicyFromPreset('eachMember');
+    await d.repository.commit(initial);
+    const a = actions(d);
+    const own = { ...ref, subjectUserId: 'owner' };
+    const other = { ...ref, subjectUserId: 'member' };
     const [one] = await a.changeDate(own, { mode: 'day', target: { precision: 'date', date: '2026-10-28' }, selector: { scope: 'ongoing', from: ref.anchorDate } });
     const [two] = await a.changeDate(other, { mode: 'day', target: { precision: 'date', date: '2026-10-29' }, selector: { scope: 'ongoing', from: ref.anchorDate } });
     const round = (await a.readPlan(range)).occurrences[0]; const selector = { scope: 'once', occurrenceId: round.id, anchorDate: round.anchorDate };
@@ -118,7 +125,8 @@ test('v2 scoped removal excludes moved inverse-query anchors while retaining any
     await a.cancelDates({ ...ref, anchorDate: round.anchorDate }, [rule.operationId], { selector: { scope: 'once', occurrenceId: round.id, anchorDate: round.anchorDate } });
     const moved = await a.readPlan({ from: '2027-02-01', through: '2027-02-01', asOfDate: ref.anchorDate });
     assert.equal(moved.occurrences.some((candidate) => candidate.anchorDate === round.anchorDate), false);
-    const [work] = await a.complete(ref); const completed = (await a.readPlan(range)).occurrences.find((candidate) => candidate.anchorDate === ref.anchorDate);
+    const [work] = await a.complete(ref);
+    const completed = (await a.readPlan(range)).occurrences.find((candidate) => candidate.anchorDate === ref.anchorDate);
     await a.cancelDates(ref, [rule.operationId], { selector: { scope: 'once', occurrenceId: completed.id, anchorDate: ref.anchorDate } });
     const retained = await a.readPlan({ from: '2027-01-25', through: '2027-01-25', asOfDate: ref.anchorDate });
     const original = retained.occurrences.find((candidate) => candidate.anchorDate === ref.anchorDate);

@@ -17,5 +17,9 @@ test('editing an already saved appliance cycle does not falsely disable the chor
   const editor=createChoreSettingsEditor(initial,'balanced',async patch=>{saved=applyChoreSettingsPatch(saved,patch);});
   editor.changeCycle('7');await editor.flush();assert.equal(saved.enabled,true);
   editor.changeCycle('a');assert.equal(editor.getSnapshot().draft.enabled,true,'an incomplete number is not a disable command');
-  assert.equal(saved.enabled,true);editor.changeCycle('14');await editor.flush();assert.equal(saved.enabled,true);assert.equal(saved.userIntervalDays,14);
+  assert.equal(saved.enabled,true);
+  editor.changeCycle('14');
+  await editor.flush();
+  assert.equal(saved.enabled,true);
+  assert.equal(saved.userIntervalDays,14);
 });

@@ -46,7 +46,10 @@ export function CustomCalendarReminder({ minutes, onSave, disabled = false, inli
     </View>
     {unitOpen ? <SettingsSegments<keyof typeof minutesPerUnit>
       options={reminderUnits.map(option => ({ ...option, label: `${option.label}前`, accessibilityLabel: option.label }))}
-      value={unit} onValueChange={value => { setUnit(value); setUnitOpen(false); }} disabled={disabled} fullWidth tone="quiet" /> : null}
+      value={unit} onValueChange={value => {
+        setUnit(value);
+        setUnitOpen(false);
+      }} disabled={disabled} fullWidth tone="quiet" /> : null}
     {next > MAX_CALENDAR_REMINDER_MINUTES ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>30日前まで指定できます。</Text> : null}
     {!inline ? <SettingsAction title="完了" intent="primary" onPress={apply} disabled={saveDisabled} /> : null}
   </View>;
@@ -59,7 +62,10 @@ export function CalendarReminderPicker({ title, minutes, onChange, onClose, comm
   options.push({ value: 'custom', label: 'カスタム' });
   return <CalendarOptionPicker title={title} value={minutes === null ? 'none' : String(minutes)} options={options} onClose={onClose}
     commitOnClose={commitOnClose} onSelect={next => onChange(next === 'none' ? null : Number(next))}
-    renderCustom={close => <CustomCalendarReminder minutes={minutes} onSave={next => { onChange(next); close(); }} />} />;
+    renderCustom={close => <CustomCalendarReminder minutes={minutes} onSave={next => {
+      onChange(next);
+      close();
+    }} />} />;
 }
 export function CalendarReminderField({ minutes, disabled, enabled, onChange }: { minutes: number | null; disabled?: boolean; enabled: boolean; onChange(minutes: number | null): void }) {
   const [open, setOpen] = useState(false); const colors = plannerColorsForScheme(useColorScheme());

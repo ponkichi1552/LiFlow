@@ -9,7 +9,10 @@ test('audit50 completed round assignment preservation selects observed assignmen
   const f = await fixture({ cycle: 1 }); const state = f.state(); let reads = 0;
   const base = state.assessment.view.ready[0];
   const unrelated = Array.from({ length: 1000 }, (_, n) => ({ ...base, entityType: 'assignmentRule', operationId: `unrelated-assignment-${n}`,
-    get deviceSequence() { reads++; return base.deviceSequence; }, payload: { choreId: `other-${n}`, ruleVersion: 1, scope: 'from', fromAnchorDate: '2026-10-27' } }));
+    get deviceSequence() {
+      reads++;
+      return base.deviceSequence;
+    }, payload: { choreId: `other-${n}`, ruleVersion: 1, scope: 'from', fromAnchorDate: '2026-10-27' } }));
   const view = { ...state.assessment.view,
     ofType: type => type === 'assignmentRule' ? unrelated : state.assessment.view.ofType(type),
     assignmentsAt: () => ({ facts: unrelated, requests: [] }) };

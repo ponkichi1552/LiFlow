@@ -17,7 +17,13 @@ export function createDraftNavigation(input: {
         if (!saved && departure === generation && leaving) input.discard();
       }).catch(() => { if (departure === generation && leaving) input.discard(); });
       try { navigate(); return true; }
-      catch (cause) { leaving = false; removalAllowed = false; generation++; input.publish(); throw cause; }
+      catch (cause) {
+        leaving = false;
+        removalAllowed = false;
+        generation++;
+        input.publish();
+        throw cause;
+      }
     },
   };
 }

@@ -14,7 +14,8 @@ const flush = async ui => { for (let i = 0; i < 16; i++) await ui.flush(); };
 const dailyChores = count => Array.from({ length: count }, (_, i) => ({ key: `daily:${i}`, title: '食器を洗う', date: addDays(today, i), source: i % 2 ? 'shared' : 'personal' }));
 
 test('calendar search keeps todays and tomorrows daily chores before distant matches within the supported horizon', () => {
-  const chores = []; for (let day = today; day <= calendarChoreDisplayThrough(today); day = addDays(day, 1)) chores.push({ key: day, title: '食器を洗う', date: day, source: 'personal' });
+  const chores = [];
+  for (let day = today; day <= calendarChoreDisplayThrough(today); day = addDays(day, 1)) chores.push({ key: day, title: '食器を洗う', date: day, source: 'personal' });
   const before = structuredClone(chores), result = searchCalendarWithChores([], chores, '食器 を洗う', 60, today);
   assert.equal(chores.length, 78); assert.equal(result.matches.length, 60); assert.equal(result.more, true);
   assert.equal(result.matches[0].date, today); assert.equal(result.matches[1].date, addDays(today, 1)); assert.deepEqual(chores, before);
@@ -59,7 +60,10 @@ test('changing the personal digest time replaces only its reservations and repea
   await syncDailyHouseworkDigest(gateway, await snapshot(), now); writes.length = 0;
   await repository.setHouseworkNotificationTime(h.database, 18 * 60 + 30); const next = await snapshot();
   assert.equal(createDailyHouseworkDigestRequests(next, now)[0].fireAt, '2026-11-15T09:30:00.000Z');
-  await syncDailyHouseworkDigest(gateway, next, now); assert.ok(writes.length); assert.ok(requests.has('foreign')); assert.equal(cancellations.includes('foreign'), false);
+  await syncDailyHouseworkDigest(gateway, next, now);
+  assert.ok(writes.length);
+  assert.ok(requests.has('foreign'));
+  assert.equal(cancellations.includes('foreign'), false);
   writes.length = 0; cancellations.length = 0; await syncDailyHouseworkDigest(gateway, next, now);
   assert.deepEqual(writes, []); assert.deepEqual(cancellations, []);
 });
@@ -80,7 +84,10 @@ for (const [platform, names] of [
     t.after(() => ui.unmount()); await ui.change('予定を検索', '食器');
     const list = () => ui.nodes().find(node => node.type === 'FlatList');
     assert.equal(list().props.data.length, 60); assert.equal(list().props.data[0].date, today);
-    assert.equal(typeof list().props.onEndReached, 'function'); list().props.onEndReached(); await ui.flush(); assert.equal(list().props.data.length, 120);
+    assert.equal(typeof list().props.onEndReached, 'function');
+    list().props.onEndReached();
+    await ui.flush();
+    assert.equal(list().props.data.length, 120);
     await ui.press('続きを表示'); assert.equal(list().props.data.length, 150); assert.equal(ui.text().includes('検索語を追加して絞り込めます。'), false);
     await ui.change('予定を検索', '食器 を洗う'); assert.equal(list().props.data.length, 60, 'a new query starts at its first page');
     list().props.onEndReached(); await ui.flush(); await ui.press('続きを表示'); assert.equal(list().props.data.length, 150);
@@ -104,16 +111,25 @@ for (const [platform, names] of [
   });
 
   test(names.clock, async t => {
-    const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database); await repository.setNotificationsEnabled(h.database, true);
+    const h = createDatabase();
+    t.after(() => h.connection.close());
+    await repository.initializeLocalDatabase(h.database);
+    await repository.setNotificationsEnabled(h.database, true);
     let snapshot = { ...await readPersonalSettingsView(h.database), today, timeZone: 'Asia/Tokyo' }, picker, permissionCalls = 0, failing = true;
     const refresh = async () => { snapshot = { ...snapshot, ...await readPersonalSettingsView(h.database) }; };
     const ui = screenHarness('src/app/settings.tsx', { platform, database: h.database, params: { section: 'general' }, snapshot: () => snapshot,
       refresh, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), datePicker: value => { picker = value; }, mocks: {
         '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { userId: null, active: null } } },
-        '@/platform/storage/repository': { ...repository, setHouseworkNotificationTime: async (...args) => { if (failing) throw new Error('synthetic disk failure'); return repository.setHouseworkNotificationTime(...args); } },
+        '@/platform/storage/repository': { ...repository, setHouseworkNotificationTime: async (...args) => {
+          if (failing) throw new Error('synthetic disk failure');
+          return repository.setHouseworkNotificationTime(...args);
+        } },
         '@/features/google-sync/background-task': {}, '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: false }) },
         '@/platform/google-tasks/google-sign-in-gateway': { hasGoogleTasksSession: async () => false },
-        '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() { permissionCalls++; return true; } } },
+        '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() {
+          permissionCalls++;
+          return true;
+        } } },
       } }); t.after(() => ui.unmount()); await flush(ui);
     const pick = async (close = '家事の通知時刻の選択を完了') => { await ui.press('家事の通知時刻を選択'); const value = new Date('2026-11-15T18:30:00Z');
       if (platform === 'ios') {

@@ -84,7 +84,10 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
         const current = layout.current;
         current.offset = contentOffset.y;
         const showDate = current.offset >= current.contentTop + current.forecastTop + current.daysBottom;
-        if (showDate !== current.showDate) { current.showDate = showDate; setShowDateInHeader(showDate); }
+        if (showDate !== current.showDate) {
+          current.showDate = showDate;
+          setShowDateInHeader(showDate);
+        }
       },
     }}>
     <View testID="home-forecast-details" style={styles.content} onLayout={event => { layout.current.contentTop = event.nativeEvent.layout.y; }}>
@@ -92,7 +95,10 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
         <View style={styles.searchRow}>
           <SearchField value={query} onChangeText={setQuery} autoFocus selectTextOnFocus accessibilityLabel="予報を見る市区町村"
             placeholder="市区町村を検索" style={styles.search} />
-          <AppButton title="キャンセル" variant="quiet" compact fitTitle onPress={() => { Keyboard.dismiss(); setQuery(null); }} />
+          <AppButton title="キャンセル" variant="quiet" compact fitTitle onPress={() => {
+            Keyboard.dismiss();
+            setQuery(null);
+          }} />
         </View>
         <MunicipalityChoices candidates={currentResults ? suggestions.candidates : []} selected={cache?.regionId} prefectureFirst onSelect={candidate => {
           setQuery(null);
@@ -128,11 +134,13 @@ const ForecastContent = memo(function ForecastContent({ cache, now, loading, day
       const last = chartReadings.at(-1);
       const closingPoint = last?.time === Date.parse(`${addDays(date, 1)}T00:00:00+09:00`) ? last : undefined;
       const readings = closingPoint ? chartReadings.slice(0, -1) : chartReadings;
-      return [date, { date, readings, series: metricSeries(readings, closingPoint), forecastTimes: chartReadings.map(reading => reading.time) }];
+      return [date, { date, readings, series: metricSeries(readings, closingPoint),
+        forecastTimes: chartReadings.map(reading => reading.time),
+        instantTimes: chartReadings.filter(reading => reading.details).map(reading => reading.time) }];
     }));
     return { forecastByDay, axes: forecastMetricAxes(forecastByDay.values()) };
   }, [cache, now, today, week]);
-  const { readings, series, forecastTimes } = forecastByDay.get(day)!;
+  const { readings, series, forecastTimes, instantTimes } = forecastByDay.get(day)!;
   const rain = forecastRainSummary(series, day, now);
   const onlyDailyRain = rain?.peak === false && series.get('precipitationProbability')?.length === 1;
   const hasDailyMetrics = daily?.high !== undefined || daily?.low !== undefined || rain !== undefined;
@@ -158,7 +166,7 @@ const ForecastContent = memo(function ForecastContent({ cache, now, loading, day
     if (metric === 'precipitationProbability' && onlyDailyRain) return null;
     const samples = series.get(metric);
     return selectedTime !== undefined && samples ? <MetricGraph key={metric} metric={metric} samples={samples}
-      axis={axes.get(metric)} day={day} time={selectedTime} forecastTimes={forecastTimes} onSelect={selectTime} /> : null;
+      axis={axes.get(metric)} day={day} time={selectedTime} forecastTimes={forecastTimes} instantTimes={instantTimes} onSelect={selectTime} /> : null;
   };
   const dailySummary = daily || rain ? <View testID="weather-daily-summary" style={styles.daily}>
     {daily?.text ? <Text style={styles.value}>{daily.text.replace(/[　\s]+/gu, ' ')}</Text> : null}
@@ -239,7 +247,10 @@ function HourStrip({ day, readings, selected, onSelect }: {
         ? `、${timeLabel(condition.start, day)}〜${timeLabel(condition.end, day, true)}の予報` : '';
       return <Pressable key={reading.time} accessibilityRole="button" accessibilityState={{ selected: active }}
         accessibilityLabel={`${time}${weather ? `、${weather}${span}` : ''}${temperature !== undefined ? `、${temperature}度` : ''}${active && missing && !weather ? '、予報なし' : ''}`}
-        onLayout={event => { positions.current.set(reading.time, event.nativeEvent.layout); if (active) revealSelection(); }}
+        onLayout={event => {
+          positions.current.set(reading.time, event.nativeEvent.layout);
+          if (active) revealSelection();
+        }}
         onPress={() => onSelect(reading.time)}
         style={({ pressed }) => [styles.hour, active && { backgroundColor: colors.accentSoft }, pressed && { backgroundColor: colors.elevated }]}>
         <Text style={styles.muted}>{time}</Text>

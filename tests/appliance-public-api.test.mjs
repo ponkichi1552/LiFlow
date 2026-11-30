@@ -41,7 +41,7 @@ test('expired Android attestation records are pruned without exceeding the Fires
   } };
   assert.equal(await createFirestoreUsageStore({ firestore }).prune(), 550);
   assert.deepEqual(batches, [500, 50]);
-  assert.deepEqual([...fixture.records.keys()], [active]);
+  assert.deepEqual([...fixture.records.keys()].filter(key => key.includes('/androidAttestations/')), [active]);
 });
 
 test('public API authenticates with revocation checking and rejects missing malformed expired foreign and disabled identities', async () => {
@@ -141,14 +141,17 @@ test('public API user retries can recover failed products while in-flight and ve
   assert.equal((await f.store.admit(retry)).jobId, first.jobId, 'in-flight reuse works across different taps');
   await f.store.finish(first, { status: 'error', code: 'TEMPORARY_NETWORK_ERROR', message: '合成した通信失敗' });
   assert.equal((await f.store.admit(retry)).jobId, first.jobId, 'a resend of the same reused admission cannot start new paid work');
-  const second = await f.store.admit({ ...retry, idempotencyKey: 'new-explicit-user-attempt' }); assert.equal(second.created, true); assert.equal(second.usage.used, 2);
+  const second = await f.store.admit({ ...retry, idempotencyKey: 'new-explicit-user-attempt' });
+  assert.equal(second.created, true);
+  assert.equal(second.usage.used, 2);
   await f.store.finish(second, { status: 'verified', synthetic: true });
   const third = { ...retry, idempotencyKey: 'third-user-initiated-attempt' };
   assert.equal((await f.store.admit(third)).jobId, second.jobId, 'verified reuse is owner-scoped and free');
   clock += PUBLIC_API_POLICY.retentionMs + 1;
   assert.equal(await f.store.read(principal('a'), second.jobId), null);
   await assert.rejects(f.store.admit(third), error => error.code === 'REQUEST_CONFLICT', 'an expired admission never becomes a new paid job');
-  const fresh = await f.store.admit({ ...third, idempotencyKey: 'fresh-explicit-attempt-after-expiry' }); assert.equal(fresh.created, true, 'a new search can use a fresh admission after cached result expiry');
+  const fresh = await f.store.admit({ ...third, idempotencyKey: 'fresh-explicit-attempt-after-expiry' });
+  assert.equal(fresh.created, true, 'a new search can use a fresh admission after cached result expiry');
 });
 
 test('reused AI admissions stay permanently bound to their original job through a lost response failure and server restart', async () => {
@@ -267,7 +270,8 @@ test('public AI rejects an invalid admission identity before decoding a PDF and 
 });
 
 test('public HTTP API rejects anonymous unauthenticated requests before paid work and keeps results owner-only with no sync-endpoint bypass', async () => {
-  const f = await httpFixture(); const body = JSON.stringify({ manufacturer: 'Dyson', productName: '合成製品', modelNumber: 'QA', manual: syntheticManual() });
+  const f = await httpFixture();
+  const body = JSON.stringify({ manufacturer: 'Dyson', productName: '合成製品', modelNumber: 'QA', manual: syntheticManual() });
   const headers = { authorization: 'Bearer user-a', 'content-type': 'application/json', 'x-idempotency-key': 'synthetic-http-request' };
   try {
     assert.equal((await fetch(f.base + '/health')).status, 200);
@@ -405,11 +409,33 @@ test('minimum-allowance merging preserves independent successful usage while ref
   assert.equal((await f.store.usage(principal('b', 'a'))).used, 1, 'a different successful charge still consumes its slot');
   const g = publicStoreFixture();
   for (let n = 0; n < 20; n++) {
-    const item = await g.store.admit(admission('refunded', `outage-${n}`));
+    const item = await g.store.admit(admission(`refunded-${Math.floor(n / 5)}`, `outage-${n}`));
     await g.store.finish(item, { status: 'error', code: 'AI_SERVICE_NO_RESULT', message: 'OpenAI無応答' });
+    if (n === 4) {
+      await assert.rejects(g.store.admit(admission('refunded-0', 'another-attempt')), { code: 'RATE_LIMITED' });
+      await assert.rejects(g.store.admit({ ...admission('refunded-0', 'different-phone'), principal: principal('refunded-0', 'other-phone') }), { code: 'RATE_LIMITED' });
+      await assert.rejects(g.store.admit({ ...admission('other-owner', 'same-phone'), principal: principal('other-owner', 'refunded-0') }), { code: 'RATE_LIMITED' });
+    }
   }
-  assert.equal((await g.store.usage(principal('refunded'))).remaining, 5);
+  assert.equal((await g.store.usage(principal('refunded-0'))).remaining, 5);
   await assert.rejects(g.store.admit(admission('refunded', 'outage-21')), e => e.code === 'SERVICE_LIMIT_REACHED', 'monthly refunds cannot bypass the service cost ceiling');
+});
+
+test('expired analysis admissions retain only the replay fence and reuse is bounded without charging again', async () => {
+  let clock = Date.now();
+  const { store, records } = publicStoreFixture({ now: () => clock });
+  const first = await store.admit(admission('a', 'retention'));
+  await store.finish(first, { status: 'verified', synthetic: true });
+  const alias = i => ({ ...admission('a', 'retention'), idempotencyKey: `synthetic-reuse-alias-${i}` });
+  for (let i = 0; i < 16; i++) assert.equal((await store.admit(alias(i))).jobId, first.jobId);
+  await assert.rejects(store.admit(alias(16)), { code: 'RATE_LIMITED' });
+  assert.equal((await store.admit(alias(0))).jobId, first.jobId);
+  assert.equal((await store.usage(principal('a'))).used, 1);
+  clock += PUBLIC_API_POLICY.retentionMs + 1;
+  await store.prune();
+  assert.deepEqual([...records].filter(([path]) => path.includes('/admissions/')).map(([, value]) => value),
+    Array.from({ length: 17 }, () => ({ expired: true })));
+  await assert.rejects(store.admit(alias(0)), { code: 'REQUEST_CONFLICT' });
 });
 
 test('a verified first account with no analyses keeps all five attempts after reinstall while another account remains blocked that month', async () => {
@@ -459,7 +485,10 @@ test('quota provenance matches the max-then-charge specification through randomi
         }
       }
     }
-    for (const item of active) { refunds.add(item.jobId); await f.store.finish(item, { status: 'error', code: 'AI_SERVICE_NO_RESULT', message: 'late refund' }); }
+    for (const item of active) {
+      refunds.add(item.jobId);
+      await f.store.finish(item, { status: 'error', code: 'AI_SERVICE_NO_RESULT', message: 'late refund' });
+    }
     for (const uid of users.keys()) for (const device of devices.keys()) {
       const expression = synchronize(uid, device); assert.equal((await f.store.usage(principal(uid, device))).used, value(expression));
     }

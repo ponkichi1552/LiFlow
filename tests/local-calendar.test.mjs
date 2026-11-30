@@ -25,7 +25,13 @@ test('a valid personal event can be saved before the first calendar read without
   await assert.rejects(saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ categoryId: 'missing-custom' }) }), /分類/);
   assert.equal((await readLocalCalendar(h.database)).events.length, 2);
 });
-async function fixture(t) { const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database); return h; }
+async function fixture(t) {
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await initializeLocalDatabase(h.database);
+  await readLocalCalendar(h.database);
+  return h;
+}
 
 test('local calendar validates real dates durations timezones recurrence and bounded fields without accepting ambiguous civil clocks', () => {
   assert.equal(validateEventDraft(draft()).title, '授業');
@@ -109,7 +115,13 @@ test('calendar date indexing preserves complete cross-midnight all-day moved and
   const exceptions = [{ eventId: 'daily-0', anchorDate: '2026-11-03', override: draft({ startDate: '2026-11-05', endDate: '2026-11-06', title: '移動した予定' }), revision: 1 }];
   const rows = calendarEventsInTimeZone(projectCalendarEvents(sources, exceptions, from, through), 'Asia/Tokyo');
   let dateReads = 0;
-  const observed = rows.map(row => ({ ...row, get startDate() { dateReads++; return row.startDate; }, get endDate() { dateReads++; return row.endDate; } }));
+  const observed = rows.map(row => ({ ...row, get startDate() {
+    dateReads++;
+    return row.startDate;
+  }, get endDate() {
+    dateReads++;
+    return row.endDate;
+  } }));
   const indexed = indexCalendarOccurrences(observed, from, through);
   assert.ok(dateReads <= rows.length * 4, 'each event is indexed once instead of scanned once per day');
   for (let day = from; day <= through; day = addDays(day, 1)) assert.deepEqual((indexed.get(day) ?? []).map(row => row.id), occurrencesOnDate(rows, day).map(row => row.id));
@@ -193,7 +205,9 @@ test('birthday and ordinary event drafts remain independent when saved discarded
   const local = { database: h.database, snapshot: await readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
   const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', props: { initial: birthday, local, onClose() {}, onSaved() {} } });
   assert.equal(screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '予定名').props.defaultValue, birthday.value.title);
-  await screen.press('予定の編集を閉じる'); await screen.press('入力を破棄'); for (let n = 0; n < 15 && (await readLocalCalendar(h.database)).draft; n++) await screen.flush();
+  await screen.press('予定の編集を閉じる');
+  await screen.press('入力を破棄');
+  for (let n = 0; n < 15 && (await readLocalCalendar(h.database)).draft; n++) await screen.flush();
   assert.equal((await readLocalCalendar(h.database)).draft, null);
 });
 test('local classification colors are reused by reference and invalid or duplicate categories never overwrite a saved color', async t => {
@@ -204,18 +218,26 @@ test('local classification colors are reused by reference and invalid or duplica
   assert.equal((await readLocalCalendar(h.database)).categories.find(row => row.id === 'personal').color, '#123456');
 });
 test('local calendar refuses shared DB adapters before any write and a failed UI listener cannot turn a committed event into a failed save', async t => {
-  const h = await fixture(t); const unregister = registerSharedRepositoryAdapter(h.database, { groupId: 'other', userId: 'owner', readSnapshot() {}, mutate() {} });
+  const h = await fixture(t);
+  const unregister = registerSharedRepositoryAdapter(h.database, { groupId: 'other', userId: 'owner', readSnapshot() {}, mutate() {} });
   const before = h.writes.length;
-  await assert.rejects(saveCalendarEvent(h.database, { expectedRevision: 0, value: draft() }), /個人/); assert.equal(h.writes.length, before); unregister();
+  await assert.rejects(saveCalendarEvent(h.database, { expectedRevision: 0, value: draft() }), /個人/);
+  assert.equal(h.writes.length, before);
+  unregister();
   const stop = subscribeLocalCalendar(h.database, () => { throw new Error('broken view'); });
-  await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft() }); stop(); assert.equal((await readLocalCalendar(h.database)).events.length, 1);
+  await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft() });
+  stop();
+  assert.equal((await readLocalCalendar(h.database)).events.length, 1);
 });
 test('calendar gestures distinguish horizontal and vertical motion and overlapping timeline events share lanes', () => {
   assert.equal(calendarSwipe(100, 5), 'previous'); assert.equal(calendarSwipe(-100, 5), 'next');
   assert.equal(calendarSwipe(30, 100), null); assert.equal(calendarSwipe(44, 0), null);
   assert.equal(calendarSwipe(50, 50), null);
   const first = projectCalendarEvents([event(), { ...event({ startMinute: 570, endMinute: 660 }), id: 'other' }, { ...event({ startMinute: 700, endMinute: 730 }), id: 'after' }], [], '2026-10-30', '2026-10-30');
-  const layout = timelineEvents(first, '2026-10-30'); assert.equal(layout[0].lanes, 2); assert.equal(layout[1].lanes, 2); assert.equal(layout[2].lanes, 1);
+  const layout = timelineEvents(first, '2026-10-30');
+  assert.equal(layout[0].lanes, 2);
+  assert.equal(layout[1].lanes, 2);
+  assert.equal(layout[2].lanes, 1);
 });
 
 test('short timeline cards reserve their visible extent without changing the actual event times', () => {

@@ -62,13 +62,28 @@ function DateRequestCard({ model, actions, busy, run, requestId, readOwnCalendar
   const disabled = busy || saving || stale || saved || !model.plan.initialized;
   const canAnswer = !disabled && (request.kind !== 'conflict' || draft.reviewed);
   const nameOf = v2MemberLabels(model.plan.members);
-  const resetConfirmation = () => { setConfirmation(null); setCalendarStatus(null); confirmedFor.current = null; confirmed.current = { recentWork: false, highLoad: false, calendar: false }; };
-  const edit = (patch: Partial<typeof draft>) => { if (inFlight.current) return; inputRevision.current++; input.current = { ...input.current, ...patch }; setDraft(input.current); setError(null); resetConfirmation(); };
+  const resetConfirmation = () => {
+    setConfirmation(null);
+    setCalendarStatus(null);
+    confirmedFor.current = null;
+    confirmed.current = { recentWork: false, highLoad: false, calendar: false };
+  };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (inFlight.current) return;
+    inputRevision.current++;
+    input.current = { ...input.current, ...patch };
+    setDraft(input.current);
+    setError(null);
+    resetConfirmation();
+  };
   const field = (name: keyof typeof draft.fields, value: string) => edit({ fields: { ...input.current.fields, [name]: value,
     ...(['day', 'clock'].includes(name) ? { clockChoice: '' } : ['endDay', 'endClock'].includes(name) ? { endClockChoice: '' } : {}) } });
   const answer = async (decision: V2DateDecision, referenceDecisionId: string | null = null) => {
     if (disabled || inFlight.current) return;
-    if (request.kind === 'conflict' && !input.current.reviewed) { setError('競合している回答を確認してください。'); return; }
+    if (request.kind === 'conflict' && !input.current.reviewed) {
+      setError('競合している回答を確認してください。');
+      return;
+    }
     let target: DateTarget | null = null;
     try {
       if (decision === 'counteroffer') target = v2TargetFromEditedForm({ mode: request.proposal.proposedMode, ...input.current.fields,
@@ -84,7 +99,8 @@ function DateRequestCard({ model, actions, busy, run, requestId, readOwnCalendar
     inFlight.current = true; setSaving(true); setError(null);
     try { await run(async () => {
       if (chosen && request.proposal.proposedMode === 'fixed' && assignees.includes(model.viewerUserId) && readOwnCalendar && !confirmed.current.calendar) {
-        const reading = await readOwnCalendar(chosen); setCalendarStatus({ target: chosen, kind: reading.kind });
+        const reading = await readOwnCalendar(chosen);
+        setCalendarStatus({ target: chosen, kind: reading.kind });
         if (reading.kind === 'conflict') { ask('calendar'); return; }
       }
       try { await actions.decide(requestId, decision, target, referenceDecisionId, { expectedReviewRevision: review.revision,
@@ -169,7 +185,10 @@ function DateRequestCard({ model, actions, busy, run, requestId, readOwnCalendar
     {request.proposal.proposedMode === 'fixed' ? <Text style={styles.caption}>{calendarStatus ? `${label(calendarStatus.target)}の本人用Calendar：${calendarStatus.kind === 'clear' ? '取得済み情報の範囲では重複なし' : calendarStatus.kind === 'conflict' ? '予定と重複しています' : '最新の予定を確認できません'}`
       : '本人用Calendarは未確認です。他のメンバーの予定内容は表示しません。'}</Text> : null}
     {confirmation ? <V2DateConfirmation kind={confirmation.kind} disabled={!canAnswer} confirmLabel="確認して回答を保存"
-      onConfirm={() => { if (confirmation.revision !== inputRevision.current) { resetConfirmation(); return; }
+      onConfirm={() => { if (confirmation.revision !== inputRevision.current) {
+        resetConfirmation();
+        return;
+      }
         confirmed.current[confirmation.kind] = true;
         setConfirmation(null);
         return answer(confirmation.decision, confirmation.referenceDecisionId); }}

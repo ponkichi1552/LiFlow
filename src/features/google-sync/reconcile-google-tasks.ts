@@ -169,7 +169,8 @@ export async function reconcileGoogleTasks(options: {
       let failure: unknown;
       const rejected = pending.filter(result => result.kind === 'rejected');
       if (rejected.length) try {
-        await rejectReservations(rejected.map(result => result.intent)); await journal.settled?.(rejected);
+        await rejectReservations(rejected.map(result => result.intent));
+        await journal.settled?.(rejected);
       } catch (error) { failure = error; }
       const acknowledged: GoogleTaskCreateResult[] = [];
       for (const result of pending) if (result.kind === 'created') try {
@@ -184,7 +185,8 @@ export async function reconcileGoogleTasks(options: {
 
   let remoteTasksRead = 0; let hiddenCompletionsRead = 0;
   const observePage = (tasks: readonly GoogleTask[]) => {
-    remoteTasksRead += tasks.length; hiddenCompletionsRead += tasks.filter(task => task.hidden && !task.deleted && task.status === 'completed').length;
+    remoteTasksRead += tasks.length;
+    hiddenCompletionsRead += tasks.filter(task => task.hidden && !task.deleted && task.status === 'completed').length;
   };
   const remoteTasks = repository.taskReadCache ? await readGoogleTasksCheckpointed({ api, cache: repository.taskReadCache,
     scope: { accountSubject: state.accountSubject ?? state.householdId, taskListId: taskList.id }, accessToken, now, deltaOnly: options.deltaOnly, onPage: observePage })

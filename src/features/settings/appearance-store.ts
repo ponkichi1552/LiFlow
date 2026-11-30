@@ -7,17 +7,26 @@ export function createAppearanceStore(storage: { getItemSync(key: string): strin
   const listeners = new Set<() => void>();
   const initialize = () => {
     if (initialized) return; initialized = true;
-    try { const saved = storage.getItemSync(storageKey); if (saved === 'light' || saved === 'dark') value = saved; } catch { /* A missing preference follows this device. */ }
+    try {
+      const saved = storage.getItemSync(storageKey);
+      if (saved === 'light' || saved === 'dark') value = saved;
+    } catch { /* A missing preference follows this device. */ }
     apply(value);
   };
   return { initialize, getSnapshot: () => value,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     set(next: AppAppearance) {
       if (!['system', 'light', 'dark'].includes(next)) throw new Error('表示設定を確認してください。');
       initialize(); if (next === value) return;
       storage.setItemSync(storageKey, next);
       try { apply(next); } catch (cause) {
-        try { storage.setItemSync(storageKey, value); apply(value); } catch { /* Preserve the original failure for the caller. */ }
+        try {
+          storage.setItemSync(storageKey, value);
+          apply(value);
+        } catch { /* Preserve the original failure for the caller. */ }
         throw cause;
       }
       value = next; listeners.forEach(listener => listener());

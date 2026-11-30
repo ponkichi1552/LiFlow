@@ -13,7 +13,11 @@ export function SubscriptionBoundary({ children }: PropsWithChildren) {
 }
 function RequiredSubscription({ children }: PropsWithChildren) {
   const state = useSyncExternalStore(subscribeSubscription, subscriptionSnapshot, subscriptionSnapshot);
-  useEffect(() => { void startSubscriptions(); const listener = AppState.addEventListener('change', next => { if (next === 'active') void refreshSubscription(); }); return () => listener.remove(); }, []);
+  useEffect(() => {
+    void startSubscriptions();
+    const listener = AppState.addEventListener('change', next => { if (next === 'active') void refreshSubscription(); });
+    return () => listener.remove();
+  }, []);
   useEffect(() => {
     if (state.phase === 'checking' || state.phase === 'active') return;
     let live = true; let attempt = 0; let timer: ReturnType<typeof setTimeout> | undefined;
@@ -23,7 +27,10 @@ function RequiredSubscription({ children }: PropsWithChildren) {
         .catch(() => { if (live && attempt < 4) timer = setTimeout(stop, [1000, 5000, 30_000, 60_000][attempt++]); });
     };
     stop();
-    const listener = AppState.addEventListener('change', next => { if (next === 'active') { attempt = 0; stop(); } });
+    const listener = AppState.addEventListener('change', next => { if (next === 'active') {
+      attempt = 0;
+      stop();
+    } });
     return () => { live = false; clearTimeout(timer); listener.remove(); };
   }, [state.phase, state.userId, state.entitlement]);
   useEffect(() => {

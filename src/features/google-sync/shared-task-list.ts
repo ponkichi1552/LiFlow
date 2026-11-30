@@ -42,7 +42,10 @@ export async function resolveSharedGoogleTaskList(request: GoogleTaskListResolut
     await assertCurrent(); const value = await work(); await assertCurrent(); return value;
   });
   const storage = async <T>(work: () => Promise<T>): Promise<T> => {
-    await bounded(async () => undefined); const value = await work(); await bounded(async () => undefined); return value;
+    await bounded(async () => undefined);
+    const value = await work();
+    await bounded(async () => undefined);
+    return value;
   };
   const cloud = input.cloud();
   let lists = request.lists;

@@ -21,19 +21,28 @@ test('audit50 an expired Calendar page rejected with400 retires only its cursor 
   const sync = createPersonalGoogleCalendarSync({ database: h.database, currentSubject: async () => 'owner',
     authorize: async () => ({ subject: 'owner', label: 'QA' }), createApi: () => api, today: () => '2026-11-07', now: () => Date.parse('2026-11-07T03:00:00Z') });
   await sync.connect(await sync.prepareConnection());
-  api.events = async (_id, cursor) => { if (cursor.pageToken) throw new GoogleCalendarHttpError(400); return { items: [{ id: 'saved', etag: '"one"', summary: 'saved event', start: { date: '2026-11-08' }, end: { date: '2026-11-09' } }], nextPageToken: 'expired' }; };
+  api.events = async (_id, cursor) => {
+    if (cursor.pageToken) throw new GoogleCalendarHttpError(400);
+    return { items: [{ id: 'saved', etag: '"one"', summary: 'saved event', start: { date: '2026-11-08' }, end: { date: '2026-11-09' } }], nextPageToken: 'expired' };
+  };
   await sync.sync();
   assert.equal((await readLocalCalendar(h.database)).events.length, 1);
   assert.equal(h.connection.prepare('SELECT count(*) n FROM calendar_google_cursors').get().n, 0, 'a permanently invalid page must not remain the next retry position');
   let resumedFrom;
-  api.events = async (_id, cursor) => { resumedFrom = cursor; return { items: [{ id: 'saved', etag: '"two"', summary: 'recovered event', start: { date: '2026-11-08' }, end: { date: '2026-11-09' } }], nextSyncToken: 'fresh' }; };
+  api.events = async (_id, cursor) => {
+    resumedFrom = cursor;
+    return { items: [{ id: 'saved', etag: '"two"', summary: 'recovered event', start: { date: '2026-11-08' }, end: { date: '2026-11-09' } }], nextSyncToken: 'fresh' };
+  };
   assert.equal((await sync.sync({ force: true })).kind, 'success');
   assert.equal(resumedFrom.pageToken, undefined); assert.equal((await readLocalCalendar(h.database)).events[0].title, 'recovered event');
 });
 
 test('audit50 adaptive history accepts a bundled timezone even when the older native Intl database lacks it', () => {
   const original = Intl.DateTimeFormat;
-  Intl.DateTimeFormat = function (...args) { if (args[1]?.timeZone === 'America/Coyhaique') throw new RangeError('old native tzdb'); return new original(...args); };
+  Intl.DateTimeFormat = function (...args) {
+    if (args[1]?.timeZone === 'America/Coyhaique') throw new RangeError('old native tzdb');
+    return new original(...args);
+  };
   try {
     const policy = { choreId: 'bath', kind: 'personal', mode: 'balanced', initialDays: { frequent: 7, balanced: 14, relaxed: 28 }, enabled: true, fixedDays: null, version: 'one' };
     const events = [{ operationId: 'done', sequence: 1, recordedAt: '2026-11-07T12:00:00Z', type: 'complete', completionId: 'done', roundId: 'round', localDate: '2026-11-07', timeZone: 'America/Coyhaique', origin: 'personal', mode: 'balanced', initialDays: 14, displayedWindow: null }];
@@ -79,7 +88,10 @@ test('audit50 resolving concurrent shared series edits preserves reviewed except
 
 test('audit50 pending Calendar counts index legacy completions by chore instead of inspecting unrelated history per entry', () => {
   let reads = 0;
-  const completions = Array.from({ length: 1000 }, (_, i) => ({ id: `done-${i}`, get choreId() { reads++; return `chore-${i}`; }, outcome: 'completed', completedAt: '2026-10-01T00:00:00Z', completedLocalDate: '2026-10-01' }));
+  const completions = Array.from({ length: 1000 }, (_, i) => ({ id: `done-${i}`, get choreId() {
+    reads++;
+    return `chore-${i}`;
+  }, outcome: 'completed', completedAt: '2026-10-01T00:00:00Z', completedLocalDate: '2026-10-01' }));
   const entries = Array.from({ length: 200 }, (_, i) => ({ id: `entry-${i}`, choreId: `chore-${i}`, windowStart: '2026-11-07', windowEnd: '2026-11-09', suggestedDate: '2026-11-08' }));
   assert.equal(calendarPendingCountsByDate(entries, completions).get('2026-11-08'), 200);
   assert.ok(reads <= 2000, `legacy history property reads: ${reads}`);
@@ -94,7 +106,10 @@ test('audit50 seasonal completion also accepts a bundled timezone missing from n
   const context = { chore: { ...chore, enabled: true }, region: 'nationalFallback', today: '2026-11-07', now: '2026-11-07T12:00:00Z', fingerprint, assertInputsCurrent() {} };
   let current; await h.database.withTransactionAsync(async () => { current = await seasonal.synchronizePersonalSeasonalInside(h.database, context); });
   const original = Intl.DateTimeFormat;
-  Intl.DateTimeFormat = function (...args) { if (args[1]?.timeZone === 'America/Coyhaique') throw new RangeError('old native tzdb'); return new original(...args); };
+  Intl.DateTimeFormat = function (...args) {
+    if (args[1]?.timeZone === 'America/Coyhaique') throw new RangeError('old native tzdb');
+    return new original(...args);
+  };
   try {
     await h.database.withTransactionAsync(async () => { const receipt = await seasonal.applyPersonalSeasonalInside(h.database, context,
       { type: 'complete', operationId: 'seasonal-zone', recordedAt: context.now, completionId: 'seasonal-done', roundId: current.state.pending.winterStorage.id,

@@ -84,7 +84,10 @@ export function createGoogleTaskCreateJournal(transaction: <T>(work: (database: 
     reserveBatch: (identities, beforeCommit) => {
       const intents = identities.map(identity => ({ ...identity, attemptId: makeId(), startedAt: now().toISOString() }));
       return transaction(async database => {
-        beforeCommit?.(); const result = await reserveGoogleTaskCreatesInside(database, intents); beforeCommit?.(); return result;
+        beforeCommit?.();
+        const result = await reserveGoogleTaskCreatesInside(database, intents);
+        beforeCommit?.();
+        return result;
       });
     },
     reject: intent => rejectBatch([intent]), rejectBatch,

@@ -27,7 +27,10 @@ for (const platform of ['ios', 'android']) test(`${platform} first run finishes 
     ...(platform === 'android' ? { width: 320, fontScale: 2.3 } : {}),
     effect: callback => callback(), effectDependencies: true, hardwareBackListener: callback => { back = callback; },
     props: { snapshot, onComplete: async () => { completed++; } }, mocks: {
-      '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { requestPermission() { permission++; return Promise.resolve(true); } } },
+      '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { requestPermission() {
+        permission++;
+        return Promise.resolve(true);
+      } } },
     } }); t.after(() => ui.unmount());
   const choreRows = () => ui.nodes().filter(node => node.props.accessibilityRole === 'checkbox');
   const selection = () => choreRows().map(node => node.props.accessibilityState.checked);
@@ -85,7 +88,10 @@ test('first run saves time preferences atomically and never replays them after s
   const base = { frequencyMode: 'balanced', restDays: [6, 7], enabledChoreIds: [], previousDates: {}, weatherLocation: null,
     dayTypes: { workday: { maximumMinutes: 30 }, holiday: { maximumMinutes: 60 } } };
   const run = db.database.runAsync; let reject = true;
-  db.database.runAsync = async (sql, ...args) => { if (reject && sql.includes('UPDATE household_settings SET frequency_mode')) throw new Error('synthetic write failure'); return run(sql, ...args); };
+  db.database.runAsync = async (sql, ...args) => {
+    if (reject && sql.includes('UPDATE household_settings SET frequency_mode')) throw new Error('synthetic write failure');
+    return run(sql, ...args);
+  };
   await assert.rejects(repository.completeFirstSetup(db.database, base), /synthetic/);
   assert.equal(db.connection.prepare('SELECT count(*) AS n FROM personal_adaptive_preferences').get().n, 0);
   reject = false; await repository.completeFirstSetup(db.database, base);

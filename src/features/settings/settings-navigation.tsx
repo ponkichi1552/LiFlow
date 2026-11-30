@@ -71,7 +71,10 @@ function ChoreSettingsPage() {
   const source = group && selection.scope === scope ? selection.source : 'personal';
   const back = () => returnFromSettings('chores');
   const header = <View style={{ gap: 4 }}><SettingsHeader title={settingsTitles.chores} onBack={back} />
-    {group ? <ChoreSettingsSourcePicker value={source} onChange={next => { rememberChoreSource(scope, next); setSelection({ scope, source: next }); }} /> : null}</View>;
+    {group ? <ChoreSettingsSourcePicker value={source} onChange={next => {
+      rememberChoreSource(scope, next);
+      setSelection({ scope, source: next });
+    }} /> : null}</View>;
   return <ChoreSettingsSources key={scope} source={source} renderPage={(body, footer) =>
     <Page header={header} footer={footer} onEdgeBack={back} contentStyle={{ paddingTop: 10 }}>{body}</Page>} />;
 }
@@ -81,9 +84,16 @@ function AppearanceSettings() {
 export function AppearanceControls({ embedded = false }: { embedded?: boolean }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const appearance = useAppAppearance(); const [error, setError] = useState<string | null>(null);
-  const background = useHomeBackground(); const [backgroundError, setBackgroundError] = useState(false);
-  const select = (value: 'system' | 'light' | 'dark') => { try { appearance.set(value); setError(null); } catch { setError('表示設定を保存できませんでした。'); } };
-  const selectBackground = (value: HomeBackground) => { try { background.set(value); setBackgroundError(false); } catch { setBackgroundError(true); } };
+  const background = useHomeBackground();
+  const [backgroundError, setBackgroundError] = useState(false);
+  const select = (value: 'system' | 'light' | 'dark') => { try {
+    appearance.set(value);
+    setError(null);
+  } catch { setError('表示設定を保存できませんでした。'); } };
+  const selectBackground = (value: HomeBackground) => { try {
+    background.set(value);
+    setBackgroundError(false);
+  } catch { setBackgroundError(true); } };
   return <View style={{ gap: 8 }}>{embedded ? <SettingsSegments fullWidth value={appearance.preference}
     options={[{ id: 'system', label: '自動' }, { id: 'light', label: 'ライト' }, { id: 'dark', label: 'ダーク' }]} onValueChange={select} /> : <SettingsList>
     {([{ value: 'system', title: '端末に合わせる' }, { value: 'light', title: 'ライト' }, { value: 'dark', title: 'ダーク' }] as const).map(option =>

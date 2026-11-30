@@ -52,7 +52,10 @@ export function createPrivateCalendarRootSetupStorage(port: PrivateCalendarRootS
   }
   const record = (db: SQLiteDatabase) => db.getFirstAsync<Row>('SELECT schema_version, intent_digest, authority_json, status FROM private_calendar_root_setup WHERE id = ?', 'root');
   return {
-    read() { return locked(async (db, state) => { const row = await record(db); return row ? decode(row, state) : null; }); },
+    read() { return locked(async (db, state) => {
+      const row = await record(db);
+      return row ? decode(row, state) : null;
+    }); },
     async prepare(identity: DeviceSecretIdentity) {
       identity = validateDeviceSecretIdentity(identity);
       return locked(async (db, state) => {

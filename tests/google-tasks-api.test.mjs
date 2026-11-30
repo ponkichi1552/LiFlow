@@ -267,7 +267,10 @@ test('partial task reads preserve recovery markers, concurrent-change identity, 
 
 test('tasklists.list rejects repeated page tokens before a third HTTP request', async () => {
   let calls = 0;
-  const api = createGoogleTasksApi(async () => { if (++calls > 2) throw new Error('fixture detected an unbounded read'); return Response.json({ nextPageToken: 'same' }); });
+  const api = createGoogleTasksApi(async () => {
+    if (++calls > 2) throw new Error('fixture detected an unbounded read');
+    return Response.json({ nextPageToken: 'same' });
+  });
   await assert.rejects(api.listTaskLists('test-token'), /repeated page token/u); assert.equal(calls, 2);
 });
 
@@ -309,7 +312,11 @@ test('a multipart Tasks response reader that never settles cannot hold the sync 
 
 test('Google Tasks deletion requires a strong current ETag and sends the exact If-Match condition without a body', async () => {
   let calls = 0; let request;
-  const api = createGoogleTasksApi(async (url, init) => { calls++; request = { url: String(url), init }; return new Response(null, { status: 204 }); });
+  const api = createGoogleTasksApi(async (url, init) => {
+    calls++;
+    request = { url: String(url), init };
+    return new Response(null, { status: 204 });
+  });
   for (const invalid of [undefined, null, '', '*', 'W/"version"', 'unquoted', '"line\r\nbreak"', '"' + 'x'.repeat(501) + '"']) {
     await assert.rejects(api.deleteTask('synthetic-token', 'list', 'task', invalid), error => error.code === 'task_delete_etag_required');
   }

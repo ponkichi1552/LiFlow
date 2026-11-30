@@ -99,7 +99,11 @@ test('changing locations bounds retained public forecast keys instead of retaini
 for (const count of [1, 100, 500]) test(`${count} simultaneous forecast requests share failure and retry without sharing mutable results`, async () => {
   let clock = start; let calls = 0; let fail = true;
   const provider = new MetServerForecastProvider({ baseUrl: 'https://weather.liflow.invalid', now: () => clock,
-    fetcher: async () => { calls++; if (fail) throw new Error('offline'); return new Response(JSON.stringify(cache(location.municipalityId, clock))); } });
+    fetcher: async () => {
+      calls++;
+      if (fail) throw new Error('offline');
+      return new Response(JSON.stringify(cache(location.municipalityId, clock)));
+    } });
   const failed = await Promise.all(Array.from({ length: count }, () => provider.refresh(location, null)));
   assert.ok(failed.every(value => value === null)); assert.equal(calls, 1);
   fail = false; clock += 60_000;

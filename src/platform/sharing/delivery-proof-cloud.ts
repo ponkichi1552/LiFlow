@@ -28,7 +28,12 @@ export function createDeliveryProofClient(port: {
   }
   return {
     resolve,
-    async readPolicy(root) { check(); const current = await getDocFromServer(policyRef(root)); check(); return current.data(); },
+    async readPolicy(root) {
+      check();
+      const current = await getDocFromServer(policyRef(root));
+      check();
+      return current.data();
+    },
     sign(value) { check(); return port.sign(value); },
     async publish(root, scope, progress) {
       check();

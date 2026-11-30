@@ -34,10 +34,19 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
   let memo: { id: string; promise: Promise<PrivateBusyCache | null> } | null = null;
   let requiresSourceReview = false;
   let stopDeviceChanges: (() => void) | null = null;
-  function invalidate() { memo = null; for (const listener of listeners) try { listener(); } catch { /* A view cannot invalidate a committed setting. */ } }
+  function invalidate() {
+    memo = null;
+    for (const listener of listeners) try { listener(); } catch { /* A view cannot invalidate a committed setting. */ }
+  }
   function subscribe(listener: () => void) {
     listeners.add(listener); stopDeviceChanges ??= devices.subscribe(invalidate);
-    return () => { listeners.delete(listener); if (!listeners.size) { stopDeviceChanges?.(); stopDeviceChanges = null; } };
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) {
+      stopDeviceChanges?.();
+      stopDeviceChanges = null;
+    }
+    };
   }
   async function readSettings() {
     await port.assertOwner(); const device = await devices.read();
@@ -46,7 +55,9 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
       cacheSaved: device.cache?.authorityCurrent === true };
   }
   async function assertMain(expected?: string) {
-    await port.assertOwner(); const state = await secrets.publicState(userId); const authority = state?.authority;
+    await port.assertOwner();
+    const state = await secrets.publicState(userId);
+    const authority = state?.authority;
     if (!authority || authority.signed.body.mainDeviceId !== state.identity.deviceId || expected && authority.digest !== expected) throw new Error('表示したメイン端末の設定を確認してください。');
     await port.assertOwner(); return authority;
   }
@@ -54,13 +65,23 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
   function mutate<T>(work: () => Promise<T>): Promise<T> {
     if (action) return Promise.reject(new Error('本人用Calendarの操作が終わってから再試行してください。'));
     invalidate();
-    const pending = (async () => { await port.assertOwner(); const value = await work(); await port.assertOwner(); return value; })();
+    const pending = (async () => {
+      await port.assertOwner();
+      const value = await work();
+      await port.assertOwner();
+      return value;
+    })();
     action = pending;
-    void pending.finally(() => { if (action === pending) action = null; invalidate(); }).catch(() => {});
+    void pending.finally(() => {
+      if (action === pending) action = null;
+      invalidate();
+    }).catch(() => {});
     return pending;
   }
   async function readForPlan(): Promise<{ ownerUserId: string; cache: PrivateBusyCache; binding: PrivateBusyBinding } | null> {
-    await port.assertOwner(); const state = await secrets.publicState(userId); const authority = state?.authority;
+    await port.assertOwner();
+    const state = await secrets.publicState(userId);
+    const authority = state?.authority;
     if (!authority || !authority.signed.body.devices.some(device => device.deviceId === state.identity.deviceId) || !state.hasCurrentKey) return null;
     const selected = await source.read();
     if (selected?.pending || authority.signed.body.mainDeviceId === state.identity.deviceId && (!selected?.active?.googleSubject || requiresSourceReview)) return null;
@@ -73,7 +94,12 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
         const key = await secrets.currentKey(userId, authority);
         try {
           const body = key ? await cache.read({ authority, accountKey: key, calendarBinding }) : null;
-          if (body) { for (const part of body.intervals) Object.freeze(part); Object.freeze(body.intervals); Object.freeze(body.coverage); Object.freeze(body); }
+          if (body) {
+            for (const part of body.intervals) Object.freeze(part);
+            Object.freeze(body.intervals);
+            Object.freeze(body.coverage);
+            Object.freeze(body);
+          }
           return body;
         }
         finally { key?.fill(0); }
@@ -110,7 +136,10 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
     if (!force && action) return Promise.resolve({ kind: 'busy' as const });
     let expired = false; const controller = new AbortController();
     const cancel = () => { expired = true; controller.abort(); };
-    const ensure = () => { if (expired) throw privateCalendarDeadlineError(); assertPrivateCalendarDeadline(deadline, now()); };
+    const ensure = () => {
+      if (expired) throw privateCalendarDeadlineError();
+      assertPrivateCalendarDeadline(deadline, now());
+    };
     const operation = mutate(() => update(force, deadline, ensure, controller.signal));
     const pending = withinPrivateCalendarDeadline(operation, budgetMs, cancel);
     refresh = { force, promise: pending, operation, cancel };
@@ -154,7 +183,10 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
     });
     if (authority.signed.body.mainDeviceId === state.identity.deviceId) {
       const profile = await source.read();
-      if (profile?.active && !await sourceController.isCurrentSelection({ assertBudget: ensure, signal })) { requiresSourceReview = true; return { kind: 'sourceReview' as const }; }
+      if (profile?.active && !await sourceController.isCurrentSelection({ assertBudget: ensure, signal })) {
+        requiresSourceReview = true;
+        return { kind: 'sourceReview' as const };
+      }
       ensure();
       requiresSourceReview = false;
       const zone = port.timeZone(); const today = sharedLocalDate(new Date(now()), zone);
@@ -167,7 +199,8 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
     }
     const head = await privateCalendarWork(() => cloud.readHead(ensure), { assertBudget: ensure, signal });
     ensure();
-    if (!head) throw new Error('本人用Calendarのサーバー設定がありません。'); assertPrivateCalendarCloudAuthority(head, authority);
+    if (!head) throw new Error('本人用Calendarのサーバー設定がありません。');
+    assertPrivateCalendarCloudAuthority(head, authority);
     if (!head.cacheHead || head.cacheHead.authorityDigest !== authority.digest) return { kind: 'missing' as const };
     const local = await cache.status(authority); ensure();
     if (local?.receiptPending && local.authorityCurrent && local.cursor.manifestDigest === head.cacheHead.manifestDigest && confirmSaved) {
@@ -185,7 +218,8 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
       ensure();
       const saved = await cache.save(encrypted, { authority, accountKey: key, calendarBinding: privateCalendarSourceBinding(authority), origin: 'remote',
         requireReceipt: Boolean(confirmSaved) });
-      await port.assertOwner(); void confirmSaved?.(saved.cursor.manifestDigest).catch(() => undefined);
+      await port.assertOwner();
+      void confirmSaved?.(saved.cursor.manifestDigest).catch(() => undefined);
       return { kind: 'received' as const, sequence: encrypted.manifest.body.sequence };
     } finally { key?.fill(0); }
   }
@@ -195,14 +229,20 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
       const deadline = privateCalendarDeadline(now(), PRIVATE_CALENDAR_MANUAL_BUDGET_MS);
       const controller = new AbortController();
       let expired = false;
-      const ensure = () => { if (expired) throw privateCalendarDeadlineError(); assertPrivateCalendarDeadline(deadline, now()); };
+      const ensure = () => {
+        if (expired) throw privateCalendarDeadlineError();
+        assertPrivateCalendarDeadline(deadline, now());
+      };
       const work = configure(async () => {
         ensure();
         const device = await devices.synchronizeDevices({ force: true, assertBudget: ensure, signal: controller.signal });
         ensure();
         return device.phase === 'approved' && port.plannerSync ? port.plannerSync.synchronize(true, ensure) : { kind: 'unavailable' as const };
       });
-      return withinPrivateCalendarDeadline(work, PRIVATE_CALENDAR_MANUAL_BUDGET_MS, () => { expired = true; controller.abort(); });
+      return withinPrivateCalendarDeadline(work, PRIVATE_CALENDAR_MANUAL_BUDGET_MS, () => {
+        expired = true;
+        controller.abort();
+      });
     },
     async readPlannerPreferences() {
       await port.assertOwner();
@@ -236,18 +276,44 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
       const unsubscribeKey = watchKey ? devices.subscribe(checkKey) : undefined;
       checkKey();
       const common = { assertOwner: port.assertOwner, subscribeLocal: subscribe, now,
-        configured: async () => { const view = await devices.read(); return view.phase === 'approved' || view.phase === 'firstPending'; },
+        configured: async () => {
+          const view = await devices.read();
+          return view.phase === 'approved' || view.phase === 'firstPending';
+        },
         synchronize: synchronizeAutomatically };
       const calendar = observePrivateCalendarForeground({ ...common, subscribeConfiguration: devices.subscribe,
-        watchRemote: (changed, failed) => { if (!cloud.watch) throw new Error('本人用Calendarの変更監視を確認してください。'); return cloud.watch(changed, failed); }, onReady });
+        watchRemote: (changed, failed) => {
+          if (!cloud.watch) throw new Error('本人用Calendarの変更監視を確認してください。');
+          return cloud.watch(changed, failed);
+        }, onReady });
       const plannerSync = port.plannerSync;
       // A failed preference listener has its own recovery state and cannot detach the healthy Calendar listener.
       const planner = plannerSync ? observePrivateCalendarForeground({ ...common,
-        subscribeConfiguration: listener => { const device = devices.subscribe(listener); const prefs = plannerSync.store.subscribe(listener); return () => { device(); prefs(); }; },
+        subscribeConfiguration: listener => {
+          const device = devices.subscribe(listener);
+          const prefs = plannerSync.store.subscribe(listener);
+          return () => {
+          device();
+          prefs();
+        };
+        },
         watchRemote: plannerSync.cloud.watch }) : null;
-      return () => { stopped = true; clearTimeout(keyRetry); unsubscribeKey?.(); stopKey?.(); calendar(); planner?.(); connections?.(); };
+      return () => {
+        stopped = true;
+        clearTimeout(keyRetry);
+        unsubscribeKey?.();
+        stopKey?.();
+        calendar();
+        planner?.();
+        connections?.();
+      };
     },
-    async checkGoogleAccount() { await assertMain(); const account = await port.currentGoogleAccount(); await port.assertOwner(); return account; },
+    async checkGoogleAccount() {
+      await assertMain();
+      const account = await port.currentGoogleAccount();
+      await port.assertOwner();
+      return account;
+    },
     async restoreCurrentGoogleAccount() {
       await assertMain(); if (!port.restoreGoogleAccount) throw new Error('この端末でGoogleログインを確認してください。');
       const account = await port.restoreGoogleAccount(); await port.assertOwner(); return account;
@@ -258,7 +324,10 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
         if (result.kind === 'ready') requiresSourceReview = false;
         return result; });
     },
-    disableSource(expectedAuthorityDigest: string) { return configure(async () => { await assertMain(expectedAuthorityDigest); return sourceController.change({ googleSubject: null }, expectedAuthorityDigest); }); },
+    disableSource(expectedAuthorityDigest: string) { return configure(async () => {
+      await assertMain(expectedAuthorityDigest);
+      return sourceController.change({ googleSubject: null }, expectedAuthorityDigest);
+    }); },
     resumeSource: () => configure(() => sourceController.resume()),
     dismissSource: (targetDigest: string, observedHeadDigest: string) => configure(() => sourceController.dismissReviewed(targetDigest, observedHeadDigest)),
     async readOwnCalendar(target: DateTarget) {

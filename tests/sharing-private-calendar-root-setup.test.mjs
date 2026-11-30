@@ -25,7 +25,10 @@ function fileFixture(t) {
 test('private Calendar first-device setup stores its exact public intent before server acceptance and commits one durable pin and key', async t => {
   const f = privateCalendarSetupFixture(t); const cloud = cloudFixture();
   const ready = await f.controller(cloud).prepareAndResume(); const intent = await f.roots.read();
-  assert.equal(ready.rootDigest, intent.digest); assert.equal(intent.status, 'ready'); assert.equal(cloud.calls(), 1); assert.equal(f.state.generations, 4);
+  assert.equal(ready.rootDigest, intent.digest);
+  assert.equal(intent.status, 'ready');
+  assert.equal(cloud.calls(), 1);
+  assert.equal(f.state.generations, 4);
   const state = await f.readProtected(); assert.equal(state.authority.digest, intent.digest); assert.equal(state.hasCurrentKey, true);
   const identity = await f.secrets.identity(f.userId); const row = f.connection.prepare('SELECT * FROM private_calendar_root_setup').get();
   for (const secret of [identity.signingSecretKey, identity.agreementSecretKey]) assert.equal(JSON.stringify(row).includes(secret), false);
@@ -34,7 +37,14 @@ test('private Calendar first-device setup stores its exact public intent before 
 
 test('private Calendar a lost server create reply survives process reconstruction with the exact root and no premature pin or data key', async t => {
   const path = fileFixture(t); const f = privateCalendarSetupFixture(t, { path }); const server = cloudFixture(); let loseReply = true;
-  const cloud = { async createRoot(root) { const response = await server.createRoot(root); if (loseReply) { loseReply = false; throw new Error('connection lost after durable server acceptance'); } return response; } };
+  const cloud = { async createRoot(root) {
+    const response = await server.createRoot(root);
+    if (loseReply) {
+    loseReply = false;
+    throw new Error('connection lost after durable server acceptance');
+  }
+    return response;
+  } };
   await assert.rejects(() => f.controller(cloud).prepareAndResume(), /connection lost/u);
   const prepared = await f.roots.read(); assert.equal(prepared.status, 'pending'); assert.equal(f.state.generations, 3);
   assert.equal((await f.readProtected()).authority, null); assert.equal((await f.readProtected()).hasStoredKeys, false);
@@ -56,7 +66,12 @@ test('private Calendar parallel first-device setup runtimes share one SQL lock a
 test('private Calendar first-device setup leaves trust and data-key generation pending until the actual server acceptance resolves', async t => {
   const f = privateCalendarSetupFixture(t); let release; let entered; let proposed;
   const ready = new Promise(resolve => { entered = resolve; }); const gate = new Promise(resolve => { release = resolve; });
-  const pending = f.controller({ async createRoot(root) { proposed = root; entered(); await gate; return { head: privateCalendarCloudFields(root) }; } }).prepareAndResume();
+  const pending = f.controller({ async createRoot(root) {
+    proposed = root;
+    entered();
+    await gate;
+    return { head: privateCalendarCloudFields(root) };
+  } }).prepareAndResume();
   await ready; assert.equal((await f.readProtected()).authority, null); assert.equal((await f.readProtected()).hasStoredKeys, false);
   assert.equal(await f.roots.markReady(proposed.digest), false); assert.equal((await f.roots.read()).status, 'pending');
   release(); assert.equal((await pending).rootDigest, proposed.digest); assert.equal((await f.roots.read()).status, 'ready');
@@ -65,7 +80,8 @@ test('private Calendar first-device setup leaves trust and data-key generation p
 test('private Calendar a failure after data-key storage retries only finalization and clears the unreturned temporary key', async t => {
   let rejectReady = true;
   const path = fileFixture(t); const f = privateCalendarSetupFixture(t, { path, decorate: database => ({ ...database, async runAsync(sql, ...args) {
-    if (rejectReady && sql.startsWith('UPDATE private_calendar_root_setup')) throw new Error('SQLITE_BUSY finalization interrupted'); return database.runAsync(sql, ...args);
+    if (rejectReady && sql.startsWith('UPDATE private_calendar_root_setup')) throw new Error('SQLITE_BUSY finalization interrupted');
+    return database.runAsync(sql, ...args);
   } }) });
   let returnedKey; const createKey = f.secrets.createCurrentKey;
   f.secrets.createCurrentKey = async (...args) => { returnedKey = await createKey(...args); return returnedKey; };
@@ -81,13 +97,18 @@ test('private Calendar committed root intents remain recoverable after an accoun
   const f = privateCalendarSetupFixture(t); const identity = await f.secrets.identity(f.userId);
   let once = true; f.state.afterCommit = () => {
     const table = f.connection.prepare("SELECT name FROM sqlite_master WHERE name = 'private_calendar_root_setup'").get();
-    if (once && table && f.connection.prepare('SELECT id FROM private_calendar_root_setup').get()) { once = false; f.state.currentUser = 'different-user'; }
+    if (once && table && f.connection.prepare('SELECT id FROM private_calendar_root_setup').get()) {
+      once = false;
+      f.state.currentUser = 'different-user';
+    }
   };
   await assert.rejects(() => f.roots.prepare(identity), /account changed/u);
   assert.equal(f.connection.prepare('SELECT status FROM private_calendar_root_setup').get().status, 'pending');
   await assert.rejects(() => f.roots.read(), /account changed/u);
   f.state.currentUser = f.userId; f.state.afterCommit = null; const prepared = await f.roots.read();
-  const generations = f.state.generations; assert.equal((await f.controller(cloudFixture()).resume()).rootDigest, prepared.digest); assert.equal(f.state.generations, generations + 1);
+  const generations = f.state.generations;
+  assert.equal((await f.controller(cloudFixture()).resume()).rootDigest, prepared.digest);
+  assert.equal(f.state.generations, generations + 1);
 });
 
 test('private Calendar malformed saved root intents fail closed without generating a replacement or changing the original device identity', async t => {
@@ -98,7 +119,9 @@ test('private Calendar malformed saved root intents fail closed without generati
     { intent_digest: other.digest, authority_json: JSON.stringify(other.signed) }]) {
     f.connection.prepare('UPDATE private_calendar_root_setup SET intent_digest = ?, authority_json = ?').run(patch.intent_digest, patch.authority_json);
     const generations = f.state.generations; await assert.rejects(() => f.roots.read()); await assert.rejects(() => f.roots.prepare(identity));
-    assert.equal(f.state.generations, generations); assert.equal((await f.secrets.identity(f.userId)).deviceId, identity.deviceId); assert.equal((await f.readProtected()).authority, null);
+    assert.equal(f.state.generations, generations);
+    assert.equal((await f.secrets.identity(f.userId)).deviceId, identity.deviceId);
+    assert.equal((await f.readProtected()).authority, null);
   }
   f.connection.prepare('UPDATE private_calendar_root_setup SET intent_digest = ?, authority_json = ?').run(before.intent_digest, before.authority_json);
   assert.equal((await f.roots.read()).digest, prepared.digest);
@@ -108,7 +131,8 @@ test('private Calendar old ciphertext without its protected trust blocks automat
   const f = privateCalendarSetupFixture(t); const identity = await f.secrets.identity(f.userId);
   f.connection.exec("CREATE TABLE private_calendar_cache (id TEXT); INSERT INTO private_calendar_cache VALUES ('old-ciphertext');");
   const generations = f.state.generations; await assert.rejects(() => f.roots.prepare(identity), /以前の本人用データ/u);
-  assert.equal(f.state.generations, generations); assert.equal(f.connection.prepare('SELECT id FROM private_calendar_cache').get().id, 'old-ciphertext');
+  assert.equal(f.state.generations, generations);
+  assert.equal(f.connection.prepare('SELECT id FROM private_calendar_cache').get().id, 'old-ciphertext');
   assert.equal((await f.readProtected()).authority, null);
 });
 
@@ -126,5 +150,8 @@ test('private Calendar a different or advanced server root cannot finalize a pre
 test('private Calendar first-device setup is explicit and a bare resume cannot generate an identity, trust pin or key', async t => {
   const f = privateCalendarSetupFixture(t); const cloud = cloudFixture(); const controller = f.controller(cloud);
   assert.equal(f.state.generations, 0); assert.equal(f.values.size, 0);
-  await assert.rejects(() => controller.resume(), /準備/u); assert.equal(f.state.generations, 0); assert.equal(f.values.size, 0); assert.equal(cloud.calls(), 0);
+  await assert.rejects(() => controller.resume(), /準備/u);
+  assert.equal(f.state.generations, 0);
+  assert.equal(f.values.size, 0);
+  assert.equal(cloud.calls(), 0);
 });

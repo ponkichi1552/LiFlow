@@ -142,7 +142,9 @@ async function activateCurrentGoogleTaskAccount(database: SQLiteDatabase, subjec
 }
 
 function AccountSettings(props: { section: SettingsCategory; userId: string; snapshot: PersonalSettingsView; loadError: string | null; refresh: () => Promise<void>; database: SQLiteDatabase }) {
-  const initial = useRef(props.snapshot); const { database, userId } = props; const focused = useRef(false);
+  const initial = useRef(props.snapshot);
+  const { database, userId } = props;
+  const focused = useRef(false);
   const [source, setSource] = useState<{ value: ReturnType<typeof createOwnerRhythmSettings>; formVersion: number } | null>(null);
   const [error, setError] = useState<string | null>(null); const [attempt, setAttempt] = useState(0);
   const unsettled = useRef(false);
@@ -214,7 +216,8 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     heavyDailyLimit: snapshot.settings.heavyDailyLimit, normalDailyLimit: snapshot.settings.normalDailyLimit });
   const [weatherUpdating, setWeatherUpdating] = useState(false);
   const [weatherRegion, setWeatherRegion] = useState(() => {
-    const base = snapshot.settings.weatherLocation?.displayName ?? ''; const saved = weatherSearchDrafts.get(database);
+    const base = snapshot.settings.weatherLocation?.displayName ?? '';
+    const saved = weatherSearchDrafts.get(database);
     return saved?.base === base ? saved.query : base;
   });
   const [weatherSearchEnabled, setWeatherSearchEnabled] = useState(false);
@@ -454,7 +457,10 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
   };
   const accountActions = { database, disabled: googleBusy, acquire: () => {
     if (!beginOperation('google')) return false; setGoogleBusy(true); return true;
-  }, release: () => { endOperation('google'); setGoogleBusy(false); }, onChanged: async () => { setGoogleMessage(null); },
+  }, release: () => {
+    endOperation('google');
+    setGoogleBusy(false);
+  }, onChanged: async () => { setGoogleMessage(null); },
   prepare: async () => Boolean(await autosave.flush() && !draftParts.current.rhythm && !draftParts.current.capacity) };
 
   const openAccountTasks = useCallback(() => setAccountTasksOpened(true), []);

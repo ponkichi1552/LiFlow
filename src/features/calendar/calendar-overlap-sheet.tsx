@@ -11,7 +11,10 @@ export function CalendarOverlapSheet({ day, events, onClose, onOpen, onShowDay }
   day: LocalDate; events: readonly CalendarOccurrence[]; onClose(): void; onOpen(event: CalendarOccurrence): void; onShowDay?(): void;
 }) {
   useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
     return () => subscription.remove();
   }, [onClose]);
   return <View style={styles.overlay}>

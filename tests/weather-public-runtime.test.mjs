@@ -50,7 +50,11 @@ test('weather HTTP never serves expired or clock-reversed cached forecasts and p
 });
 test('weather HTTP bounds cached regions and recovers a failed read without poisoning later requests', async t => {
   let reads = 0; let fail = true;
-  const h = await host(t, { now: () => start, maximumKeys: 2, weather: { async read(id) { reads++; if (fail) throw new Error('private storage diagnostics'); return ready(id); } } });
+  const h = await host(t, { now: () => start, maximumKeys: 2, weather: { async read(id) {
+    reads++;
+    if (fail) throw new Error('private storage diagnostics');
+    return ready(id);
+  } } });
   const failed = await h.get(); assert.equal(failed.status, 503); assert.deepEqual(await failed.json(), { code: 'weather_unavailable' });
   fail = false;
   for (const id of [...ids, ids[0]]) assert.equal((await h.get(id)).status, 200);

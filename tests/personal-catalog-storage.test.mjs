@@ -21,13 +21,16 @@ test('catalogue7 clarifies the entrance label without resetting private cadence 
       .map(({ name }) => [name, h.connection.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}" ORDER BY rowid`).all()]));
     const before = contents(); h.writes.length = 0;
     await h.database.withTransactionAsync(() => installPersonalCatalogInside(h.database, house, repository.LOCAL_MEMBER_ID));
-    const after = contents(); const saved = JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(id).definition_json);
+    const after = contents();
+    const saved = JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(id).definition_json);
     assert.deepEqual(saved, customized ? previous : { ...previous, name: '玄関の床掃除', locationOrAppliance: '玄関の床掃除' });
     for (const table of Object.keys(before).filter(name => !['chore_definitions', 'household_settings', 'personal_planning_input_revision'].includes(name))) assert.deepEqual(after[table], before[table], table);
     assert.equal(after.personal_planning_input_revision[0].revision, before.personal_planning_input_revision[0].revision + (customized ? 1 : 2), 'normal metadata invalidation still occurs for the changed rows');
     assert.equal(h.writes.some(sql => /DELETE FROM personal_adaptive_inputs/u.test(typeof sql === 'string' ? sql : JSON.stringify(sql))), false);
     assert.equal(after.chore_definitions.length, before.chore_definitions.length);
-    const stable = contents(); await h.database.withTransactionAsync(() => installPersonalCatalogInside(h.database, house, repository.LOCAL_MEMBER_ID)); assert.deepEqual(contents(), stable);
+    const stable = contents();
+    await h.database.withTransactionAsync(() => installPersonalCatalogInside(h.database, house, repository.LOCAL_MEMBER_ID));
+    assert.deepEqual(contents(), stable);
   }
 });
 

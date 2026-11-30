@@ -13,10 +13,23 @@ function runtime() {
   let calendarChanged; let busy = null; let connected = false;
   const calls = [];
   const value = () => ({ schemaVersion: 1, ownerUserId: user, revision: privateRevision, timeZone: 'Asia/Tokyo', restDays: [6, 7], allowedBands: [], loadLimits: { heavyDailyLimit: 1, normalDailyLimit: 2 } });
-  const preferences = { subscribe: fn => { changed = fn; return () => { calls.push('unsubscribe'); }; }, read: async () => { if (delay) await delay; return value(); } };
+  const preferences = { subscribe: fn => {
+    changed = fn;
+    return () => { calls.push('unsubscribe'); };
+  }, read: async () => {
+    if (delay) await delay;
+    return value();
+  } };
   const common = { initialized: true, groupId: 'group', timeZone: 'Asia/Tokyo', sourceHash: 'source', planHash: 'plan', range: {} };
-  const workspace = { database: { getFirstAsync: async () => ({ data_version: dbVersion }) }, record: async () => { calls.push('record'); return { status: 'active' }; },
-    session: { controller: { readModel: async range => { common.range = range({ timeZone: common.timeZone }); calls.push(['range', common.range]); return { plan: common, calendar: [] }; } } } };
+  const workspace = { database: { getFirstAsync: async () => ({ data_version: dbVersion }) }, record: async () => {
+    calls.push('record');
+    return { status: 'active' };
+  },
+    session: { controller: { readModel: async range => {
+      common.range = range({ timeZone: common.timeZone });
+      calls.push(['range', common.range]);
+      return { plan: common, calendar: [] };
+    } } } };
   loadNativeModule('src/platform/sharing/adaptive-personal-runtime.ts', {
     './firebase-services': { isSharingConfigured: () => true, getSharingServices: () => ({ auth: { get currentUser() { return user ? { uid: user } : null; } } }) },
     './private-calendar-secrets': { nativePrivatePlannerPreferences: () => preferences },
@@ -27,9 +40,15 @@ function runtime() {
     '../../features/google-sync/planner-change-events': { notifyGooglePlannerChanges: () => calls.push('changed') },
     '../storage/calendar-event-rows': { readCalendarEventRows: async () => ({ events: [], exceptions: [] }) },
     './private-calendar-runtime': { openPrivateCalendarRuntime: () => ({ readForPlan: async () => busy,
-      readSettings: async () => ({ ownerUserId: user, connected }), subscribe: fn => { calendarChanged = fn; return () => calls.push('stopCalendar'); } }) },
+      readSettings: async () => ({ ownerUserId: user, connected }), subscribe: fn => {
+        calendarChanged = fn;
+        return () => calls.push('stopCalendar');
+      } }) },
     '../../features/planner/adaptive-digest': digest, '../../features/google-sync/calendar-timing': timing,
-    '../../features/sharing/v2/personal-plan': { buildV2PersonalPlan: (plan, input) => { calls.push(['personal', input]); return { groupId: plan.groupId, viewerUserId: input.viewerUserId, commonPlanHash: plan.planHash, recommendations: [], localHash: 'local' }; } },
+    '../../features/sharing/v2/personal-plan': { buildV2PersonalPlan: (plan, input) => {
+      calls.push(['personal', input]);
+      return { groupId: plan.groupId, viewerUserId: input.viewerUserId, commonPlanHash: plan.planHash, recommendations: [], localHash: 'local' };
+    } },
     '../../features/calendar/private-availability': { createLocalCalendarAvailability: () => () => ({ conflict: { kind: 'clear' }, busyMinutes: 0 }) },
     '../../features/calendar/shared-events': { sharedCalendarAvailability: () => undefined },
     '../../features/sharing/v2/private-availability': { combinePrivateCalendarAvailability: first => first },

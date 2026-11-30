@@ -68,16 +68,22 @@ test('a native widget output failure reaches the refresh controller and retries 
 
 function stopFixture() {
   const state = { value: { phase: 'locked', userId: 'first' } }; const pending = new Set(['one', 'two']);
-  const cancelled = []; let locks = 0; let failList = false; let failLock = false; let failCancel = true; let afterList;
-  const gateway = { async getScheduledRequests() { if (failList) throw new Error('list failed'); const list = [...pending].map(key => ({ key })); await afterList?.(); return list; },
+  const cancelled = []; let locks = 0; let dismissals = 0; let failList = false; let failLock = false; let failCancel = true; let afterList;
+  const gateway = { async getScheduledRequests() {
+    if (failList) throw new Error('list failed');
+    const list = [...pending].map(key => ({ key }));
+    await afterList?.();
+    return list;
+  },
     async cancel(key) { cancelled.push(key); if (key === 'one' && failCancel) throw new Error('cancel failed'); pending.delete(key); } };
   const stop = loadNativeModule('src/platform/subscription/stop-expired-features.ts', {
     './runtime': { subscriptionSnapshot: () => state.value },
     '../notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: gateway },
     '../../features/notifications/reconcile-local-notifications': { withLocalNotificationOperation },
     '../widgets/expo-widget-gateway': { async lockSubscriptionWidget() { locks++; if (failLock) throw new Error('lock failed'); } },
+    '../sharing/v2-reminders': { async dismissSubscriptionSharedNotices(check) { check(); dismissals++; } },
   }).stopExpiredSubscriptionFeatures;
-  return { state, pending, cancelled, stop, locks: () => locks,
+  return { state, pending, cancelled, stop, locks: () => locks, dismissals: () => dismissals,
     recover() { failCancel = false; failList = false; failLock = false; },
     failList() { failList = true; }, failLock() { failLock = true; }, afterList(value) { afterList = value; } };
 }
@@ -86,6 +92,7 @@ test('expiry cancellation attempts independent notifications and widget outputs 
   const h = stopFixture(); await assert.rejects(h.stop(), /cancel failed/);
   assert.deepEqual(h.cancelled, ['one', 'two']); assert.equal(h.locks(), 1); assert.deepEqual([...h.pending], ['one']);
   h.recover(); await h.stop(); assert.deepEqual(h.cancelled, ['one', 'two', 'one']); assert.equal(h.locks(), 2);
+  assert.equal(h.dismissals(), 2);
 });
 
 test('a failed notification listing still locks the widget and widget failure does not prevent notification cleanup', async () => {
@@ -101,6 +108,7 @@ test('an old expiry cleanup cannot cancel renewed or another accounts notificati
     h.afterList(async () => { enter(); await gate; }); const stopping = h.stop(); await entered;
     h.state.value = { phase, userId: 'second' }; release(); await stopping;
     assert.deepEqual(h.cancelled, []); assert.equal(h.pending.size, 2);
+    assert.equal(h.dismissals(), 0);
     h.afterList(undefined); h.recover(); if (phase === 'locked') { await h.stop(); assert.equal(h.pending.size, 0); }
   }
 });

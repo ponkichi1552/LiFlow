@@ -9,9 +9,14 @@ export function groupChores<T extends PresentedChore>(chores: readonly T[]): [st
       || compareBuiltInChoreOrder({ id: a.id ?? '' }, { id: b.id ?? '' }));
   for (const family of choreFamilies(visible)) {
     const category = choreDisplayCategory(family.chore);
-    const rows = groups.get(category) ?? []; rows.push(family.chore, ...family.children); groups.set(category, rows);
+    const rows = groups.get(category) ?? [];
+    rows.push(family.chore, ...family.children);
+    groups.set(category, rows);
   }
-  const rank = (category: string) => { const index = choreCategoryOrder.indexOf(category as typeof choreCategoryOrder[number]); return index < 0 ? choreCategoryOrder.length : index; };
+  const rank = (category: string) => {
+    const index = choreCategoryOrder.indexOf(category as typeof choreCategoryOrder[number]);
+    return index < 0 ? choreCategoryOrder.length : index;
+  };
   return [...groups].sort(([a], [b]) => rank(a) - rank(b));
 }
 

@@ -32,7 +32,10 @@ function CopyLoader({ load, onBack, notice, retry }: { load(): Promise<V2Persona
   const [loaded, setLoaded] = useState<{ runtime: V2PersonalCopyRuntime; initial: V2PersonalCopyScreenState } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    return readWithDisplayRetry(async isCurrent => { const runtime = await load(); return isCurrent() ? { runtime, initial: await runtime.load() } : null; },
+    return readWithDisplayRetry(async isCurrent => {
+      const runtime = await load();
+      return isCurrent() ? { runtime, initial: await runtime.load() } : null;
+    },
       setLoaded, () => setFailed(true));
   }, [load]);
   if (loaded) return <CopyForm {...loaded} onBack={onBack} notice={notice} />;
@@ -52,11 +55,24 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
   const [waitingForRead, setWaitingForRead] = useState(false);
   const pendingRead = useRef(false);
   const cancelRead = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; cancelRead.current?.(); }; }, []);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+    alive.current = false;
+    cancelRead.current?.();
+  };
+  }, []);
   const readSaved = async () => {
     if (!alive.current) return true;
     const next = await runtime.load();
-    if (alive.current) { setState(next); setSelected([]); pendingRead.current = false; setWaitingForRead(false); setRefreshFailure(false); setError(false); }
+    if (alive.current) {
+      setState(next);
+      setSelected([]);
+      pendingRead.current = false;
+      setWaitingForRead(false);
+      setRefreshFailure(false);
+      setError(false);
+    }
     return true;
   };
   const refreshSaved = async () => {
@@ -101,7 +117,10 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
       </Card>)}
       {control.status === 'review' ? <Card><Text style={typography.body}>上の内容を、このグループ全員に共有します。追加後の削除・変更も共有操作になります。</Text>
         {!administrator ? <Text style={typography.caption}>有効状態と周期を含むコピーには、現在の管理者による確認が必要です。</Text> : null}
-        <AppButton title="確認した設定を共有へ追加" disabled={editingBlocked || !administrator} onPress={() => { const reference = { id: review.id, digest: review.digest }; void perform(() => runtime.confirm(reference)); }} />
+        <AppButton title="確認した設定を共有へ追加" disabled={editingBlocked || !administrator} onPress={() => {
+          const reference = { id: review.id, digest: review.digest };
+          void perform(() => runtime.confirm(reference));
+        }} />
         <AppButton title="選び直す" variant="secondary" disabled={editingBlocked} onPress={() => { void perform(() => runtime.clear(control.revision)); }} />
       </Card> : <Card><Text style={typography.caption}>別の家事を選んでも、追加済みの共有家事と個人の家事は残ります。</Text>
         <AppButton title="別の家事を選ぶ" variant="secondary" disabled={editingBlocked} onPress={() => { void perform(() => runtime.clear(control.revision)); }} /></Card>}
@@ -114,7 +133,10 @@ function CopyForm({ runtime, initial, onBack, notice }: { runtime: V2PersonalCop
       <Card><V2Choices label="実施する人" value={preset} onChange={setPreset} disabled={editingBlocked}
         choices={[{ value: 'common', label: '全員共通' }, { value: 'eachMember', label: '各人別' }]} />
         <Text style={typography.caption}>有効状態と、現在の個人設定に応じた周期・実施期間を引き継ぎます。説明や道具に私的な情報がないか、次の画面で確認してください。</Text>
-        <AppButton title={`選んだ${selected.length}件を確認`} disabled={editingBlocked || selected.length === 0} onPress={() => { const ids = [...selected]; void perform(() => runtime.prepare(control.revision, ids, preset)); }} />
+        <AppButton title={`選んだ${selected.length}件を確認`} disabled={editingBlocked || selected.length === 0} onPress={() => {
+          const ids = [...selected];
+          void perform(() => runtime.prepare(control.revision, ids, preset));
+        }} />
       </Card>
     </> : <Card><Text style={typography.body}>有効状態と周期を含む個人設定のコピーは、共有グループの管理者が行います。</Text></Card>}
     {error || refreshFailure ? <Card><Text accessibilityRole="alert" style={typography.body}>{error ? 'コピーの設定を更新できませんでした。' : 'コピーの内容を読み込めませんでした。'}</Text>

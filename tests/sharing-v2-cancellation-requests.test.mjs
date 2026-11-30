@@ -15,9 +15,15 @@ const range = { from: ref.anchorDate, through: '2026-11-04', asOfDate: ref.ancho
 function actions(d) { let i = 0; return createV2PlannerActions(d.repository, { makeId: () => `${d.options.userId}-cancel-request-${++i}`, now }); }
 async function setup({ perMember = false, observer = false } = {}) {
   const f = await fixture(); let observerIdentity;
-  if (observer) { observerIdentity = await createDeviceIdentity(sharingTestCrypto); f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'observer', observerIdentity)); }
-  const owner = await f.device(); const member = await f.device('member', f.member); const other = observerIdentity ? await f.device('observer', observerIdentity) : null;
-  const initial = seeds(); initial[3].payload.configuration.policy = perMember ? chorePolicyFromPreset('eachMember') : chorePolicyFromPreset('assigned', ['member']);
+  if (observer) {
+    observerIdentity = await createDeviceIdentity(sharingTestCrypto);
+    f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'observer', observerIdentity));
+  }
+  const owner = await f.device();
+  const member = await f.device('member', f.member);
+  const other = observerIdentity ? await f.device('observer', observerIdentity) : null;
+  const initial = seeds();
+  initial[3].payload.configuration.policy = perMember ? chorePolicyFromPreset('eachMember') : chorePolicyFromPreset('assigned', ['member']);
   const reference = { ...ref, subjectUserId: perMember ? 'member' : null };
   await owner.repository.commit(initial); const a = actions(owner); const b = actions(member);
   const [rule] = await a.changeDate(reference, { mode: 'fixed', target: { precision: 'interval', start: '2026-10-29T02:00:00Z', end: '2026-10-29T03:00:00Z' },
@@ -25,7 +31,8 @@ async function setup({ perMember = false, observer = false } = {}) {
   const devices = [owner, member, ...(other ? [other] : [])]; const cursors = new Map();
   const receiptTimes = new Map();
   async function sync(overrides = new Map()) {
-    const all = new Map(); for (const device of devices) for (const fact of await loadSharedFacts(device.database, groupId)) all.set(fact.operation.operationId, fact);
+    const all = new Map();
+    for (const device of devices) for (const fact of await loadSharedFacts(device.database, groupId)) all.set(fact.operation.operationId, fact);
     const facts = [...all.values()].sort((x,y) => x.operation.logicalClock-y.operation.logicalClock || x.operation.operationId.localeCompare(y.operation.operationId));
     for (const [id,time] of overrides) { assert.ok(!receiptTimes.has(id)); receiptTimes.set(id,time); }
     const receipts = receiptsFor(facts).map((receipt) => { if (!receiptTimes.has(receipt.operationId)) receiptTimes.set(receipt.operationId,receipt.receivedAtMs);
@@ -42,13 +49,17 @@ test('v2 a member requests removal of a locked date without changing the formal 
   const f = await setup();
   try {
     const [request] = await f.b.cancelDates(ref, [f.rule.operationId], { selector: f.selector, expectedRuleIds: [f.rule.operationId] });
-    assert.equal(request.entityType, 'changeRequest'); assert.deepEqual(request.payload.cancellation, { targetOperationIds: [f.rule.operationId], selector: f.selector });
+    assert.equal(request.entityType, 'changeRequest');
+    assert.deepEqual(request.payload.cancellation, { targetOperationIds: [f.rule.operationId], selector: f.selector });
     assert.equal((await f.member.repository.readState()).assessment.requestStates[0].kind, 'pendingDelivery');
     assert.equal((await f.b.readPlan(range)).occurrences[0].subjects[0].formalDate.mode, 'fixed');
     await f.sync(); assert.equal((await f.owner.repository.readState()).assessment.requestStates[0].kind, 'awaiting');
     await f.a.decide(request.operationId, 'approve');
     assert.equal((await f.a.readPlan(range)).occurrences[0].subjects[0].formalDate.mode, 'fixed');
-    await f.sync(); const state = (await f.member.repository.readState()).assessment.requestStates[0]; assert.equal(state.kind, 'approved'); assert.equal(state.formalAction, 'cancel');
+    await f.sync();
+    const state = (await f.member.repository.readState()).assessment.requestStates[0];
+    assert.equal(state.kind, 'approved');
+    assert.equal(state.formalAction, 'cancel');
     const plan = await f.b.readPlan(range); assert.equal(plan.occurrences[0].subjects[0].formalDate.kind, 'automatic');
     assert.equal(plan.occurrences[1].subjects[0].formalDate.mode, 'fixed'); assert.deepEqual(plan, await f.a.readPlan(range));
   } finally { f.close(); }
@@ -62,7 +73,9 @@ test('v2 a cancellation counteroffer at the same baseline is still an explicit d
     assert.equal((await f.b.readPlan(range)).occurrences[0].subjects[0].formalDate.mode, 'fixed');
     await f.b.decide(request.operationId, 'acceptCounteroffer', null, offer.operationId); await f.sync();
     const state = (await f.member.repository.readState()).assessment.requestStates[0]; assert.equal(state.formalAction, 'designate');
-    const plan = await f.b.readPlan(range); assert.equal(plan.occurrences[0].subjects[0].formalDate.kind, 'manual'); assert.equal(plan.occurrences[0].subjects[0].formalDate.mode, 'day');
+    const plan = await f.b.readPlan(range);
+    assert.equal(plan.occurrences[0].subjects[0].formalDate.kind, 'manual');
+    assert.equal(plan.occurrences[0].subjects[0].formalDate.mode, 'day');
     assert.equal(plan.occurrences[1].subjects[0].formalDate.mode, 'fixed'); assert.deepEqual(plan, await f.a.readPlan(range));
   } finally { f.close(); }
 });
@@ -75,7 +88,9 @@ test('v2 concurrent cancellation approval and accepted same-date designation ret
     await f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId);
     await f.deliver(f.member, [f.owner, f.member, f.owner2]);
     for (const controller of [f.a, f.b, f.c]) {
-      const model = await controller.readModel(range); assert.equal(model.requests[0].kind, 'conflict'); assert.equal(model.requests[0].formalAction, null);
+      const model = await controller.readModel(range);
+      assert.equal(model.requests[0].kind, 'conflict');
+      assert.equal(model.requests[0].formalAction, null);
       assert.ok(model.requests[0].conflictIds.length >= 2); assert.equal(model.plan.occurrences[0].subjects[0].formalDate.target.date, '2026-10-30');
       assert.ok(model.plan.occurrences[0].subjects[0].requestReviewIds.includes(f.request.operationId));
     }
@@ -93,7 +108,8 @@ test('v2 a cancellation answer cannot clear a different date source that changed
 test('v2 a cancellation cannot forge its fallback, target source, scope or window extension and never adds those attempts to the outbox', async () => {
   const f = await setup();
   try {
-    const [request] = await f.b.cancelDates(ref, [f.rule.operationId], { selector: f.selector }); const before = await listSharingOutbox(f.member.database, groupId);
+    const [request] = await f.b.cancelDates(ref, [f.rule.operationId], { selector: f.selector });
+    const before = await listSharingOutbox(f.member.database, groupId);
     const copies = [
       { proposed: { precision: 'date', date: '2026-11-10' } },
       { cancellation: { ...request.payload.cancellation, targetOperationIds: ['unknown-date-rule'] } },
@@ -123,7 +139,9 @@ test('v2 an offline cancellation approval received after its server deadline sta
     const [request] = await f.b.cancelDates(ref, [f.rule.operationId], { selector: f.selector }); await f.sync();
     const state = (await f.owner.repository.readState()).assessment.requestStates[0]; assert.equal(state.deadline.kind, 'open');
     const [answer] = await f.a.decide(request.operationId, 'approve'); await f.sync(new Map([[answer.operationId, state.deadline.expiresAt + 1]]));
-    const expired = (await f.member.repository.readState()).assessment.requestStates[0]; assert.equal(expired.kind, 'expired'); assert.equal(expired.formalAction, null);
+    const expired = (await f.member.repository.readState()).assessment.requestStates[0];
+    assert.equal(expired.kind, 'expired');
+    assert.equal(expired.formalAction, null);
     assert.ok(expired.decisions.some((decision) => decision.operationId === answer.operationId && decision.kind === 'late'));
     assert.equal((await f.b.readPlan(range)).occurrences[0].subjects[0].formalDate.mode, 'fixed');
     assert.deepEqual((await f.member.repository.readState()).assessment.view.dateCancellationsAt(), []);
@@ -133,7 +151,9 @@ test('v2 roommate administrators request an assignees consent for removal and ca
   const f = await setup();
   try {
     await f.a.patchGroupPolicy({ kind: 'roommates', adminCanFixWithoutConsent: false }); await f.sync();
-    const [request] = await f.a.cancelDates(ref, [f.rule.operationId], { selector: f.selector }); assert.equal(request.entityType, 'changeRequest'); await f.sync();
+    const [request] = await f.a.cancelDates(ref, [f.rule.operationId], { selector: f.selector });
+    assert.equal(request.entityType, 'changeRequest');
+    await f.sync();
     await assert.rejects(f.a.decide(request.operationId, 'approve'), { code: 'sharing/v2-authority-denied' });
     await f.b.decide(request.operationId, 'approve'); await f.sync();
     assert.equal((await f.a.readPlan(range)).occurrences[0].subjects[0].formalDate.kind, 'automatic');
@@ -156,7 +176,10 @@ test('v2 a per-member cancellation approval affects only the requested subject w
   const f = await setup({ perMember: true });
   try {
     await f.a.changeDate({ ...ref, subjectUserId: 'owner' }, { mode: 'day', target: { precision: 'date', date: '2026-10-28' } }); await f.sync();
-    const [request] = await f.b.cancelDates(f.ref, [f.rule.operationId], { selector: f.selector }); await f.sync(); await f.a.decide(request.operationId, 'approve'); await f.sync();
+    const [request] = await f.b.cancelDates(f.ref, [f.rule.operationId], { selector: f.selector });
+    await f.sync();
+    await f.a.decide(request.operationId, 'approve');
+    await f.sync();
     const round = (await f.b.readPlan(range)).occurrences[0];
     assert.equal(round.subjects.find((subject) => subject.subjectUserId === 'member').formalDate.kind, 'automatic');
     assert.equal(round.subjects.find((subject) => subject.subjectUserId === 'owner').formalDate.target.date, '2026-10-28');
@@ -188,14 +211,22 @@ test('v2 removing a manual date lets the automatic planner respect required orde
     await assert.rejects(f.a.decide(request.operationId, 'counteroffer', { precision: 'date', date: ref.anchorDate }), { code: 'sharing/v2-authority-denied' });
     await f.a.decide(request.operationId, 'approve'); await f.sync();
     const subject = (await f.b.readPlan(range)).occurrences.find((round) => round.choreId === 'floor').subjects[0];
-    assert.equal(subject.formalDate.kind, 'automatic'); assert.equal(subject.dependencyNotBefore, '2026-10-28'); assert.equal(subject.suggestedDate, '2026-10-28');
+    assert.equal(subject.formalDate.kind, 'automatic');
+    assert.equal(subject.dependencyNotBefore, '2026-10-28');
+    assert.equal(subject.suggestedDate, '2026-10-28');
   } finally { f.close(); }
 });
 test('v2 common planning reuses its read boundary instead of rescanning every event for each cancellation window', async (t) => {
   const f = await setup();
   try {
-    const [request] = await f.b.cancelDates(ref, [f.rule.operationId], { selector: f.selector }); await f.sync(); await f.a.decide(request.operationId, 'approve'); await f.sync();
-    const state = await f.owner.repository.readState(); const ready = state.assessment.view.ready; const originalIterator = ready[Symbol.iterator]; let scans = 0;
+    const [request] = await f.b.cancelDates(ref, [f.rule.operationId], { selector: f.selector });
+    await f.sync();
+    await f.a.decide(request.operationId, 'approve');
+    await f.sync();
+    const state = await f.owner.repository.readState();
+    const ready = state.assessment.view.ready;
+    const originalIterator = ready[Symbol.iterator];
+    let scans = 0;
     ready[Symbol.iterator] = function* () { scans++; yield* originalIterator.call(this); };
     const period = { ...range, through: '2027-04-27' }; const plan = buildV2CommonPlan(state, period);
     t.diagnostic(`fullHistoryScans=${scans}; plannedRounds=${plan.occurrences.length}`);
@@ -207,7 +238,8 @@ test('v2 a third members normal locked-date change requires the same administrat
   const f = await setup({ observer: true });
   try {
     await f.a.patchGroupPolicy({ kind: 'roommates', adminCanFixWithoutConsent: false }); await f.sync();
-    const [request] = await f.c.changeDate(ref, { mode: 'fixed', target: { precision: 'interval', start: '2026-10-29T04:00:00Z', end: '2026-10-29T05:00:00Z' } }); await f.sync();
+    const [request] = await f.c.changeDate(ref, { mode: 'fixed', target: { precision: 'interval', start: '2026-10-29T04:00:00Z', end: '2026-10-29T05:00:00Z' } });
+    await f.sync();
     const state = (await f.owner.repository.readState()).assessment.requestStates[0]; assert.equal(state.audience.administratorVote, true);
     assert.deepEqual(state.audience.approvingMemberIds, ['member']);
     await f.a.decide(request.operationId, 'approve'); await f.sync();
@@ -219,7 +251,8 @@ test('v2 a third members normal locked-date change requires the same administrat
 test('v2 a family administrator may still approve a third members locked-date request when administrator fixing without consent is enabled', async () => {
   const f = await setup({ observer: true });
   try {
-    const [request] = await f.c.changeDate(ref, { mode: 'fixed', target: { precision: 'interval', start: '2026-10-29T04:00:00Z', end: '2026-10-29T05:00:00Z' } }); await f.sync();
+    const [request] = await f.c.changeDate(ref, { mode: 'fixed', target: { precision: 'interval', start: '2026-10-29T04:00:00Z', end: '2026-10-29T05:00:00Z' } });
+    await f.sync();
     assert.deepEqual((await f.owner.repository.readState()).assessment.requestStates[0].audience.approvingMemberIds, []);
     await f.a.decide(request.operationId, 'approve'); await f.sync();
     assert.equal((await f.b.readPlan(range)).occurrences[0].subjects[0].formalDate.target.start, '2026-10-29T04:00:00.000Z');
@@ -241,7 +274,9 @@ test('v2 delegated fixed-date requests still require both approvals while direct
     } })]), { code: 'sharing/v2-authority-denied' });
     assert.deepEqual(await listSharingOutbox(f.observerDevice.database, groupId), before);
     const [request] = await f.c.changeDate(ref, { mode: 'fixed', target: proposed, expectedRuleIds: [fixedSource.operationId] });
-    assert.equal(request.entityType, 'changeRequest'); await f.sync(); const state = (await f.member.repository.readState()).assessment.requestStates[0];
+    assert.equal(request.entityType, 'changeRequest');
+    await f.sync();
+    const state = (await f.member.repository.readState()).assessment.requestStates[0];
     assert.deepEqual(state.audience.approvingMemberIds, ['member']); assert.equal(state.audience.administratorVote, true);
     await f.a.decide(request.operationId, 'approve'); await f.sync();
     assert.equal((await f.b.readPlan(range)).occurrences[0].subjects[0].formalDate.target.start, '2026-10-29T02:00:00.000Z');

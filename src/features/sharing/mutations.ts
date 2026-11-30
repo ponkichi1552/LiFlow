@@ -176,7 +176,8 @@ export function planSharedMutation(context: SharedMutationContext, kind: SharedR
     return { drafts, result: Boolean(drafts.length) };
   }
   if (kind === 'setChoreAssignments') {
-    const chore = requiredChore(context, args[0]); const memberIds = [...new Set(args[1] as string[])].sort();
+    const chore = requiredChore(context, args[0]);
+    const memberIds = [...new Set(args[1] as string[])].sort();
     if (memberIds.some((id) => !snapshot.sharing!.activeMemberIds.includes(id))) throw new Error('参加中のメンバーを選び直してください。');
     const existing = snapshot.assignments.find((item) => item.choreId === chore.id)?.memberIds ?? [];
     return { drafts: canonicalJson([...existing].sort()) === canonicalJson(memberIds) ? [] : [draft('assignment', chore.id, { choreId: chore.id, memberIds })], result: undefined };

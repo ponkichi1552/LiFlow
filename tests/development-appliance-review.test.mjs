@@ -17,7 +17,7 @@ function openPreview(t, platform, scenario) {
       '@/features/appliance-care/api-client': { analyzeApplianceCareRequest: unexpected('analysis service') },
       '@/features/appliance-care/ai-account': { ApplianceAiAccount: unexpected('account') },
       '@/hooks/use-planner-data': { usePlannerData: unexpected('personal planner') },
-      '@/platform/storage/appliance-manuals': { readApplianceManual: unexpected('saved PDF') },
+      '@/platform/storage/appliance-manuals': { readScopedApplianceManual: unexpected('saved PDF') },
     },
   });
   t.after(() => { screen.unmount(); assert.deepEqual(externalCalls, []); });

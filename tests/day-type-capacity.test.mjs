@@ -60,23 +60,38 @@ test('new day type hours and minute caps constrain actual placement rather than 
 
 test('capacity edits preserve legacy caps until touched and invalid time ranges never replace approved hours', async () => {
   let saved = { ...empty(), maximumMinutes: 90 }; let writes = 0;
-  const editor = createPersonalCapacityEditor({ initial: saved, delayMs: 60000, save: async (value, before) => { assert.deepEqual(before, saved); writes++; saved = value; } });
+  const editor = createPersonalCapacityEditor({ initial: saved, delayMs: 60000, save: async (value, before) => {
+    assert.deepEqual(before, saved);
+    writes++;
+    saved = value;
+  } });
   await editor.flush(); assert.equal(writes, 0); assert.equal(saved.dayTypes, undefined);
-  editor.setMaximum('workday', '30'); await editor.flush(); assert.deepEqual(saved.dayTypes, { workday: { maximumMinutes: 30 }, holiday: { maximumMinutes: 90 } });
+  editor.setMaximum('workday', '30');
+  await editor.flush();
+  assert.deepEqual(saved.dayTypes, { workday: { maximumMinutes: 30 }, holiday: { maximumMinutes: 90 } });
   assert.equal(saved.maximumMinutes, undefined);
   editor.setBandTime('workday', undefined, 'startMinute', 1320); assert.equal(await editor.flush(), false); assert.equal(writes, 1);
   const id = editor.getSnapshot().raw.dayTypes.workday.bands[0].id;
   editor.setBandTime('workday', id, 'endMinute', 1440); assert.equal(await editor.flush(), true); assert.equal(writes, 2);
   assert.deepEqual(saved.dayTypes.workday.allowedBands, [{ startMinute: 1320, endMinute: 1440 }]);
-  editor.setMaximum('workday', ''); await editor.flush(); assert.equal(saved.dayTypes.workday.maximumMinutes, undefined); assert.equal(saved.dayTypes.holiday.maximumMinutes, 90);
+  editor.setMaximum('workday', '');
+  await editor.flush();
+  assert.equal(saved.dayTypes.workday.maximumMinutes, undefined);
+  assert.equal(saved.dayTypes.holiday.maximumMinutes, 90);
 });
 
 test('holiday taps toggle effective weekdays and restore defaults without discarding per-date caps or bands', async () => {
   let saved = { ...empty(), dayOverrides: [{ date: '2026-11-09', maximumMinutes: 0, allowedBands: [] }] };
   const editor = createPersonalCapacityEditor({ initial: saved, delayMs: 60000, save: async value => { saved = value; } });
-  editor.toggleHoliday('2026-11-09', [7]); await editor.flush(); assert.deepEqual(saved.dayOverrides, [{ date: '2026-11-09', holiday: true, maximumMinutes: 0, allowedBands: [] }]);
-  editor.toggleHoliday('2026-11-09', [7]); await editor.flush(); assert.deepEqual(saved.dayOverrides, [{ date: '2026-11-09', maximumMinutes: 0, allowedBands: [] }]);
-  editor.toggleHoliday('2026-11-08', [7]); await editor.flush(); assert.equal(saved.dayOverrides.find(day => day.date === '2026-11-08').holiday, false);
+  editor.toggleHoliday('2026-11-09', [7]);
+  await editor.flush();
+  assert.deepEqual(saved.dayOverrides, [{ date: '2026-11-09', holiday: true, maximumMinutes: 0, allowedBands: [] }]);
+  editor.toggleHoliday('2026-11-09', [7]);
+  await editor.flush();
+  assert.deepEqual(saved.dayOverrides, [{ date: '2026-11-09', maximumMinutes: 0, allowedBands: [] }]);
+  editor.toggleHoliday('2026-11-08', [7]);
+  await editor.flush();
+  assert.equal(saved.dayOverrides.find(day => day.date === '2026-11-08').holiday, false);
   editor.toggleHoliday('2026-11-08', [7]); await editor.flush(); assert.equal(saved.dayOverrides.some(day => day.date === '2026-11-08'), false);
 });
 
@@ -95,7 +110,8 @@ test('anonymous SQLite loads new day type settings into the actual planner witho
   const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database);
   const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
   await repository.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [7], enabledChoreIds: [createPersonalChoreDefinitions(repository.LOCAL_HOUSEHOLD_ID)[1].id], previousDates: {}, weatherLocation: null });
-  const initial = await repository.loadPersonalPlacementPreferences(h.database); await repository.savePersonalPlacementPreferences(h.database, { ...initial, dayTypes: types() }, initial);
+  const initial = await repository.loadPersonalPlacementPreferences(h.database);
+  await repository.savePersonalPlacementPreferences(h.database, { ...initial, dayTypes: types() }, initial);
   const restored = await repository.loadPersonalPlacementPreferences(h.database); assert.deepEqual(restored.dayTypes, types());
   const context = await readPersonalAdaptiveContextInside(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID, memberId: repository.LOCAL_MEMBER_ID, now: new Date(), timeZone: 'UTC' });
   const input = context.prepareGeometry(); assert.equal(input.days[0].maximumMinutes, 30);
@@ -107,21 +123,30 @@ for (const platform of ['ios', 'android']) test(`${platform} rhythm calendar and
   let saved = empty(); let writes = 0; const effects = []; let androidPicker;
   const ui = screenHarness('src/features/settings/personal-capacity-settings.tsx', { exportName: 'PersonalCapacitySettings', platform,
     effect: callback => effects.push(callback), datePicker: value => { androidPicker = value; }, props: { today: '2026-11-05', restDays: [7],
-      load: async () => ({ initial: saved, save: async (value, expected) => { assert.deepEqual(expected, saved); saved = value; writes++; } }), onDraftChange() {} } });
+      load: async () => ({ initial: saved, save: async (value, expected) => {
+        assert.deepEqual(expected, saved);
+        saved = value;
+        writes++;
+      } }), onDraftChange() {} } });
   t.after(effects.shift()()); const settle = async () => { for (let i = 0; i < 10; i++) await ui.flush(); }; await settle();
   assert.equal(writes, 0); await ui.press('2026/11/05 休日以外');
   const holiday = ui.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '2026-11-05を休日として扱う');
   assert.ok(holiday);
   holiday.props.onPress();
-  await ui.change('休日以外の家事時間上限', '30'); ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.onBlur(); await settle();
+  await ui.change('休日以外の家事時間上限', '30');
+  ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.onBlur();
+  await settle();
   assert.equal(saved.dayOverrides[0].holiday, true); assert.equal(saved.dayTypes.workday.maximumMinutes, 30);
   const pick = async (label, hour) => {
-    await ui.press(`${label}を選択`); const picker = platform === 'android' ? androidPicker : ui.nodes().find(node => node.type === 'DateTimePicker').props;
+    await ui.press(`${label}を選択`);
+    const picker = platform === 'android' ? androidPicker : ui.nodes().find(node => node.type === 'DateTimePicker').props;
     picker.onValueChange({}, new Date(`2026-11-05T${String(hour).padStart(2, '0')}:00:00Z`)); await settle();
     if (platform === 'ios') await ui.press(`${label}の選択を完了`);
   };
   const before = writes; await pick('休日以外の開始時刻', 22); assert.equal(writes, before); assert.match(ui.text(), /開始より後/);
-  await pick('休日以外の終了時刻', 23); ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.onBlur(); await settle();
+  await pick('休日以外の終了時刻', 23);
+  ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '休日以外の家事時間上限').props.onBlur();
+  await settle();
   assert.deepEqual(saved.dayTypes.workday.allowedBands, [{ startMinute: 1320, endMinute: 1380 }]);
 });
 

@@ -33,7 +33,8 @@ export function createPrivateCalendarSourceController(port: { userId: string; se
   async function resume(control: PrivateCalendarWorkControl = {}) {
     assertPrivateCalendarWork(control);
     const pending = (await source.read())?.pending; if (!pending) return { kind: 'idle' as const };
-    const current = await secrets.authority(userId); if (!current) throw new Error('本人端末の信頼を確認してください。');
+    const current = await secrets.authority(userId);
+    if (!current) throw new Error('本人端末の信頼を確認してください。');
     if (current.digest === pending.signed.body.previousDigest) {
       assertPrivateCalendarWork(control);
       const body = pending.signed.body;

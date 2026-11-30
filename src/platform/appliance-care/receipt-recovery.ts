@@ -9,7 +9,8 @@ export async function recoverNativeAnalysisReceipts(store: DeviceAnalysisDeliver
   const auth = getSharingServices().auth; await auth.authStateReady(); const user = auth.currentUser;
   if (!user || user.isAnonymous || options.expectedOwner && user.uid !== options.expectedOwner
     || !(await store.pending(user.uid, baseUrl)).some(item => item.baseUrl === baseUrl)) return false;
-  const retryAt = analysisReceiptRetryAt(store, user.uid, baseUrl); if (retryAt > Date.now()) return { retryAt };
+  const retryAt = analysisReceiptRetryAt(store, user.uid, baseUrl);
+  if (retryAt > Date.now()) return { retryAt };
   const session = await authorizeApplianceCareApi(baseUrl);
   if (session.userId !== user.uid || auth.currentUser !== user) return false;
   await flushAnalysisReceipts(store, session, baseUrl, options.background);

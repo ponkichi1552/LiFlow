@@ -117,7 +117,10 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
       <View style={[styles.inputShell, { borderColor: colors.inputBorder, backgroundColor: colors.surface }]}>
         <WasteTypeIcon label={label ?? 'その他'} size={20} color={label ? wasteTypeColor(label) : colors.muted} />
         <TextInput accessibilityLabel="ゴミの種類" value={query} editable={!locked}
-        onChangeText={(value) => { update({ query: value, label: null }); setError(null); }} maxLength={80}
+        onChangeText={(value) => {
+          update({ query: value, label: null });
+          setError(null);
+        }} maxLength={80}
         placeholder="ゴミの種類を検索" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.ink }]} returnKeyType="done" />
       </View>
       {!label && query.trim() ? (
@@ -142,7 +145,8 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
           </View>
           <CalendarDayPicker today={today} label="収集日カレンダー" disabled={locked} selected={date => {
             if (!validMonthlyDay) return false;
-            const parsed = parseLocalDate(date); const last = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, 0)).getUTCDate();
+            const parsed = parseLocalDate(date);
+            const last = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, 0)).getUTCDate();
             return Number(date.slice(8, 10)) === Math.min(Number(monthlyDay), last);
           }} onSelect={date => { if (!locked) update({ monthlyDay: String(Number(date.slice(8, 10))) }); }} />
           {Number(monthlyDay) > 28 ? <Text style={[styles.body, { color: colors.muted }]}>指定日がない月は月末に表示</Text> : null}

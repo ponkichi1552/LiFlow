@@ -11,14 +11,16 @@ export const initialCustomChoreOptions = { radius: '0', before: '0', after: '0',
 export function parsedCustomChoreOptions(draft: typeof initialCustomChoreOptions) {
   const integer = (key: 'radius' | 'before' | 'after' | 'minutes') => {
     const value = parseSettingInteger(draft[key], key === 'minutes' ? 1 : 0, key === 'minutes' ? 1440 : 14);
-    if (value === undefined) throw new Error(key === 'minutes' ? '目安時間を1〜1440分で入力してください。' : '実施期間の幅を0〜14日で入力してください。'); return value;
+    if (value === undefined) throw new Error(key === 'minutes' ? '目安時間を1〜1440分で入力してください。' : '実施期間の幅を0〜14日で入力してください。');
+    return value;
   };
   return { windowRadiusDays: integer('radius'), windowBeforeDays: integer('before'), windowAfterDays: integer('after'), estimatedMinutes: integer('minutes'), load: draft.load, holidayPriority: draft.holidayPriority, instructions: draft.steps.split(/\r?\n/u).map(line => line.trim()).filter(Boolean) };
 }
 export function CustomChoreOptionsFields({ value, onChange, disabled = false, shared = false, showEstimatedMinutes = true, showWindow = true }: {
   value: typeof initialCustomChoreOptions; onChange(value: Partial<typeof initialCustomChoreOptions>): void; disabled?: boolean; shared?: boolean; showEstimatedMinutes?: boolean; showWindow?: boolean;
 }) {
-  const colors = plannerColorsForScheme(useColorScheme()); const row = [styles.row, { borderBottomColor: colors.border }];
+  const colors = plannerColorsForScheme(useColorScheme());
+  const row = [styles.row, { borderBottomColor: colors.border }];
   return <>
     {showWindow ? <View style={row}><Text style={[typography.body, { color: colors.ink }]}>実施期間の幅</Text>
       {shared ? <View style={{ flexDirection: 'row', gap: 5 }}>{(['before', 'after'] as const).map((key, index) =>

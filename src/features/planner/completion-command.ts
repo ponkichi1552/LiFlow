@@ -28,7 +28,8 @@ export function captureCompletionTarget(value: CompletionTarget): CompletionTarg
     const command = record(target.command);
     if (typeof command.date !== 'string' || typeof command.revision !== 'string' || command.revision.length > 10000
       || !dateTaskOccurrenceReference(command.revision) || command.graceDays !== 0 && command.graceDays !== 3) throw new Error('個人家事を選び直してください。');
-    parseLocalDate(command.date as PersonalDateTaskCommand['date']); assertSharedIdentifier(command.choreId);
+    parseLocalDate(command.date as PersonalDateTaskCommand['date']);
+    assertSharedIdentifier(command.choreId);
     return { kind: 'personal', command: { date: command.date as PersonalDateTaskCommand['date'], graceDays: command.graceDays,
       choreId: command.choreId, revision: command.revision } };
   }

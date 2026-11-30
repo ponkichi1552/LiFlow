@@ -13,7 +13,8 @@ export function createV2ConfigurationAutosave(input: { configuration: SharedChor
   save: (edits: NonNullable<V2ConfigurationFieldEdit>[], from: LocalDate) => Promise<SharedOperation[]>;
   onSaved?: () => Promise<void>; onRefreshError?: (error: unknown) => void; delayMs?: number }) {
   let displayed = input.configuration; let token = 0;
-  const bases = new Map(fields.map((field) => [field, displayed.ruleVersion])); const dirty = new Map<Field, number>();
+  const bases = new Map(fields.map((field) => [field, displayed.ruleVersion]));
+  const dirty = new Map<Field, number>();
   const queue = createAutosaveQueue<PendingFields>({ delayMs: input.delayMs, save: async (batch) => {
     const entries = Object.entries(batch) as [Field, NonNullable<PendingFields[Field]>][];
     const from = entries[0]?.[1].effectiveFrom;
@@ -33,10 +34,15 @@ export function createV2ConfigurationAutosave(input: { configuration: SharedChor
     subscribe: queue.subscribe, getSnapshot: queue.getSnapshot, flush: queue.flush,
     isDirty: (field: Field) => dirty.has(field),
     enqueue<Key extends Field>(field: Key, value: V2ConfigurationPatch[Key], immediate = false) {
-      dirty.set(field, ++token); queue.enqueue({ [field]: { value, token, effectiveFrom: input.effectiveFrom() } }, immediate);
+      dirty.set(field, ++token);
+      queue.enqueue({ [field]: { value, token, effectiveFrom: input.effectiveFrom() } }, immediate);
     },
     invalidate(field: Field) { dirty.set(field, ++token); queue.remove(field); },
-    discard(field: Field) { dirty.delete(field); bases.set(field, displayed.ruleVersion); queue.remove(field); },
+    discard(field: Field) {
+      dirty.delete(field);
+      bases.set(field, displayed.ruleVersion);
+      queue.remove(field);
+    },
     updateDisplayed(configuration: SharedChoreConfiguration) {
       if (configuration.ruleVersion < displayed.ruleVersion) return;
       displayed = configuration;

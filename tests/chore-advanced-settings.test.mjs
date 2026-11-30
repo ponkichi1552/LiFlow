@@ -31,23 +31,34 @@ test('personal monthly dates use real calendar months and restore 31 after Febru
 });
 
 test('actual personal monthly completion early late and exact Undo retain the calendar rule without manufacturing adaptive observations', async t => {
-  const h = await fixture(t); await h.patch({ personalSchedule: { startDate: '2026-01-31', monthlyDay: 31 }, windowRadiusDays: 0, holidayPriority: false });
-  let snapshot = await h.snapshot(); let entry = snapshot.scheduleEntries[0]; assert.equal(entry.cycleBaseDate, '2026-01-31'); assert.equal(entry.suggestedDate, '2026-01-31');
+  const h = await fixture(t);
+  await h.patch({ personalSchedule: { startDate: '2026-01-31', monthlyDay: 31 }, windowRadiusDays: 0, holidayPriority: false });
+  let snapshot = await h.snapshot();
+  let entry = snapshot.scheduleEntries[0];
+  assert.equal(entry.cycleBaseDate, '2026-01-31');
+  assert.equal(entry.suggestedDate, '2026-01-31');
   assert.equal(snapshot.personalCadences[h.chore.id].label, '毎月31日'); assert.equal(snapshot.personalCadences[h.chore.id].automatic, false);
   h.clock('2026-01-29'); await repository.completeChoreWithReceipt(h.database, entry);
-  entry = (await h.snapshot()).scheduleEntries[0]; assert.equal(entry.cycleBaseDate, '2026-02-28', 'an early completion closes the issued January round');
+  entry = (await h.snapshot()).scheduleEntries[0];
+  assert.equal(entry.cycleBaseDate, '2026-02-28', 'an early completion closes the issued January round');
   assert.equal((await h.snapshot()).personalCadences[h.chore.id].days, 28, 'the displayed period uses the same actual monthly interval as its plan');
   h.clock('2026-03-10'); const receipt = await repository.completeChoreWithReceipt(h.database, entry);
   assert.equal((await h.snapshot()).scheduleEntries[0].cycleBaseDate, '2026-03-31');
   const state = (await readAdaptivePersonalInside(h.database, h.chore.id)).state;
   assert.equal(state.model.method, 'monthlyDate'); assert.equal(state.validUnitCount, 0); assert.equal(state.validIntervalCount, 0);
   assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
-  const restored = (await h.snapshot()).scheduleEntries[0]; assert.equal(restored.id, entry.id); assert.equal(restored.cycleBaseDate, '2026-02-28'); assert.equal(restored.status, 'overdue');
-  const before = h.connection.serialize(); await h.snapshot(); assert.deepEqual(h.connection.serialize(), before, 'ordinary display reads do not regenerate monthly work');
+  const restored = (await h.snapshot()).scheduleEntries[0];
+  assert.equal(restored.id, entry.id);
+  assert.equal(restored.cycleBaseDate, '2026-02-28');
+  assert.equal(restored.status, 'overdue');
+  const before = h.connection.serialize();
+  await h.snapshot();
+  assert.deepEqual(h.connection.serialize(), before, 'ordinary display reads do not regenerate monthly work');
 });
 
 test('personal start dates and later interval edits use the actual last completion rather than replaying the original start date', async t => {
-  const h = await fixture(t); await h.patch({ cycleDays: 7, personalSchedule: { startDate: '2026-01-30' }, windowRadiusDays: 0, holidayPriority: false });
+  const h = await fixture(t);
+  await h.patch({ cycleDays: 7, personalSchedule: { startDate: '2026-01-30' }, windowRadiusDays: 0, holidayPriority: false });
   const first = (await h.snapshot()).scheduleEntries[0]; assert.equal(first.cycleBaseDate, '2026-01-30');
   h.clock('2026-01-30'); await repository.completeChoreWithReceipt(h.database, first);
   assert.equal((await h.snapshot()).scheduleEntries[0].cycleBaseDate, '2026-02-06');
@@ -63,8 +74,11 @@ test('personal content edits preserve identity history scheduling defaults and t
   const updated = (await h.snapshot()).chores.find(row => row.id === h.chore.id);
   for (const [field, value] of Object.entries({ name: '部屋を片付ける', description: '自分向けの説明', instructions: ['片付ける', '掃除する'], tools: ['布'], cautions: ['滑らないようにする'], procedureSections: [{ title: '準備', steps: ['窓を開ける'] }] })) assert.deepEqual(updated[field], value);
   assert.deepEqual(updated.personalScheduleDefaults, defaults); assert.equal(updated.id, h.chore.id);
-  assert.deepEqual(await readAdaptivePersonalInside(h.database, h.chore.id), plan); assert.deepEqual(h.connection.prepare('SELECT * FROM personal_adaptive_actions ORDER BY sequence').all(), history);
-  const before = h.connection.serialize(); await assert.rejects(h.patch({ name: ' ', personalSchedule: { startDate: '2026-01-31', monthlyDay: 31 } })); assert.deepEqual(h.connection.serialize(), before);
+  assert.deepEqual(await readAdaptivePersonalInside(h.database, h.chore.id), plan);
+  assert.deepEqual(h.connection.prepare('SELECT * FROM personal_adaptive_actions ORDER BY sequence').all(), history);
+  const before = h.connection.serialize();
+  await assert.rejects(h.patch({ name: ' ', personalSchedule: { startDate: '2026-01-31', monthlyDay: 31 } }));
+  assert.deepEqual(h.connection.serialize(), before);
 });
 
 test('a private schedule reset clears monthly date overrides while keeping edited descriptions and completion records', async t => {
@@ -72,24 +86,34 @@ test('a private schedule reset clears monthly date overrides while keeping edite
   h.clock('2026-01-31'); await repository.completeChoreWithReceipt(h.database, (await h.snapshot()).scheduleEntries[0]);
   const completed = h.connection.prepare('SELECT * FROM chore_completions').all();
   await h.patch({ resetSchedule: true }); const next = (await h.snapshot()).chores.find(row => row.id === h.chore.id);
-  assert.equal(next.personalSchedule, undefined); assert.equal(next.name, '自分の掃除'); assert.deepEqual(next.instructions, ['拭く']); assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(), completed);
+  assert.equal(next.personalSchedule, undefined);
+  assert.equal(next.name, '自分の掃除');
+  assert.deepEqual(next.instructions, ['拭く']);
+  assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(), completed);
 });
 
 test('switching a private monthly rule back to days preserves actual completions and resumes the saved day cadence', async t => {
-  const h = await fixture(t); await h.patch({ cycleDays: 7, personalSchedule: { startDate: '2026-01-31', monthlyDay: 31 }, windowRadiusDays: 0, holidayPriority: false });
+  const h = await fixture(t);
+  await h.patch({ cycleDays: 7, personalSchedule: { startDate: '2026-01-31', monthlyDay: 31 }, windowRadiusDays: 0, holidayPriority: false });
   h.clock('2026-02-02'); await repository.completeChoreWithReceipt(h.database, (await h.snapshot()).scheduleEntries[0]);
   const history = h.connection.prepare('SELECT * FROM chore_completions').all();
   await h.patch({ personalSchedule: { startDate: '2026-01-31' } });
   const snapshot = await h.snapshot(); assert.equal(snapshot.scheduleEntries[0].cycleBaseDate, '2026-02-09');
-  assert.equal(snapshot.personalCadences[h.chore.id].label, '7日ごと'); assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(), history);
+  assert.equal(snapshot.personalCadences[h.chore.id].label, '7日ごと');
+  assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(), history);
 });
 
 test('an advanced private editor keeps unrelated queued fields and abandons invalid input without delaying navigation', async () => {
   let chore = createPersonalChoreDefinitions('local-household')[0]; const patches = [];
-  const editor = createChoreAdvancedEditor(chore, '2026-11-12', async patch => { patches.push(patch); chore = applyPersonalChoreSettingsPatch(chore, patch); });
+  const editor = createChoreAdvancedEditor(chore, '2026-11-12', async patch => {
+    patches.push(patch);
+    chore = applyPersonalChoreSettingsPatch(chore, patch);
+  });
   editor.changeText('description', '説明'); editor.changeText('tools', '布\n\n掃除機'); assert.equal(await editor.flush(), true);
   assert.deepEqual(chore.tools, ['布', '掃除機']); assert.equal(chore.description, '説明');
-  editor.changeSchedule({ startDate: '2026-12-01', monthly: true, monthlyDay: '21' }); assert.equal(await editor.flush(), true); assert.deepEqual(chore.personalSchedule, { startDate: '2026-12-01', monthlyDay: 21 });
+  editor.changeSchedule({ startDate: '2026-12-01', monthly: true, monthlyDay: '21' });
+  assert.equal(await editor.flush(), true);
+  assert.deepEqual(chore.personalSchedule, { startDate: '2026-12-01', monthlyDay: 21 });
   editor.changeText('name', ' '); let departed = false; await editor.navigateAfterSave(() => { departed = true; });
   assert.equal(departed, true); assert.equal(editor.getSnapshot().raw.name, chore.name); assert.ok(patches.every(patch => patch.name !== ' '));
 });
@@ -124,7 +148,9 @@ test('unsubmitted shared initial dates survive only the internal details step an
 });
 
 test('guide-only chores stay readable but have no scheduled-settings affordances while seasonal numeric disabled and monthly chores remain configurable', () => {
-  const all = createPersonalChoreDefinitions('local-household'); const guide = all.filter(row => !hasChoreScheduleSettings(row)); assert.ok(guide.length > 0);
+  const all = createPersonalChoreDefinitions('local-household');
+  const guide = all.filter(row => !hasChoreScheduleSettings(row));
+  assert.ok(guide.length > 0);
   for (const chore of guide) assert.equal(hasChoreScheduleSettings({ ...chore, enabled: true }), false);
   const seasonal = all.find(row => row.personalSchedulingKind === 'seasonal'); assert.equal(hasChoreScheduleSettings(seasonal), true);
   assert.equal(hasChoreScheduleSettings({ ...all[0], enabled: false }), true);
@@ -140,7 +166,9 @@ test('actual shared display fallback periods never turn guide-only recipes into 
   const h = createDatabase(); t.after(() => h.connection.close()); let n = 0;
   const preview = await createV2DevelopmentPreview({ development: true, crypto: sharingTestCrypto, makeId: () => `advanced-catalog-${++n}`, now: () => new Date('2026-11-12T01:00:00Z'), openDatabase: async () => ({ database: h.database, close: async () => {} }) });
   const model = await preview.readModel({ management: true });
-  const shoe = model.plan.chores.find(chore => chore.id.endsWith('liflow-catalog-6.026')); assert.ok(shoe); assert.equal(shoe.frequencyDaysByMode.balanced, 7, 'exercise the existing display-only fallback');
+  const shoe = model.plan.chores.find(chore => chore.id.endsWith('liflow-catalog-6.026'));
+  assert.ok(shoe);
+  assert.equal(shoe.frequencyDaysByMode.balanced, 7, 'exercise the existing display-only fallback');
   assert.equal(model.configurations.find(row => row.choreId === shoe.id)?.configuration ?? null, null);
   assert.equal(hasChoreScheduleSettings(shoe), false);
   assert.equal(hasChoreScheduleSettings(model.plan.chores.find(chore => chore.id.endsWith('liflow-catalog-6.001'))), true);
@@ -150,17 +178,34 @@ for (const platform of ['ios', 'android']) test(`${platform} personal advanced s
   let chore = createPersonalChoreDefinitions('local-household')[0]; const effects = [];
   const screen = screenHarness('src/features/settings/chore-advanced-settings.tsx', { exportName: 'ChoreAdvancedSettings', platform, effect: callback => effects.push(callback), props: { chore, today: '2026-11-12', onBack() {}, save: async patch => { chore = applyPersonalChoreSettingsPatch(chore, patch); } } });
   t.after(() => screen.unmount()); for (const effect of effects.splice(0)) effect();
-  for (const [field, value] of [['家事名', '確認の家事'], ['説明', '説明です'], ['手順', '準備\n実施'], ['使う道具', '布'], ['注意点', '電源を切る']]) { await screen.change(field, value); await screen.endEditing(field); for (let i = 0; i < 5; i++) await screen.flush(); }
-  assert.equal(chore.name, '確認の家事'); assert.equal(chore.description, '説明です'); assert.deepEqual(chore.instructions, ['準備', '実施']); assert.deepEqual(chore.tools, ['布']); assert.deepEqual(chore.cautions, ['電源を切る']);
-  await screen.press('毎月'); await screen.change('個人家事の毎月の日付', '21'); await screen.endEditing('個人家事の毎月の日付'); for (let i = 0; i < 8; i++) await screen.flush();
+  for (const [field, value] of [['家事名', '確認の家事'], ['説明', '説明です'], ['手順', '準備\n実施'], ['使う道具', '布'], ['注意点', '電源を切る']]) {
+    await screen.change(field, value);
+    await screen.endEditing(field);
+    for (let i = 0; i < 5; i++) await screen.flush();
+  }
+  assert.equal(chore.name, '確認の家事');
+  assert.equal(chore.description, '説明です');
+  assert.deepEqual(chore.instructions, ['準備', '実施']);
+  assert.deepEqual(chore.tools, ['布']);
+  assert.deepEqual(chore.cautions, ['電源を切る']);
+  await screen.press('毎月');
+  await screen.change('個人家事の毎月の日付', '21');
+  await screen.endEditing('個人家事の毎月の日付');
+  for (let i = 0; i < 8; i++) await screen.flush();
   assert.deepEqual(chore.personalSchedule, { startDate: '2026-11-12', monthlyDay: 21 });
 });
 
 test('the personal advanced settings route remains available inside a shared group and always edits the private database', async t => {
   const h = await fixture(t); let snapshot = await h.snapshot(); const navigation = []; const effects = [];
-  const data = { database: h.database, snapshot, refresh: async () => { snapshot = await h.snapshot(); data.snapshot = snapshot; }, error: null, loading: false };
+  const data = { database: h.database, snapshot, refresh: async () => {
+    snapshot = await h.snapshot();
+    data.snapshot = snapshot;
+  }, error: null, loading: false };
   const book = screenHarness('src/features/settings/chore-settings-screen.tsx', { exportName: 'ChoreSettingsBook', props: { choreId: h.chore.id, data }, navigate: (...args) => navigation.push(args) });
-  t.after(() => book.unmount()); await book.press('詳細設定を開く'); assert.equal(navigation.at(-1)[1].pathname, '/settings/chore-options'); assert.equal(navigation.at(-1)[1].params.choreId, h.chore.id);
+  t.after(() => book.unmount());
+  await book.press('詳細設定を開く');
+  assert.equal(navigation.at(-1)[1].pathname, '/settings/chore-options');
+  assert.equal(navigation.at(-1)[1].params.choreId, h.chore.id);
   const route = screenHarness('src/app/settings/chore-options.tsx', { params: { choreId: h.chore.id }, effect: callback => effects.push(callback), mocks: {
     '../../hooks/use-planner-data': { usePlannerData: options => { assert.deepEqual(options, { personal: true }); return data; } },
   } }); t.after(() => route.unmount()); for (const effect of effects.splice(0)) effect();

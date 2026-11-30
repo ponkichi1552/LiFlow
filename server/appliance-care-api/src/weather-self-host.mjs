@@ -30,7 +30,11 @@ try {
   function stop() { server.close(() => { void weather.close(); }); }
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
-  server.once('error', () => { void weather.close(); log('weather_local_listen_failed'); process.exitCode = 1; });
+  server.once('error', () => {
+    void weather.close();
+    log('weather_local_listen_failed');
+    process.exitCode = 1;
+  });
 } catch {
   log('weather_local_startup_failed');
   process.exitCode = 1;

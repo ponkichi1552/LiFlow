@@ -84,19 +84,26 @@ test('private Calendar Native secret adapter stays lazy, uses its own Keychain s
 });
 
 test('private Calendar Native source association uses the same protected UID lock without storing subjects in SQLite or touching a group vault', async t => {
-  const f = fixture(); t.after(f.close); assert.throws(() => f.module.nativePrivateCalendarSource('private-owner'), /アカウント/u); assert.equal(f.opens.length, 0);
+  const f = fixture();
+  t.after(f.close);
+  assert.throws(() => f.module.nativePrivateCalendarSource('private-owner'), /アカウント/u);
+  assert.equal(f.opens.length, 0);
   f.auth('private-owner'); const cloud = privateCalendarMemoryCloud().cloud; const secrets = f.module.nativePrivateCalendarSecrets;
   await createPrivateCalendarFirstDeviceSetup({ userId: 'private-owner', secrets, intents: f.module.nativePrivateCalendarRootSetup('private-owner'), cloud }).prepareAndResume();
-  const source = f.module.nativePrivateCalendarSource('private-owner'); const intents = f.module.nativePrivateCalendarAuthorityIntents('private-owner');
+  const source = f.module.nativePrivateCalendarSource('private-owner');
+  const intents = f.module.nativePrivateCalendarAuthorityIntents('private-owner');
   const authoritySync = createPrivateCalendarAuthoritySync({ userId: 'private-owner', secrets, intents, cloud });
   const controller = createPrivateCalendarSourceController({ userId: 'private-owner', secrets, source, intents, authoritySync });
   assert.equal(await source.read(), null); const current = await secrets.authority('private-owner');
   await controller.change({ googleSubject: 'explicit-distinct-google-subject' }, current.digest);
   assert.equal((await source.read()).active.googleSubject, 'explicit-distinct-google-subject'); assert.equal(f.opens.length, 1);
   assert.ok(f.calls.every(call => call.options.keychainService === 'jp.jphacks.tkb2633.private-calendar'));
-  const tables = await f.opens[0].database.getAllAsync('SELECT authority_json FROM private_calendar_authority_intents'); assert.equal(JSON.stringify(tables).includes('explicit-distinct-google-subject'), false);
+  const tables = await f.opens[0].database.getAllAsync('SELECT authority_json FROM private_calendar_authority_intents');
+  assert.equal(JSON.stringify(tables).includes('explicit-distinct-google-subject'), false);
   const before = f.calls.length; f.auth('foreign-owner'); await assert.rejects(() => source.read(), /アカウント/u); assert.equal(f.calls.length, before);
-  f.auth('private-owner'); assert.equal((await source.read()).active.googleSubject, 'explicit-distinct-google-subject'); assert.equal(f.values.get('jp.jphacks.tkb2633.sharing:original'), 'preserved');
+  f.auth('private-owner');
+  assert.equal((await source.read()).active.googleSubject, 'explicit-distinct-google-subject');
+  assert.equal(f.values.get('jp.jphacks.tkb2633.sharing:original'), 'preserved');
 });
 
 test('private Calendar development key storage is release-blocked and uses a separate QA service without initializing Firebase', async t => {
@@ -130,7 +137,9 @@ test('private Calendar persisted Native audit recovers the same synthetic keys a
     const b = fixture(a.values); t.after(b.close);
     const second = await auditPrivateCalendarStoredState({ development: true, crypto: accelerated, store: b.module.developmentPrivateCalendarSecrets() });
     assert.equal(first.mode, 'created'); assert.equal(second.mode, 'restored'); assert.equal(second.checks.length, 4);
-    assert.equal(second.deviceId, first.deviceId); assert.equal(second.authorityDigest, first.authorityDigest); assert.equal(second.storageProof, first.storageProof);
+    assert.equal(second.deviceId, first.deviceId);
+    assert.equal(second.authorityDigest, first.authorityDigest);
+    assert.equal(second.storageProof, first.storageProof);
     assert.deepEqual(Object.keys(second).sort(), ['authorityDigest', 'checks', 'deviceId', 'mode', 'storageProof']);
     assert.equal(a.authReads(), 0); assert.equal(b.authReads(), 0); assert.equal(a.values.get('jp.jphacks.tkb2633.sharing:original'), 'preserved');
   } finally { globalThis.__DEV__ = before; }
@@ -168,7 +177,8 @@ test('private Calendar Native ciphertext audit persists twenty thousand interval
   const before = globalThis.__DEV__; globalThis.__DEV__ = true; const f = fixture(); t.after(f.close);
   try {
     const accelerated = { ...crypto, digestSha256: async bytes => new Uint8Array(createHash('sha256').update(bytes).digest()) };
-    const store = f.module.developmentPrivateCalendarSecrets(); const cache = f.module.developmentPrivateCalendarCache(PRIVATE_CALENDAR_STORE_QA_USER_ID);
+    const store = f.module.developmentPrivateCalendarSecrets();
+    const cache = f.module.developmentPrivateCalendarCache(PRIVATE_CALENDAR_STORE_QA_USER_ID);
     const options = { development: true, crypto: accelerated, store, cache };
     const first = await auditPrivateCalendarCacheState(options); const restored = await auditPrivateCalendarCacheState(options);
     assert.equal(first.checks.length, 8); assert.equal(restored.checks.length, 8);
@@ -184,9 +194,18 @@ test('private Calendar Native ciphertext audit persists twenty thousand interval
 
 test('private Calendar Native first-device setup shares its own protected vault and SQL connection and requires the authenticated owner', async t => {
   const f = fixture(); t.after(f.close);
-  assert.throws(() => f.module.nativePrivateCalendarRootSetup('private-owner'), /アカウント/u); assert.equal(f.opens.length, 0); assert.equal(f.calls.length, 0);
-  f.auth('private-owner'); const roots = f.module.nativePrivateCalendarRootSetup('private-owner'); const secrets = f.module.nativePrivateCalendarSecrets;
-  let received; const cloud = { async createRoot(root) { received = root; assert.equal(await secrets.authority('private-owner'), null); return { head: privateCalendarCloudFields(root) }; } };
+  assert.throws(() => f.module.nativePrivateCalendarRootSetup('private-owner'), /アカウント/u);
+  assert.equal(f.opens.length, 0);
+  assert.equal(f.calls.length, 0);
+  f.auth('private-owner');
+  const roots = f.module.nativePrivateCalendarRootSetup('private-owner');
+  const secrets = f.module.nativePrivateCalendarSecrets;
+  let received;
+  const cloud = { async createRoot(root) {
+    received = root;
+    assert.equal(await secrets.authority('private-owner'), null);
+    return { head: privateCalendarCloudFields(root) };
+  } };
   const setup = createPrivateCalendarFirstDeviceSetup({ userId: 'private-owner', secrets, intents: roots, cloud });
   const result = await setup.prepareAndResume(); assert.equal(result.rootDigest, received.digest); assert.equal((await roots.read()).status, 'ready');
   assert.equal(f.opens.length, 1); assert.equal(f.opens[0].development, false);
@@ -206,20 +225,32 @@ test('private Calendar Native authority intents reuse the protected owner lock w
   const pending = await changes.prepare({ mainDeviceId, devices, keyVersion: 2 }, identity);
   assert.equal((await secrets.authority('private-owner')).digest, accepted.digest); assert.equal((await changes.readPending()).digest, pending.digest);
   assert.equal(f.opens.length, 1); assert.ok(f.calls.every(call => call.options.keychainService === 'jp.jphacks.tkb2633.private-calendar'));
-  const calls = f.calls.length; f.auth('another-owner'); await assert.rejects(() => changes.readPending(), /アカウント/u); assert.equal(f.calls.length, calls);
+  const calls = f.calls.length;
+  f.auth('another-owner');
+  await assert.rejects(() => changes.readPending(), /アカウント/u);
+  assert.equal(f.calls.length, calls);
   assert.equal(f.values.get('jp.jphacks.tkb2633.sharing:original'), 'preserved');
 });
 
 test('private Calendar Native key outbox remains lazy and uses only the authenticated protected key store and SQLite lock', async t => {
-  const f = fixture(); t.after(f.close); assert.throws(() => f.module.nativePrivateCalendarKeyOutbox('private-owner'), /アカウント/u); assert.equal(f.opens.length, 0);
+  const f = fixture();
+  t.after(f.close);
+  assert.throws(() => f.module.nativePrivateCalendarKeyOutbox('private-owner'), /アカウント/u);
+  assert.equal(f.opens.length, 0);
   f.auth('private-owner'); const secrets = f.module.nativePrivateCalendarSecrets; let authority;
   await createPrivateCalendarFirstDeviceSetup({ userId: 'private-owner', secrets, intents: f.module.nativePrivateCalendarRootSetup('private-owner'),
     cloud: { async createRoot(root) { authority = root; return { head: privateCalendarCloudFields(root) }; } } }).prepareAndResume();
-  const identity = await secrets.identity('private-owner'); const key = await secrets.currentKey('private-owner', authority); const outbox = f.module.nativePrivateCalendarKeyOutbox('private-owner');
-  const first = await outbox.prepare(authority, identity.deviceId, identity, key); const again = await outbox.prepare(authority, identity.deviceId, identity, key);
+  const identity = await secrets.identity('private-owner');
+  const key = await secrets.currentKey('private-owner', authority);
+  const outbox = f.module.nativePrivateCalendarKeyOutbox('private-owner');
+  const first = await outbox.prepare(authority, identity.deviceId, identity, key);
+  const again = await outbox.prepare(authority, identity.deviceId, identity, key);
   assert.equal(first.envelopeDigest, again.envelopeDigest); assert.equal(f.opens.length, 1); assert.equal((await outbox.status(authority)).pending, 1);
   assert.ok(f.calls.every(call => call.options.keychainService === 'jp.jphacks.tkb2633.private-calendar'));
-  const count = f.calls.length; f.auth('another-owner'); await assert.rejects(() => outbox.pending(authority, 0), /アカウント/u); assert.equal(f.calls.length, count);
+  const count = f.calls.length;
+  f.auth('another-owner');
+  await assert.rejects(() => outbox.pending(authority, 0), /アカウント/u);
+  assert.equal(f.calls.length, count);
   assert.equal(f.values.get('jp.jphacks.tkb2633.sharing:original'), 'preserved'); key.fill(0);
 });
 
@@ -227,12 +258,21 @@ test('private Calendar Native pairing protects the confirmed reference separatel
   const owner = fixture(); t.after(owner.close); owner.auth('private-owner'); let authority;
   await createPrivateCalendarFirstDeviceSetup({ userId: 'private-owner', secrets: owner.module.nativePrivateCalendarSecrets, intents: owner.module.nativePrivateCalendarRootSetup('private-owner'),
     cloud: { async createRoot(root) { authority = root; return { head: privateCalendarCloudFields(root) }; } } }).prepareAndResume();
-  const f = fixture(); t.after(f.close); assert.throws(() => f.module.nativePrivateCalendarPairing('private-owner'), /アカウント/u); assert.equal(f.opens.length, 0);
-  f.auth('private-owner'); const pairing = f.module.nativePrivateCalendarPairing('private-owner'); assert.equal(f.calls.length, 0); assert.equal(f.opens.length, 0);
+  const f = fixture();
+  t.after(f.close);
+  assert.throws(() => f.module.nativePrivateCalendarPairing('private-owner'), /アカウント/u);
+  assert.equal(f.opens.length, 0);
+  f.auth('private-owner');
+  const pairing = f.module.nativePrivateCalendarPairing('private-owner');
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.opens.length, 0);
   assert.equal(await pairing.read(), null); const identity = await f.module.nativePrivateCalendarSecrets.identity('private-owner');
-  const reference = privateCalendarPairingReference(authority); const prepared = await pairing.prepare(reference, identity); assert.equal(prepared.status, 'prepared');
+  const reference = privateCalendarPairingReference(authority);
+  const prepared = await pairing.prepare(reference, identity);
+  assert.equal(prepared.status, 'prepared');
   assert.equal((await f.module.nativePrivateCalendarSecrets.authority('private-owner')), null); assert.equal(f.opens.length, 1);
-  assert.deepEqual(await pairing.read(), prepared); assert.ok(f.calls.every(call => call.options.keychainService === 'jp.jphacks.tkb2633.private-calendar'));
+  assert.deepEqual(await pairing.read(), prepared);
+  assert.ok(f.calls.every(call => call.options.keychainService === 'jp.jphacks.tkb2633.private-calendar'));
   const count = f.calls.length; f.auth('another-owner'); await assert.rejects(() => pairing.read(), /アカウント/u); assert.equal(f.calls.length, count);
   assert.equal(f.values.get('jp.jphacks.tkb2633.sharing:original'), 'preserved');
 });

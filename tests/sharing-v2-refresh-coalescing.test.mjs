@@ -23,7 +23,13 @@ for (const platform of ['ios', 'android']) test(`${platform} a saved mutation do
 async function setup(platform, failWithoutError = false) {
   const f = await fixture(); const d = await f.device(); await d.repository.commit(seeds()); let n = 0; let listener; let reads = 0; let hold = null;
   const c = createV2GroupController(d.repository, { makeId: () => `refresh-${++n}`, now, sync: async () => {} });
-  const decorated = { ...c, actions: { ...c.actions, complete: async (...args) => { if (failWithoutError) throw null; const result = await c.actions.complete(...args); listener?.(); listener?.(); return result; } } };
+  const decorated = { ...c, actions: { ...c.actions, complete: async (...args) => {
+    if (failWithoutError) throw null;
+    const result = await c.actions.complete(...args);
+    listener?.();
+    listener?.();
+    return result;
+  } } };
   const source = createV2ScreenSession({ controller: decorated, groupId, userId: 'owner', now,
     readPreferences: () => ({ ownerUserId: 'owner', settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } }) });
   const session = { ...source, readModel: async options => { reads++; const model = await source.readModel(options);
@@ -31,18 +37,26 @@ async function setup(platform, failWithoutError = false) {
   let focus;
   const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
     effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
-    props: { purpose: 'workspace', view: 'home', loadSession: async () => session, subscribe: callback => { listener = callback; return () => { listener = null; }; }, onBack() {}, onConfiguration() {}, onHistory() {} },
+    props: { purpose: 'workspace', view: 'home', loadSession: async () => session, subscribe: callback => {
+      listener = callback;
+      return () => { listener = null; };
+    }, onBack() {}, onConfiguration() {}, onHistory() {} },
     focusEffect: callback => { focus = callback; } });
   const leave = focus(); for (let n = 0; n < 25 && !screen.text().includes('床を掃除する'); n++) await screen.flush();
   assert.match(screen.text(), /床を掃除する/u);
-  return { d, c, screen, reads: () => reads, notify: () => listener?.(), holdNext: value => { hold = value; }, close: () => { leave(); screen.unmount(); d.connection.close(); } };
+  return { d, c, screen, reads: () => reads, notify: () => listener?.(), holdNext: value => { hold = value; }, close: () => {
+    leave();
+    screen.unmount();
+    d.connection.close();
+  } };
 }
 for (const platform of ['ios', 'android']) {
   test(`${platform} a mutation that throws a non-Error value remains failed and cannot be displayed as a successful completion`, async () => {
     const f = await setup(platform, true);
     try {
       await f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.onPress(); await f.screen.flush();
-      assert.match(f.screen.text(), /操作を完了できませんでした/u); assert.equal(f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.accessibilityState.checked, false);
+      assert.match(f.screen.text(), /操作を完了できませんでした/u);
+      assert.equal(f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.accessibilityState.checked, false);
       assert.equal(f.d.connection.prepare("SELECT COUNT(*) AS n FROM sharing_operations WHERE json_extract(operation_json, '$.entityType')=?").get('completion').n, 0);
     } finally { f.close(); }
   });
@@ -51,13 +65,16 @@ for (const platform of ['ios', 'android']) {
     try {
       await f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.onPress(); await f.screen.flush();
       await new Promise(resolve => setTimeout(resolve, 120)); await f.screen.flush();
-      assert.equal(f.reads(), 2); assert.equal(f.d.connection.prepare("SELECT COUNT(*) AS n FROM sharing_operations WHERE json_extract(operation_json, '$.entityType')=?").get('completion').n, 1);
+      assert.equal(f.reads(), 2);
+      assert.equal(f.d.connection.prepare("SELECT COUNT(*) AS n FROM sharing_operations WHERE json_extract(operation_json, '$.entityType')=?").get('completion').n, 1);
     } finally { f.close(); }
   });
   test(`${platform} a change arriving during a mutation read is refreshed once afterward instead of being silently dropped`, async () => {
     const f = await setup(platform); const entered = deferred(); const release = deferred();
     try {
-      f.holdNext({ entered, release }); const pending = f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.onPress(); await entered.promise;
+      f.holdNext({ entered, release });
+      const pending = f.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.onPress();
+      await entered.promise;
       await f.c.actions.patchChore('floor', { name: '再読込中に届いた家事名' }); f.notify(); f.notify();
       await new Promise(resolve => setTimeout(resolve, 120)); release.resolve(); await pending;
       for (let n = 0; n < 30 && !f.screen.text().includes('再読込中に届いた家事名'); n++) await f.screen.flush();

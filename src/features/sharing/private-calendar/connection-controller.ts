@@ -156,7 +156,10 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
     async pending() {
       const { state } = await store.read();
       return [state.issued?.code, state.joining?.code].filter((value): value is string => Boolean(value))
-        .map(value => { const { body } = decodeConnectionCode(value).grant; return { id: body.codeId, expiresAt: body.expiresAt }; });
+        .map(value => {
+          const { body } = decodeConnectionCode(value).grant;
+          return { id: body.codeId, expiresAt: body.expiresAt };
+        });
     },
     watch: cloud.watch,
   };

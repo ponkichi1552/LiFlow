@@ -7,7 +7,10 @@ import type { GoogleOperationBudget } from './operation-budget';
 export function sharedTaskCreateJournal(local: GoogleTaskCreateJournal, cloud: SharedTaskClaimCloud,
   context: { budget: GoogleOperationBudget; assertCurrent(): Promise<void> }): GoogleTaskCreateJournal {
   const bounded = <T>(work: () => Promise<T>) => withinGoogleOperationBudget(context.budget, async () => {
-    await context.assertCurrent(); const value = await work(); await context.assertCurrent(); return value;
+    await context.assertCurrent();
+    const value = await work();
+    await context.assertCurrent();
+    return value;
   });
   const storage = async <T>(work: () => Promise<T>): Promise<T> => {
     await bounded(async () => undefined);
@@ -92,14 +95,16 @@ export function sharedTaskCreateJournal(local: GoogleTaskCreateJournal, cloud: S
         await storage(() => local.linked(identity, taskId)); return;
       }
       // Keep the local receipt even if the later acknowledgement cannot reach Cloud.
-      await storage(() => local.linked(identity, taskId, proof)); await bounded(() => cloud.linked(identity, taskId, proof?.attemptId));
+      await storage(() => local.linked(identity, taskId, proof));
+      await bounded(() => cloud.linked(identity, taskId, proof?.attemptId));
     },
     async deleted(identity, taskId) {
       const stored = await storage(async () => local.read?.(identity));
       // The exact successful local receipt can also release its still-reserved
       // Cloud grant. Replaying an already committed deletion stays idempotent.
       const attempt = stored?.taskId === taskId && stored.intent.attemptId !== 'observed' ? stored.intent.attemptId : undefined;
-      await bounded(() => cloud.deleted(identity, taskId, attempt)); await storage(() => local.deleted(identity, taskId));
+      await bounded(() => cloud.deleted(identity, taskId, attempt));
+      await storage(() => local.deleted(identity, taskId));
     },
   };
 }

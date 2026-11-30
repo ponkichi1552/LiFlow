@@ -9,7 +9,10 @@ export function googleOwnedFields(value: Record<string, unknown>): string {
   };
   const recurrence = (Array.isArray(value.recurrence) ? value.recurrence : []).map(rule => {
     if (typeof rule !== 'string' || !rule.startsWith('RRULE:')) return rule;
-    const parts = new Map(rule.slice(6).split(';').map((part: string) => { const [key, contents] = part.split('='); return [key, contents?.split(',').sort().join(',')]; }));
+    const parts = new Map(rule.slice(6).split(';').map((part: string) => {
+      const [key, contents] = part.split('=');
+      return [key, contents?.split(',').sort().join(',')];
+    }));
     if (!parts.has('INTERVAL')) parts.set('INTERVAL', '1');
     // WKST has no effect without a multi-week BYDAY rule.
     if (!parts.has('BYDAY') || Number(parts.get('INTERVAL')) === 1) parts.delete('WKST');

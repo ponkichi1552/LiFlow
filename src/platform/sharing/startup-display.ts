@@ -23,7 +23,8 @@ export function prepareSavedStartupDisplay() {
 }
 
 function serializeWrite<T>(userId: string, groupId: string, work: () => Promise<T>): Promise<T> {
-  const name = JSON.stringify([userId, groupId]); const pending = (writes.get(name) ?? Promise.resolve()).then(work, work);
+  const name = JSON.stringify([userId, groupId]);
+  const pending = (writes.get(name) ?? Promise.resolve()).then(work, work);
   const tail = pending.then(() => undefined, () => undefined); writes.set(name, tail);
   void tail.then(() => { if (writes.get(name) === tail) writes.delete(name); }); return pending;
 }
@@ -71,7 +72,8 @@ export function clearSharedStartupDisplay(userId: string, groupId: string, keepS
         if (!saved) return;
         try { if (JSON.parse(saved.encrypted_json).scope === keepScope) return; } catch { /* Invalid or older cache is removed. */ }
       }
-      await tx.execAsync('PRAGMA secure_delete=ON'); await tx.runAsync('DELETE FROM sharing_startup_display WHERE user_id=? AND group_id=?', userId, groupId);
+      await tx.execAsync('PRAGMA secure_delete=ON');
+      await tx.runAsync('DELETE FROM sharing_startup_display WHERE user_id=? AND group_id=?', userId, groupId);
     });
     await db.execAsync('PRAGMA wal_checkpoint(TRUNCATE)');
   });
@@ -91,7 +93,8 @@ export async function canShowPersonalStartup() {
 
 async function loadStartupCandidate() {
   if (skipSavedDisplay()) return;
-  const selection = await traceStartup('startup.selection', readSharingSelection); if (!selection) return;
+  const selection = await traceStartup('startup.selection', readSharingSelection);
+  if (!selection) return;
   const open = traceStartup('startup.registry', database);
   const envelope = open.then(db => traceStartup('startup.displayEnvelope', () => readSharingDisplayEnvelope(db, selection.userId, selection.groupId)));
   const saved = await traceStartup('startup.savedModel', () => startupDisplayCache.readFromSelection(selection,
@@ -103,7 +106,8 @@ async function loadStartupCandidate() {
 export async function readSavedStartupDisplay() {
   const prepared = firstCandidate;
   firstCandidate = undefined;
-  const cached = await (prepared?.catch(loadStartupCandidate) ?? loadStartupCandidate()); if (!cached) return;
+  const cached = await (prepared?.catch(loadStartupCandidate) ?? loadStartupCandidate());
+  if (!cached) return;
   const { selection, model, db } = cached;
   // Login/logout clear the protected selection before changing Firebase users.
   const latest = await traceStartup('startup.recheckSelection', readSharingSelection);

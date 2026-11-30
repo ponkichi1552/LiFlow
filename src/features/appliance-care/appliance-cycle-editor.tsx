@@ -48,7 +48,10 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
               onChangeText={value => { setText(value); setError(undefined); }} suffix="日" />
           </View></SettingsPanel>
           {error || validation ? <Text accessibilityRole="alert" style={styles.error}>{error ?? validation}</Text> : null}
-          {conflict && onReload ? <SettingsAction title="家電の情報を読み直す" placement="page" onPress={() => { onClose(); onReload(); }} /> : null}
+          {conflict && onReload ? <SettingsAction title="家電の情報を読み直す" placement="page" onPress={() => {
+            onClose();
+            onReload();
+          }} /> : null}
         </ScrollView>
       </SafeAreaView>
     </KeyboardAvoidingView>

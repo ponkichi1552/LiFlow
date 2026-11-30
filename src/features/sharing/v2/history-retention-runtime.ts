@@ -34,7 +34,11 @@ export function createV2HistoryRetentionRuntime(input: {
   const now = input.now ?? Date.now;
   let running: Promise<{ kind: 'idle' | 'waiting' | 'published' }> | null = null;
   let deadline = 0;
-  const remaining = () => { const left = deadline - now(); if (left < 1000) throw new Error('履歴の整理は次の同期で続けます。'); return left; };
+  const remaining = () => {
+    const left = deadline - now();
+    if (left < 1000) throw new Error('履歴の整理は次の同期で続けます。');
+    return left;
+  };
   const cleanState = async () => {
     remaining(); await input.assertAccess(); const state = await input.repository.readState();
     const epoch = state.archive.at(-1)!;
@@ -73,10 +77,22 @@ export function createV2HistoryRetentionRuntime(input: {
           const body = proposal.payload.checkpoint as unknown as V2RetentionBody;
           const receipt = state.receipts.get(proposal.operationId);
           if (!receipt || body.rosterDigest !== sharedRosterDigest(epoch)) continue;
-          if (body.cutoff > choreHistoryCutoff(sharedLocalDate(new Date(receipt.receivedAtMs), body.timeZone))) { serverTime ??= receipt.receivedAtMs; continue; }
+          if (body.cutoff > choreHistoryCutoff(sharedLocalDate(new Date(receipt.receivedAtMs), body.timeZone))) {
+            serverTime ??= receipt.receivedAtMs;
+            continue;
+          }
           if (receipt.uploadSequence <= body.throughSequence || previous && (body.cutoff < previous.cutoff || sharedDocumentDigest(body) === sharedDocumentDigest(previous))) continue;
-          try { const plan = await derive(body); if (!obsolete(state, body, plan.removedIds)) { candidate = { proposal, body, plan }; break; } }
-          catch (error) { remaining(); if (!(error instanceof Error) || !/再同期|新しい履歴|各端末|受付位置/u.test(error.message)) throw error; }
+          try {
+            const plan = await derive(body);
+            if (!obsolete(state, body, plan.removedIds)) {
+            candidate = { proposal, body, plan };
+            break;
+          }
+          }
+          catch (error) {
+            remaining();
+            if (!(error instanceof Error) || !/再同期|新しい履歴|各端末|受付位置/u.test(error.message)) throw error;
+          }
         }
         if (!candidate) {
           if (epoch.body.ownerUserId !== input.repository.scope.userId || epoch.body.ownerDeviceId !== input.repository.scope.deviceId) return { kind: 'idle' };
@@ -96,7 +112,8 @@ export function createV2HistoryRetentionRuntime(input: {
           });
           await input.sync({ force: true, budgetMs: remaining() }); continue;
         }
-        const { proposal, body, plan } = candidate; const receipt = state.receipts.get(proposal.operationId)!;
+        const { proposal, body, plan } = candidate;
+        const receipt = state.receipts.get(proposal.operationId)!;
         const approvals = view.ofType('historyRetention').filter(op => op.payload.phase === 'approve' && op.payload.proposalId === proposal.operationId
           && op.payload.checkpointDigest === sharedDocumentDigest(body) && op.payload.receiptDigest === sharedDocumentDigest(receipt)
           && state.receipts.has(op.operationId));
@@ -121,7 +138,8 @@ export function createV2HistoryRetentionRuntime(input: {
           const current = await input.repository.readState(); remaining();
           if (context.group.headSequence < body.throughSequence || sharedRosterDigest(context.archive.at(-1)!) !== body.rosterDigest
             || obsolete(current, body, plan.removedIds)) throw new Error('履歴整理の対象を再同期してください。');
-          const fresh = await derive(body); const ids = new Set(fresh.retained.map(op => op.operationId));
+          const fresh = await derive(body);
+          const ids = new Set(fresh.retained.map(op => op.operationId));
           const base = compactSharedReplica(published);
           delete base.legacyMigrationWitness;
           delete base.recoveryWitnesses;

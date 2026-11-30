@@ -16,7 +16,7 @@ export const measurementLabels: Record<string, [string, string]> = {
 };
 
 export type ForecastReading = ReturnType<typeof weatherDetailsAt>[number];
-export type MetricSample = { time: number; end?: number; value: number; upper?: number | null };
+export type MetricSample = { time: number; end?: number; value: number; upper?: number | null; supplemental?: true };
 export type MetricAxis = { bottom: number; top: number; ticks: readonly number[] };
 const HOUR = 3_600_000;
 export const weatherMetricGroups = [
@@ -37,7 +37,9 @@ export function metricSeries(readings: readonly ForecastReading[], closingPoint?
     result.set(metric, series);
   };
   for (const reading of readings) {
-    for (const [id, value] of Object.entries(reading.details ?? {})) append(id, { time: reading.time, value });
+    for (const [id, value] of Object.entries(reading.details ?? {})) {
+      append(id, { time: reading.time, value, ...(reading.supplementalMetrics?.includes(id) ? { supplemental: true } : {}) });
+    }
     for (const interval of [...reading.intervals].sort((a, b) => a.end - b.end)) {
       const add = (id: string, value: number) => append(id, { time: reading.time, end: interval.end, value });
       if (interval.precipitationMm !== null) add('precipitationAmount', interval.precipitationMm);
@@ -49,7 +51,8 @@ export function metricSeries(readings: readonly ForecastReading[], closingPoint?
   }
   for (const [id, value] of Object.entries(closingPoint?.details ?? {})) {
     if (id !== 'wind_from_direction' && result.get(id)?.some(sample => sample.end === undefined)) {
-      append(id, { time: closingPoint!.time, value });
+      append(id, { time: closingPoint!.time, value,
+        ...(closingPoint!.supplementalMetrics?.includes(id) ? { supplemental: true } : {}) });
     }
   }
   return result;
@@ -88,6 +91,36 @@ export function metricChartSamples(samples: readonly MetricSample[]) {
     if (!chosen.some(other => other.time < sample.end! && sample.time < other.end!)) chosen.push(sample);
   }
   return [...chosen, ...samples.filter(sample => sample.end === undefined)].sort((a, b) => a.time - b.time);
+}
+
+/** Keep model changes from looking like instantaneous changes in the forecast. */
+export function weatherLineRuns(samples: readonly MetricSample[], times: readonly number[]) {
+  const points = new Map(samples.filter(point => point.end === undefined).map(point => [point.time, point]));
+  const primary: MetricSample[][] = [];
+  const supplemental: MetricSample[][] = [];
+  let primaryRun: MetricSample[] | undefined;
+  let supplementalRun: MetricSample[] | undefined;
+  for (const time of times) {
+    const point = points.get(time);
+    if (!point) {
+      primaryRun = undefined;
+      supplementalRun = undefined;
+    } else if (!point.supplemental) {
+      if (!primaryRun || time - primaryRun.at(-1)!.time > 6 * HOUR) {
+        primaryRun = [];
+        primary.push(primaryRun);
+      }
+      primaryRun.push(point);
+    } else {
+      // The intervening hour may be covered by the primary feed.
+      if (!supplementalRun || time - supplementalRun.at(-1)!.time > 2 * HOUR) {
+        supplementalRun = [];
+        supplemental.push(supplementalRun);
+      }
+      supplementalRun.push(point);
+    }
+  }
+  return [...primary, ...supplemental];
 }
 
 /** Draw coarse wind values only over forecast hours without a precise value. */

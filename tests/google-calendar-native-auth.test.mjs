@@ -15,7 +15,11 @@ function harness(platform, { scopes = [tasksScope, calendarScope], cold = false,
   const sdk = {
     configure: async (options) => { events.push('configure'); assert.deepEqual(options.scopes, []); },
     getCurrentUser: () => user,
-    signIn: async () => { events.push('restore'); user = { scopes: [...scopes], user: { id: 'fixture-user' }, idToken: freshToken }; return { type: 'success', data: user }; },
+    signIn: async () => {
+      events.push('restore');
+      user = { scopes: [...scopes], user: { id: 'fixture-user' }, idToken: freshToken };
+      return { type: 'success', data: user };
+    },
     getTokens: async () => { events.push('tokens'); return { accessToken: 'fixture-access-token' }; },
     requestScopes: async (requested) => {
       events.push('consent'); assert.deepEqual(requested, expectedScopes);
@@ -103,13 +107,21 @@ for (const platform of ['ios', 'android']) {
     assert.equal((await h.gateway.readGoogleSyncConnection()).authorized, false);
     h.sdk.requestScopes = async () => ({});
     await assert.rejects(h.gateway.authorizeGoogleSyncConnection(), h.gateway.GoogleAuthorizationCancelledError);
-    h.sdk.requestScopes = async () => { h.setScopes(unifiedScopes); h.changeAccount('another-account'); return { accessToken: 'synthetic-access-token' }; };
+    h.sdk.requestScopes = async () => {
+      h.setScopes(unifiedScopes);
+      h.changeAccount('another-account');
+      return { accessToken: 'synthetic-access-token' };
+    };
     await assert.rejects(h.gateway.authorizeGoogleSyncConnection(), accountBinding.GoogleAccountMismatchError);
   });
   test(`${platform} unified Google consent refuses background authorization and identity changes during token refresh`, async () => {
     const h = harness(platform, { scopes: unifiedScopes, state: 'background' });
     await assert.rejects(h.gateway.authorizeGoogleSyncConnection(), h.gateway.GoogleSignInRequiredError); assert.deepEqual(h.events, []);
-    h.appState.currentState = 'active'; h.sdk.getTokens = async () => { h.changeAccount('another-account'); return { accessToken: 'synthetic-access-token' }; };
+    h.appState.currentState = 'active';
+    h.sdk.getTokens = async () => {
+      h.changeAccount('another-account');
+      return { accessToken: 'synthetic-access-token' };
+    };
     await assert.rejects(h.gateway.authorizeGoogleSyncConnection(), accountBinding.GoogleAccountMismatchError);
   });
   test(`${platform} Calendar native connection checks require matching identity and both scopes without tokens or consent`, async () => {
@@ -129,7 +141,11 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} local Google reconnection bypasses broken saved credentials and validates the selected account without Firebase tokens`, async () => {
     const h = harness(platform, { cold: true, scopes: [] });
     h.sdk.signIn = async () => assert.fail('explicit recovery must not restore a broken saved credential');
-    h.sdk.presentExplicitSignIn = async () => { h.events.push('explicit-picker'); h.changeAccount('selected-user'); return { type: 'success', data: h.sdk.getCurrentUser() }; };
+    h.sdk.presentExplicitSignIn = async () => {
+      h.events.push('explicit-picker');
+      h.changeAccount('selected-user');
+      return { type: 'success', data: h.sdk.getCurrentUser() };
+    };
     assert.deepEqual(await h.gateway.selectGoogleSyncAccount(), { subject: 'selected-user', label: 'Googleアカウント' });
     assert.equal(h.events.filter(event => event === 'explicit-picker').length, 1);
     assert.equal(h.events.includes('tokens'), false); assert.equal(h.events.includes('consent'), false);
@@ -149,7 +165,11 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} explicit Google account selection opens the account picker and returns only the selected identity`, async () => {
     const h = harness(platform, { scopes: [] });
-    h.sdk.presentExplicitSignIn = async () => { h.events.push('explicit-picker'); h.changeAccount('selected-user'); return { type: 'success', data: h.sdk.getCurrentUser() }; };
+    h.sdk.presentExplicitSignIn = async () => {
+      h.events.push('explicit-picker');
+      h.changeAccount('selected-user');
+      return { type: 'success', data: h.sdk.getCurrentUser() };
+    };
     h.sdk.getTokens = async () => { h.events.push('identity-tokens'); return { idToken: 'selected-id-token', accessToken: 'must-not-be-returned' }; };
     assert.deepEqual(await h.gateway.authorizeGoogleSharingIdentity({ selectAccount: true }), {
       idToken: platform === 'android' ? h.identityToken : 'selected-id-token', googleUserId: 'selected-user',
@@ -192,28 +212,42 @@ for (const platform of ['ios', 'android']) {
     assert.equal(await h.gateway.getGoogleCalendarAccessToken(account.subject), 'fixture-access-token');
   });
   test(`${platform} private Calendar consent rejects a substituted account or an account change during the permission response`, async () => {
-    const h = harness(platform, { scopes: [] }); await assert.rejects(() => h.gateway.authorizePrivateGoogleCalendarSource('foreign-subject'), accountBinding.GoogleAccountMismatchError);
+    const h = harness(platform, { scopes: [] });
+    await assert.rejects(() => h.gateway.authorizePrivateGoogleCalendarSource('foreign-subject'), accountBinding.GoogleAccountMismatchError);
     assert.equal(h.events.includes('consent'), false);
-    h.sdk.requestScopes = async () => { h.changeAccount('substituted-during-consent'); h.setScopes([calendarScope]); return { accessToken: 'fixture-access-token' }; };
+    h.sdk.requestScopes = async () => {
+      h.changeAccount('substituted-during-consent');
+      h.setScopes([calendarScope]);
+      return { accessToken: 'fixture-access-token' };
+    };
     await assert.rejects(() => h.gateway.authorizePrivateGoogleCalendarSource('fixture-user'), accountBinding.GoogleAccountMismatchError);
   });
   test(`${platform} private Calendar permissions never open in background or replace a missing Google session`, async () => {
     const h = harness(platform, { scopes: [], state: 'background' });
-    await assert.rejects(() => h.gateway.authorizePrivateGoogleCalendarSource('fixture-user'), availability.CalendarPermissionRequiredError); assert.deepEqual(h.events, []);
-    if (platform === 'android') { const cold = harness(platform, { cold: true }); assert.equal(await cold.gateway.getCurrentGoogleCalendarAccount(), null); assert.equal(cold.events.includes('restore'), false); }
+    await assert.rejects(() => h.gateway.authorizePrivateGoogleCalendarSource('fixture-user'), availability.CalendarPermissionRequiredError);
+    assert.deepEqual(h.events, []);
+    if (platform === 'android') {
+      const cold = harness(platform, { cold: true });
+      assert.equal(await cold.gateway.getCurrentGoogleCalendarAccount(), null);
+      assert.equal(cold.events.includes('restore'), false);
+    }
   });
   test(`${platform} explicit private Google restore preserves an existing Native account and never requests Tasks or Calendar scopes`, async () => {
     const h = harness(platform, { scopes: [] }); assert.equal((await h.gateway.restorePrivateGoogleCalendarAccount()).subject, 'fixture-user');
     assert.equal(h.events.includes('restore'), false); assert.equal(h.events.includes('consent'), false);
-    const cold = harness(platform, { cold: true, scopes: [] }); assert.equal((await cold.gateway.restorePrivateGoogleCalendarAccount()).subject, 'fixture-user');
+    const cold = harness(platform, { cold: true, scopes: [] });
+    assert.equal((await cold.gateway.restorePrivateGoogleCalendarAccount()).subject, 'fixture-user');
     assert.equal(cold.events.filter(event => event === 'restore').length, 1); assert.equal(cold.events.includes('consent'), false);
-    const background = harness(platform, { cold: true, state: 'background' }); await assert.rejects(() => background.gateway.restorePrivateGoogleCalendarAccount(), background.gateway.GoogleSignInRequiredError); assert.deepEqual(background.events, []);
+    const background = harness(platform, { cold: true, state: 'background' });
+    await assert.rejects(() => background.gateway.restorePrivateGoogleCalendarAccount(), background.gateway.GoogleSignInRequiredError);
+    assert.deepEqual(background.events, []);
   });
   test(`${platform} sharing identity never implicitly requests Tasks or Calendar permissions`, async () => {
     const h = harness(platform, { scopes: [] });
     h.sdk.getTokens = async () => { h.events.push('identity-token'); return { idToken: 'fixture-id-token' }; };
     assert.deepEqual(await h.gateway.authorizeGoogleSharingIdentity(), { idToken: platform === 'android' ? h.identityToken : 'fixture-id-token', googleUserId: 'fixture-user' });
-    assert.deepEqual(h.events, platform === 'android' ? ['configure'] : ['configure', 'identity-token']); assert.equal(await h.gateway.hasGoogleTasksSession(), false);
+    assert.deepEqual(h.events, platform === 'android' ? ['configure'] : ['configure', 'identity-token']);
+    assert.equal(await h.gateway.hasGoogleTasksSession(), false);
   });
   test(`${platform} Tasks consent remains explicit after a sharing-only identity login`, async () => {
     const h = harness(platform, { scopes: [] });
@@ -315,7 +349,10 @@ for (const platform of ['ios', 'android']) {
 
 test('iOS logout waits for an in-flight Keychain restore and prevents late credentials or sign-in UI from recreating a session', async () => {
   const h = harness('ios', { cold: true }); let release;
-  h.sdk.signIn = () => new Promise(resolve => { release = () => { h.changeAccount('restored-user'); resolve({ type: 'success', data: h.sdk.getCurrentUser() }); }; });
+  h.sdk.signIn = () => new Promise(resolve => { release = () => {
+    h.changeAccount('restored-user');
+    resolve({ type: 'success', data: h.sdk.getCurrentUser() });
+  }; });
   h.sdk.signOut = async () => { h.events.push('sign-out'); h.clearSession(); };
   const restoring = h.gateway.getCurrentGoogleSubject();
   for (let n = 0; n < 15 && !release; n++) await new Promise(setImmediate);
@@ -329,13 +366,19 @@ test('iOS logout waits for an in-flight Keychain restore and prevents late crede
 test('iOS explicit Tasks login recovers a failed Keychain restore once while silent background checks never open sign-in', async () => {
   const h = harness('ios', { cold: true, scopes: [tasksScope] });
   h.sdk.signIn = async () => { h.events.push('failed-restore'); throw new Error('synthetic revoked credential'); };
-  h.sdk.presentExplicitSignIn = async () => { h.events.push('explicit-picker'); h.changeAccount('selected-user'); h.setScopes([tasksScope]); return { type: 'success', data: h.sdk.getCurrentUser() }; };
+  h.sdk.presentExplicitSignIn = async () => {
+    h.events.push('explicit-picker');
+    h.changeAccount('selected-user');
+    h.setScopes([tasksScope]);
+    return { type: 'success', data: h.sdk.getCurrentUser() };
+  };
   await assert.rejects(h.gateway.getCurrentGoogleSubject(), /revoked credential/);
   assert.equal(h.events.includes('explicit-picker'), false);
   await h.gateway.authorizeGoogleTasks();
   assert.equal(h.events.filter(event => event === 'explicit-picker').length, 1); assert.equal(h.events.includes('tokens'), true);
   const background = harness('ios', { state: 'background' });
-  await assert.rejects(background.gateway.authorizeGoogleTasks(), background.gateway.GoogleSignInRequiredError); assert.deepEqual(background.events, []);
+  await assert.rejects(background.gateway.authorizeGoogleTasks(), background.gateway.GoogleSignInRequiredError);
+  assert.deepEqual(background.events, []);
 });
 
 for (const action of ['identity', 'calendar', 'private-source']) test(`iOS explicit ${action} login recovers failed credential restoration without changing background behavior`, async () => {

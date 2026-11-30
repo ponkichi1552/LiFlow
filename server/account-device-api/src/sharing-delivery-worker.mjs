@@ -76,7 +76,9 @@ export async function inspectDeliveryReadiness(firestore, projectId = projectIdF
       }
       total.scopes++;
       if (outcome.invalid) { total.invalidAuthorityScopes++; continue; }
-      total.approved += outcome.approved; total.ready += outcome.ready; total.caughtUp += outcome.caughtUp;
+      total.approved += outcome.approved;
+      total.ready += outcome.ready;
+      total.caughtUp += outcome.caughtUp;
       if (outcome.approved > 0 && outcome.ready === outcome.approved) total.fullyReadyScopes++;
       if (outcome.approved > 0 && outcome.caughtUp === outcome.approved) total.fullyCaughtUpScopes++;
     }
@@ -198,7 +200,10 @@ export async function sweepSharedDeliveries(firestore, groupId, now = Date.now()
     if (!continuation.eventsDone) {
       const events = root.collection('events').where('uploadSequence', '<=', ceiling).orderBy('uploadSequence').select('uploadSequence', 'createdAt', 'keyVersion');
       let more = false;
-      for await (const page of deliveryPages(transaction, events, scan?.events, cursor => { continuation.events = cursor; more = true; })) {
+      for await (const page of deliveryPages(transaction, events, scan?.events, cursor => {
+        continuation.events = cursor;
+        more = true;
+      })) {
         let waiting = false;
         const eligible = page.filter(event => {
           const { createdAt, uploadSequence } = event.data();
@@ -220,7 +225,10 @@ export async function sweepSharedDeliveries(firestore, groupId, now = Date.now()
     const chunkLimit = deletions.length + 5;
     const chunks = root.collection('snapshotChunks').orderBy('createdAt').select('snapshotId', 'keyVersion', 'createdAt');
     let moreChunks = false;
-    if (!continuation.chunksDone) for await (const page of deliveryPages(transaction, chunks, scan?.chunks, cursor => { continuation.chunks = cursor; moreChunks = true; })) {
+    if (!continuation.chunksDone) for await (const page of deliveryPages(transaction, chunks, scan?.chunks, cursor => {
+      continuation.chunks = cursor;
+      moreChunks = true;
+    })) {
       const candidates = [...new Set(page.map(chunk => chunk.data())
         .filter(({ snapshotId, keyVersion }) => safeId(snapshotId) && snapshotId !== group.snapshotId && keyVersion <= group.keyVersion + 1)
         .map(({ snapshotId }) => snapshotId))];
@@ -288,7 +296,8 @@ export async function sweepPrivateDeliveries(firestore, userId, now = Date.now()
       ? await transaction.get(cacheRef.collection('parts').select('index')) : null;
     if (preferences?.authorityDigest === head.authorityDigest && typeof preferences.encryptedJson === 'string'
       && due(result, preferences.updatedAt, preferenceHolders > 0, preferenceHolders === approved, now)) {
-      transaction.update(preferencesRef, { encryptedJson: null, erasedAt: new Date(now) }); result.deleted++;
+      transaction.update(preferencesRef, { encryptedJson: null, erasedAt: new Date(now) });
+      result.deleted++;
     }
     if (parts) {
       for (const part of parts.docs) { transaction.delete(part.ref); result.deleted++; }
@@ -375,7 +384,10 @@ export async function pruneDeliveryRequests(root, result, now, firestore, claim)
     if (!claim.expiredOnly && value.receiptReportedAt !== undefined || expires <= now) candidates.push(request);
   }
   for (const request of await closeRequests(firestore, root, candidates, claim, now)) {
-    if (await deleteSealedRequest(firestore, root, request, claim)) { result.deleted++; removed.add(request.id); }
+    if (await deleteSealedRequest(firestore, root, request, claim)) {
+      result.deleted++;
+      removed.add(request.id);
+    }
   }
   if ([reported, oldest, earliest].some(page => page.size === requestBatch && page.docs.some(request => removed.has(request.id)))) result.nextAt = now;
 }
@@ -430,14 +442,23 @@ export function startSharedDeliveryWorker(firestore, monitor = () => {}, project
     for (const change of snapshot.docChanges()) {
       const root = deliveryTarget(change.doc);
       if (!root) continue;
-      if (change.type === 'removed' || !parseDeliveryPolicy(change.doc.data())) { groups.get(root.path)?.stop(); groups.delete(root.path); continue; }
+      if (change.type === 'removed' || !parseDeliveryPolicy(change.doc.data())) {
+        groups.get(root.path)?.stop();
+        groups.delete(root.path);
+        continue;
+      }
       if (groups.has(root.path)) { groups.get(root.path).wake(); continue; }
       let running = false, changedDuringScan = false, timer, disposed = false, next = Infinity, failures = 0, errorUntil = 0;
       let continuation;
       const schedule = delay => {
         const at = Math.max(errorUntil, Date.now() + Math.max(50, delay));
         if (stopped || disposed || at >= next) return;
-        next = at; clearTimeout(timer); timer = setTimeout(() => { queuedSweeps.add(run); dispatch(); }, at - Date.now());
+        next = at;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          queuedSweeps.add(run);
+          dispatch();
+        }, at - Date.now());
       };
       const run = async () => {
         if (stopped || disposed) return; if (running) { changedDuringScan = true; return; }
@@ -458,15 +479,29 @@ export function startSharedDeliveryWorker(firestore, monitor = () => {}, project
         }
         finally { running = false; }
       };
-      const wake = () => { if (running || continuation) changedDuringScan = true; if (!running) schedule(50); };
+      const wake = () => {
+        if (running || continuation) changedDuringScan = true;
+        if (!running) schedule(50);
+      };
       const privateScope = root.parent.id === 'privateCalendars';
       const subscriptions = [observe(root, wake), ...[DELIVERY_PROOF_COLLECTION, 'deliveryRequests'].map(name => observe(root.collection(name), wake)),
         // Private preference publication is followed by a durable signed receipt, which already wakes this worker.
         ...(privateScope ? [] : [observe(root.collection('snapshotChunks').orderBy('createdAt', 'desc').limit(1), wake),
           observe(root.collection('snapshotStages').orderBy('updatedAt', 'desc').limit(1), wake),
           observe(root.collection('recoveryLocks').doc('current'), wake)])];
-      groups.set(root.path, { wake, stop() { disposed = true; clearTimeout(timer); queuedSweeps.delete(run); subscriptions.forEach(unsubscribe => unsubscribe()); } }); wake();
+      groups.set(root.path, { wake, stop() {
+        disposed = true;
+        clearTimeout(timer);
+        queuedSweeps.delete(run);
+        subscriptions.forEach(unsubscribe => unsubscribe());
+      } });
+      wake();
     }
   });
-  return () => { stopped = true; discovery(); for (const group of groups.values()) group.stop(); groups.clear(); };
+  return () => {
+    stopped = true;
+    discovery();
+    for (const group of groups.values()) group.stop();
+    groups.clear();
+  };
 }

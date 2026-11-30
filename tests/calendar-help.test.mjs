@@ -6,7 +6,13 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 
 function storage(saved = null) {
   const values = new Map(saved === null ? [] : [[CALENDAR_HELP_SEEN_KEY, saved]]), reads = [], writes = [];
-  return { values, reads, writes, getItemSync(key) { reads.push(key); return values.get(key) ?? null; }, setItemSync(key, value) { writes.push([key, value]); values.set(key, value); } };
+  return { values, reads, writes, getItemSync(key) {
+    reads.push(key);
+    return values.get(key) ?? null;
+  }, setItemSync(key, value) {
+    writes.push([key, value]);
+    values.set(key, value);
+  } };
 }
 
 test('calendar help records only one shown device introduction and survives process recreation', () => {
@@ -25,7 +31,13 @@ test('calendar help retries an undisplayed introduction and ignores a late nativ
 
 test('calendar help storage failures never block use or repeat the introduction within the same session', () => {
   let reads = 0, writes = 0;
-  const store = createCalendarHelpStore({ getItemSync() { reads++; throw new Error('read failed'); }, setItemSync() { writes++; throw new Error('write failed'); } });
+  const store = createCalendarHelpStore({ getItemSync() {
+    reads++;
+    throw new Error('read failed');
+  }, setItemSync() {
+    writes++;
+    throw new Error('write failed');
+  } });
   const first = store.claimIntroduction(); assert.ok(first); assert.doesNotThrow(() => first.shown());
   assert.equal(store.claimIntroduction(), null); store.shown(); assert.equal(reads, 1); assert.equal(writes, 1);
 });
@@ -52,9 +64,18 @@ function calendar(platform, saved, localAvailable = true) {
     focusEffect: callback => callbacks.push(callback), props: { today: '2026-11-15', selectedDate: '2026-11-16', timeZone: 'Asia/Tokyo',
       ...(localAvailable ? { local } : {}), dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null },
     mocks: { 'expo-sqlite/kv-store': { __esModule: true, default: saved },
-      '../../hooks/use-calendar-display': { useCalendarDisplay: () => ({ view, detail, select: value => { view = value; if (value === 'day' || value === 'two' || value === 'list') detail = value; } }) } } });
+      '../../hooks/use-calendar-display': { useCalendarDisplay: () => ({ view, detail, select: value => {
+        view = value;
+        if (value === 'day' || value === 'two' || value === 'list') detail = value;
+      } }) } } });
   return { ui, local, reads: () => reads, view: () => view,
-    async focus() { for (const leave of leaves) leave?.(); callbacks = []; ui.render(); leaves = callbacks.map(callback => callback()); await ui.flush(); },
+    async focus() {
+      for (const leave of leaves) leave?.();
+      callbacks = [];
+      ui.render();
+      leaves = callbacks.map(callback => callback());
+      await ui.flush();
+    },
     async leave() { for (const leave of leaves) leave?.(); leaves = []; await ui.flush(); },
     close() { for (const leave of leaves) leave?.(); ui.unmount(); },
   };

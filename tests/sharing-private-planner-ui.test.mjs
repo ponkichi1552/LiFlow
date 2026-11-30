@@ -17,7 +17,11 @@ async function open(t, platform, options = {}) {
     props: { load: async () => ({ store, defaults }), onBack: () => back++, ...options } });
   const cleanup = effects.shift()(); t.after(cleanup);
   for (let n = 0; n < 15 && !screen.text().includes('本人の地域'); n++) await screen.flush();
-  const field = name => { const node = screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === name); assert.ok(node, name); return node; };
+  const field = name => {
+    const node = screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === name);
+    assert.ok(node, name);
+    return node;
+  };
   const fill = async (name, text) => { field(name).props.onChangeText(text); await screen.flush(); };
   const blur = async name => { field(name).props.onBlur(); for (let n = 0; n < 8; n++) await screen.flush(); };
   return { f, actual, store, screen, field, fill, blur, effects, saves: () => saves, back: () => back, prevent: () => prevent };
@@ -27,8 +31,14 @@ for (const platform of ['ios', 'android']) {
     let status = { configured: false, kind: 'empty' }; let changed; let syncs = 0;
     const screen = screenHarness('src/features/sharing/private-planner/preference-screen.tsx', { exportName: 'PrivatePreferenceScreen', platform,
       effectDependencies: true, effect: fn => fn(), props: { embedded: true, syncOnly: true, onBack() {}, load: async () => ({ defaults,
-        store: { read: async () => null, subscribe: callback => { changed = callback; return () => {}; }, save: async () => { throw new Error('no edits expected'); } },
-        sync: { engine: { readStatus: async () => status }, synchronize: async () => { syncs++; throw new Error('synthetic failure'); }, onConfigure() {} },
+        store: { read: async () => null, subscribe: callback => {
+          changed = callback;
+          return () => {};
+        }, save: async () => { throw new Error('no edits expected'); } },
+        sync: { engine: { readStatus: async () => status }, synchronize: async () => {
+          syncs++;
+          throw new Error('synthetic failure');
+        }, onConfigure() {} },
       }) } });
     try {
       for (let n = 0; n < 8; n++) await screen.flush();
@@ -50,7 +60,8 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} private preference UI autosaves daily limits without exposing inactive time relocation controls`, async t => {
     const ui = await open(t, platform); assert.equal(ui.saves(), 0); assert.equal(await ui.actual.read(), null);
     assert.match(ui.screen.text(), /本人向けの推奨/u); assert.match(ui.screen.text(), /他のメンバーには公開されません/u);
-    assert.equal(ui.screen.text().includes('自動移動'), false); assert.equal(ui.screen.nodes().some(n => n.props.accessibilityLabel?.includes('時間帯を追加')), false);
+    assert.equal(ui.screen.text().includes('自動移動'), false);
+    assert.equal(ui.screen.nodes().some(n => n.props.accessibilityLabel?.includes('時間帯を追加')), false);
     await ui.fill('本人の重い家事の上限', '3'); await ui.blur('本人の重い家事の上限');
     assert.equal((await ui.actual.read()).loadLimits.heavyDailyLimit, 3); assert.deepEqual((await ui.actual.read()).allowedBands, []);
     await ui.screen.press('保存済みの本人設定を再読込'); const closeReload = ui.effects.at(-1)(); t.after(closeReload);
@@ -77,7 +88,9 @@ for (const platform of ['ios', 'android']) {
       '../../platform/sharing/private-calendar-secrets': { nativePrivatePlannerPreferences: () => { opened++; throw new Error('must not open'); } },
       '../../platform/sharing/private-calendar-runtime': { openPrivateCalendarRuntime: () => { opened++; throw new Error('must not open runtime'); } },
     }, navigate: (...args) => moves.push(args) });
-    assert.equal(opened, 0); await screen.press('以前のグループの復元へ'); assert.deepEqual(moves.at(-1), ['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
+    assert.equal(opened, 0);
+    await screen.press('以前のグループの復元へ');
+    assert.deepEqual(moves.at(-1), ['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
   });
 
   test(`${platform} invalid initial private preferences show a recoverable read error instead of crashing the editor or saving defaults`, async t => {
@@ -86,7 +99,9 @@ for (const platform of ['ios', 'android']) {
     const ui = await open(t, platform, { load: async () => ({ defaults: { ...defaults, timeZone: 'Invalid/Zone' },
       store: { read: async () => null, save: async () => writes++ } }) });
     for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await ui.screen.flush(); }
-    assert.match(ui.screen.text(), /本人の設定を読み込めません/u); assert.equal(writes, 0); assert.equal(ui.screen.nodes().some(n => n.type === 'TextInput'), false);
+    assert.match(ui.screen.text(), /本人の設定を読み込めません/u);
+    assert.equal(writes, 0);
+    assert.equal(ui.screen.nodes().some(n => n.type === 'TextInput'), false);
   });
 }
 

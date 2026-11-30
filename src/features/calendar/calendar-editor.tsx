@@ -95,7 +95,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   };
   const [exitBaseline, setExitBaseline] = useState(initial.value);
   const [choreBusy, setChoreBusy] = useState(false); const choreLock = useRef(false);
-  const onChoreBusyChange = useCallback((value: boolean) => { choreLock.current = value; setChoreBusy(value); }, []);
+  const onChoreBusyChange = useCallback((value: boolean) => {
+    choreLock.current = value;
+    setChoreBusy(value);
+  }, []);
   const [ownDetailsOpen, setDetailsOpen] = useState(false);
   const detailsOpen = choreForm?.entry?.detailsExpanded ?? ownDetailsOpen;
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +127,13 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const reminderMinutes = draft.reminderMinutes !== undefined ? draft.reminderMinutes : calendarReminderMinutes(reminderSettings.settings, reminderScope, draft.eventId, draft.scope === 'one' ? draft.anchorDate : null);
   const reminderUnavailable = reminderSettings.loading || Boolean(reminderSettings.error) || !reminderScope;
   const repeated = original && original.recurrence !== 'none'; const value = draft.value;
-  const change = (fn: (before: CalendarEditorDraft) => CalendarEditorDraft) => { const next = fn(latest.current); latest.current = next; setDraft(next); setExitActions(false); choreForm?.entry?.onChange(next.value); };
+  const change = (fn: (before: CalendarEditorDraft) => CalendarEditorDraft) => {
+    const next = fn(latest.current);
+    latest.current = next;
+    setDraft(next);
+    setExitActions(false);
+    choreForm?.entry?.onChange(next.value);
+  };
   const patch = (patch: Partial<EventDraft>) => change(before => ({ ...before, value: { ...before.value, ...patch } }));
   const work = async (task: () => Promise<void>, failure = '予定を保存できませんでした。') => {
     if (lock.current) return false; lock.current = true; setBusy(true); setError(null);
@@ -154,15 +163,27 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     draftSession.remember(stored ?? current);
     setStoredDrafts(previous => new Set(previous).add(calendarDraftKey(stored ?? current)));
   };
-  const discardAndClose = () => void work(async () => { if (local.database) { await clearCalendarEditorDraft(local.database, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess); await draftSession.clear(local.database); } onClose(); }, '下書きを削除できませんでした。');
+  const discardAndClose = () => void work(async () => {
+    if (local.database) {
+    await clearCalendarEditorDraft(local.database, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess);
+    await draftSession.clear(local.database);
+  }
+    onClose();
+  }, '下書きを削除できませんでした。');
   const saveDraftAndClose = () => void work(async () => {
     if (!local.database) throw new Error('入力内容の保存先を確認してください。');
-    await persistDraft(latest.current); await draftSession.clear(local.database, latest.current); onClose();
+    await persistDraft(latest.current);
+    await draftSession.clear(local.database, latest.current);
+    onClose();
   }, '下書きを保存できませんでした。');
   const close = (nativeDismissed = false, checkAudience = true) => {
     if (lock.current || choreLock.current) return;
     if (choreForm) { if (!choreForm.busy) onClose(); return; }
-    if (shouldChooseExit(latest.current, checkAudience)) { setExitActions(true); if (nativeDismissed) setModalRevision(v => v + 1); return; }
+    if (shouldChooseExit(latest.current, checkAudience)) {
+      setExitActions(true);
+      if (nativeDismissed) setModalRevision(v => v + 1);
+      return;
+    }
     if (emptyLegacyDraft && draftSession.snapshot(latest.current)) { discardAndClose(); return; }
     onClose();
   };
@@ -179,7 +200,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     choreDiscardOpen.current = true;
     Alert.alert('家事の入力を破棄しますか？', undefined, [
       { text: '入力を続ける', style: 'cancel', onPress: () => { choreDiscardOpen.current = false; } },
-      { text: '破棄', style: 'destructive', onPress: () => { choreDiscardOpen.current = false; leave(); } },
+      { text: '破棄', style: 'destructive', onPress: () => {
+        choreDiscardOpen.current = false;
+        leave();
+      } },
     ]);
   };
   const savedDisplayDate = (submitted: CalendarEditorDraft) => {
@@ -218,7 +242,11 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
       }
     }
     const draftCleanup = draftSession.cleanup();
-    if (local.saveEvent) { await local.saveEvent(d, resetExceptions, draftCleanup); notifyAppointmentSaved(d); return; }
+    if (local.saveEvent) {
+      await local.saveEvent(d, resetExceptions, draftCleanup);
+      notifyAppointmentSaved(d);
+      return;
+    }
     if (d.audience === 'group') throw new Error('共有予定の保存先を確認してください。');
     if (d.scope === 'future') await saveCalendarFutureEvent(local.database, d, draftCleanup);
     else await saveCalendarEvent(local.database, { id: d.eventId ?? undefined, draftId: d.draftId, expectedRevision: d.revision, value: d.value,
@@ -303,7 +331,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const timeError = readOnly || choreForm ? null : calendarInputTimeError(value);
   const reminderField = reminderSettings.error ? <View style={styles.reminderFailure}>
     <Text accessibilityRole="alert" style={styles.error}>通知設定を読み込めませんでした。</Text>
-    <SettingsAction title="再読み込み" accessibilityLabel="通知設定を再読み込み" placement="page" disabled={busy} onPress={() => { setError(null); reminderSettings.retry(); }} />
+    <SettingsAction title="再読み込み" accessibilityLabel="通知設定を再読み込み" placement="page" disabled={busy} onPress={() => {
+      setError(null);
+      reminderSettings.retry();
+    }} />
   </View> : <CalendarReminderField minutes={reminderMinutes} enabled={reminderSettings.settings.enabled} disabled={busy || reminderUnavailable} onChange={reminderMinutes => change(before => ({ ...before, reminderMinutes }))} />;
   if (draft.audience === 'group' && local.draftOwnerScope !== undefined && local.draftOwnerScope !== draft.ownerScope) return null;
   const canSwipeDismiss = !busy && !choreBusy && !needsExitChoice && !(registeringChore && choreHasInput);
@@ -322,7 +353,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
         {registeringChore && renderChoreRegistration ? <CalendarSheetContent render={renderChoreRegistration} form={{ date: value.startDate, initialValue: value, initialInput: choreInput, audience: draft.audience ?? 'personal',
           onAudienceChange: (audience, input) => { if (choreLock.current) return; carriedChoreInput.current = choreHasInput; setChoreInput(input);
             change(before => ({ ...before, audience, groupId: audience === 'group' ? local.shared?.groupId : undefined, ownerScope: audience === 'group' ? local.shared?.notificationScope : undefined, basisRevision: undefined })); },
-          onBack: audience => { if (!choreLock.current) { clearChoreEntry(); if (audience) change(before => ({ ...before, audience, groupId: audience === 'group' ? local.shared?.groupId : undefined, ownerScope: audience === 'group' ? local.shared?.notificationScope : undefined, value: { ...before.value, categoryId: audienceCategory(before.value.categoryId, audience) } })); } },
+          onBack: audience => { if (!choreLock.current) {
+            clearChoreEntry();
+            if (audience) change(before => ({ ...before, audience, groupId: audience === 'group' ? local.shared?.groupId : undefined, ownerScope: audience === 'group' ? local.shared?.notificationScope : undefined, value: { ...before.value, categoryId: audienceCategory(before.value.categoryId, audience) } }));
+          } },
           onCancel: () => { if (choreLock.current) return; clearChoreEntry(); setError(null); setInputRevision(before => before + 1);
             const value = newAppointmentValue(initial.value.startDate, initial.value.timeZone);
             setExitBaseline(value); change(before => ({ ...before, value }));
@@ -345,7 +379,11 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           {local.shared && !initial.eventId && !value.birthday ? <View style={styles.field}><View style={styles.audienceRow}><Text style={styles.value}>保存先</Text>
             <SettingsSegments tone="quiet" wide value={draft.audience === 'group' ? 'group' : 'personal'} disabled={busy}
               options={[{ id: 'personal', label: '個人' }, { id: 'group', label: 'グループ共通', disabled: !local.shared.enabled }]}
-              onValueChange={audience => { if (choreForm) { if (audience !== draft.audience) onChoreAudience?.(audience); return; } change(before => audience === 'group' ? { ...before, audience, groupId: local.shared!.groupId, ownerScope: local.shared!.notificationScope }
+              onValueChange={audience => { if (choreForm) {
+                if (audience !== draft.audience) onChoreAudience?.(audience);
+                return;
+              }
+                  change(before => audience === 'group' ? { ...before, audience, groupId: local.shared!.groupId, ownerScope: local.shared!.notificationScope }
                 : { ...before, audience, groupId: undefined, ownerScope: undefined, basisRevision: undefined, value: { ...before.value, categoryId: audienceCategory(before.value.categoryId, audience) } }); }} /></View>
           {!local.shared.enabled ? <Text style={styles.caption}>共有予定は、管理者がグループの互換更新を行うと利用できます。</Text> : null}</View> : initial.eventId && local.shared ? <Text style={styles.caption}>{draft.audience === 'group' ? `${local.shared.name} · グループ共通` : '個人 · 本人のみ'}</Text> : null}
           {readOnly ? googleReadOnly ? <View>
@@ -399,14 +437,26 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           </View>
           {choreForm?.entry?.details ? <View style={styles.optionsGroup}><Pressable accessibilityRole="button" accessibilityLabel="家事の詳細設定" accessibilityState={{ expanded: detailsOpen }} onPress={() => { if (choreForm.entry?.onDetailsToggle) choreForm.entry.onDetailsToggle(); else setDetailsOpen(before => !before); }} style={styles.optionSelect}><Text style={[styles.value, { flex: 1 }]}>詳細設定</Text><Chevron direction={detailsOpen ? 'up' : 'down'} /></Pressable>{detailsOpen ? <View>{choreForm.entry.details}</View> : null}</View> : null}
           <View style={styles.scheduleContent}>
-          <View style={styles.scheduleTop}><Text style={styles.scheduleTitle}>{value.birthday ? '誕生日' : '日時'}</Text>{!value.birthday ? <View style={styles.allDayControl}><Text style={styles.value}>終日</Text><SettingsCheckbox accessibilityLabel="終日" value={value.allDay} disabled={busy || readOnly} onValueChange={allDay => { titleDateTime.manual('allDay'); patch({ allDay }); }} /></View> : null}</View>
+          <View style={styles.scheduleTop}><Text style={styles.scheduleTitle}>{value.birthday ? '誕生日' : '日時'}</Text>{!value.birthday ? <View style={styles.allDayControl}><Text style={styles.value}>終日</Text><SettingsCheckbox accessibilityLabel="終日" value={value.allDay} disabled={busy || readOnly} onValueChange={allDay => {
+            titleDateTime.manual('allDay');
+            patch({ allDay });
+          }} /></View> : null}</View>
           <View style={styles.dateRow}>{!value.birthday ? <Text style={[styles.dateLabel, labelWidths.date]}>開始</Text> : null}<CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label={value.birthday ? '誕生日' : '開始日'} date={value.startDate} minute={value.startMinute} mode="date" onDate={date => {
             titleDateTime.manual('startDate');
             change(before => ({ ...before, value: moveCalendarStart(before.value, { startDate: date }) }));
-          }} />{!value.allDay ? <View style={styles.timeField}><CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="開始" date={value.startDate} minute={clocks?.start ?? value.startMinute} empty={Boolean(clocks && clocks.start === null)} mode="time" onMinute={startMinute => { titleDateTime.manual('startMinute'); if (clocks) clocks.onChange('start', startMinute); else change(before => ({ ...before, value: moveCalendarStart(before.value, { startMinute }) })); }} /></View> : null}</View>
+          }} />{!value.allDay ? <View style={styles.timeField}><CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="開始" date={value.startDate} minute={clocks?.start ?? value.startMinute} empty={Boolean(clocks && clocks.start === null)} mode="time" onMinute={startMinute => {
+            titleDateTime.manual('startMinute');
+            if (clocks) clocks.onChange('start', startMinute); else change(before => ({ ...before, value: moveCalendarStart(before.value, { startMinute }) }));
+          }} /></View> : null}</View>
           {!value.birthday ? <View style={styles.dateRow}><Text style={[styles.dateLabel, labelWidths.date]}>終了</Text>
-            <CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="終了日" date={value.endDate} minute={value.endMinute} mode="date" onDate={endDate => { titleDateTime.manual('endDate'); patch({ endDate }); }} />
-            {!value.allDay ? <View style={styles.timeField}><CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="終了" date={value.endDate} minute={clocks?.end ?? value.endMinute} empty={Boolean(clocks && clocks.end === null)} mode="time" onMinute={endMinute => { titleDateTime.manual('endMinute'); if (clocks) clocks.onChange('end', endMinute); else patch({ endMinute }); }} /></View> : null}
+            <CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="終了日" date={value.endDate} minute={value.endMinute} mode="date" onDate={endDate => {
+              titleDateTime.manual('endDate');
+              patch({ endDate });
+            }} />
+            {!value.allDay ? <View style={styles.timeField}><CalendarField borderless hideLabel commitOnDone="or-backdrop" disabled={busy || readOnly} label="終了" date={value.endDate} minute={clocks?.end ?? value.endMinute} empty={Boolean(clocks && clocks.end === null)} mode="time" onMinute={endMinute => {
+              titleDateTime.manual('endMinute');
+              if (clocks) clocks.onChange('end', endMinute); else patch({ endMinute });
+            }} /></View> : null}
           </View> : null}
           {timeError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{timeError}</Text> : null}
           {value.timeZone !== displayTimeZone ? <Text style={[styles.caption, { textAlign: 'right' }]}>地域：{value.timeZone}</Text> : null}
@@ -414,8 +464,14 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           {!choreForm ? <View style={styles.optionsGroup}>
           {!value.birthday && draft.scope !== 'one' ? <View style={styles.optionField}>
             <Pressable accessibilityRole="button" accessibilityLabel="繰り返しを選択" accessibilityValue={{ text: recurrenceLabel(value) }} accessibilityState={{ expanded: repeatOpen }} disabled={busy || readOnly} onPress={() => setRepeatOpen(true)} style={styles.optionSelect}><Text style={[styles.value, styles.optionLabel, labelWidths.option]}>繰り返し</Text><View style={styles.optionInput}><Text numberOfLines={2} style={[styles.value, styles.optionValue]}>{recurrenceLabel(value)}</Text><Chevron direction="down" /></View></Pressable>
-            {value.recurrence !== 'none' ? <View style={styles.repeatEnd}><View style={styles.switchRow}><Text style={styles.value}>繰り返しの終了日</Text><SettingsCheckbox disabled={busy || readOnly} accessibilityLabel="繰り返しに終了日を設定" value={value.untilDate !== null} onValueChange={on => { titleDateTime.manual('recurrence'); patch({ untilDate: on ? addDays(value.startDate, 365) : null }); }} /></View>
-              {value.untilDate ? <CalendarField disabled={busy || readOnly} label="繰り返しの終了日" date={value.untilDate} minute={0} mode="date" onDate={untilDate => { titleDateTime.manual('recurrence'); patch({ untilDate }); }} /> : null}</View> : null}
+            {value.recurrence !== 'none' ? <View style={styles.repeatEnd}><View style={styles.switchRow}><Text style={styles.value}>繰り返しの終了日</Text><SettingsCheckbox disabled={busy || readOnly} accessibilityLabel="繰り返しに終了日を設定" value={value.untilDate !== null} onValueChange={on => {
+              titleDateTime.manual('recurrence');
+              patch({ untilDate: on ? addDays(value.startDate, 365) : null });
+            }} /></View>
+              {value.untilDate ? <CalendarField disabled={busy || readOnly} label="繰り返しの終了日" date={value.untilDate} minute={0} mode="date" onDate={untilDate => {
+                titleDateTime.manual('recurrence');
+                patch({ untilDate });
+              }} /> : null}</View> : null}
           </View> : null}
           <View>
             <Pressable accessibilityRole="button" accessibilityLabel="分類を選択" accessibilityValue={{ text: selectedCategory?.name ?? '未選択' }} accessibilityState={{ expanded: categoryOpen }} disabled={busy || readOnly} onPress={() => setCategoryOpen(v => !v)} style={styles.optionSelect}>
@@ -430,8 +486,14 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
                   setCategoryOpen(false);
                 }}>
                 <View style={[styles.swatchSmall, { backgroundColor: category.color }]} /><Text style={[styles.value, { flex: 1 }]}>{category.name}{!initial.eventId && draft.audience !== 'group' && category.id === 'birthday' ? <Text style={styles.caption}> · 毎年・終日</Text> : null}</Text>{category.id === value.categoryId ? <Text style={styles.action}>✓</Text> : null}</Pressable>)}
-            </ScrollView><View style={styles.categoryActions}><SettingsAction title="分類を追加" placement="page" disabled={busy} onPress={() => { setCategoryOpen(false); setCategoryEdit({ revision: 0, name: '', color: CATEGORY_PRESETS[0] }); }} />
-              {selectedCategory && selectedCategory.id !== uncategorized.id ? <SettingsAction title={draft.audience === 'group' ? 'この予定の分類を変更' : '分類を編集'} placement="page" disabled={busy} onPress={() => { setCategoryOpen(false); setCategoryEdit({ ...selectedCategory }); }} /> : null}</View></View> : null}
+            </ScrollView><View style={styles.categoryActions}><SettingsAction title="分類を追加" placement="page" disabled={busy} onPress={() => {
+              setCategoryOpen(false);
+              setCategoryEdit({ revision: 0, name: '', color: CATEGORY_PRESETS[0] });
+            }} />
+              {selectedCategory && selectedCategory.id !== uncategorized.id ? <SettingsAction title={draft.audience === 'group' ? 'この予定の分類を変更' : '分類を編集'} placement="page" disabled={busy} onPress={() => {
+                setCategoryOpen(false);
+                setCategoryEdit({ ...selectedCategory });
+              }} /> : null}</View></View> : null}
           </View>
           {!value.birthday && !readOnly ? <View style={{ borderTopWidth: 1, borderColor: palette.border }}>{reminderField}</View> : null}
           </View> : null}
@@ -465,7 +527,8 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
       }
     }} /> : null}
     {repeatOpen ? <CalendarOptionPicker title="繰り返し" value={value.recurrence} options={(Object.keys(RECURRENCE_LABELS) as CalendarRecurrence[]).map(recurrence => ({ value: recurrence, label: RECURRENCE_LABELS[recurrence] }))}
-      onClose={() => setRepeatOpen(false)} onCustom={openCustomRecurrence} onSelect={recurrence => { if (recurrence !== 'custom' && Object.hasOwn(RECURRENCE_LABELS, recurrence)) { titleDateTime.manual('recurrence'); patch({ recurrence: recurrence as CalendarRecurrence, customRecurrence: undefined,
+      onClose={() => setRepeatOpen(false)} onCustom={openCustomRecurrence} onSelect={recurrence => { if (recurrence !== 'custom' && Object.hasOwn(RECURRENCE_LABELS, recurrence)) { titleDateTime.manual('recurrence');
+          patch({ recurrence: recurrence as CalendarRecurrence, customRecurrence: undefined,
         ...(recurrence === 'none' ? { untilDate: null } : {}) }); } }} /> : null}
   </CalendarEditorSurface>;
 }
@@ -513,7 +576,10 @@ function CalendarTextInput({ icon, style, ...props }: TextInputProps & { icon: S
         const padding = (rowHeight - first.height) / 2;
         const height = Math.max(rowHeight, Math.min(180, Math.ceil(last.y + last.height + padding * 2)));
         setNotesLayout(before => before.height === height && before.rowHeight === rowHeight && before.padding === padding ? before : { height, rowHeight, padding }); }}>{mirror + '\u200B'}</Text> : null}
-    <FormTextInput {...props} placeholderTextColor={props.placeholderTextColor ?? colors.muted} selectionColor={colors.accent} onChangeText={props.multiline ? text => { setMirror(text); props.onChangeText?.(text); } : props.onChangeText}
+    <FormTextInput {...props} placeholderTextColor={props.placeholderTextColor ?? colors.muted} selectionColor={colors.accent} onChangeText={props.multiline ? text => {
+      setMirror(text);
+      props.onChangeText?.(text);
+    } : props.onChangeText}
       style={[style, styles.inputContents, props.multiline && { height: notesLayout.height, paddingVertical: notesLayout.padding }]} />
   </View>;
 }

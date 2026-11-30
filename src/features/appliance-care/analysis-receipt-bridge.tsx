@@ -10,11 +10,16 @@ import { isSharingConfigured } from '../../platform/sharing/firebase-services';
 import { createAnalysisReceiptRecovery } from './receipt-recovery';
 
 export function AnalysisReceiptBridge() {
-  const database = useSQLiteContext(); const { waitForInitialRead } = usePlannerData({ personal: true });
+  const database = useSQLiteContext();
+  const { waitForInitialRead } = usePlannerData({ personal: true });
   useEffect(() => {
     let stopped = false; const store = deviceAnalysisDeliveries(database);
     const recovery = createAnalysisReceiptRecovery({
-      hasPending: async () => { await waitForInitialRead(); await waitForInitialFrame(); return !stopped && store.hasPending(); },
+      hasPending: async () => {
+        await waitForInitialRead();
+        await waitForInitialFrame();
+        return !stopped && store.hasPending();
+      },
       flush: () => recoverNativeAnalysisReceipts(store), subscribe: listener => store.subscribe(listener),
       watchAccount: listener => isSharingConfigured() && process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL?.trim()
         ? observeSharingUser(() => listener()) : () => {},

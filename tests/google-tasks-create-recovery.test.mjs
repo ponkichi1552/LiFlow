@@ -15,13 +15,18 @@ test('inventory adoption cannot borrow a newer reservation or poison its local s
     const identity={accountSubject:'audit-account',taskListId:'audit-list',occurrenceMarker:sharedGoogleOccurrenceNote(h.namespace,'old-round')};
     const intent=await journal.reserve(identity);assert.ok(intent);
     await assert.rejects(journal.linked(identity,'old-task-id'),{code:'task_create_result_pending'});
-    const local=await h.store.port.taskCreateJournal.read(identity);assert.equal(local.intent.attemptId,intent.attemptId);assert.equal(local.taskId,null);
+    const local=await h.store.port.taskCreateJournal.read(identity);
+    assert.equal(local.intent.attemptId,intent.attemptId);
+    assert.equal(local.taskId,null);
     assert.equal((await remote.cloud.read(identity)).phase,'reserved');
   }finally{budget.close();h.close();}
 });
 
 for(const count of [10,50,100])test(`definitive rejection cleanup batches ${count} reservations without releasing unknown successes`,async()=>{
-  const h=await googleFixture();const remote=memoryTaskClaims(h.namespace);const budget=createGoogleOperationBudget(60_000);let cloudBatches=0,localBatches=0,guards=0;
+  const h=await googleFixture();
+  const remote=memoryTaskClaims(h.namespace);
+  const budget=createGoogleOperationBudget(60_000);
+  let cloudBatches=0,localBatches=0,guards=0;
   const local={...h.store.port.taskCreateJournal,rejectBatch:async rows=>{localBatches++;return h.store.port.taskCreateJournal.rejectBatch(rows);}};
   const cloud={...remote.cloud,rejectBatch:async rows=>{cloudBatches++;return remote.cloud.rejectBatch(rows);}};
   const journal=sharedTaskCreateJournal(local,cloud,{budget,assertCurrent:async()=>{guards++;}});
@@ -29,7 +34,9 @@ for(const count of [10,50,100])test(`definitive rejection cleanup batches ${coun
     const identities=Array.from({length:count},(_,n)=>({accountSubject:'audit-account',taskListId:'audit-list',occurrenceMarker:sharedGoogleOccurrenceNote(h.namespace,`audit-marker-${n}`)}));
     const intents=await journal.reserveBatch(identities);assert.ok(intents.every(Boolean));
     const start=performance.now();await journal.rejectBatch(intents);
-    assert.equal(cloudBatches,1);assert.equal(localBatches,1);assert.equal(h.d.connection.prepare('SELECT count(*) n FROM private_google_task_create_intents WHERE remote_task_id IS NULL').get().n,0);
+    assert.equal(cloudBatches,1);
+    assert.equal(localBatches,1);
+    assert.equal(h.d.connection.prepare('SELECT count(*) n FROM private_google_task_create_intents WHERE remote_task_id IS NULL').get().n,0);
     console.log(JSON.stringify({audit:'N03-O01',count,cloudRejectBatchCalls:cloudBatches,localRejectBatchCalls:localBatches,guardCalls:guards,elapsedMs:performance.now()-start}));
   }finally{budget.close();h.close();}
 });
@@ -38,11 +45,29 @@ for (const failure of ['link-save', 'cloud-linked', 'cloud-rejected']) test(`rec
   const h = await googleFixture(); const remote = memoryTaskClaims(h.namespace); const budget = createGoogleOperationBudget(60_000);
   let fail = true; let mixed = true;
   const cloud = { ...remote.cloud,
-    linked: async (...args) => { if (failure === 'cloud-linked' && fail) { fail = false; throw Object.assign(new Error('offline'), { code: 'unavailable' }); } return remote.cloud.linked(...args); },
-    rejectBatch: async (...args) => { if (failure === 'cloud-rejected' && fail) { fail = false; throw Object.assign(new Error('offline'), { code: 'unavailable' }); } return remote.cloud.rejectBatch(...args); } };
+    linked: async (...args) => {
+      if (failure === 'cloud-linked' && fail) {
+      fail = false;
+      throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    }
+      return remote.cloud.linked(...args);
+    },
+    rejectBatch: async (...args) => {
+      if (failure === 'cloud-rejected' && fail) {
+      fail = false;
+      throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    }
+      return remote.cloud.rejectBatch(...args);
+    } };
   const journal = sharedTaskCreateJournal(h.store.port.taskCreateJournal, cloud, { budget, assertCurrent: async () => {} });
   const port = { ...h.store.port, taskCreateJournal: journal,
-    upsertGoogleTaskLink: async link => { if (failure === 'link-save' && fail) { fail = false; throw new Error('disk write'); } return h.store.port.upsertGoogleTaskLink(link); } };
+    upsertGoogleTaskLink: async link => {
+      if (failure === 'link-save' && fail) {
+      fail = false;
+      throw new Error('disk write');
+    }
+      return h.store.port.upsertGoogleTaskLink(link);
+    } };
   h.api.createTasksBatch = async (token, list, drafts) => {
     const results = [];
     for (const [index, draft] of drafts.entries()) results.push(mixed && index === 1 ? { ok: false, status: 429, code: 'quota' }

@@ -38,7 +38,9 @@ for (const platform of ['ios', 'android']) {
     const list = year.nodes().find(node => node.props.testID === 'calendar-year'); let jump;
     list.props.ref.current = { scrollToIndex: value => { jump = value; } };
     const nextYearIndex = list.props.data.findIndex(row => row.year === 2027 && row.quarter === null);
-    list.props.onScrollBeginDrag(); list.props.onScroll({ nativeEvent: { contentOffset: { y: list.props.getItemLayout(list.props.data, nextYearIndex).offset } } }); await year.flush();
+    list.props.onScrollBeginDrag();
+    list.props.onScroll({ nativeEvent: { contentOffset: { y: list.props.getItemLayout(list.props.data, nextYearIndex).offset } } });
+    await year.flush();
     assert.equal(year.button('表示する年と月を選択').props.accessibilityValue.text, '2027年');
     await year.press('今日'); await year.flush();
     assert.ok(year.nodes().some(node => node.props.testID === 'calendar-year'));
@@ -46,7 +48,8 @@ for (const platform of ['ios', 'android']) {
     assert.equal(jump.animated, false, 'Today jumps directly to the current year without scrolling through the intervening years');
     assert.equal(year.button('表示する年と月を選択').props.accessibilityValue.text, '2026年');
     assert.equal(year.nodes().some(node => ['前の年', '次の年'].includes(node.props.accessibilityLabel)), false);
-    const root = year.nodes().find(node => typeof node.props.onMoveShouldSetPanResponderCapture === 'function'); const swipe = { x0: 160, dx: -100, dy: 2, numberActiveTouches: 1 };
+    const root = year.nodes().find(node => typeof node.props.onMoveShouldSetPanResponderCapture === 'function');
+    const swipe = { x0: 160, dx: -100, dy: 2, numberActiveTouches: 1 };
     assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, swipe), false);
   });
   test(`${platform} year header changes only as the year boundary reaches the top in either direction`, () => {
@@ -151,7 +154,11 @@ for (const platform of ['ios', 'android']) {
     strip().props.onTouchStart();
     assert.equal(strip().props.onMoveShouldSetPanResponderCapture(null, swipe), true);
     strip().props.onPanResponderRelease(null, swipe); screen.render(); assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, '2日');
-    for (const label of ['3日', '7日', 'リスト']) { strip().props.onPanResponderRelease(null, swipe); screen.render(); assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, label); }
+    for (const label of ['3日', '7日', 'リスト']) {
+      strip().props.onPanResponderRelease(null, swipe);
+      screen.render();
+      assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, label);
+    }
     assert.deepEqual(selected, [], 'a view choice does not silently select a different civil date');
   });
   test(`${platform} native horizontal swipes shift one day in each detailed view and ignore cancelled diagonal and multi-touch gestures`, async () => {

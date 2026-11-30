@@ -69,7 +69,9 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
       pendingChange: null, pendingKeys: 0, keyRetryAt: null, cache: null,
       ...(pendingConnections.length ? { connectionExpiresAt: Math.min(...pendingConnections.map(row => row.expiresAt)), connectionExpired: pendingConnections.every(row => row.expiresAt <= Date.now()) } : {}) };
     if (!state) { await port.assertOwner(); return empty; }
-    const root = await roots.read(); const candidate = await candidates.read(); const current = state.authority;
+    const root = await roots.read();
+    const candidate = await candidates.read();
+    const current = state.authority;
     const approved = current?.signed.body.devices.some(device => device.deviceId === state.identity.deviceId) === true;
     const pending = current ? await intents.readPending() : null;
     const keys = approved ? await outbox.status(current!) : null;
@@ -92,7 +94,12 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
   let mutation: Promise<unknown> | null = null;
   function exclusive<T>(work: () => Promise<T>, notify = true): Promise<T> {
     if (mutation) return Promise.reject(new Error('本人端末の操作が終わってから再試行してください。'));
-    const pending = (async () => { await port.assertOwner(); const result = await work(); await port.assertOwner(); return result; })();
+    const pending = (async () => {
+      await port.assertOwner();
+      const result = await work();
+      await port.assertOwner();
+      return result;
+    })();
     mutation = pending; void pending.finally(() => {
       if (mutation === pending) mutation = null;
       if (notify) notifyDevices();
@@ -104,8 +111,14 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
     if (!authority || !authority.signed.body.devices.some(device => device.deviceId === state.identity.deviceId)) return;
     if (!state.hasCurrentKey) {
       assertPrivateCalendarWork(control);
-      if (authority.keyIssuer?.deviceId === state.identity.deviceId) { const key = await secrets.createCurrentKey(userId, authority); key.fill(0); }
-      else { const wrapped = await privateCalendarWork(() => cloud.readKey(authority, state.identity.deviceId, control.assertBudget), control); if (wrapped) await secrets.receiveCurrentKey(userId, authority, wrapped); }
+      if (authority.keyIssuer?.deviceId === state.identity.deviceId) {
+        const key = await secrets.createCurrentKey(userId, authority);
+        key.fill(0);
+      }
+      else {
+        const wrapped = await privateCalendarWork(() => cloud.readKey(authority, state.identity.deviceId, control.assertBudget), control);
+        if (wrapped) await secrets.receiveCurrentKey(userId, authority, wrapped);
+      }
     }
     assertPrivateCalendarWork(control);
     await delivery.queueApprovedDevices(control); await delivery.flush({ ...control, force });
@@ -140,7 +153,8 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
     return pending;
   };
   function connectionWork<T>(work: (control: PrivateCalendarWorkControl) => Promise<T>, budgetMs: number) {
-    const controller = new AbortController(); const deadline = privateCalendarDeadline(Date.now(), budgetMs);
+    const controller = new AbortController();
+    const deadline = privateCalendarDeadline(Date.now(), budgetMs);
     const control = { signal: controller.signal, assertBudget: () => { if (controller.signal.aborted || Date.now() >= deadline) throw privateCalendarDeadlineError(); } };
     return withinPrivateCalendarDeadline(work(control), budgetMs, () => controller.abort());
   }
@@ -158,12 +172,18 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
         if (mutation) {
           if (waiting !== mutation) {
             const active = mutation; waiting = active;
-            void active.finally(() => { if (waiting === active) waiting = null; if (dirty && !stopped) process(); }).catch(() => {});
+            void active.finally(() => {
+              if (waiting === active) waiting = null;
+              if (dirty && !stopped) process();
+            }).catch(() => {});
           }
           return;
         }
         processing = true; dirty = false;
-        void exclusive(() => connectionWork(async control => { await connections.synchronize(control); return read(); }, PRIVATE_CALENDAR_AUTOMATIC_BUDGET_MS))
+        void exclusive(() => connectionWork(async control => {
+          await connections.synchronize(control);
+          return read();
+        }, PRIVATE_CALENDAR_AUTOMATIC_BUDGET_MS))
           .catch(() => { /* Keep the encrypted code and exact request for retry; never treat a timeout as completion. */ })
           .finally(() => { processing = false; if (dirty && !stopped) process(); });
       };
@@ -174,21 +194,37 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
           if (!bootstrapped) { bootstrapped = true; if (pending.length) process(); }
           const ids = new Set(pending.filter(row => row.expiresAt > Date.now()).map(row => row.id));
           for (const [id, stop] of watches) if (!ids.has(id)) { stop(); watches.delete(id); }
-          for (const [id, timer] of retries) if (!ids.has(id)) { clearTimeout(timer); retries.delete(id); }
+          for (const [id, timer] of retries) if (!ids.has(id)) {
+            clearTimeout(timer);
+            retries.delete(id);
+          }
           for (const id of ids) if (!watches.has(id) && !retries.has(id)) {
             const failed = () => {
               if (stopped) return;
               watches.get(id)?.(); watches.delete(id);
-              if (!retries.has(id)) retries.set(id, setTimeout(() => { retries.delete(id); process(); void reconcile(); }, 30_000));
+              if (!retries.has(id)) retries.set(id, setTimeout(() => {
+                retries.delete(id);
+                process();
+                void reconcile();
+              }, 30_000));
             };
             const unsubscribe = connections.watch(id, process, failed);
             if (retries.has(id)) unsubscribe(); else watches.set(id, unsubscribe);
           }
           clearTimeout(expiry);
           const next = pending.filter(row => row.expiresAt > Date.now()).map(row => row.expiresAt);
-          if (next.length) expiry = setTimeout(() => { process(); void reconcile(); }, Math.max(1, Math.min(...next) - Date.now() + 1));
+          if (next.length) expiry = setTimeout(() => {
+            process();
+            void reconcile();
+          }, Math.max(1, Math.min(...next) - Date.now() + 1));
         } catch { /* An account change or unavailable transport cannot grant a device. */ }
-        finally { reconciling = false; if (requested && !stopped) { requested = false; void reconcile(); } }
+        finally {
+          reconciling = false;
+          if (requested && !stopped) {
+          requested = false;
+          void reconcile();
+        }
+        }
       };
       const changed = () => { void reconcile(); if (dirty) process(); };
       listeners.add(changed); void reconcile();
@@ -196,10 +232,18 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
         for (const timer of retries.values()) clearTimeout(timer); retries.clear(); };
     }
     let live = true;
-    return () => { if (!live) return; live = false; if (--connectionObservers === 0) { stopConnections?.(); stopConnections = null; } };
+    return () => {
+      if (!live) return;
+      live = false;
+      if (--connectionObservers === 0) {
+      stopConnections?.();
+      stopConnections = null;
+    }
+    };
   }
   async function change(targetDeviceId: string, expectedDigest: string, remove: boolean) {
-    const { authority } = await authoritySync.refresh(); const state = await secrets.publicState(userId);
+    const { authority } = await authoritySync.refresh();
+    const state = await secrets.publicState(userId);
     if (authority.digest !== expectedDigest) throw new Error('表示後に本人端末の設定が変わりました。再読込して操作を確認してください。');
     if (!state || !authority.signed.body.devices.some(device => device.deviceId === state.identity.deviceId)) throw new Error('この端末の承認は解除されています。');
     if (!authority.signed.body.devices.some(device => device.deviceId === targetDeviceId)) throw new Error('対象の本人端末が変わりました。');
@@ -218,7 +262,10 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
       if (!connections) throw new Error('このビルドでは接続コードを使えません。');
       await connections.connect(code, control); await connections.synchronize(control); return read();
     }, PRIVATE_CALENDAR_MANUAL_BUDGET_MS)),
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     initializeFirstDevice: () => exclusive(async () => {
       const before = await read();
       if (before.authorityDigest || before.request) throw new Error('本人端末の設定が既にあります。既存の設定を確認してください。');

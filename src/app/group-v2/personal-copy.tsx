@@ -7,9 +7,14 @@ import { V2PersonalCopyScreen } from '../../features/sharing/v2-ui/personal-copy
 import { createNativeV2PersonalCopy } from '../../platform/sharing/v2-personal-copy';
 
 export default function V2PersonalCopyRoute() {
-  const context = useWorkspace(); const router = useRouter(); const active = context.active?.protocol === 2 ? context.active : null;
+  const context = useWorkspace();
+  const router = useRouter();
+  const active = context.active?.protocol === 2 ? context.active : null;
   const current = useRef({ active, userId: context.userId });
-  useLayoutEffect(() => { current.current = { active, userId: context.userId }; return () => { current.current = { active: null, userId: null }; }; }, [active, context.userId]);
+  useLayoutEffect(() => {
+    current.current = { active, userId: context.userId };
+    return () => { current.current = { active: null, userId: null }; };
+  }, [active, context.userId]);
   const load = useCallback(async () => {
     const assertAccess = async () => {
       const matches = () => active && current.current.active === active && current.current.userId === active.userId;

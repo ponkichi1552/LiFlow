@@ -10,7 +10,10 @@ import { applyReceivedSharedFacts, listSharingOutbox, loadSharedFacts, readShari
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
 const plain = { enabled: true, rights: { changeDate: true, changeOthers: false, changeBeforeWindow: false } };
 const ids = field => field.candidates.map(candidate => candidate.operationId);
-function controller(d) { let n = 0; return createV2GroupController(d.repository, { makeId: () => `rights-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} }); }
+function controller(d) {
+  let n = 0;
+  return createV2GroupController(d.repository, { makeId: () => `rights-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} });
+}
 async function source(c, choreId = 'floor') { return c.readModel(range, { permissionsChoreId: choreId }); }
 async function receive(d, facts) { const checkpoint = await readSharingCheckpoint(d.database, groupId);
   await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); }
@@ -36,7 +39,9 @@ test('v2 per-chore rights reject changed group rules foreign bases and invalid b
   const f = await fixture(); const d = await f.device();
   try {
     await d.repository.commit(seeds()); const c = controller(d); const original = await source(c);
-    await c.actions.patchGroupPolicy({ allowSubstitution: false }); const current = await source(c); const before = await listSharingOutbox(d.database, groupId);
+    await c.actions.patchGroupPolicy({ allowSubstitution: false });
+    const current = await source(c);
+    const before = await listSharingOutbox(d.database, groupId);
     await assert.rejects(c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: plain, basisOperationIds: [] }], ids(original.groupPolicy)), { code: 'sharing/v2-stale-settings' });
     for (const [choreId, edits] of [
       ['floor', [{ userId: 'member', expectedMembershipStart: 2, value: plain, basisOperationIds: ['floor'] }]],
@@ -56,7 +61,9 @@ test('v2 disabled delegation blocks new grants while allowing explicit revocatio
   try {
     await d.repository.commit(seeds()); const c = controller(d); let current = await source(c);
     await c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: plain, basisOperationIds: [] }], ids(current.groupPolicy));
-    await c.actions.patchGroupPolicy({ delegationEnabled: false }); current = await source(c); const before = await listSharingOutbox(d.database, groupId);
+    await c.actions.patchGroupPolicy({ delegationEnabled: false });
+    current = await source(c);
+    const before = await listSharingOutbox(d.database, groupId);
     await assert.rejects(c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: plain, basisOperationIds: ids(current.dateRights.fields.member) }], ids(current.groupPolicy)), /委譲機能/u);
     assert.deepEqual(await listSharingOutbox(d.database, groupId), before);
     await c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: { ...plain, enabled: false }, basisOperationIds: ids(current.dateRights.fields.member) }], ids(current.groupPolicy));
@@ -70,7 +77,10 @@ test('v2 concurrent permission and revocation bundles cannot be combined and req
   f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'owner', otherIdentity));
   const a = await f.device(); const b = await f.device('owner', otherIdentity);
   try {
-    await a.repository.commit(seeds()); await receive(b, await loadSharedFacts(a.database, groupId)); const first = controller(a); const second = controller(b);
+    await a.repository.commit(seeds());
+    await receive(b, await loadSharedFacts(a.database, groupId));
+    const first = controller(a);
+    const second = controller(b);
     let current = await source(first); const policyIds = ids(current.groupPolicy);
     await first.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: plain, basisOperationIds: [] }], policyIds);
     const revoked = { enabled: false, rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } };
@@ -86,15 +96,20 @@ test('v2 concurrent permission and revocation bundles cannot be combined and req
     await receive(b, await loadSharedFacts(a.database, groupId)); await receive(a, await loadSharedFacts(b.database, groupId));
     assert.deepEqual((await source(first)).dateRights.fields.member, (await source(second)).dateRights.fields.member);
     assert.deepEqual((await source(second)).dateRights.fields.member.value, plain);
-    const facts = await loadSharedFacts(a.database, groupId); assert.equal(facts.filter(fact => fact.operation.entityType === 'datePermission').length, 3);
+    const facts = await loadSharedFacts(a.database, groupId);
+    assert.equal(facts.filter(fact => fact.operation.entityType === 'datePermission').length, 3);
   } finally { a.connection.close(); b.connection.close(); }
 });
 
 test('v2 ordinary members cannot use the checked permission editor to grant themselves rights', async () => {
   const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);
   try {
-    await owner.repository.commit(seeds()); await receive(member, await loadSharedFacts(owner.database, groupId)); const c = controller(member); const current = await source(c);
+    await owner.repository.commit(seeds());
+    await receive(member, await loadSharedFacts(owner.database, groupId));
+    const c = controller(member);
+    const current = await source(c);
     await assert.rejects(c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: plain, basisOperationIds: [] }], ids(current.groupPolicy)), { code: 'sharing/v2-authority-denied' });
-    assert.equal((await listSharingOutbox(member.database, groupId)).length, 0); assert.equal((await source(c)).dateRights.fields.member.kind, 'missing');
+    assert.equal((await listSharingOutbox(member.database, groupId)).length, 0);
+    assert.equal((await source(c)).dateRights.fields.member.kind, 'missing');
   } finally { owner.connection.close(); member.connection.close(); }
 });

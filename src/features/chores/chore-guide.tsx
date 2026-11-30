@@ -9,7 +9,8 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
   const scheduleAction = hasChoreScheduleSettings(chore) ? procedureAction : undefined;
   const instructions = chore.instructions.filter(line => line.trim());
   const sections = chore.procedureSections?.map(section => ({ ...section, steps: section.steps.filter(line => line.trim()) })).filter(section => section.steps.length) ?? [];
-  const tools = chore.tools.filter(line => line.trim()); const cautions = chore.cautions.filter(line => line.trim());
+  const tools = chore.tools.filter(line => line.trim());
+  const cautions = chore.cautions.filter(line => line.trim());
   const hasSteps = sections.length > 0 || instructions.length > 0;
   const description = chore.description?.trim();
   return (

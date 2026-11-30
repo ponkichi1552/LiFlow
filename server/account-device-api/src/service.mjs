@@ -18,6 +18,22 @@ function exact(value, keys) {
 const millis = value => value && typeof value.toMillis === 'function' ? value.toMillis() : NaN;
 const MAX_REVISIONS = 4096;
 
+export function sharingBillingMode(configuration) {
+  if (configuration?.enforced === true) return 'paid';
+  if (configuration?.enforced === false && configuration.allowPreview === true) return 'preview';
+  return 'unconfigured';
+}
+
+export function assertSharingEntitlement(configuration, access, uid, at) {
+  const mode = sharingBillingMode(configuration);
+  if (mode === 'unconfigured') refuse(503, 'subscription_unavailable');
+  if (mode === 'paid' && (access?.schemaVersion !== 1 || access.userId !== uid
+    || !['active', 'grace'].includes(access.status) || !Number.isSafeInteger(access.validUntil)
+    || !Number.isSafeInteger(access.expiresAt) || access.validUntil <= at || access.expiresAt <= at)) {
+    refuse(403, 'subscription_required');
+  }
+}
+
 /** Metadata only. This service never receives a device private key, plaintext group key or housework payload. */
 export function createAccountDeviceService({ firestore, now = Date.now, accountDailyLimit = 120, globalDailyLimit = 2000 }) {
   for (const limit of [accountDailyLimit, globalDailyLimit]) if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new Error('Invalid account device service limit');
@@ -35,13 +51,13 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
     const [saved, membership, configuration, entitlement] = await tx.getAll(root(groupId),
       firestore.doc(`sharingUsers/${actor.uid}/memberships/current`), firestore.doc('serviceConfiguration/billing'), firestore.doc(`billingEntitlements/${actor.uid}`));
     let parsed;
-    try { parsed = parseSharedCloudGroup(saved.data(), groupId); assertSharedCloudAccess(parsed.group, actor.uid); }
+    try {
+      parsed = parseSharedCloudGroup(saved.data(), groupId);
+      assertSharedCloudAccess(parsed.group, actor.uid);
+    }
     catch { refuse(403, 'membership_required'); }
     if (parsed.group.schemaVersion !== 2 || parsed.group.rotationRequired || membership.data()?.groupId !== groupId) refuse(409, 'group_changed');
-    const access = entitlement.data();
-    if (configuration.data()?.enforced === true && (!access || access.userId !== actor.uid || !['active', 'grace'].includes(access.status)
-      || !Number.isSafeInteger(access.validUntil) || !Number.isSafeInteger(access.expiresAt)
-      || access.validUntil <= now() || access.expiresAt <= now())) refuse(403, 'subscription_required');
+    assertSharingEntitlement(configuration.data(), entitlement.data(), actor.uid, now());
     return parsed;
   }
   const publish = (tx, uid, groupId) => tx.set(signal(uid), { groupId, revision: FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -54,7 +70,10 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
       expiresAt: Timestamp.fromMillis(now() + 2 * 24 * 60 * 60_000) }, { merge: true }); };
   }
   async function minimum(tx, group) {
-    if (!group.snapshotId) { if (group.retentionKeyVersion) refuse(409, 'snapshot_changed'); return 1; }
+    if (!group.snapshotId) {
+      if (group.retentionKeyVersion) refuse(409, 'snapshot_changed');
+      return 1;
+    }
     const saved = await tx.get(root(group.groupId).collection('snapshots').doc(group.snapshotId));
     const raw = saved.data(), value = raw?.keyVersion;
     if (!Number.isSafeInteger(value) || value <= (group.retentionKeyVersion ?? 0) || value > group.keyVersion
@@ -218,7 +237,8 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
       return { status: 'accepted' };
     },
     async acknowledge(actor, input) {
-      exact(input, ['groupId', 'slot', 'requestId', 'grantDigest', 'signature']); identify(actor, input.groupId);
+      exact(input, ['groupId', 'slot', 'requestId', 'grantDigest', 'signature']);
+      identify(actor, input.groupId);
       input = JSON.parse(canonicalJson(input)); actor = { ...actor };
       if (!Number.isInteger(input.slot) || input.slot < 0 || input.slot >= ACCOUNT_DEVICE_RESTORE_SLOTS) refuse(400, 'invalid_slot');
       await firestore.runTransaction(async tx => {

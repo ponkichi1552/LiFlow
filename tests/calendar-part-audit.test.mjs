@@ -46,7 +46,9 @@ test('an older local event save cannot erase newer unfinished input for the same
   assert.equal(saved.draft?.value.notes, '別の編集画面で入力中');
 });
 test('an invalid occurrence-only draft or empty deletion anchor cannot become a whole-series command', async t => {
-  const h = await fixture(t); const recurring = value({ recurrence: 'weekly' }); const id = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: recurring });
+  const h = await fixture(t);
+  const recurring = value({ recurrence: 'weekly' });
+  const id = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: recurring });
   for (const anchorDate of [null, '']) await assert.rejects(store.saveCalendarDraft(h.database, draft({ eventId: id, revision: 1, scope: 'one', anchorDate, value: recurring })));
   await assert.rejects(store.deleteCalendarEvent(h.database, { id, expectedRevision: 1, anchorDate: '' }));
   assert.equal((await store.readLocalCalendar(h.database)).events.length, 1);
@@ -67,7 +69,11 @@ for (const platform of ['ios', 'android']) {
       initial: draft({ value: value({ allDay: true, recurrence: 'weekly', untilDate: '2026-11-01' }) }), local: h.local, onClose() {}, onSaved() { saved++; },
     } }); t.after(() => screen.unmount());
     await screen.press('繰り返しを選択');
-    if (platform === 'ios') { screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('none'); screen.render(); await screen.press('繰り返しの選択を完了'); }
+    if (platform === 'ios') {
+      screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('none');
+      screen.render();
+      await screen.press('繰り返しの選択を完了');
+    }
     else await screen.press('繰り返さない');
     await screen.press('開始日を選択');
     const picker = platform === 'ios' ? screen.nodes().find(node => node.type === 'DateTimePicker').props : native;
@@ -89,7 +95,8 @@ for (const platform of ['ios', 'android']) {
     } finally { screen.unmount(); if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
   });
   test(`${platform} adding opens a fresh uncategorized appointment and saved personal and group drafts remain available`, async () => {
-    const personal = draft({ value: value({ title: '個人の下書き' }) }); const group = draft({ audience: 'group', groupId: 'test-group', value: value({ title: '共有の下書き' }) });
+    const personal = draft({ value: value({ title: '個人の下書き' }) });
+    const group = draft({ audience: 'group', groupId: 'test-group', value: value({ title: '共有の下書き' }) });
     const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: {
       today: date, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null,
       local: { database: {}, snapshot: { events: [], exceptions: [], categories: INITIAL_CATEGORIES, drafts: [group, personal], draft: group }, shared: { groupId: 'test-group', name: '検査グループ', enabled: true } },

@@ -30,7 +30,10 @@ test('a verified access deadline changing during replacement cancels the old una
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-07T00:00:00Z') });
   let sent = 0, checks = 0;
   const { ExpoLocalNotificationGateway } = loadNativeModule('src/platform/notifications/expo-local-notification-gateway.ts', {
-    'react-native': { Platform: { OS: 'ios' } }, 'expo-notifications': { SchedulableTriggerInputTypes: { DATE: 'date' }, scheduleNotificationAsync: async () => { sent++; return 'notice'; } },
+    'react-native': { Platform: { OS: 'ios' } }, 'expo-notifications': { SchedulableTriggerInputTypes: { DATE: 'date' }, scheduleNotificationAsync: async () => {
+      sent++;
+      return 'notice';
+    } },
   });
   const old = { key: 'reminder.round', title: '家事', body: '古い予約', fireAt: '2026-11-07T11:00:00Z' };
   const saved = new Map([[old.key, old]]); const gateway = new ExpoLocalNotificationGateway();
@@ -39,5 +42,9 @@ test('a verified access deadline changing during replacement cancels the old una
   gateway.cancel = async key => { saved.delete(key); };
   const result = await reconciliation.reconcileLocalNotifications(gateway, { prefix: 'reminder.', enabled: true,
     desired: [{ ...old, body: '変更後', fireAt: '2026-11-07T12:00:00Z' }] });
-  assert.equal(sent, 0); assert.equal(saved.size, 0); assert.equal(result.cancelled, 1); assert.equal(result.deadlineExcluded, 1); assert.equal(result.failed, 0);
+  assert.equal(sent, 0);
+  assert.equal(saved.size, 0);
+  assert.equal(result.cancelled, 1);
+  assert.equal(result.deadlineExcluded, 1);
+  assert.equal(result.failed, 0);
 });

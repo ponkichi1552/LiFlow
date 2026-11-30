@@ -65,8 +65,11 @@ test('private Calendar ciphertext ledger atomically saves one complete cache wit
   const f = await fixture(t, { path: join(directory, 'cache.db') }); const encrypted = await f.seal();
   assert.equal((await f.ledger.save(encrypted, f.input({ origin: 'local' }))).kind, 'new');
   assert.deepEqual(await f.ledger.read(f.input()), f.cache);
-  const row = f.row(); assert.equal(row.pending, 1); assert.equal(JSON.parse(row.cursor_json).manifestDigest, sharedDocumentDigest(encrypted.manifest));
-  const stored = JSON.stringify(row); for (const value of [f.calendarBinding, 'Asia/Tokyo', f.cache.fetchedAt, f.cache.intervals[0].start, Buffer.from(f.accountKey).toString('hex')]) assert.equal(stored.includes(value), false);
+  const row = f.row();
+  assert.equal(row.pending, 1);
+  assert.equal(JSON.parse(row.cursor_json).manifestDigest, sharedDocumentDigest(encrypted.manifest));
+  const stored = JSON.stringify(row);
+  for (const value of [f.calendarBinding, 'Asia/Tokyo', f.cache.fetchedAt, f.cache.intervals[0].start, Buffer.from(f.accountKey).toString('hex')]) assert.equal(stored.includes(value), false);
   const another = f.connect(join(directory, 'cache.db'));
   assert.deepEqual(await another.ledger.read(f.input()), f.cache);
   assert.deepEqual((await another.ledger.pending(f.authority, 1)).encrypted, encrypted);
@@ -104,7 +107,11 @@ test('private Calendar save owns its key, origin and ciphertext before the first
   const entered = new Promise(resolve => { reached = resolve; }); const gate = new Promise(resolve => { release = resolve; });
   let once = true; f.state.ownerHook = async () => { if (once) { once = false; reached(); await gate; } };
   const saving = f.ledger.save(encrypted, input); await entered;
-  key.fill(0); input.origin = 'remote'; input.calendarBinding = 'changed'; encrypted.chunks[0].encryptedPayload = '0'.repeat(encrypted.chunks[0].encryptedPayload.length); release();
+  key.fill(0);
+  input.origin = 'remote';
+  input.calendarBinding = 'changed';
+  encrypted.chunks[0].encryptedPayload = '0'.repeat(encrypted.chunks[0].encryptedPayload.length);
+  release();
   await saving; assert.equal(f.row().pending, 1); assert.deepEqual((await f.ledger.pending(f.authority, 1)).encrypted, expected);
   assert.deepEqual(await f.ledger.read(f.input()), f.cache);
 });
@@ -154,7 +161,8 @@ test('private Calendar simultaneous SQLite connections preserve the largest sequ
   assert.ok(results.some(result => result.status === 'fulfilled')); assert.equal(JSON.parse(f.row().cursor_json).sequence, 3);
   const fork1 = await f.seal(4); const fork2 = await f.seal(4);
   const forks = await Promise.allSettled([f.ledger.save(fork1, f.input({ origin: 'local' })), right.ledger.save(fork2, f.input({ origin: 'local' }))]);
-  assert.equal(forks.filter(result => result.status === 'fulfilled').length, 1); assert.equal(forks.filter(result => result.status === 'rejected').length, 1);
+  assert.equal(forks.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(forks.filter(result => result.status === 'rejected').length, 1);
   assert.equal(JSON.parse(f.row().cursor_json).sequence, 4);
 });
 

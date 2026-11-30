@@ -49,7 +49,8 @@ export function V2WasteScreen({ model, actions, busy, perform, refreshDisplay, o
 
   const [form, setForm] = useState<{ row?: V2WasteRow; key: number }>({ key: 0 });
   const nextKey = useRef(0); const working = useRef(false);
-  const [pendingRead, setPendingRead] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [pendingRead, setPendingRead] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [displayFailed, setDisplayFailed] = useState(false);
   const refresh = useRef(() => perform(async () => {}).then(result => result.refreshed));
   useEffect(() => { refresh.current = refreshDisplay ?? (() => perform(async () => {}).then(result => result.refreshed)); }, [perform, refreshDisplay]);
@@ -71,7 +72,11 @@ export function V2WasteScreen({ model, actions, busy, perform, refreshDisplay, o
       const outcome = await perform(work);
       if (!outcome.committed) throw new Error(outcome.error instanceof Error && outcome.error.message.startsWith('別の変更が届いています。')
         ? '別の変更が届いています。収集日を開き直してください。' : '収集日を更新できませんでした。');
-      setDisplayFailed(false); setPendingRead(!outcome.refreshed); setForm({ key: ++nextKey.current }); setDeleting(null); setCandidate(null);
+      setDisplayFailed(false);
+      setPendingRead(!outcome.refreshed);
+      setForm({ key: ++nextKey.current });
+      setDeleting(null);
+      setCandidate(null);
     } finally { working.current = false; }
   };
   const run = async (work: () => Promise<unknown>) => { try { await execute(work); } catch (cause) { setError(cause instanceof Error ? cause.message : '操作を完了できませんでした。'); } };
@@ -108,7 +113,10 @@ export function V2WasteScreen({ model, actions, busy, perform, refreshDisplay, o
           <WasteSettingsAction title="削除" accessibilityLabel={`「${row.label}」の共有収集日を削除`} danger disabled={locked} onPress={() => setDeleting(row)} />
         </View> : null}</View>
         {row.fields.presence.kind === 'conflict' ? <><Text style={styles.error}>削除と編集が重なっています。この収集日を残すか選んでください。</Text>
-          <AppButton title={`「${row.label}」を残す内容を確認`} compact variant="quiet" disabled={locked} onPress={() => { setError(null); setForm({ row, key: ++nextKey.current }); }} />
+          <AppButton title={`「${row.label}」を残す内容を確認`} compact variant="quiet" disabled={locked} onPress={() => {
+            setError(null);
+            setForm({ row, key: ++nextKey.current });
+          }} />
           <AppButton title={`「${row.label}」の削除を確定`} compact variant="quiet" disabled={locked} onPress={() => act(() => actions.resolveWastePresence(row.id, row.revision, false))} /></>
           : <>
             {(['label', 'rule'] as const).map(field => row.fields[field].kind === 'conflict' ? <View key={field} style={{ gap: 8 }}>

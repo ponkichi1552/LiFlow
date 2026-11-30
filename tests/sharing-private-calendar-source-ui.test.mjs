@@ -5,7 +5,8 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 import { privateCalendarRuntimeFixture } from './helpers/private-calendar-runtime.mjs';
 
 async function open(runtime, platform, operation = null) {
-  let mount; const screen = screenHarness('src/features/sharing/private-calendar/source-screen.tsx', { exportName: 'PrivateCalendarSourceScreen', platform,
+  let mount;
+  const screen = screenHarness('src/features/sharing/private-calendar/source-screen.tsx', { exportName: 'PrivateCalendarSourceScreen', platform,
     effect: callback => { mount ??= callback; }, props: { embedded: Boolean(operation), loadRuntime: async () => runtime, onBack() {}, onDevices() {} },
     mocks: operation ? { '../../settings/account-operation': { useAccountOperation: () => operation } } : {} });
   const close = mount(); for (let i = 0; i < 40 && screen.nodes().some(node => node.type === 'ActivityIndicator'); i++) await screen.flush();
@@ -23,7 +24,14 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} inline private Calendar source shares the account lock and releases it after a failed action`, async t => {
     const f = privateCalendarRuntimeFixture(t); await f.devices.initializeFirstDevice(); let busy = true; let releases = 0;
-    const operation = { get busy() { return busy; }, acquire() { if (busy) return false; busy = true; return true; }, release() { busy = false; releases++; } };
+    const operation = { get busy() { return busy; }, acquire() {
+      if (busy) return false;
+      busy = true;
+      return true;
+    }, release() {
+      busy = false;
+      releases++;
+    } };
     const runtime = f.open(); const ui = await open(runtime, platform, operation); t.after(ui.close);
     const action = ui.screen.button('Googleアカウントを確認').props.onPress;
     await action(); assert.equal(f.state.checks, 0); assert.equal(releases, 0);
@@ -33,7 +41,11 @@ for (const platform of ['ios', 'android']) {
     assert.equal(f.state.googleReads, 0); assert.deepEqual(f.state.consents, []);
   });
   test(`${platform} private Calendar source screen previews the Google identity before explicit consent and confirms stopping without revoking Tasks`, async t => {
-    const f = privateCalendarRuntimeFixture(t); await f.devices.initializeFirstDevice(); const runtime = f.open(); const ui = await open(runtime, platform); t.after(ui.close);
+    const f = privateCalendarRuntimeFixture(t);
+    await f.devices.initializeFirstDevice();
+    const runtime = f.open();
+    const ui = await open(runtime, platform);
+    t.after(ui.close);
     assert.equal(f.state.checks, 0); assert.deepEqual(f.state.consents, []); assert.equal(f.state.googleReads, 0);
     await ui.screen.press('Googleアカウントを確認'); assert.match(ui.screen.text(), /Synthetic Google account/u); assert.deepEqual(f.state.consents, []);
     await ui.screen.press('このアカウントで接続'); assert.deepEqual(f.state.consents, [f.googleSubject]); assert.equal(f.state.googleReads, 1);
@@ -42,7 +54,9 @@ for (const platform of ['ios', 'android']) {
     await ui.screen.press('取得を続ける'); assert.equal((await runtime.readSettings()).connected, true);
     await ui.screen.press('Google Calendarの取得を停止'); await ui.screen.press('確認して取得を停止');
     assert.equal((await runtime.readSettings()).connected, false); assert.notEqual((await runtime.readSettings()).device.authorityDigest, before);
-    assert.equal(await runtime.readForPlan(), null); assert.equal(f.state.googleReads, 1); assert.equal((await f.f.readProtected()).hasStoredKeys, true);
+    assert.equal(await runtime.readForPlan(), null);
+    assert.equal(f.state.googleReads, 1);
+    assert.equal((await f.f.readProtected()).hasStoredKeys, true);
   });
 
   test(`${platform} private Calendar source screen restores a missing Native Google session only after a separate explicit action`, async t => {
@@ -55,7 +69,11 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} private Calendar source screen retains an unacknowledged source switch and resumes it without repeated consent or a new revision`, async t => {
-    const f = privateCalendarRuntimeFixture(t); await f.devices.initializeFirstDevice(); const runtime = f.open(); const ui = await open(runtime, platform); t.after(ui.close);
+    const f = privateCalendarRuntimeFixture(t);
+    await f.devices.initializeFirstDevice();
+    const runtime = f.open();
+    const ui = await open(runtime, platform);
+    t.after(ui.close);
     await ui.screen.press('Googleアカウントを確認'); f.transport.flags.controlReplyLost = true; await ui.screen.press('このアカウントで接続');
     assert.match(ui.screen.text(), /接続変更の確認待ち/u); assert.equal(f.state.googleReads, 0); assert.equal(f.transport.history.length, 2);
     await ui.screen.press('保存した変更の受付を確認・再開'); assert.equal((await runtime.readSettings()).pendingTargetDigest, null);
@@ -78,5 +96,7 @@ test('private Calendar source route requires an authenticated UID before composi
     '../../hooks/use-workspace': { useWorkspace: () => ({ ready: true, userId: null }) },
     '../../platform/sharing/private-calendar-runtime': { openPrivateCalendarRuntime: () => { opens++; throw new Error('must not open'); } },
   }, navigate: (...args) => moves.push(args) });
-  assert.equal(opens, 0); await screen.press('以前のグループの復元へ'); assert.deepEqual(moves.at(-1), ['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
+  assert.equal(opens, 0);
+  await screen.press('以前のグループの復元へ');
+  assert.deepEqual(moves.at(-1), ['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
 });

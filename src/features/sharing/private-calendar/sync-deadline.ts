@@ -15,8 +15,17 @@ export function assertPrivateCalendarDeadline(deadline: number | undefined, now:
 /** Firestore cannot cancel an already queued immutable write. Bound the caller and fence later work separately. */
 export function withinPrivateCalendarDeadline<T>(work: Promise<T>, milliseconds: number, onTimeout?: () => void): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { onTimeout?.(); reject(privateCalendarDeadlineError()); }, milliseconds);
-    work.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+    const timer = setTimeout(() => {
+      onTimeout?.();
+      reject(privateCalendarDeadlineError());
+    }, milliseconds);
+    work.then(value => {
+      clearTimeout(timer);
+      resolve(value);
+    }, error => {
+      clearTimeout(timer);
+      reject(error);
+    });
   });
 }
 
@@ -30,10 +39,19 @@ export async function privateCalendarWork<T>(work: () => Promise<T>, control: Pr
   assertPrivateCalendarWork(control);
   const pending = work(); const signal = control.signal;
   const value = signal ? await new Promise<T>((resolve, reject) => {
-    const abort = () => { signal.removeEventListener('abort', abort); reject(privateCalendarDeadlineError()); };
+    const abort = () => {
+      signal.removeEventListener('abort', abort);
+      reject(privateCalendarDeadlineError());
+    };
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
-    pending.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, error => { signal.removeEventListener('abort', abort); reject(error); });
+    pending.then(value => {
+      signal.removeEventListener('abort', abort);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener('abort', abort);
+      reject(error);
+    });
   }) : await pending;
   assertPrivateCalendarWork(control); return value;
 }

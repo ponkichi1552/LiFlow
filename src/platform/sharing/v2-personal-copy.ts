@@ -11,9 +11,12 @@ export function createNativeV2PersonalCopy(input: { repository: ReturnType<typeo
   const store = createV2PersonalCopyStore({ ...input, makeId: randomUUID, now: () => new Date() });
   return createV2PersonalCopyRuntime({ ...input, store,
     async readSource(ids) {
-      await input.assertAccess(); const database = await openDatabaseAsync('housework.db', { useNewConnection: true });
+      await input.assertAccess();
+      const database = await openDatabaseAsync('housework.db', { useNewConnection: true });
       try {
-        await input.assertAccess(); const source = await readPersonalChoreCopySource(database, ids); await input.assertAccess();
+        await input.assertAccess();
+        const source = await readPersonalChoreCopySource(database, ids);
+        await input.assertAccess();
         if (source.householdId !== 'local-household') throw new Error('本人の個人設定の保存先を確認してください。');
         return { ...source, scope: 'personal' as const, ownerUserId: input.userId };
       } finally { await database.closeAsync(); }

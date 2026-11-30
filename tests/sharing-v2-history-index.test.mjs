@@ -5,7 +5,10 @@ import { createV2RoundVisibility } from '../src/features/sharing/v2-ui/round-vis
 
 test('visible shared cards index an immutable history once while a new history and changed permissions take effect', () => {
   let visits = 0;
-  const history = Array.from({ length: 5000 }, (_, n) => ({ get operationId() { visits++; return `op-${n}`; }, recorderUserId: 'other', performerUserId: 'other', subjectUserId: 'other', originalAssigneeIds: [] }));
+  const history = Array.from({ length: 5000 }, (_, n) => ({ get operationId() {
+    visits++;
+    return `op-${n}`;
+  }, recorderUserId: 'other', performerUserId: 'other', subjectUserId: 'other', originalAssigneeIds: [] }));
   const model = { viewerUserId: 'viewer', adminUserId: 'admin', plan: { history, policy: { showCompletionStatus: false } } };
   const round = { assigneeIds: ['other'] }; const subject = { subjectUserId: 'other', completionOperationIds: ['op-4999'], pendingCompletionIds: [] };
   for (let n = 0; n < 100; n++) assert.equal(createV2RoundVisibility(model)(round, subject).showStatus, false);

@@ -137,7 +137,11 @@ for (const reason of ['manual', 'full-period', 'canonical-changed', 'renamed']) 
     if (reason === 'canonical-changed') verified = false;
     if (reason === 'renamed') {
       const previous = h.store.port.readLocalStatusSnapshot;
-      h.store.port.readLocalStatusSnapshot = async (...args) => { const value = await previous(...args); value.entries[0].choreName += ' changed'; return value; };
+      h.store.port.readLocalStatusSnapshot = async (...args) => {
+        const value = await previous(...args);
+        value.entries[0].choreName += ' changed';
+        return value;
+      };
     }
     const result = await runtime.synchronize({ ...(reason === 'manual' ? { force: true } : { localChange: true }) });
     assert.notEqual(result.localStatusesOnly, true); assert.equal(reads, 1); assert.equal(patches, 0);
@@ -146,10 +150,16 @@ for (const reason of ['manual', 'full-period', 'canonical-changed', 'renamed']) 
 });
 
 for (const status of ['authRequired', 'retryPending']) test(`a narrow push cannot bypass ${status}`, async () => {
-  const h = await googleFixture(); let calls = 0; const runtime = runtimeFor(h, { verifyTaskListForLocalChanges: async () => { calls++; return true; } });
+  const h = await googleFixture();
+  let calls = 0;
+  const runtime = runtimeFor(h, { verifyTaskListForLocalChanges: async () => {
+    calls++;
+    return true;
+  } });
   try {
     await h.connect(); await runtime.synchronize({ force: true }); const item = (await h.entries())[0]; await h.actions.complete(item.target);
-    const control = await h.store.readControl(); await h.store.saveSyncState({ ...control.state, status, nextRetryAt: new Date(now().getTime() + 60_000).toISOString() }, control.revision);
+    const control = await h.store.readControl();
+    await h.store.saveSyncState({ ...control.state, status, nextRetryAt: new Date(now().getTime() + 60_000).toISOString() }, control.revision);
     const result = await runtime.synchronize({ localChange: true });
     assert.equal(result.skipped, true); assert.equal(calls, 0); assert.equal((await h.store.readControl()).state.status, status);
     assert.ok((await h.links()).some(link => link.pendingStatus));
@@ -161,13 +171,18 @@ test('an Undo committed during a status PATCH remains pending until the newer re
   try {
     await h.connect(); await runtime.synchronize({ force: true }); const ids = [...h.tasks.keys()];
     const item = (await h.entries())[0]; const [done] = await h.actions.complete(item.target); let undone = false;
-    h.hooks.afterPatch = async (_id, patch) => { if (!undone && patch.status === 'completed') { undone = true; await h.actions.undo(done.operationId); } };
+    h.hooks.afterPatch = async (_id, patch) => { if (!undone && patch.status === 'completed') {
+      undone = true;
+      await h.actions.undo(done.operationId);
+    } };
     assert.equal((await runtime.synchronize({ localChange: true })).kind, 'success');
     let link = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
     assert.equal(link.pendingStatus, 'needsAction');
     assert.equal((await runtime.synchronize({ localChange: true })).kind, 'success');
     link = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
-    assert.equal(link.pendingStatus, undefined); assert.equal(h.tasks.get(link.googleTaskId).status, 'needsAction'); assert.deepEqual([...h.tasks.keys()], ids);
+    assert.equal(link.pendingStatus, undefined);
+    assert.equal(h.tasks.get(link.googleTaskId).status, 'needsAction');
+    assert.deepEqual([...h.tasks.keys()], ids);
   } finally { await withGoogleSyncOperation(async () => {}); h.close(); }
 });
 
@@ -234,7 +249,8 @@ for (const transport of ['batch', 'individual']) test(`a Google-deleted task def
     if (transport === 'batch') h.api.patchTasksBatch = async () => [{ ok: false, status: 404, code: 'notFound', retryAfter: null }];
     else { h.api.patchTasksBatch = undefined; h.api.patchTask = async () => { throw new GoogleTaskNotFoundError(); }; }
     const deferred = await runtime.synchronize({ localChange: true, deltaOnly: true });
-    assert.deepEqual(deferred, { kind: 'success', skipped: true, skipReason: 'foregroundRequired', foregroundRequired: true }); assert.equal(h.tasks.size, 3);
+    assert.deepEqual(deferred, { kind: 'success', skipped: true, skipReason: 'foregroundRequired', foregroundRequired: true });
+    assert.equal(h.tasks.size, 3);
     assert.equal((await h.links()).find(row => row.scheduleEntryId === item.entry.id).pendingStatus, 'needsAction');
     h.api.patchTasksBatch = originalBatch; h.api.patchTask = originalPatch;
     const resumed = await runtime.synchronize();
@@ -246,12 +262,22 @@ for (const transport of ['batch', 'individual']) test(`a Google-deleted task def
 });
 
 test('audit100 a shared local status batch acknowledges its successes with one coherent business projection rather than one per task',async()=>{
- const {seeds}=await import('./helpers/sharing-v2-repository-fixture.mjs');const {createV2GoogleTaskStore}=await import('../src/platform/storage/sharing-v2-google-tasks.ts');
- const seed=seeds();for(let i=1;i<20;i++)seed.push({...seed[2],operationId:`chore-${i}`,entityId:`chore-${i}`},{...seed[3],operationId:`policy-${i}`,entityId:`chore-${i}`});
- const h=await googleFixture({seed});try{await h.connect();await h.sync();const items=(await h.entries()).filter(row=>row.target.anchorDate==='2026-10-27');assert.equal(items.length,20);
+ const {seeds}=await import('./helpers/sharing-v2-repository-fixture.mjs');
+ const {createV2GoogleTaskStore}=await import('../src/platform/storage/sharing-v2-google-tasks.ts');
+ const seed=seeds();
+ for(let i=1;i<20;i++)seed.push({...seed[2],operationId:`chore-${i}`,entityId:`chore-${i}`},{...seed[3],operationId:`policy-${i}`,entityId:`chore-${i}`});
+ const h=await googleFixture({seed});
+ try{await h.connect();await h.sync();const items=(await h.entries()).filter(row=>row.target.anchorDate==='2026-10-27');assert.equal(items.length,20);
  for(const item of items)await h.actions.complete(item.target);
- let projections=0;const store=createV2GoogleTaskStore({...h.scope,repository:{...h.d.repository,readCurrent:async(...args)=>{projections++;return h.d.repository.readCurrent(...args);}}});
- const state=(await store.readControl()).state;const result=await reconcileLocalGoogleTaskStatuses({accessToken:'token',state,repository:{...store.port,verifyTaskListForLocalChanges:async()=>true},api:h.api,today:'2026-10-27'});
- assert.equal(result.updated,20);assert.ok(projections<=4,`shared acknowledgement projections ${projections}`);assert.ok((await store.readSavedLinks()).filter(row=>items.some(item=>item.entry.id===row.scheduleEntryId)).every(row=>row.lastSyncedStatus==='completed'&&!row.pendingStatus));
+ let projections=0;
+   const store=createV2GoogleTaskStore({...h.scope,repository:{...h.d.repository,readCurrent:async(...args)=>{
+   projections++;
+   return h.d.repository.readCurrent(...args);
+ }}});
+ const state=(await store.readControl()).state;
+   const result=await reconcileLocalGoogleTaskStatuses({accessToken:'token',state,repository:{...store.port,verifyTaskListForLocalChanges:async()=>true},api:h.api,today:'2026-10-27'});
+ assert.equal(result.updated,20);
+   assert.ok(projections<=4,`shared acknowledgement projections ${projections}`);
+   assert.ok((await store.readSavedLinks()).filter(row=>items.some(item=>item.entry.id===row.scheduleEntryId)).every(row=>row.lastSyncedStatus==='completed'&&!row.pendingStatus));
  }finally{h.close();}
 });

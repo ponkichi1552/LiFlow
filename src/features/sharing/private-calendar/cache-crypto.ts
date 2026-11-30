@@ -30,10 +30,12 @@ const utf8 = (value: unknown) => encoder.encode(canonicalJson(value));
 
 function normalizedCache(value: PrivateBusyCache, authority: VerifiedPrivateCalendarAuthority, calendarBinding: string): PrivateBusyCache {
   const body = authority.signed.body; assertSharedIdentifier(calendarBinding);
-  const intervals = validatedPrivateBusyIntervals(value); const fetchedAt = instantMilliseconds(value.fetchedAt);
+  const intervals = validatedPrivateBusyIntervals(value);
+  const fetchedAt = instantMilliseconds(value.fetchedAt);
   if (value.ownerUserId !== body.ownerUserId || value.accountGeneration !== body.accountGeneration
     || value.mainDeviceId !== body.mainDeviceId || value.mainRevision !== body.revision || value.calendarBinding !== calendarBinding) throw new Error('本人用Calendarの接続先・メイン端末が変わりました。');
-  const start = instantMilliseconds(value.coverage.start); const end = instantMilliseconds(value.coverage.end);
+  const start = instantMilliseconds(value.coverage.start);
+  const end = instantMilliseconds(value.coverage.end);
   if (end - start > 367 * 24 * 60 * 60 * 1000) throw new Error('本人用Calendarの取得範囲が長すぎます。');
   return { ...value, fetchedAt: new Date(fetchedAt).toISOString(),
     coverage: { start: new Date(start).toISOString(), end: new Date(end).toISOString() },
@@ -55,7 +57,8 @@ async function chunkDigest(crypto: PrivateCalendarCryptoGateway, chunk: Pick<Pri
   return bytesToHex(digest);
 }
 function checkHeader(manifest: PrivateCalendarCacheManifest, authority: VerifiedPrivateCalendarAuthority): CacheHeader {
-  exactRecord(manifest, ['body', 'signature']); exactRecord(manifest.body, [...HEADER_FIELDS, 'chunkDigests']);
+  exactRecord(manifest, ['body', 'signature']);
+  exactRecord(manifest.body, [...HEADER_FIELDS, 'chunkDigests']);
   const { chunkDigests, ...header } = manifest.body; const expected = authority.signed.body;
   if (header.schemaVersion !== 1 || header.suite !== PRIVATE_CALENDAR_CACHE_SUITE || header.ownerUserId !== expected.ownerUserId
     || header.accountGeneration !== expected.accountGeneration || header.authorityDigest !== authority.digest
@@ -177,7 +180,9 @@ export interface PrivateCalendarCacheCursor { accountGeneration: string; authori
 export function snapshotPrivateCalendarCacheCursor(value: PrivateCalendarCacheCursor): PrivateCalendarCacheCursor {
   exactRecord(value, ['accountGeneration', 'authorityRevision', 'authorityDigest', 'sequence', 'manifestDigest']);
   positiveInteger(value.sequence); positiveInteger(value.authorityRevision);
-  hexBytes(value.accountGeneration, 32); hexBytes(value.authorityDigest, 32); hexBytes(value.manifestDigest, 32);
+  hexBytes(value.accountGeneration, 32);
+  hexBytes(value.authorityDigest, 32);
+  hexBytes(value.manifestDigest, 32);
   return { ...value };
 }
 /** Persist this comparison with the complete cache in the same local transaction. Clock time never selects a winner. */

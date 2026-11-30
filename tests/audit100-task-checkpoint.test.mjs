@@ -10,7 +10,11 @@ const task = (id, extra = {}) => ({ id, title: '家事', status: 'needsAction', 
 
 async function setup(t) {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeGoogleTaskReadCacheInside(h.database);
-  const cache = createGoogleTaskReadCache(async work => { let value; await h.database.withTransactionAsync(async () => { value = await work(h.database); }); return value; });
+  const cache = createGoogleTaskReadCache(async work => {
+    let value;
+    await h.database.withTransactionAsync(async () => { value = await work(h.database); });
+    return value;
+  });
   return { ...h, cache, async full(tasks, at = now) {
     let state = await cache.start(scope, await cache.read(scope), at.toISOString());
     for (let offset = 0; offset < tasks.length || offset === 0; offset += 100) state = await cache.page(scope, state,
@@ -54,7 +58,12 @@ test('audit100 unchanged acknowledgements and a periodic full inventory do not r
 
 test('audit100 a rejected first delta page in foreground clears its cursor so the next attempt can rebuild instead of repeating it forever',async t=>{
  const h=await setup(t);await h.full([task('one')]);const {GoogleTasksApiError}=await import('../src/platform/google-tasks/google-tasks-api.ts');
- let queries=[];const api={listTaskPage:async(_token,_list,query)=>{queries.push(query);if(query.updatedMin)throw new GoogleTasksApiError(410,'expired_cursor',null);return{items:[task('two')],serverDate:now.toUTCString()};}};
+ let queries=[];
+ const api={listTaskPage:async(_token,_list,query)=>{
+   queries.push(query);
+   if(query.updatedMin)throw new GoogleTasksApiError(410,'expired_cursor',null);
+   return{items:[task('two')],serverDate:now.toUTCString()};
+ }};
  const input={cache:h.cache,scope,accessToken:'test-token',now,api};await assert.rejects(readGoogleTasksCheckpointed(input));
  assert.equal((await h.cache.read(scope)).scan,null);assert.equal((await h.cache.tasks(scope))[0].id,'one');
  assert.equal((await readGoogleTasksCheckpointed(input))[0].id,'two');assert.equal(queries.length,2);assert.equal(queries[1].updatedMin,undefined);

@@ -11,7 +11,12 @@ import { newEventDraft } from '../src/domain/calendar/events.ts';
 test('audit50 reserving a hundred personal Tasks uses one atomic bounded batch and keeps duplicate or already reserved identities closed', async t => {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeGoogleTaskCreateIntentsInside(h.database);
   let transactions = 0; let sequence = 0;
-  const journal = createGoogleTaskCreateJournal(async work => { transactions++; let result; await h.database.withTransactionAsync(async () => { result = await work(h.database); }); return result; }, () => `attempt-${++sequence}`, () => new Date('2026-11-07T00:00:00Z'));
+  const journal = createGoogleTaskCreateJournal(async work => {
+    transactions++;
+    let result;
+    await h.database.withTransactionAsync(async () => { result = await work(h.database); });
+    return result;
+  }, () => `attempt-${++sequence}`, () => new Date('2026-11-07T00:00:00Z'));
   const identities = Array.from({ length: 100 }, (_, n) => ({ accountSubject: 'owner', taskListId: 'list', occurrenceMarker: `round-${n}` }));
   const results = journal.reserveBatch ? await journal.reserveBatch(identities) : await Promise.all(identities.map(async identity => {
     // The real coordinator serializes the fallback one by one.
@@ -44,7 +49,13 @@ test('audit50 multiple historical resets of the same shared Calendar occurrence 
   const { view, accept } = createV2AuthorityIndex('group'); let sequence = 0;
   const category = { id: 'personal', name: 'personal', color: '#338899' };
   const value = { ...newEventDraft('2026-11-03', 'UTC'), title: 'weekly', recurrence: 'weekly' };
-  const make = (eventId, changes = {}) => { const n = ++sequence; const operationId = n === 1 ? 'series' : `calendar-${n}`; const op = { schemaVersion: 2, operationId, entityType: 'calendarEvent', entityId: operationId, operationType: 'patch', groupId: 'group', authorUserId: 'owner', authorDeviceId: 'device', deviceSequence: n, logicalClock: n, context: { device: n - 1 }, payload: { eventId, value, category, scope: 'series', anchorDate: null, basisOperationIds: [], resetExceptionIds: [], ...changes } }; accept(op); return op; };
+  const make = (eventId, changes = {}) => {
+    const n = ++sequence;
+    const operationId = n === 1 ? 'series' : `calendar-${n}`;
+    const op = { schemaVersion: 2, operationId, entityType: 'calendarEvent', entityId: operationId, operationType: 'patch', groupId: 'group', authorUserId: 'owner', authorDeviceId: 'device', deviceSequence: n, logicalClock: n, context: { device: n - 1 }, payload: { eventId, value, category, scope: 'series', anchorDate: null, basisOperationIds: [], resetExceptionIds: [], ...changes } };
+    accept(op);
+    return op;
+  };
   make('series'); let parent = 'series';
   for (let n = 0; n < 10; n++) {
     const exception = make('series', { scope: 'one', anchorDate: '2026-11-10' });

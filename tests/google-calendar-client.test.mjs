@@ -68,7 +68,11 @@ test('FreeBusy scope error without a reason maps to permissionRequired without r
 });
 test('incremental consent requests only freebusy and denial leaves Tasks permission intact',async()=>{
   let scopes=['https://www.googleapis.com/auth/tasks'];let requests=0;
-  const port={grantedScopes:async()=>scopes,requestScopes:async(requested)=>{requests++;assert.deepEqual(requested,[GOOGLE_CALENDAR_FREEBUSY_SCOPE]);return{};}};
+  const port={grantedScopes:async()=>scopes,requestScopes:async(requested)=>{
+    requests++;
+    assert.deepEqual(requested,[GOOGLE_CALENDAR_FREEBUSY_SCOPE]);
+    return{};
+  }};
   await assert.rejects(authorizeCalendarAvailability(port),CalendarPermissionRequiredError);
   assert.deepEqual(scopes,['https://www.googleapis.com/auth/tasks']);
   port.requestScopes=async(requested)=>{requests++;scopes=[...scopes,...requested];return{accessToken:'fixture-token'};};

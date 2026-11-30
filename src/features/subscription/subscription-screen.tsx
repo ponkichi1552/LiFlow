@@ -8,7 +8,8 @@ const empty = { product: null, busy: false, pending: false, message: null };
 const observeEmpty = () => () => undefined;
 export function SubscriptionScreen({ onBack }: { onBack?: () => void }) {
   const subscription = useSyncExternalStore(subscribeSubscription, subscriptionSnapshot, subscriptionSnapshot);
-  const [purchases, setPurchases] = useState<Purchases | null>(null); const [message, setMessage] = useState<string | null>(null);
+  const [purchases, setPurchases] = useState<Purchases | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
   const [providerState, setProviderState] = useState<{ userId: string; canLinkGoogle: boolean } | null>(null);
   const canLinkGoogle = providerState?.userId === subscription.userId && providerState.canLinkGoogle;
@@ -23,20 +24,32 @@ export function SubscriptionScreen({ onBack }: { onBack?: () => void }) {
       if (live) setProviderState({ userId: subscription.userId!, canLinkGoogle: providers.includes('apple.com') && !providers.includes('google.com') });
     }).catch(() => undefined);
     void import('../../platform/subscription/purchases').then(async module => {
-      if (!live) return; setPurchases(module); await module.startSubscriptionPurchases(subscription.userId!);
+      if (!live) return;
+      setPurchases(module);
+      await module.startSubscriptionPurchases(subscription.userId!);
     }).catch(() => { if (live) setMessage('ストアでの購入・復元は準備中です。'); });
     return () => { live = false; };
   }, [subscription.userId]);
-  useEffect(() => { const listener = AppState.addEventListener('change', next => { if (next === 'active') void refreshSubscription(); }); return () => listener.remove(); }, []);
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', next => { if (next === 'active') void refreshSubscription(); });
+    return () => listener.remove();
+  }, []);
   const login = async (apple: boolean) => {
     if (loginBusy) return; setLoginBusy(true); setMessage(null);
-    try { const auth = await import('../../platform/sharing/auth'); if (apple) await auth.signInSharingWithApple(); else await auth.signInSharingWithGoogle(); }
+    try {
+      const auth = await import('../../platform/sharing/auth');
+      if (apple) await auth.signInSharingWithApple(); else await auth.signInSharingWithGoogle();
+    }
     catch { setMessage('ログインを完了できませんでした。'); } finally { setLoginBusy(false); }
   };
   const active = subscription.phase === 'active';
   const linkGoogle = async () => {
     if (loginBusy) return; setLoginBusy(true); setMessage(null);
-    try { const user = await (await import('../../platform/sharing/auth')).linkSharingWithGoogle(); setProviderState({ userId: user.uid, canLinkGoogle: false }); setMessage('Androidでも同じGoogleでログインできます。'); }
+    try {
+      const user = await (await import('../../platform/sharing/auth')).linkSharingWithGoogle();
+      setProviderState({ userId: user.uid, canLinkGoogle: false });
+      setMessage('Androidでも同じGoogleでログインできます。');
+    }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Googleとの紐づけを完了できませんでした。'); }
     finally { setLoginBusy(false); }
   };

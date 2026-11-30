@@ -61,25 +61,39 @@ function Editor({ configuration, earliestFrom, today, members, choreId, controll
   const scheme = useColorScheme(); const colors = plannerColorsForScheme(scheme);
   const rowStyle = [styles.row, { borderBottomColor: colors.border }];
   const autosave = useV2ConfigurationAutosave({ configuration, effectiveFrom: today > earliestFrom ? today : earliestFrom,
-    save: (edits, date) => { if (blocked) return Promise.reject(new V2StaleSettingsError()); return controller.actions.patchChoreConfigurationFields(choreId, edits, date); }, onSaved }, `configuration:${choreId}`);
+    save: (edits, date) => {
+      if (blocked) return Promise.reject(new V2StaleSettingsError());
+      return controller.actions.patchChoreConfigurationFields(choreId, edits, date);
+    }, onSaved }, `configuration:${choreId}`);
   const saving = autosave.status.phase === 'pending' || autosave.status.phase === 'saving';
   const from = autosave.effectiveFrom;
-  const fromError = (() => { try { parseLocalDate(from); if (from < earliestFrom) throw new Error('Boundary'); return null; }
+  const fromError = (() => { try {
+    parseLocalDate(from);
+    if (from < earliestFrom) throw new Error('Boundary');
+    return null;
+  }
     catch { return `適用開始日は${earliestFrom}以降の日付にしてください。`; } })();
   const policy = autosave.draft.policy;
   const preset = policy.assignment.rotation ? 'rotation' : policy.completion === 'perMember' ? 'eachMember' : policy.assignment.mode === 'selected' ? 'assigned' : 'common';
   const rotation = policy.assignment.rotation ? <V2RotationSettings members={members} value={policy.assignment.rotation} unfolded={advancedOnly} disabled={blocked || Boolean(fromError)} onChange={update => {
     const current = autosave.getSnapshot().draft.policy.assignment.rotation; if (!current) return;
-    const value = update(current); autosave.changePolicy(rotationDraft(value.sequence, value.advanceOn));
+    const value = update(current);
+    autosave.changePolicy(rotationDraft(value.sequence, value.advanceOn));
   }} /> : null;
   const cadence = (detail: boolean) => <V2ChoreCadence today={today} anchor={autosave.draft.anchorDate} interval={autosave.draft.intervalDays} monthly={autosave.draft.monthly}
     once={autosave.draft.once} onMode={allowOnce ? autosave.changeCadence : undefined}
     modeSelection={detail} accessibilityLabel="共有家事の周期" disabled={blocked || Boolean(fromError)} dateDisabled={blocked || saving || autosave.hasDraft()}
     onInterval={text => autosave.changeNumber('intervalDays', text)} onMonthly={autosave.changeMonthly}
-    onAnchor={value => { autosave.changeAnchor(value); void autosave.flush(); }} onEndEditing={() => void autosave.flush()} />;
+    onAnchor={value => {
+      autosave.changeAnchor(value);
+      void autosave.flush();
+    }} onEndEditing={() => void autosave.flush()} />;
   if (advancedOnly) return <View style={styles.container}><Text style={[typography.label, { color: colors.ink }]}>日付</Text>
     <SettingsPanel><V2ConfigurationDates unfolded today={today} anchor={autosave.draft.anchorDate} monthly={autosave.draft.monthly} disabled={blocked || saving || autosave.hasDraft()}
-      onAnchor={value => { autosave.changeAnchor(value); void autosave.flush(); }} />{cadence(true)}</SettingsPanel>
+      onAnchor={value => {
+        autosave.changeAnchor(value);
+        void autosave.flush();
+      }} />{cadence(true)}</SettingsPanel>
     {autosave.anchorError || fromError ? <Text accessibilityRole="alert" style={styles.error}>{autosave.anchorError ?? fromError}</Text> : null}
     {autosave.numberError('intervalDays') ? <Text accessibilityRole="alert" style={styles.error}>{autosave.numberError('intervalDays')}</Text> : null}
     {rotation}
@@ -118,7 +132,8 @@ function Editor({ configuration, earliestFrom, today, members, choreId, controll
       {advanced}</V2AdvancedSettings> : null}
     <ScheduleResetAction disabled={blocked || Boolean(fromError) || saving || autosave.hasDraft()} onReset={async () => {
       if (!await autosave.flush()) throw new Error('入力内容を確認してください。');
-      await controller.actions.resetChoreSchedules([choreId], { [choreId]: configuration.ruleVersion }, from); await onSaved();
+      await controller.actions.resetChoreSchedules([choreId], { [choreId]: configuration.ruleVersion }, from);
+      await onSaved();
     }} />
     </SettingsPanel>
   </View>;

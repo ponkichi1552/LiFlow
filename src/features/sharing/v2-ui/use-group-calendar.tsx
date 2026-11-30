@@ -37,7 +37,10 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
     let failed = false;
     for (const [id, item] of cleanupPending.current) if (item.ownerScope === ownerScope) {
       try {
-        await clearSubmittedCalendarDrafts(item.database, { snapshots: item.snapshots, assertAccess: draft => { assertScope(draft); draftAccess?.(draft); } });
+        await clearSubmittedCalendarDrafts(item.database, { snapshots: item.snapshots, assertAccess: draft => {
+          assertScope(draft);
+          draftAccess?.(draft);
+        } });
         cleanupPending.current.delete(id);
       } catch { failed = true; }
     }
@@ -71,7 +74,10 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
     return record ? record.creatorUserId === model.viewerUserId || model.viewerUserId === model.adminUserId : local.canEditEvent?.(id, anchorDate) !== false;
   };
   const mutate = async (work: () => Promise<unknown>) => {
-    if (perform) { const result = await perform(work); if (!result.committed) throw result.error ?? new Error('共有予定を保存できませんでした。'); }
+    if (perform) {
+      const result = await perform(work);
+      if (!result.committed) throw result.error ?? new Error('共有予定を保存できませんでした。');
+    }
     else await work();
   };
   const assertDraftAccess = (draft: CalendarEditorDraft) => {
@@ -122,7 +128,10 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
         futureReceipt = { async undoFuture() {
           if (undone) return;
           assertGroup(draft);
-          await mutate(() => notification.undo(() => { assertGroup(draft); return actions.undoCalendarFutureEvent(capturedUndo); },
+          await mutate(() => notification.undo(() => {
+            assertGroup(draft);
+            return actions.undoCalendarFutureEvent(capturedUndo);
+          },
             calendarReminderUndoProof(capturedUndo, draft.eventId!)));
           undone = true;
           await local.refresh();
@@ -191,7 +200,11 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
     async saveEvent(draft, resetExceptions, draftCleanup) {
       if (draft.audience === 'group') return saveGroup(draft, false, resetExceptions, draftCleanup);
       if (!local.database || recordsById.has(draft.eventId ?? '')) throw new Error('個人予定の保存先を確認してください。');
-      if (draft.scope === 'future') { const result = await saveCalendarFutureEvent(local.database, draft, draftCleanup); void local.refresh(); return result; }
+      if (draft.scope === 'future') {
+        const result = await saveCalendarFutureEvent(local.database, draft, draftCleanup);
+        void local.refresh();
+        return result;
+      }
       await saveCalendarEvent(local.database, { id: draft.eventId ?? undefined, draftId: draft.draftId, expectedRevision: draft.revision, value: draft.value,
         scope: draft.scope, anchorDate: draft.anchorDate ?? undefined, expectedExceptionRevision: draft.exceptionRevision, resetExceptions, reminderMinutes: draft.reminderMinutes, draftCleanup });
       void local.refresh();
@@ -201,7 +214,8 @@ export function useGroupCalendar(local: LocalCalendarBinding | undefined, model:
         assertGroup(draft); const record = recordsById.get(draft.eventId ?? '');
         if (!record || !draft.anchorDate || !draft.basisRevision) throw new Error('共有予定を読み直してください。');
         const captured = JSON.parse(draft.basisRevision);
-        await mutate(() => { assertGroup(draft); return actions.restoreCalendarOccurrence({ eventId: record.id, scope: 'one', anchorDate: draft.anchorDate,
+        await mutate(() => { assertGroup(draft);
+            return actions.restoreCalendarOccurrence({ eventId: record.id, scope: 'one', anchorDate: draft.anchorDate,
           basisRevision: JSON.stringify([captured.series, captured.exceptions[draft.anchorDate!] ?? []]), value: null, category: null }); });
       } else {
         if (!local.database || recordsById.has(draft.eventId ?? '')) throw new Error('個人予定の保存先を確認してください。');

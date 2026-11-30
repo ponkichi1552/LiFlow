@@ -13,11 +13,14 @@ enum LiflowWidgetInputJournal {
   }
 
   static func transaction<T>(at directory: URL, _ body: (inout [[String: Any]]) throws -> T) throws -> T {
-    processLock.lock(); defer { processLock.unlock() }
+    processLock.lock()
+    defer { processLock.unlock() }
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let lock = open(directory.appendingPathComponent("inputs.lock").path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-    guard lock >= 0 else { throw Failure.unavailable }; defer { close(lock) }
-    guard flock(lock, LOCK_EX) == 0 else { throw Failure.unavailable }; defer { flock(lock, LOCK_UN) }
+    guard lock >= 0 else { throw Failure.unavailable }
+    defer { close(lock) }
+    guard flock(lock, LOCK_EX) == 0 else { throw Failure.unavailable }
+    defer { flock(lock, LOCK_UN) }
     let file = directory.appendingPathComponent("inputs.json")
     let old = try FileManager.default.fileExists(atPath: file.path) ? Data(contentsOf: file) : Data("[]".utf8)
     guard old.count <= 24_000_000, var rows = try JSONSerialization.jsonObject(with: old) as? [[String: Any]], rows.count <= 1000 else { throw Failure.invalid }
@@ -33,10 +36,12 @@ enum LiflowWidgetInputJournal {
       try next.write(to: file, options: .atomic)
       #endif
       let descriptor = open(file.path, O_RDONLY)
-      guard descriptor >= 0 else { throw Failure.unavailable }; defer { close(descriptor) }
+      guard descriptor >= 0 else { throw Failure.unavailable }
+      defer { close(descriptor) }
       guard fsync(descriptor) == 0 else { throw Failure.unavailable }
       let folder = open(directory.path, O_RDONLY)
-      guard folder >= 0 else { throw Failure.unavailable }; defer { close(folder) }
+      guard folder >= 0 else { throw Failure.unavailable }
+      defer { close(folder) }
       guard fsync(folder) == 0 else { throw Failure.unavailable }
     }
     return result
@@ -48,7 +53,8 @@ enum LiflowWidgetInputJournal {
     guard data.count <= 24_000, let id = operation["id"] as? String, id.hasPrefix("completion-intent.") else { throw Failure.invalid }
     try transaction(at: directory) { rows in
       if rows.contains(where: { $0["id"] as? String == id }) { throw Failure.invalid }
-      guard rows.count < 1000 else { throw Failure.full }; rows.append(operation)
+      guard rows.count < 1000 else { throw Failure.full }
+      rows.append(operation)
     }
   }
   static func acknowledge(_ ids: [String], at directory: URL) throws {
@@ -71,12 +77,16 @@ enum LiflowWidgetInputJournal {
     if let deadline = props["accessUntil"] {
       guard let expiry = deadline as? Double, expiry.isFinite, milliseconds < expiry else { return false }
     }
-    let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.calendar = Calendar(identifier: .gregorian)
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
     var selectedZone = TimeZone.current
     if let raw = props["displayTimeZone"] {
-      guard let name = raw as? String, let zone = TimeZone(identifier: name) else { return false }; selectedZone = zone
+      guard let name = raw as? String, let zone = TimeZone(identifier: name) else { return false }
+      selectedZone = zone
     }
-    formatter.timeZone = selectedZone; formatter.dateFormat = "yyyy-MM-dd"
+    formatter.timeZone = selectedZone
+    formatter.dateFormat = "yyyy-MM-dd"
     let day = formatter.string(from: now)
     let id = String(target.dropFirst("complete:".count))
     guard props["displayDate"] as? String == day,

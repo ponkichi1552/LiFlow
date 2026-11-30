@@ -65,7 +65,9 @@ export function createV2CompletionNoticeStore(input: { repository: Repository; u
         const fresh = candidates.filter(row => !known.has(row.key));
         const notify = (row: typeof fresh[number]) => prior?.was_enabled === 1 && row.notify;
         for (let offset = 0; offset < fresh.length; offset += 100) {
-          await input.assertAccess(); await assertCurrent(); const page = fresh.slice(offset, offset + 100);
+          await input.assertAccess();
+          await assertCurrent();
+          const page = fresh.slice(offset, offset + 100);
           await transaction.runAsync(`INSERT INTO sharing_v2_private_notice_seen VALUES ${page.map(() => '(?,?)').join(',')}`, ...page.flatMap(row => [row.key, 0]));
           const pending = page.filter(notify);
           if (pending.length) await transaction.runAsync(`INSERT INTO sharing_v2_private_notice_pending VALUES ${pending.map(() => '(?,?)').join(',')}`, ...pending.flatMap(row => [row.key,row.name]));

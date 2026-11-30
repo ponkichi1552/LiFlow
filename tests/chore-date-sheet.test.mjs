@@ -14,7 +14,8 @@ async function flush(ui) { for (let i = 0; i < 14; i++) await ui.flush(); }
 for (const platform of ['ios', 'android']) {
   test(`${platform} shared calendar rows and timed chores open the captured occurrence date editor without changing home guides or writing`, async t => {
     const f = await fixture(); const d = await f.device(); t.after(() => d.connection.close()); await d.repository.commit(seeds());
-    let sequence = 0; const controller = createV2GroupController(d.repository, { makeId: () => `calendar-route-${++sequence}`, now, sync: async () => {} });
+    let sequence = 0;
+    const controller = createV2GroupController(d.repository, { makeId: () => `calendar-route-${++sequence}`, now, sync: async () => {} });
     const plain = await controller.actions.addConfiguredChore('日付だけの共有家事', 1, chorePolicyFromPreset('common'), { once: true, startDate: '2026-10-27' });
     const timed = await controller.actions.addConfiguredChore('時刻付きの共有家事', 1, chorePolicyFromPreset('common'), { once: true, startDate: '2026-10-27',
       calendarTiming: { allDay: false, startMinute: 600, endMinute: 615, endDayOffset: 0, timeZone: 'Asia/Tokyo' } });
@@ -35,7 +36,11 @@ for (const platform of ['ios', 'android']) {
         model, round, subject: round.subjects[0], home: true, busy: false, actions: controller.actions, run: async work => work(),
         onOpen: () => { guides++; }, onDate: () => assert.fail('a Home row opens its guide'),
       } });
-      try { await home.press(`${name}の説明を開く`); assert.equal(guides, 1); assert.equal(home.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 1); }
+      try {
+        await home.press(`${name}の説明を開く`);
+        assert.equal(guides, 1);
+        assert.equal(home.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 1);
+      }
       finally { home.unmount(); }
     }
     assert.equal(d.connection.prepare('SELECT count(*) AS n FROM sharing_outbox').get().n, writes);
@@ -138,7 +143,9 @@ for (const platform of ['ios', 'android']) {
     await repo.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [1,2,3,4,5,6,7], enabledChoreIds: [], previousDates: {}, weatherLocation: null });
     const chore = await repo.registerPersonalCalendarChore(h.database, { operationId: 'calendar-intent.timed-navigation', name: '時刻付きの長い家事名の日付変更', date: '2026-11-14', repeat: true, intervalDays: 14,
       timing: { allDay: false, startMinute: 600, endMinute: 615, endDayOffset: 0, timeZone: 'Asia/Tokyo' } });
-    const snapshot = await repo.loadPlannerSnapshot(h.database); const entry = snapshot.scheduleEntries.find(row => row.choreId === chore.id); assert.ok(entry?.calendarTime);
+    const snapshot = await repo.loadPlannerSnapshot(h.database);
+    const entry = snapshot.scheduleEntries.find(row => row.choreId === chore.id);
+    assert.ok(entry?.calendarTime);
     const before = await repo.readPersonalChoreDate(h.database, chore.id, entry.id);
     const f = await fixture(); const device = await f.device(); t.after(() => device.connection.close()); await device.repository.commit(seeds());
     const controller = createV2GroupController(device.repository, { makeId: () => 'timed-path', now, sync: async () => {} });

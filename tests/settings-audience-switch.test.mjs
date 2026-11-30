@@ -70,7 +70,8 @@ for (const platform of ['ios', 'android']) {
     const navigation = []; const props = { model: await session.readModel({ management: true, choreSettings: true }), session,
       choreId: 'foreign-personal-id', selection: { name: '床を掃除する', category: '水回り' }, groupName: '家族', onBack() {},
       onSaved: async () => { props.model = await session.readModel({ management: true, choreSettings: true }); } };
-    const effects = []; const mount = () => screenHarness('src/features/sharing/v2-ui/chore-settings-book.tsx', { exportName: 'V2ChoreSettingsBook', platform, props,
+    const effects = [];
+    const mount = () => screenHarness('src/features/sharing/v2-ui/chore-settings-book.tsx', { exportName: 'V2ChoreSettingsBook', platform, props,
       effect: callback => effects.push(callback), layoutEffect: callback => callback(), mocks: workspaceContext({ _currentValue: { userId: 'owner', group: record } }),
       navigate: (...args) => navigation.push(args) });
     let screen = mount();

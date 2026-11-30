@@ -131,7 +131,10 @@ function SearchReview({ scenario, onExit }: { scenario: SearchScenario; onExit?(
   if (open) return <CalendarSearchContent local={local} initialQuery={scenario === 'search-empty' ? '棚卸し' : '点検'}
     focusDate={focusDate} displayTimeZone={timeZone} shortenTitles
     resolveSelection={(draft, events, exceptions) => calendarSearchDestination(draft, events, exceptions, focusDate, timeZone)}
-    onClose={onExit ?? (() => setOpen(false))} onSelect={destination => { setSelected(destination); setOpen(false); }} />;
+    onClose={onExit ?? (() => setOpen(false))} onSelect={destination => {
+      setSelected(destination);
+      setOpen(false);
+    }} />;
   const match = storedEvents.find(event => event.startDate === selected?.date);
   return <View style={styles.content}>
     {match ? <SettingsGroup compact title={match.title}><SettingsStatus>{formatJapaneseDate(match.startDate, { year: true })}</SettingsStatus></SettingsGroup> : null}

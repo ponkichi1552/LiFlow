@@ -19,7 +19,8 @@ export function snapshotPlannerRhythm(raw: unknown): PlannerRhythm {
 export function snapshotLocalPreferenceProjection(raw: unknown): LocalPreferenceProjection {
   exactRecord(raw, ['expected', 'value', 'privateRevision', 'preferences']);
   if (!Number.isSafeInteger(raw.privateRevision) || Number(raw.privateRevision) < 0) throw new Error('生活リズムの保存位置を確認してください。');
-  const value = snapshotPlannerRhythm(raw.value); const preferences = snapshotPrivatePlannerPreferences(raw.preferences as PrivatePlannerPreferences);
+  const value = snapshotPlannerRhythm(raw.value);
+  const preferences = snapshotPrivatePlannerPreferences(raw.preferences as PrivatePlannerPreferences);
   if ([...value.restDays].sort().join() !== preferences.restDays.join()
     || value.heavyDailyLimit !== preferences.loadLimits.heavyDailyLimit
     || value.normalDailyLimit !== preferences.loadLimits.normalDailyLimit) throw new Error('生活リズムの未反映データが一致しません。');

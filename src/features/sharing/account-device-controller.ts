@@ -28,7 +28,12 @@ export function createAccountDeviceController(deps: {
 }) {
   let running: Promise<'absent' | 'waiting' | 'active' | 'restored' | 'sent'> | undefined;
   const now = deps.now ?? Date.now;
-  async function work<T>(operation: () => Promise<T>): Promise<T> { deps.assertCurrent(); const result = await operation(); deps.assertCurrent(); return result; }
+  async function work<T>(operation: () => Promise<T>): Promise<T> {
+    deps.assertCurrent();
+    const result = await operation();
+    deps.assertCurrent();
+    return result;
+  }
   async function readOwnedKey(version: number, metadata: AccountDeviceRestoreMetadata) {
     deps.assertCurrent(); const key = await deps.readKey(version, metadata);
     try { deps.assertCurrent(); return key; } catch (error) { key?.fill(0); throw error; }
@@ -121,8 +126,13 @@ export function createAccountDeviceController(deps: {
   return {
     run() {
       if (running) return running;
-      const task = perform().finally(() => { for (const key of ownedKeys) key.fill(0); ownedKeys.length = 0; }); running = task;
-      void task.finally(() => { if (running === task) running = undefined; }).catch(() => undefined); return task;
+      const task = perform().finally(() => {
+        for (const key of ownedKeys) key.fill(0);
+        ownedKeys.length = 0;
+      });
+      running = task;
+      void task.finally(() => { if (running === task) running = undefined; }).catch(() => undefined);
+      return task;
     },
   };
 }

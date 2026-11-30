@@ -22,7 +22,11 @@ export function createChoreDocumentPosition() {
     update(value: { chapters: readonly Chapter[]; startId: string; gap: number; padding: number }) {
       const oldOrigin = prefix[Math.max(0, chapters.findIndex(chapter => chapter.id === startId))] ?? 0;
       const prepended = startId && startId !== value.startId;
-      chapters = value.chapters; startId = value.startId; gap = value.gap; padding = value.padding; rebuild();
+      chapters = value.chapters;
+      startId = value.startId;
+      gap = value.gap;
+      padding = value.padding;
+      rebuild();
       // The native list preserves the visible chapter when earlier chapters are prepended.
       // Account for the same offset before its next scroll event reaches JavaScript.
       if (prepended) offset = Math.max(0, offset + oldOrigin - (prefix[Math.max(0, chapters.findIndex(chapter => chapter.id === startId))] ?? 0));
@@ -30,7 +34,10 @@ export function createChoreDocumentPosition() {
     },
     jump(id: string) { startId = id; offset = 0; return snapshot(); },
     measure(id: string, height: number) {
-      if (Number.isFinite(height) && height > 0 && measured.get(id) !== height) { measured.set(id, height); rebuild(); }
+      if (Number.isFinite(height) && height > 0 && measured.get(id) !== height) {
+        measured.set(id, height);
+        rebuild();
+      }
       return snapshot();
     },
     scroll(value: number, height: number) {

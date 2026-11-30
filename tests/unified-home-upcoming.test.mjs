@@ -41,9 +41,13 @@ for (const platform of ['ios', 'android']) test(`${platform} joined home exposes
   } });
   const stop = focus(); t.after(stop); for (let i = 0; i < 15; i++) await screen.flush();
   assert.equal(screen.button('今週の残り').props.accessibilityState.selected, true); assert.ok(screen.text().includes('本人のみ0'));
-  await screen.press('来週'); assert.equal(screen.button('来週').props.accessibilityState.selected, true); assert.ok(screen.text().includes('本人のみ1')); assert.equal(screen.text().includes('本人のみ0'), false);
+  await screen.press('来週');
+  assert.equal(screen.button('来週').props.accessibilityState.selected, true);
+  assert.ok(screen.text().includes('本人のみ1'));
+  assert.equal(screen.text().includes('本人のみ0'), false);
   await screen.press('本人のみ1の説明を開く'); assert.deepEqual(opened, [['private-1', 'personal']]);
-  const before = await listSharingOutbox(h.d.database, groupId); const check = screen.nodes().find(node => node.props.accessibilityLabel === '本人のみ1を完了');
+  const before = await listSharingOutbox(h.d.database, groupId);
+  const check = screen.nodes().find(node => node.props.accessibilityLabel === '本人のみ1を完了');
   assert.ok(check); await check.props.onPress(); await screen.flush(); assert.deepEqual(h.calls, [['personal:future-1', 'stable', true]]);
   assert.deepEqual(await listSharingOutbox(h.d.database, groupId), before);
 });

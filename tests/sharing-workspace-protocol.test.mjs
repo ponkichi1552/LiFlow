@@ -63,7 +63,10 @@ test('cloud protocol discovery fetches bounded missing public epochs and refuses
   const f = await fixture(2); const second = approveSharedDevice(f.initial, f.owner, 'member', f.member);
   const invitation = await createSharedInvitation(crypto, second, f.owner, 'invite', 1000);
   const waiting = record(invitation.invitation.body.pin, [], 'joining'); const reads = [];
-  assert.deepEqual(await readCloudWorkspaceArchive(waiting, second, async (id, revision) => { reads.push([id, revision]); return f.initial; }), [f.initial, second]);
+  assert.deepEqual(await readCloudWorkspaceArchive(waiting, second, async (id, revision) => {
+    reads.push([id, revision]);
+    return f.initial;
+  }), [f.initial, second]);
   assert.deepEqual(reads, [['workspace-protocol', 1]]);
   const noFetch = async () => { throw new Error('must not fetch'); };
   await assert.rejects(readCloudWorkspaceArchive(record(f.initial, [f.initial, second]), f.initial, noFetch), /rollback/u);

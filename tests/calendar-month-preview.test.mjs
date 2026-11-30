@@ -31,11 +31,13 @@ test('month previews account for every hidden appointment without covering day l
     assert.ok(used <= height, 'additional lines and +N must fit above the lower day labels');
     assert.ok(layout.extraLines >= 0 && layout.extraLines <= layout.visible);
     const events = Array.from({ length: total }, (_, i) => ({ id: String(i), startDate: '2026-11-14', startMinute: i * 5, allDay: i % 3 === 0 }));
-    const times = calendarMonthTimedPreviews(events.slice(0, layout.visible), '2026-11-14', layout);
+    const shown = events.slice(0, layout.visible);
+    const expanded = calendarMonthExpandedTitles(shown, new Set(shown.filter((_, i) => i % 3 === 1).map(row => row.id)), layout.extraLines);
+    const times = calendarMonthTimedPreviews(shown, '2026-11-14', layout, expanded);
     if (times.size) {
       assert.equal(layout.hidden, 0, 'start times never take slots from hidden appointments');
-      assert.equal(layout.extraLines, layout.visible, 'every appointment must have room for two title lines first');
-      assert.ok(calendarMonthUsedHeight(layout.visible, summary, waste) + (layout.visible + times.size) * MONTH_EVENT_ROW_HEIGHT <= height);
+      assert.ok([...times].every(id => !expanded.has(id)), 'an appointment can only use the second line for its title or its time');
+      assert.ok(calendarMonthUsedHeight(layout.visible, summary, waste) + (expanded.size + times.size) * MONTH_EVENT_ROW_HEIGHT <= height);
     }
     if (layout.hidden && layout.visible < Math.min(total, MONTH_MAX_EVENT_ROWS)) {
       const nextHidden = total > layout.visible + 1;
@@ -45,7 +47,7 @@ test('month previews account for every hidden appointment without covering day l
   }
 });
 
-test('month start times use only space left after every title fits two lines and preserve untimed events', () => {
+test('month start times use available second lines without taking them from long titles or adding a third line', () => {
   const rows = [
     { id: 'late', startDate: '2026-11-14', startMinute: 1020, allDay: false },
     { id: 'all-day', startDate: '2026-11-14', startMinute: 0, allDay: true },
@@ -54,14 +56,17 @@ test('month start times use only space left after every title fits two lines and
   ];
   const before = structuredClone(rows);
   for (const summary of [false, true]) for (const waste of [false, true]) {
-    const titles = calendarMonthUsedHeight(rows.length, summary, waste) + rows.length * MONTH_EVENT_ROW_HEIGHT;
-    const preview = (height, total = rows.length) => calendarMonthTimedPreviews(rows, '2026-11-14', calendarMonthPreviewLayout(height, total, summary, waste));
-    assert.deepEqual([...preview(titles - 1)], []);
-    assert.deepEqual([...preview(titles)], []);
-    assert.deepEqual([...preview(titles + MONTH_EVENT_ROW_HEIGHT)], ['early']);
-    assert.deepEqual([...preview(titles + 2 * MONTH_EVENT_ROW_HEIGHT)], ['early', 'late']);
-    assert.deepEqual([...preview(titles + 10 * MONTH_EVENT_ROW_HEIGHT)], ['early', 'late']);
-    assert.deepEqual([...preview(titles + 10 * MONTH_EVENT_ROW_HEIGHT, rows.length + 2)], []);
+    const titles = calendarMonthUsedHeight(rows.length, summary, waste);
+    const preview = (height, total = rows.length) => {
+      const layout = calendarMonthPreviewLayout(height, total, summary, waste);
+      const expanded = calendarMonthExpandedTitles(rows, new Set(['early']), layout.extraLines);
+      return [...calendarMonthTimedPreviews(rows, '2026-11-14', layout, expanded)];
+    };
+    assert.deepEqual(preview(titles), []);
+    assert.deepEqual(preview(titles + MONTH_EVENT_ROW_HEIGHT), []);
+    assert.deepEqual(preview(titles + 2 * MONTH_EVENT_ROW_HEIGHT), ['late']);
+    assert.deepEqual(preview(titles + 10 * MONTH_EVENT_ROW_HEIGHT), ['late']);
+    assert.deepEqual(preview(titles + 10 * MONTH_EVENT_ROW_HEIGHT, rows.length + 2), []);
   }
   assert.deepEqual(rows, before, 'displaying start times does not modify events or invent times for all-day and continuing entries');
 });

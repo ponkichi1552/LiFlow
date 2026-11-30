@@ -65,7 +65,8 @@ for (const [platform, names] of [
     const chore = { id: 'one', name: '部屋の清掃', category: '部屋・玄関', enabled: true, recommendedCycleDays: 7, estimatedMinutes: 15,
       description: '部屋を拭く', instructions: ['拭く'], tools: [], cautions: [], trivia: [entries()[0].trivia, entries()[1].trivia] };
     const snapshot = { household: { id: 'local-household' }, chores: [chore], settings: { frequencyMode: 'balanced' } }, before = structuredClone(snapshot);
-    const routes = []; const ui = screenHarness('src/app/(tabs)/guide.tsx', { platform, snapshot: () => snapshot, navigate: (...args) => routes.push(args),
+    const routes = [];
+    const ui = screenHarness('src/app/(tabs)/guide.tsx', { platform, snapshot: () => snapshot, navigate: (...args) => routes.push(args),
       mocks: { '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children } } }); t.after(() => ui.unmount());
     await ui.press('豆知識、2件の豆知識'); await ui.change('豆知識を検索', 'もっぷ 部屋'); await ui.press('床のほこり、部屋の清掃');
     const [kind, route] = routes.at(-1); assert.equal(kind, 'push'); assert.equal(route.pathname, '/trivia');

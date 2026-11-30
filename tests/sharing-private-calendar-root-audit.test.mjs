@@ -17,7 +17,11 @@ test('private Calendar root audit preserves its prepared root across reconstruct
   const dir = mkdtempSync(join(tmpdir(), 'liflow-native-root-qa-')); t.after(() => rmSync(dir, { force: true, recursive: true }));
   const options = { userId: 'development-calendar-native-root-test-v1', path: join(dir, 'root.db') };
   const f = privateCalendarSetupFixture(t, options); let head = null; let denied = 0;
-  const cloud = { async createRoot(root) { if (head) assert.equal(root.digest, head.rootDigest); head ??= privateCalendarCloudFields(root); return { head }; }, async readHead() { return head; } };
+  const cloud = { async createRoot(root) {
+    if (head) assert.equal(root.digest, head.rootDigest);
+    head ??= privateCalendarCloudFields(root);
+    return { head };
+  }, async readHead() { return head; } };
   const port = h => ({ userId: h.userId, secrets: h.secrets, intents: h.roots, crypto: { ...crypto, digestSha256: async key => new Uint8Array(createHash('sha256').update(key).digest()) }, cloud,
     async assertOtherUserDenied() { denied++; } });
   const prepared = await auditPrivateCalendarRootSetup(true, 'prepare', port(f));
@@ -42,13 +46,32 @@ function nativeFixture() {
   const calls = []; let denied = true;
   const forbidden = () => { throw new Error('production Firebase Auth must not initialize'); };
   const module = loadNativeModule('src/platform/sharing/private-calendar-root-audit.ts', {
-    'firebase/app': { initializeApp: (config, name) => { calls.push(['app', config, name]); return { name }; }, deleteApp: async app => { calls.push(['delete', app.name]); } },
-    'firebase/firestore': { initializeFirestore: (app, config) => { calls.push(['firestore', config]); return { app }; }, connectFirestoreEmulator: (db, host, port, options) => { calls.push(['emulator', host, port, options]); },
-      terminate: async () => { calls.push(['terminate']); }, doc: (...args) => args, getDocFromServer: async () => { if (denied) throw { code: 'permission-denied' }; return {}; } },
+    'firebase/app': { initializeApp: (config, name) => {
+      calls.push(['app', config, name]);
+      return { name };
+    }, deleteApp: async app => { calls.push(['delete', app.name]); } },
+    'firebase/firestore': { initializeFirestore: (app, config) => {
+      calls.push(['firestore', config]);
+      return { app };
+    }, connectFirestoreEmulator: (db, host, port, options) => { calls.push(['emulator', host, port, options]); },
+      terminate: async () => { calls.push(['terminate']); }, doc: (...args) => args, getDocFromServer: async () => {
+        if (denied) throw { code: 'permission-denied' };
+        return {};
+      } },
     '@noble/hashes/utils.js': { bytesToHex },
-    './private-calendar-secrets': { developmentPrivateCalendarSecrets: () => { calls.push(['secrets']); return {}; }, developmentPrivateCalendarRootSetup: uid => { calls.push(['intents', uid]); return {}; } },
+    './private-calendar-secrets': { developmentPrivateCalendarSecrets: () => {
+      calls.push(['secrets']);
+      return {};
+    }, developmentPrivateCalendarRootSetup: uid => {
+      calls.push(['intents', uid]);
+      return {};
+    } },
     './native-private-calendar-crypto': { nativePrivateCalendarCrypto: { randomBytes: async n => new Uint8Array(n).fill(7) } },
-    './private-calendar-cloud.ts': { createPrivateCalendarCloud: (db, uid, getUser) => { assert.equal(uid, getUser()); calls.push(['cloud', uid]); return {}; } },
+    './private-calendar-cloud.ts': { createPrivateCalendarCloud: (db, uid, getUser) => {
+      assert.equal(uid, getUser());
+      calls.push(['cloud', uid]);
+      return {};
+    } },
     './firebase-services.ts': { getSharingServices: forbidden },
   });
   return { module, calls, deny: value => { denied = value; } };
@@ -57,7 +80,9 @@ function nativeFixture() {
 test('private Calendar root QA network provider is lazy and restricted to a separate demo project and private numeric endpoints', async () => {
   const before = globalThis.__DEV__; const f = nativeFixture(); assert.equal(f.calls.length, 0);
   try {
-    globalThis.__DEV__ = false; await assert.rejects(() => f.module.createPrivateCalendarRootAuditContext('ios', '127.0.0.1', 8185), /開発/u); assert.equal(f.calls.length, 0);
+    globalThis.__DEV__ = false;
+    await assert.rejects(() => f.module.createPrivateCalendarRootAuditContext('ios', '127.0.0.1', 8185), /開発/u);
+    assert.equal(f.calls.length, 0);
     globalThis.__DEV__ = true;
     for (const host of ['8.8.8.8', 'firebase.googleapis.com', '127.0.0.256', '010.0.0.1', '192.168.1.1.evil', '0.0.0.0', ['127.0.0.1']]) await assert.rejects(() => f.module.createPrivateCalendarRootAuditContext('ios', host, 8185));
     await assert.rejects(() => f.module.createPrivateCalendarRootAuditContext('web', '127.0.0.1', 8185));
@@ -66,7 +91,9 @@ test('private Calendar root QA network provider is lazy and restricted to a sepa
     assert.ok(f.calls.filter(call => call[0] === 'app').every(call => call[1].projectId === 'demo-liflow-private-native'));
     assert.equal(f.calls.filter(call => call[0] === 'emulator').length, 2); assert.match(port.userId, /^development-calendar-native-root-android-/u);
     await port.assertOtherUserDenied(); f.deny(false); await assert.rejects(port.assertOtherUserDenied, /Rules/u);
-    await port.close(); assert.equal(f.calls.filter(call => call[0] === 'delete').length, 2); assert.equal(f.calls.filter(call => call[0] === 'terminate').length, 2);
+    await port.close();
+    assert.equal(f.calls.filter(call => call[0] === 'delete').length, 2);
+    assert.equal(f.calls.filter(call => call[0] === 'terminate').length, 2);
   } finally { globalThis.__DEV__ = before; }
 });
 
@@ -85,17 +112,33 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} private Calendar initial-setup QA has explicit separate stages and no release side effects`, async () => {
     const before = globalThis.__DEV__; const cleanups = []; let opened = 0; let closed = 0; let release; const actions = [];
     const gate = new Promise(resolve => { release = resolve; });
-    const mocks = { '../../../platform/sharing/private-calendar-root-audit': { createPrivateCalendarRootAuditContext: async os => { assert.equal(os, platform); opened++; return { close: async () => { closed++; } }; } },
-      './private-calendar-root-audit': { auditPrivateCalendarRootSetup: async (dev, action) => { assert.equal(dev, true); actions.push(action); return gate; } } };
+    const mocks = { '../../../platform/sharing/private-calendar-root-audit': { createPrivateCalendarRootAuditContext: async os => {
+      assert.equal(os, platform);
+      opened++;
+      return { close: async () => { closed++; } };
+    } },
+      './private-calendar-root-audit': { auditPrivateCalendarRootSetup: async (dev, action) => {
+        assert.equal(dev, true);
+        actions.push(action);
+        return gate;
+      } } };
     try {
       globalThis.__DEV__ = false;
       const locked = screenHarness('src/features/sharing/development/private-calendar-root-audit-screen.tsx', { exportName: 'PrivateCalendarRootAuditScreen', platform, mocks });
-      assert.match(locked.text(), /開発ビルドだけ/u); assert.equal(locked.nodes().filter(n => n.props.accessibilityRole === 'button').length, 0); assert.equal(opened, 0);
+      assert.match(locked.text(), /開発ビルドだけ/u);
+      assert.equal(locked.nodes().filter(n => n.props.accessibilityRole === 'button').length, 0);
+      assert.equal(opened, 0);
       globalThis.__DEV__ = true;
       const screen = screenHarness('src/features/sharing/development/private-calendar-root-audit-screen.tsx', { exportName: 'PrivateCalendarRootAuditScreen', platform, mocks,
         effect: callback => { const cleanup = callback(); if (cleanup) cleanups.push(cleanup); } });
-      const button = screen.button('中断用の初回設定を準備する'); button.props.onPress(); button.props.onPress(); await screen.flush(); assert.equal(opened, 1); assert.deepEqual(actions, ['prepare']);
-      release({ phase: 'prepared', deviceId: 'public-device', rootDigest: 'public-root', keyProof: null, checks: ['one', 'two', 'three', 'four'] }); await screen.flush();
+      const button = screen.button('中断用の初回設定を準備する');
+      button.props.onPress();
+      button.props.onPress();
+      await screen.flush();
+      assert.equal(opened, 1);
+      assert.deepEqual(actions, ['prepare']);
+      release({ phase: 'prepared', deviceId: 'public-device', rootDigest: 'public-root', keyProof: null, checks: ['one', 'two', 'three', 'four'] });
+      await screen.flush();
       assert.match(screen.text(), /中断前の準備完了：4件/u); assert.equal(screen.text().includes('PASS'), false); assert.equal(closed, 1);
       await screen.press('保存した初回設定を再開する'); assert.deepEqual(actions, ['prepare', 'resume']); assert.equal(closed, 2);
     } finally { cleanups.forEach(fn => fn()); globalThis.__DEV__ = before; }

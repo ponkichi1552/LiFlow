@@ -44,7 +44,9 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
   async function locked<T>(expectedDigest: string, work: (db: SQLiteDatabase, state: ProtectedPrivateCalendarDeviceState) => Promise<T>): Promise<T> {
     hexBytes(expectedDigest, 32); await assertOwner(ownerUserId);
     const result = await exclusive(ownerUserId, async db => {
-      await assertOwner(ownerUserId); const state = await readProtected(); await assertOwner(ownerUserId);
+      await assertOwner(ownerUserId);
+      const state = await readProtected();
+      await assertOwner(ownerUserId);
       if (!state.authority || state.authority.digest !== expectedDigest || state.authority.signed.body.ownerUserId !== ownerUserId
         || !state.authority.signed.body.devices.some(device => device.deviceId === state.identity.deviceId)) throw new Error('本人端末の承認・鍵世代が変わりました。');
       await db.execAsync(TABLE);
@@ -78,7 +80,8 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
             || !state.hasCurrentKey || !current.signed.body.devices.some(device => device.deviceId === recipient)) throw new Error('承認済みの本人端末と保存鍵が必要です。');
           const row = await record(db, digest, recipient); if (row) return decode(row, current);
           const wrapped = await wrapPrivateCalendarKey(crypto, ownedKey, current, identity, recipient);
-          const json = canonicalJson(wrapped); if (json.length > 8_000) throw new Error('本人用の配布鍵が大きすぎます。');
+          const json = canonicalJson(wrapped);
+          if (json.length > 8_000) throw new Error('本人用の配布鍵が大きすぎます。');
           const envelopeDigest = sharedDocumentDigest(wrapped);
           // These old authority-bound envelopes can no longer be sent. Protected keys/history are untouched.
           await db.runAsync('DELETE FROM private_calendar_key_outbox WHERE authority_digest <> ?', digest);
@@ -108,7 +111,9 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
     /** A server-read envelope from another approved sender satisfies delivery, without claiming our candidate was uploaded.
      * Retain the original candidate bytes so a later queue does not allocate another nonce or retry forever. */
     observeAvailable(authority: VerifiedPrivateCalendarAuthority, recipient: string, candidateDigest: string, incoming: WrappedPrivateCalendarKey) {
-      const digest = authority.digest; assertSharedIdentifier(recipient); hexBytes(candidateDigest, 32);
+      const digest = authority.digest;
+      assertSharedIdentifier(recipient);
+      hexBytes(candidateDigest, 32);
       const owned = snapshotPrivateCalendarWrappedKey(incoming);
       return locked(digest, async (db, state) => {
         const row = await record(db, digest, recipient);

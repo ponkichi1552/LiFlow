@@ -116,7 +116,8 @@ test('weather background persists independently of the forecast row and can retu
 test('upcoming home shows each occurrence once on its recommendation and preserves distinct cycles and recorded completion', async () => {
   const h = createDatabase();
   try {
-    await repository.initializeLocalDatabase(h.database); const chore = { ...(await repository.loadPlannerSnapshot(h.database, today)).chores[0], enabled: true };
+    await repository.initializeLocalDatabase(h.database);
+    const chore = { ...(await repository.loadPlannerSnapshot(h.database, today)).chores[0], enabled: true };
     const entries = [row('a', { choreId: chore.id, suggestedDate: addDays(today, 2), windowEnd: addDays(today, 5) }),
       row('b', { choreId: chore.id, suggestedDate: addDays(today, 5), windowEnd: addDays(today, 8) })];
     const record = done(entries[0]); const before = JSON.stringify(entries);
@@ -174,7 +175,9 @@ test('completion Undo is one-shot and an old closure cannot run after a workspac
   const controller = createTaskMutations({ isCurrent: () => true, refresh: async () => {}, write: async () => ({
     undoTask: { ...task, completed: true, completion: done(entry) }, undo: async () => { undos++; } }) });
   await controller.toggle(task); assert.equal(controller.getSnapshot().undoAvailable, true);
-  await Promise.all([controller.undoLast(), controller.undoLast()]); assert.equal(undos, 1); assert.equal(controller.getSnapshot().undoAvailable, false);
+  await Promise.all([controller.undoLast(), controller.undoLast()]);
+  assert.equal(undos, 1);
+  assert.equal(controller.getSnapshot().undoAvailable, false);
   await controller.toggle(task); controller.deactivate(); await controller.undoLast(); assert.equal(undos, 1);
 });
 

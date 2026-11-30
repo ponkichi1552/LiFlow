@@ -8,5 +8,8 @@ export function createCalendarGesture() {
   const control = PanResponder.create({ onMoveShouldSetPanResponderCapture: (_event, gesture) => canStart(gesture),
     onPanResponderRelease: (_event, gesture) => release(gesture), onPanResponderTerminationRequest: () => false,
     onShouldBlockNativeResponder: () => true });
-  return { panHandlers: control.panHandlers, update: (handlers: { canStart: typeof canStart; release: typeof release }) => { canStart = handlers.canStart; release = handlers.release; } };
+  return { panHandlers: control.panHandlers, update: (handlers: { canStart: typeof canStart; release: typeof release }) => {
+    canStart = handlers.canStart;
+    release = handlers.release;
+  } };
 }

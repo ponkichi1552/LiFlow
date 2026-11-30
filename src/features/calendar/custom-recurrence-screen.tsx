@@ -29,7 +29,11 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState<'ordinal' | 'weekday' | null>(null);
-  const update = (next: CustomRecurrence) => { latest.current.rule = next; setRule(next); setError(null); };
+  const update = (next: CustomRecurrence) => {
+    latest.current.rule = next;
+    setRule(next);
+    setError(null);
+  };
   const count = (text: string) => /^\d{1,3}$/.test(text.normalize('NFKC').trim()) ? Number(text.normalize('NFKC').trim()) : NaN;
   const valid = () => validateCustomRecurrence({ ...latest.current.rule, interval: count(latest.current.interval) });
   const save = async () => {
@@ -54,13 +58,20 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
         <SettingsSegments tone="quiet" fullWidth value={rule.unit} disabled={busy} options={(Object.keys(RECURRENCE_UNITS) as CustomRecurrence['unit'][]).map(id => ({ id, label: RECURRENCE_UNITS[id] }))}
           onValueChange={unit => update(defaultCustomRecurrence(date, unit, Number(latest.current.interval) || 1))} />
         <View style={styles.intervalRow}><Text style={[styles.value, { flex: 1 }]}>間隔</Text>
-          <FormTextInput accessibilityLabel="繰り返しの間隔" defaultValue={interval} keyboardType="number-pad" maxLength={3} editable={!busy} style={styles.number} onChangeText={text => { latest.current.interval = text; setInterval(text); setError(null); }} />
+          <FormTextInput accessibilityLabel="繰り返しの間隔" defaultValue={interval} keyboardType="number-pad" maxLength={3} editable={!busy} style={styles.number} onChangeText={text => {
+            latest.current.interval = text;
+            setInterval(text);
+            setError(null);
+          }} />
           <Text style={styles.value}>{rule.unit === 'day' ? '日' : rule.unit === 'week' ? '週間' : rule.unit === 'month' ? 'か月' : '年'}ごと</Text>
         </View>
       </View>
       {rule.unit === 'week' ? <View style={styles.field}><Text style={styles.label}>曜日</Text><WeekdayChoices disabled={busy} selected={rule.weekdays}
         options={[1, 2, 3, 4, 5, 6, 0].map(id => ({ id, label: WEEKDAY_NAMES[id], accessibilityLabel: `${WEEKDAY_NAMES[id]}曜日に繰り返す` }))}
-        onToggle={day => { const current = latest.current.rule; if (current.unit === 'week') update({ ...current, weekdays: current.weekdays.includes(day) ? current.weekdays.filter(value => value !== day) : [...current.weekdays, day].sort() }); }} /></View> : null}
+        onToggle={day => {
+          const current = latest.current.rule;
+          if (current.unit === 'week') update({ ...current, weekdays: current.weekdays.includes(day) ? current.weekdays.filter(value => value !== day) : [...current.weekdays, day].sort() });
+        }} /></View> : null}
       {rule.unit === 'month' ? <View style={styles.field}><Text style={styles.label}>繰り返す日</Text>
         <View style={styles.monthChoices}>
           <Pressable accessibilityRole="radio" accessibilityLabel={`${parseLocalDate(date).getUTCDate()}日`} accessibilityState={{ selected: rule.on === 'date', checked: rule.on === 'date', disabled: busy }} disabled={busy}
@@ -71,8 +82,14 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
             <Pressable accessibilityRole="radio" accessibilityLabel="曜日を指定" accessibilityState={{ selected: rule.on === 'weekday', checked: rule.on === 'weekday', disabled: busy }} disabled={busy} onPress={chooseMonthlyWeekday} style={styles.radioTarget}>
               <View aria-hidden style={[styles.radio, rule.on === 'weekday' && styles.radioSelected]}>{rule.on === 'weekday' ? selectedDot : null}</View>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="月の週を選択" disabled={busy} onPress={() => { chooseMonthlyWeekday(); setPicker('ordinal'); }} style={styles.select}><Text style={styles.value}>{monthOrdinal === -1 ? '最後' : `第${monthOrdinal}`}</Text><Chevron direction="down" /></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="月の曜日を選択" disabled={busy} onPress={() => { chooseMonthlyWeekday(); setPicker('weekday'); }} style={styles.select}><Text style={styles.value}>{WEEKDAY_NAMES[monthWeekday]}曜日</Text><Chevron direction="down" /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="月の週を選択" disabled={busy} onPress={() => {
+              chooseMonthlyWeekday();
+              setPicker('ordinal');
+            }} style={styles.select}><Text style={styles.value}>{monthOrdinal === -1 ? '最後' : `第${monthOrdinal}`}</Text><Chevron direction="down" /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="月の曜日を選択" disabled={busy} onPress={() => {
+              chooseMonthlyWeekday();
+              setPicker('weekday');
+            }} style={styles.select}><Text style={styles.value}>{WEEKDAY_NAMES[monthWeekday]}曜日</Text><Chevron direction="down" /></Pressable>
           </View>
           <Pressable accessibilityRole="radio" accessibilityLabel="複数の日付を指定" accessibilityState={{ selected: rule.on === 'dates', checked: rule.on === 'dates', disabled: busy }} disabled={busy}
             onPress={() => update({ unit: 'month', interval: rule.interval, on: 'dates', days: rule.on === 'dates' ? rule.days : [parseLocalDate(date).getUTCDate()] })} style={[styles.monthChoice, styles.multipleChoice]}>
@@ -81,7 +98,10 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
         </View>
         {rule.on === 'dates' ? <View style={styles.monthDays}>{Array.from({ length: 31 }, (_, index) => index + 1).map(day => <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${day}日に繰り返す`}
           accessibilityState={{ selected: rule.days.includes(day), disabled: busy }} disabled={busy}
-          onPress={() => { const current = latest.current.rule; if (current.unit === 'month' && current.on === 'dates') update({ ...current, days: current.days.includes(day) ? current.days.filter(value => value !== day) : [...current.days, day].sort((a, b) => a - b) }); }}
+          onPress={() => {
+            const current = latest.current.rule;
+            if (current.unit === 'month' && current.on === 'dates') update({ ...current, days: current.days.includes(day) ? current.days.filter(value => value !== day) : [...current.days, day].sort((a, b) => a - b) });
+          }}
           style={({ pressed }) => [styles.monthDay, { width: Math.ceil(44 * Math.max(1, fontScale)) }, rule.days.includes(day) && styles.monthDaySelected, pressed && !busy && { opacity: .7 }]}>
           <Text style={styles.dayNumber}>{day}</Text>
         </Pressable>)}</View> : null}
@@ -89,7 +109,10 @@ export function CustomRecurrenceScreen({ date, initial, onBack, onSave }: {
       {rule.unit === 'year' && date.slice(5) === '02-29' ? <Text style={styles.caption}>うるう年に繰り返します。</Text> : null}
     </ScrollView>
     {picker && rule.unit === 'month' && rule.on === 'weekday' ? <CalendarOptionPicker title={picker === 'ordinal' ? '週' : '曜日'} value={String(picker === 'ordinal' ? rule.ordinal : rule.weekday)} options={picker === 'ordinal' ? ordinalOptions : weekdayOptions} onClose={() => setPicker(null)}
-      onSelect={value => { const current = latest.current.rule; if (current.unit === 'month' && current.on === 'weekday') update({ ...current, ...(picker === 'ordinal' ? { ordinal: Number(value) as -1 | 1 | 2 | 3 | 4 | 5 } : { weekday: Number(value) }) }); }} /> : null}
+      onSelect={value => {
+        const current = latest.current.rule;
+        if (current.unit === 'month' && current.on === 'weekday') update({ ...current, ...(picker === 'ordinal' ? { ordinal: Number(value) as -1 | 1 | 2 | 3 | 4 | 5 } : { weekday: Number(value) }) });
+      }} /> : null}
   </SafeAreaView>;
 }
 const baseStyles = StyleSheet.create({

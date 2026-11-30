@@ -78,9 +78,14 @@ export async function readIOSWidgetCompletionBatch() {
   if (entries.some(entry => entry.props.nativeWidgetInputVersion !== 1)) throw new Error('ウィジェットの更新が必要です。');
   const rows = entries.reduce((a,b) => a.date > b.date ? a : b).props.nativeWidgetCompletionOperations;
   if (!Array.isArray(rows) || rows.length > 1000) throw new Error('ウィジェット操作を読み込めません。');
-  const counts = new Map<unknown, number>(); for (const row of rows) counts.set(row?.id, (counts.get(row?.id) ?? 0) + 1);
+  const counts = new Map<unknown, number>();
+  for (const row of rows) counts.set(row?.id, (counts.get(row?.id) ?? 0) + 1);
   const operations: WidgetCompletionOperation[] = []; const rejected: unknown[] = [];
-  for (const row of rows) try { const value = validateWidgetCompletionOperation(row); if (counts.get(value.id) !== 1) throw new Error('duplicate'); operations.push(value); }
+  for (const row of rows) try {
+    const value = validateWidgetCompletionOperation(row);
+    if (counts.get(value.id) !== 1) throw new Error('duplicate');
+    operations.push(value);
+  }
   catch { rejected.push(row); }
   return { operations, rejected };
 }

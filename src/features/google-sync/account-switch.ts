@@ -37,7 +37,8 @@ export async function changeGoogleAccount(database: SQLiteDatabase) {
   if (previous && !previous.isAnonymous) {
     const { switchSharingGoogleAccount } = await import('../../platform/sharing/auth');
     const user = await switchSharingGoogleAccount();
-    google = user.providerData.find(provider => provider.providerId === 'google.com')?.uid; firebase = user.uid;
+    google = user.providerData.find(provider => provider.providerId === 'google.com')?.uid;
+    firebase = user.uid;
   } else {
     google = (await selectGoogleSyncAccount()).subject;
     firebase = previous?.uid ?? null;

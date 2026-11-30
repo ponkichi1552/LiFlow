@@ -21,7 +21,10 @@ type RestoreStatus = { userId: string; phase: 'waiting' | 'failed' } | null;
 let status: RestoreStatus = null;
 const listeners = new Set<() => void>();
 export function accountDeviceRestoreStatus(userId: string | null): RestoreStatus { return status?.userId === userId ? status : null; }
-export function subscribeAccountDeviceRestoreStatus(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
+export function subscribeAccountDeviceRestoreStatus(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 function updateStatus(value: RestoreStatus) {
   if (canonicalJson(status) === canonicalJson(value)) return;
   status = value;
@@ -69,9 +72,24 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
       if (!epoch) throw new Error('Missing account restoration epoch');
       try {
         return await resolveSharedGroupKey({ crypto: nativeSharingCrypto, userId: user.uid, identity, archive: metadata.archive, epoch,
-          readKey: async value => { assertCurrent(); const result = await loadSharingGroupKey(user.uid, groupId, value); if (result) temporaryKeys.push(result); assertCurrent(); return result; },
-          saveKey: async (value, key) => { assertCurrent(); await saveSharingGroupKey(user.uid, groupId, value, key); assertCurrent(); },
-          readEnvelope: async value => { assertCurrent(); const result = await cloud.readGroupKey(groupId, value, identity.deviceId); assertCurrent(); return result; } });
+          readKey: async value => {
+            assertCurrent();
+            const result = await loadSharingGroupKey(user.uid, groupId, value);
+            if (result) temporaryKeys.push(result);
+            assertCurrent();
+            return result;
+          },
+          saveKey: async (value, key) => {
+            assertCurrent();
+            await saveSharingGroupKey(user.uid, groupId, value, key);
+            assertCurrent();
+          },
+          readEnvelope: async value => {
+            assertCurrent();
+            const result = await cloud.readGroupKey(groupId, value, identity.deviceId);
+            assertCurrent();
+            return result;
+          } });
       } catch (error) {
         assertCurrent();
         if ((error as { code?: string })?.code === 'not-found' || error instanceof Error && error.message === 'Missing device key envelope') return null;
@@ -82,10 +100,15 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
       api: createAccountDeviceApi({ url, userId: user.uid, assertCurrent, getToken: () => user.getIdToken(), budgetMs: Math.min(15_000, budgetMs) }),
       newRequestId: () => `restore.${randomUUID()}`,
       loadPending: async () => {
-        const raw = await sharingSecureVault.getItem(pendingKey); assertCurrent(); if (!raw) return null;
+        const raw = await sharingSecureVault.getItem(pendingKey);
+        assertCurrent();
+        if (!raw) return null;
         const pending = validateAccountDeviceRestorePending(JSON.parse(raw), user.uid);
         const previousGroup = pending.request.body.groupId;
-        if (confirmedGroup === undefined && previousGroup !== local?.groupId) { confirmedGroup = await cloud.readMembership(); assertCurrent(); }
+        if (confirmedGroup === undefined && previousGroup !== local?.groupId) {
+          confirmedGroup = await cloud.readMembership();
+          assertCurrent();
+        }
         if (confirmedGroup && confirmedGroup !== previousGroup && (!local || confirmedGroup === local.groupId)) {
           await sharingSecureVault.removeItem(pendingKey); assertCurrent(); return null;
         }
@@ -93,7 +116,11 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
       },
       savePending: async pending => { assertCurrent(); await sharingSecureVault.setItem(pendingKey, canonicalJson(pending)); assertCurrent();
         void import('../../features/google-sync/background-task').then(module => module.registerGoogleSyncBackgroundTask()).catch(() => undefined); },
-      clearPending: async () => { assertCurrent(); await sharingSecureVault.removeItem(pendingKey); assertCurrent(); },
+      clearPending: async () => {
+        assertCurrent();
+        await sharingSecureVault.removeItem(pendingKey);
+        assertCurrent();
+      },
       discover: async (pending: AccountDeviceRestorePending | null) => {
         const groupId = confirmedGroup !== undefined ? confirmedGroup : local?.groupId ?? await cloud.readMembership();
         assertCurrent();
@@ -114,7 +141,10 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
         const anchorDigest = 'body' in trusted.anchor ? sharedRosterDigest(trusted.anchor) : trusted.anchor.digest;
         archivePrefix = createSignedHistoryPrefix(registry, JSON.stringify(['shared', user.uid, groupId]), anchorDigest);
         const archive = await readCloudWorkspaceArchive(trusted, roster, async (id, revision) => {
-          assertCurrent(); const value = await cloud.readRoster(id, revision); assertCurrent(); return value;
+          assertCurrent();
+          const value = await cloud.readRoster(id, revision);
+          assertCurrent();
+          return value;
         }, archivePrefix); assertCurrent();
         activeGroupId = groupId;
         if (!historical) updateStatus({ userId: user.uid, phase: 'waiting' });
@@ -128,12 +158,20 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
         return manifest.body.keyVersion;
       },
       readKey: readSavedKey,
-      saveKey: async (groupId, version, key) => { assertCurrent(); if (groupId !== activeGroupId) throw new Error('Restoration group changed'); await saveSharingGroupKey(user.uid, groupId, version, key); assertCurrent(); },
+      saveKey: async (groupId, version, key) => {
+        assertCurrent();
+        if (groupId !== activeGroupId) throw new Error('Restoration group changed');
+        await saveSharingGroupKey(user.uid, groupId, version, key);
+        assertCurrent();
+      },
       activate: async metadata => {
         assertCurrent(); const groupId = metadata.archive.at(-1)!.body.groupId;
         const stored = await readSharingWorkspace(registry, user.uid, groupId); assertCurrent();
         if (stored && stored.status !== 'active') throw new Error('Current workspace was left or replaced');
-        if (stored && !endedInvitation && canonicalJson(stored.rosterArchive) === canonicalJson(metadata.archive)) { updateStatus(null); return; }
+        if (stored && !endedInvitation && canonicalJson(stored.rosterArchive) === canonicalJson(metadata.archive)) {
+          updateStatus(null);
+          return;
+        }
         const current = await cloud.readGroup(groupId); assertCurrent();
         if (sharedRosterDigest(current.roster) !== sharedRosterDigest(metadata.archive.at(-1)!) || current.group.deviceOwners[identity.deviceId] !== user.uid
           || current.group.revokedUserIds.includes(user.uid) || current.group.rotationRequired) throw new Error('Account device approval changed before activation');
@@ -156,7 +194,10 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
           assertCurrent();
           await saveSharingWorkspace(registry, record, endedInvitation ? { endedInvitation, assertCurrent } : undefined);
         }
-        await archivePrefix?.clear(); assertCurrent(); updateStatus(null); notifySharingWorkspaceChanged();
+        await archivePrefix?.clear();
+        assertCurrent();
+        updateStatus(null);
+        notifySharingWorkspaceChanged();
       },
     });
     const result = await controller.run(); assertCurrent();
@@ -173,13 +214,17 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
 
 export function startAccountDeviceForeground(userId: string): () => void {
   if (!process.env.EXPO_PUBLIC_SHARING_ACCOUNT_DEVICE_API_URL?.trim() || !isSharingConfigured()) return () => {};
-  const user = getSharingServices().auth.currentUser; if (user?.uid !== userId || user.isAnonymous) return () => {};
+  const user = getSharingServices().auth.currentUser;
+  if (user?.uid !== userId || user.isAnonymous) return () => {};
   let stopped = false, failures = 0, timer: ReturnType<typeof setTimeout> | undefined;
   let requested = false, running = false;
   let retryAt = 0, lastRevision: number | undefined;
   let listenerFailed = false; let unsubscribe = () => {};
   const live = () => !stopped && getSharingServices().auth.currentUser === user;
-  const schedule = (delay: number) => { clearTimeout(timer); if (live()) timer = setTimeout(() => { void run(); }, Math.min(2_147_483_647, Math.max(delay, retryAt - Date.now()))); };
+  const schedule = (delay: number) => {
+    clearTimeout(timer);
+    if (live()) timer = setTimeout(() => { void run(); }, Math.min(2_147_483_647, Math.max(delay, retryAt - Date.now())));
+  };
   const run = async () => {
     if (!live()) return; if (running) { requested = true; return; }
     if (Date.now() < retryAt) { schedule(0); return; }

@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -14,7 +15,7 @@ import { testSharedClient } from './helpers/shared-client.mjs';
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run against the local Firestore emulator.');
 let env;
 before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await env.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(env));
 after(async () => { await env?.cleanup(); });
 const cloudFor = (uid) => createSharingCloud(env.authenticatedContext(uid).firestore(), uid, () => uid);
 async function fixture(memberId = 'member') {
@@ -160,7 +161,8 @@ test('a perpetually offline device cannot make the cloud log grow forever when n
     const first = await f.cloud.compactHistory('group-flow'); assert.equal(first.waitingForDevices, true); assert.equal(first.deleted, 0);
     await env.withSecurityRulesDisabled(async (context) => {
       const store = context.firestore(); const events = await getDocsFromServer(collection(store, 'sharingGroups', 'group-flow', 'events'));
-      const batch = writeBatch(store); for (const event of events.docs) batch.update(doc(store, event.ref.path), { createdAt: Timestamp.fromMillis(Date.now() - 8 * 86400000) });
+      const batch = writeBatch(store);
+      for (const event of events.docs) batch.update(doc(store, event.ref.path), { createdAt: Timestamp.fromMillis(Date.now() - 8 * 86400000) });
       await batch.commit();
     });
     await a.manager.publishSnapshot();

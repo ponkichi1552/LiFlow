@@ -8,7 +8,13 @@ export function createAnalysisReceiptRecovery(port: {
   let stopped = false, generation = 0;
   let worker: ReturnType<typeof createDemandWorker> | undefined; let account: (() => void) | undefined;
   const local = port.subscribe(() => worker?.request());
-  function pause() { generation++; worker?.stop(); worker = undefined; account?.(); account = undefined; }
+  function pause() {
+    generation++;
+    worker?.stop();
+    worker = undefined;
+    account?.();
+    account = undefined;
+  }
   return {
     resume() {
       if (stopped || worker) return;

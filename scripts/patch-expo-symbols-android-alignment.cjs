@@ -13,7 +13,9 @@ if (require.main === module) {
   const root = path.join(__dirname, '../node_modules/expo-symbols');
   if (!fs.existsSync(root)) throw new Error('Install Expo Symbols before applying its Android alignment correction.');
   for (const file of ['src/SymbolView.tsx', 'build/SymbolView.js']) {
-    const target = path.join(root, file); const before = fs.readFileSync(target, 'utf8'); const next = alignMaterialSymbol(before, file.endsWith('.js'));
+    const target = path.join(root, file);
+    const before = fs.readFileSync(target, 'utf8');
+    const next = alignMaterialSymbol(before, file.endsWith('.js'));
     if (next !== before) fs.writeFileSync(target, next);
   }
 }

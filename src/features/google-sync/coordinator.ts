@@ -34,6 +34,7 @@ import { sharedRepositoryAdapter } from '@/platform/storage/shared-repository-ad
 import { sharedGoogleNamespace, sharedPlannerChangeScope } from './workspace-policy';
 import { createGoogleOperationBudget, withinGoogleOperationBudget } from './operation-budget.ts';
 import type { GoogleOperationBudget } from './operation-budget';
+import { bindSubscriptionToOperation, captureSubscriptionAccess } from '../../platform/subscription/runtime';
 
 export type GoogleSyncRunResult =
   | { kind: 'success'; skipped?: boolean; skipReason?: 'notDue' | 'foregroundRequired'; foregroundRequired?: true; localStatusesOnly?: true; created?: number; updated?: number; removed?: number; imported?: number; remoteTasksRead?: number; hiddenCompletionsRead?: number; invalidCompletions?: number }
@@ -102,6 +103,8 @@ export async function syncGoogleTasks(
   let writeRequests = 0;
   let writeOperations = 0;
   const budget = createGoogleOperationBudget(options.budgetMs ?? (options.force && options.trigger !== 'completion' ? 100_000 : 15_000));
+  const assertSubscription = captureSubscriptionAccess();
+  bindSubscriptionToOperation(budget);
   try {
     const sharedSnapshot = shared ? await withinGoogleOperationBudget(budget, () => shared.readSnapshot(now)) : null;
     if (sharedSnapshot?.sharing?.issues.some((issue) => issue.kind === 'conflict' || issue.kind === 'dependencyCycle')) return { kind: 'success', skipped: true };
@@ -121,7 +124,10 @@ export async function syncGoogleTasks(
         const { refreshGoogleCalendarAvailability } = await import('./calendar-coordinator');
         return refreshGoogleCalendarAvailability(database, { ...calendarOptions, budget });
       },
-      api: createGoogleTasksApi(fetch, (method, operationCount = 1) => {
+      api: createGoogleTasksApi((resource, init) => {
+        assertSubscription();
+        return fetch(resource, init);
+      }, (method, operationCount = 1) => {
         if (method === 'GET') readRequests += 1;
         else {
           writeRequests += 1;
@@ -196,7 +202,10 @@ export async function syncGoogleTasksWithDependencies(
     const activeBudget = runningBudgets.get(scope);
     if ((expectedSubject === undefined || existing.binding.stateRead) && dependencies.budget && activeBudget && dependencies.budget !== activeBudget) {
       try { activeBudget.shrink(dependencies.budget.remaining()); }
-      catch (error) { if (error instanceof Error && error.name === 'AbortError') return { kind: 'retry', code: 'timeout' }; throw error; }
+      catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return { kind: 'retry', code: 'timeout' };
+        throw error;
+      }
     }
     const result = await waitForSync(existing.work, dependencies.budget);
     if (existing.binding.stateRead) checkBinding(existing.binding.accountSubject);

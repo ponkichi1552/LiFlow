@@ -28,7 +28,10 @@ export function LegacyMigrationPanel({ workspace, run, busy }: {
     <AppButton title="移行前の変更を同期" variant="secondary" disabled={busy} onPress={() => void run(async () => { await workspace.sync({ force: true, budgetMs: 120_000 }); })} />
     {isOwner ? <>
       <V2Choices label="移行後のグループの種類" value={kind} choices={[{ value: 'family', label: '家族' }, { value: 'roommates', label: '同居人' }]}
-        disabled={busy} onChange={value => { if (value === 'family' || value === 'roommates') { setKind(value); setReview(null); } }} />
+        disabled={busy} onChange={value => { if (value === 'family' || value === 'roommates') {
+          setKind(value);
+          setReview(null);
+        } }} />
       <AppButton title="引き継ぐ内容を確認" disabled={busy || !kind} variant="secondary" onPress={() => void run(async () => {
         if (!kind) return;
         const value = await workspace.migration.prepare(kind); setReview(value); setError(null);

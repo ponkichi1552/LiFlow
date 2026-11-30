@@ -71,7 +71,12 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
   const changed = repeat !== atOpen.repeat || (draft !== atOpen.draft && JSON.stringify(draft) !== JSON.stringify(atOpen.draft));
   const allowSavedExit = useChoreDraftExit(!renderCalendarForm && !createdId && changed, !renderCalendarForm && saving, pending);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const edit = (patch: Partial<typeof draft>) => { if (pending.current || busy || durable.current) return; input.current = { ...input.current, ...patch }; setDraft(input.current); setError(null); };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (pending.current || busy || durable.current) return;
+    input.current = { ...input.current, ...patch };
+    setDraft(input.current);
+    setError(null);
+  };
   const openSaved = (saved: SavedChore, date: LocalDate) => {
     if (!alive.current) return;
     if (!renderCalendarForm) allowSavedExit();
@@ -123,7 +128,11 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
   const chooseExisting = (chore: CalendarChoreChoice) => {
     if (pending.current || busy || durable.current || !calendarDate) return;
     const config = model?.configurations.find(row => row.choreId === chore.id);
-    if (!config?.configuration && config?.candidates.length) { setPickerOpen(false); setError('この家事の設定が競合しています。先に共通設定を確認してください。'); return; }
+    if (!config?.configuration && config?.candidates.length) {
+      setPickerOpen(false);
+      setError('この家事の設定が競合しています。先に共通設定を確認してください。');
+      return;
+    }
     if (chore.enabled && config?.configuration?.active !== false && config?.configuration && (!config.configuration.once || config.configuration.anchorDate === input.current.startDate)) {
       if (onOpenScheduled?.(chore.id, input.current.startDate as LocalDate, { ...readInput(), selections: { group: chore.id }, recipeId: model ? sharedRecipeId(model.plan.groupId, chore.id) : undefined }) !== false) setPickerOpen(false);
       return;
@@ -132,7 +141,15 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     selections.current = { group: chore.id };
     edit({ name: chore.name, interval: String(chore.frequencyDaysByMode?.balanced ?? 7), minutes: String(chore.estimatedMinutes ?? 15), load: chore.load, steps: chore.instructions?.join('\n') ?? '' });
   };
-  const chooseNew = () => { if (pending.current || busy || durable.current) return; hasChoice.current = true; existingInput.current = null; setExisting(null); selections.current = { group: null }; setPickerOpen(false); edit({ name: '', interval: '', ...initialCustomChoreOptions }); };
+  const chooseNew = () => {
+    if (pending.current || busy || durable.current) return;
+    hasChoice.current = true;
+    existingInput.current = null;
+    setExisting(null);
+    selections.current = { group: null };
+    setPickerOpen(false);
+    edit({ name: '', interval: '', ...initialCustomChoreOptions });
+  };
   if (pickerOpen && model) return <CalendarChorePicker chores={model.plan.chores} onSelect={chooseExisting} onNew={chooseNew} onClose={() => { if (hasChoice.current) setPickerOpen(false); else onBack(); }} />;
   const ready = customChoreReady(draft.name, administrator && repeat && !draft.monthly ? draft.interval : 1)
     && (!administrator || Boolean(draft.preset) && (!['assigned', 'rotation'].includes(draft.preset) || draft.memberIds.length > 0));
@@ -161,7 +178,11 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     titleEditable: !existing, onChange: (value: ReturnType<typeof newEventDraft>) => edit({ name: value.title, startDate: value.startDate, endDate: value.endDate, allDay: value.allDay, startMinute: value.startMinute, endMinute: value.endMinute }),
     details: <>
       {responsibility}
-      <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || saving || Boolean(createdId)} onValueChange={value => { repeatInput.current = value; setRepeat(value); onRepeatChange?.(value, calendarDraft(input.current), input.current.clocks, readInput()); }} />
+      <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || saving || Boolean(createdId)} onValueChange={value => {
+        repeatInput.current = value;
+        setRepeat(value);
+        onRepeatChange?.(value, calendarDraft(input.current), input.current.clocks, readInput());
+      }} />
       {repeat ? <><V2ChoreCadence today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate as LocalDate} interval={draft.interval} monthly={draft.monthly}
         accessibilityLabel="追加する家事の周期" disabled={busy || saving || Boolean(createdId)} onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={startDate => edit({ startDate, ...(calendarDate ? { endDate: addDays(startDate, daysBetween(input.current.startDate as LocalDate, input.current.endDate as LocalDate)) } : {}) })} />
         {!renderCalendarForm ? <V2ConfigurationDates today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate} monthly={draft.monthly} onAnchor={startDate => edit({ startDate })} disabled={busy || saving || Boolean(createdId)} /> : null}</> : null}
@@ -169,7 +190,10 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
         <NumberInputField key={key} borderless inputWidth={24} prefix={index ? '後' : '前'} accessibilityLabel={`追加する家事の期間の${index ? '後' : '前'}`} value={draft[key]} editable={!busy && !saving && !createdId} onChangeText={text => edit({ [key]: text })} />)}</View></View>
         : (!renderCalendarForm || repeat && !existing) ? <CustomChoreOptionsFields shared showWindow={!renderCalendarForm} value={draft} onChange={edit} disabled={busy || saving || Boolean(createdId)} /> : null}
       {draft.preset === 'rotation' && model ? <V2RotationSettings members={members} value={{ sequence: draft.memberIds, advanceOn: draft.advanceOn }} disabled={busy || saving || Boolean(createdId)}
-        onChange={update => { const next = update({ sequence: input.current.memberIds, advanceOn: input.current.advanceOn }); edit({ memberIds: next.sequence, advanceOn: next.advanceOn }); }} /> : null}
+        onChange={update => {
+          const next = update({ sequence: input.current.memberIds, advanceOn: input.current.advanceOn });
+          edit({ memberIds: next.sequence, advanceOn: next.advanceOn });
+        }} /> : null}
       {!existing && (!renderCalendarForm || repeat) ? <CustomChoreStepsField value={draft.steps} onChange={steps => edit({ steps })} disabled={busy || saving || Boolean(createdId)} /> : null}
     </> };
   const content = <>{header}
@@ -186,7 +210,10 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
         {calendarDate ? <>
           <View style={{ paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={styles.label}>実施日</Text>
             <CalendarField borderless hideLabel label="家事の実施日" date={draft.startDate as LocalDate} mode="date" minute={0} commitOnDone disabled={busy || Boolean(createdId)} onDate={startDate => edit({ startDate })} /></View>
-          <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || Boolean(createdId)} onValueChange={value => { repeatInput.current = value; setRepeat(value); }} />
+          <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={repeat} disabled={busy || Boolean(createdId)} onValueChange={value => {
+            repeatInput.current = value;
+            setRepeat(value);
+          }} />
           {repeat ? <V2ChoreCadence today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate as LocalDate} interval={draft.interval} monthly={draft.monthly}
             accessibilityLabel="追加する家事の周期" disabled={busy || Boolean(createdId)} onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={startDate => edit({ startDate })} /> : null}
         </> : null}

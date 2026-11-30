@@ -19,13 +19,16 @@ type Loaded = { workspace: V2SharedWorkspace; session: V2GroupUiSession; model: 
 export function GroupRequestSections({ workspace, busy, run, reviewOnly = false }: { workspace: V2SharedWorkspace; busy: boolean; reviewOnly?: boolean;
   run: (work: () => Promise<void>) => Promise<boolean> }) {
   const context = useWorkspace(); const display = useOptionalWorkspaceDisplay();
-  const [result, setLoaded] = useState<Loaded | null>(null); const [error, setError] = useState<string | null>(null);
+  const [result, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const loaded = result?.workspace === workspace && context.userId === workspace.userId ? result : null;
-  const current = useRef({ workspace, owner: context.userId }); const reload = useRef<(() => Promise<void>) | null>(null);
+  const current = useRef({ workspace, owner: context.userId });
+  const reload = useRef<(() => Promise<void>) | null>(null);
   useLayoutEffect(() => { current.current = { workspace, owner: context.userId }; }, [workspace, context.userId]);
   const fallback = useMemo<V2GroupUiSession>(() => ({ controller: workspace.session.controller, groupId: workspace.groupId, userId: workspace.userId,
     readModel: () => workspace.session.controller.readModel(({ timeZone }) => {
-      const today = sharedLocalDate(new Date(), timeZone); return { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today };
+      const today = sharedLocalDate(new Date(), timeZone);
+      return { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today };
     }),
     readOwnCalendar: async target => {
       if (target.precision !== 'interval') return { kind: 'unknown', reason: 'timeNotSpecified' };

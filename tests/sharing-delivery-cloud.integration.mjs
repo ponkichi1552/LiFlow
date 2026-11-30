@@ -1,3 +1,5 @@
+import { privateCalendarAuthorityFixture } from './helpers/private-calendar-authority-cloud.mjs';
+import { resetSharingCloudFixture, configureSharingPreview } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -32,13 +34,14 @@ import { recoveryReceiptInput, signDeliveryProgress } from '../src/features/shar
 if (!/^127\.0\.0\.1:\d+$/u.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) throw new Error('Use the isolated local Firestore emulator only');
 const require = createRequire(new URL('../server/appliance-care-api/package.json', import.meta.url));
 const { initializeApp, deleteApp } = require('firebase-admin/app'); const { getFirestore } = require('firebase-admin/firestore');
-let environment, admin, store;
+let environment, admin, store, authority;
 before(async () => {
   environment = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
   admin = initializeApp({ projectId: 'demo-liflow-sharing' }, 'delivery-integration'); store = getFirestore(admin);
+  authority = privateCalendarAuthorityFixture();
 });
-beforeEach(async () => { await environment.clearFirestore(); });
-after(async () => { await store?.terminate(); await deleteApp(admin); await environment?.cleanup(); });
+beforeEach(() => resetSharingCloudFixture(environment));
+after(async () => { await authority?.close(); await store?.terminate(); await deleteApp(admin); await environment?.cleanup(); });
 const groupId = 'synthetic-delivery-group';
 const projectId = 'demo-liflow-sharing';
 const enrollmentId = 'a'.repeat(64);
@@ -52,7 +55,8 @@ async function privateResponsesReady(userId) {
   await eventually(async () => {
     const requests = await store.collection(`privateCalendars/${userId}/deliveryRequests`).get();
     const ready = await Promise.all(requests.docs.filter(request => request.data().receivedAt === undefined).map(async request => {
-      const replies = await request.ref.collection('responses').get(); return replies.docs.some(reply => reply.id !== '_relay' && reply.data().ready === true);
+      const replies = await request.ref.collection('responses').get();
+      return replies.docs.some(reply => reply.id !== '_relay' && reply.data().ready === true);
     }));
     return ready.every(Boolean);
   }, 'the private peer did not finish its independent response');
@@ -61,15 +65,25 @@ async function privateResponsesReady(userId) {
 async function privateFixture(t) {
   const h = await privatePlannerSyncFixture(t, { ownerUserId: 'synthetic-private-delivery-owner' });
   const uid = h.ownerUserId; const db = environment.authenticatedContext(uid).firestore();
-  const setup = createPrivateCalendarCloud(db, uid, () => uid, crypto); await setup.createRoot(h.root); await setup.commitAuthority(h.root, h.authority);
+  const writer = authority.writer(uid);
+  const setup = createPrivateCalendarCloud(db, uid, () => uid, crypto, undefined, writer);
+  await setup.createRoot(h.root); await setup.commitAuthority(h.root, h.authority);
   await store.doc('privateCalendars/' + uid + '/deliveryControl/policy').set(testPolicy);
   function device(f) {
     const assertOwner = () => assert.equal(f.state.currentUser, uid);
     const archive = createPrivateDeliveryArchive({ ownerUserId: uid, exclusive: f.exclusive, assertOwner });
     const delivery = createPrivateDelivery({ firestore: db, userId: uid, archive, assertOwner,
-      async sign(value, deviceId) { assertOwner(); const secret = await f.secrets.identity(uid); assert.equal(secret.deviceId, deviceId); return signSharedDocument(value, secret); },
-      state: async () => { const current = await f.secrets.publicState(uid); return current ? { identity: current.identity, authority: current.authority } : null; } });
-    const calendar = createPrivateCalendarCloud(db, uid, () => f.state.currentUser, crypto, delivery);
+      async sign(value, deviceId) {
+        assertOwner();
+        const secret = await f.secrets.identity(uid);
+        assert.equal(secret.deviceId, deviceId);
+        return signSharedDocument(value, secret);
+      },
+      state: async () => {
+        const current = await f.secrets.publicState(uid);
+        return current ? { identity: current.identity, authority: current.authority } : null;
+      } });
+    const calendar = createPrivateCalendarCloud(db, uid, () => f.state.currentUser, crypto, delivery, writer);
     const planner = createPrivatePlannerCloud(db, uid, () => f.state.currentUser, delivery);
     return { f, delivery, archive, calendar, planner, ...h.service(f, { cloud: planner }) };
   }
@@ -374,7 +388,11 @@ test('more than eight simultaneous recovery artifacts all arrive and completed r
   const f = await fixture();
   try {
     const source = await f.device('owner', f.owner, false), target = await f.device('member', f.member, false);
-    let reads = 0; const sender = f.transport(source, 'owner', f.owner, { ...source.local, chunk: async id => { reads++; return source.local.chunk(id); } });
+    let reads = 0;
+    const sender = f.transport(source, 'owner', f.owner, { ...source.local, chunk: async id => {
+      reads++;
+      return source.local.chunk(id);
+    } });
     const receiver = f.transport(target, 'member', f.member);
     const values = Array.from({ length: 12 }, (_, index) => ({ id: `synthetic-bulk-${index}`, wire: f.snapshotWire(`synthetic-opaque-${index}`) }));
     for (const value of values) await source.local.saveChunk(value.id, value.wire);
@@ -383,7 +401,8 @@ test('more than eight simultaneous recovery artifacts all arrive and completed r
     for (const value of values) assert.deepEqual(await receiver.relay.snapshotChunk(groupId, value.id, 0), value.wire);
     const sent = sender.counts.ciphertextCharsWritten; assert.ok(sent > 0); assert.equal(reads, values.length);
     await sender.relay.serve(groupId);
-    assert.equal(sender.counts.ciphertextCharsWritten, sent); assert.equal(reads, values.length, 'an immutable completed response needs no repeated local PDF read');
+    assert.equal(sender.counts.ciphertextCharsWritten, sent);
+    assert.equal(reads, values.length, 'an immutable completed response needs no repeated local PDF read');
     const metadata = await source.cloud.readGroup(groupId), settled = { ...sender.counts };
     sender.relay.request(groupId, metadata.group); await new Promise(setImmediate);
     assert.deepEqual(sender.counts, settled, 'normal reads cannot poll completed recovery work');
@@ -553,6 +572,7 @@ test('server confirmation of cached group metadata and recovery requests and rep
   // The emulator can retain a disconnected watch while clearing documents. Give this reconnect scenario its own local demo project.
   const projectId = `demo-liflow-reconnect-${randomUUID().slice(0, 8)}`;
   const isolated = await initializeTestEnvironment({ projectId, firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+  await configureSharingPreview(isolated);
   const app = initializeApp({ projectId }, projectId); const testStore = getFirestore(app);
   const f = await fixture(isolated, testStore); const stops = [], clients = [];
   try {
@@ -626,9 +646,13 @@ test('a new recovery request behind forty older requests is observed once and on
     const createdAt = new Date(Date.now() - 5000), expiresAt = new Date(Date.now() + 86400_000);
     const value = key => ({ schemaVersion: 1, userId: 'member', deviceId: f.member.deviceId, kind: 'chunk', key,
       after: 0, through: 0, keyVersion: f.roster.body.keyVersion, createdAt, expiresAt });
-    const batch = store.batch(); for (let index = 0; index < 40; index++) batch.set(requests.doc(index.toString(16).padStart(64, '0')), value(`synthetic-not-held-${index}`));
+    const batch = store.batch();
+    for (let index = 0; index < 40; index++) batch.set(requests.doc(index.toString(16).padStart(64, '0')), value(`synthetic-not-held-${index}`));
     await batch.commit(); let wakes = 0, pending = Promise.resolve(); const errors = [];
-    stop = sender.relay.watch(groupId, () => { wakes++; pending = sender.relay.serve(groupId).catch(error => { errors.push(error); }); }, error => errors.push(error));
+    stop = sender.relay.watch(groupId, () => {
+      wakes++;
+      pending = sender.relay.serve(groupId).catch(error => { errors.push(error); });
+    }, error => errors.push(error));
     await eventually(() => wakes > 0, 'initial requests were not observed'); await pending;
     const before = { ...sender.counts }; const id = 'f'.repeat(64), key = 'synthetic-after-forty';
     await source.local.saveChunk(key, f.snapshotWire('synthetic-new-opaque'));
@@ -653,7 +677,8 @@ test('shared delivery erases acknowledged ciphertext and a fresh approved device
     assert.equal((await sweepSharedDeliveries(store, groupId)).active, true);
     assert.equal((await store.doc(`sharingGroups/${groupId}/events/${event.operationId}`).get()).exists, false);
     assert.equal((await store.doc(`sharingGroups/${groupId}/receipts/${event.operationId}`).get()).exists, true, 'minimal authority/replay proof remains');
-    const restored = await f.device('member', f.member); restored.db.connection.exec("CREATE TABLE synthetic_outbox(value TEXT); INSERT INTO synthetic_outbox VALUES('unsent local edit')");
+    const restored = await f.device('member', f.member);
+    restored.db.connection.exec("CREATE TABLE synthetic_outbox(value TEXT); INSERT INTO synthetic_outbox VALUES('unsent local edit')");
     await assert.rejects(restored.cloud.pull(groupId, 0), error => error.code === 'sharing/delivery-pending');
     await source.cloud.prepareDelivery(groupId);
     const page = await restored.cloud.pull(groupId, 0); assert.deepEqual(page.events[0], event);
@@ -1019,7 +1044,8 @@ test('peer snapshot recovery preserves owner authority after current snapshot ch
   try {
     const source = await f.device('owner', f.owner); const receiver = await f.device('member', f.member);
     await source.cloud.acknowledge(groupId, f.owner.deviceId, 0); await receiver.cloud.acknowledge(groupId, f.member.deviceId, 0);
-    const { fact } = await f.upload(source); const author = (uid, id, version) => sharedAuthorIdentity(f.archive.find(epoch => epoch.body.keyVersion === version), uid, id, version);
+    const { fact } = await f.upload(source);
+    const author = (uid, id, version) => sharedAuthorIdentity(f.archive.find(epoch => epoch.body.keyVersion === version), uid, id, version);
     const snapshot = await createEncryptedSharedSnapshot(crypto, buildSharedReplica(groupId, [fact.operation]), [fact], f.roster, f.owner, f.key, 'synthetic-current-snapshot', 1, author, f.archive);
     await source.cloud.prepareSnapshot(snapshot, f.roster); await source.cloud.publishSnapshot(snapshot.manifest, f.roster);
     const received = await receiver.cloud.readSnapshot(groupId, snapshot.manifest.body.snapshotId, f.archive);
@@ -1044,7 +1070,10 @@ test('delivery cleanup observes an abandoned snapshot upload without a root upda
   const f = await fixture(); let stop;
   async function until(predicate) {
     const deadline = Date.now() + 5000;
-    while (!await predicate()) { assert.ok(Date.now() < deadline, 'delivery worker did not process a real metadata change'); await new Promise(resolve => setTimeout(resolve, 25)); }
+    while (!await predicate()) {
+      assert.ok(Date.now() < deadline, 'delivery worker did not process a real metadata change');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
   }
   try {
     const source = await f.device('owner', f.owner), receiver = await f.device('member', f.member);

@@ -15,9 +15,11 @@ import type { LocalDate } from '../../domain/shared/types';
 
 export default function PersonalChoreDateRoute() {
   const params = useLocalSearchParams<{ choreId: string; entryId: string }>();
-  const data = usePlannerData({ personal: true }); const colors = plannerColorsForScheme(useColorScheme());
+  const data = usePlannerData({ personal: true });
+  const colors = plannerColorsForScheme(useColorScheme());
   const [captured, setCaptured] = useState<Awaited<ReturnType<typeof readPersonalChoreDate>> | null>(null);
-  const [date, setDate] = useState<LocalDate | null>(null); const [error, setError] = useState<string | null>(null);
+  const [date, setDate] = useState<LocalDate | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false); const lock = useRef(false);
   const [operation] = useState(() => ({ operationId: newCalendarSubmissionId(), recordedAt: new Date().toISOString() }));
   const onBack = () => backOrReplace(router, '/(tabs)/explore');
@@ -26,7 +28,10 @@ export default function PersonalChoreDateRoute() {
     let live = true;
     void readPersonalChoreDate(data.database, params.choreId, params.entryId).then(value => {
       if (!live) return;
-      if (!value.roundId || value.roundId !== params.entryId) { setError('この回の予定は更新されています。元の画面で開き直してください。'); return; }
+      if (!value.roundId || value.roundId !== params.entryId) {
+        setError('この回の予定は更新されています。元の画面で開き直してください。');
+        return;
+      }
       setCaptured(value);
     }).catch(cause => { if (live) setError(cause instanceof Error ? cause.message : '家事を読み込めませんでした。'); });
     return () => { live = false; };

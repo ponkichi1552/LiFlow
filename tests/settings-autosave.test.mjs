@@ -109,7 +109,10 @@ test('autosave failed patches can be retried with the latest values instead of o
 
 test('autosave retries do not resurrect a numeric field cleared during a failed write', async () => {
   const writes = []; let reject;
-  const queue = createAutosaveQueue({ save: async (patch) => { writes.push(patch); if (writes.length === 1) await new Promise((_yes, no) => { reject = no; }); } });
+  const queue = createAutosaveQueue({ save: async (patch) => {
+    writes.push(patch);
+    if (writes.length === 1) await new Promise((_yes, no) => { reject = no; });
+  } });
   queue.enqueue({ cycleDays: 7, enabled: true }, true);
   queue.remove('cycleDays'); reject(new Error('保存失敗'));
   assert.equal(await queue.flush(), false);
@@ -128,7 +131,10 @@ test('autosave partial DB updates preserve fresh metadata and concurrent changes
     ]);
     await h.refresh(); const saved = h.snapshot().chores.find((item) => item.id === h.chore.id);
     assert.equal(saved.name, '最新の家事名'); assert.deepEqual(saved.tools, ['変更後の道具']);
-    assert.equal(saved.recommendedCycleDays, 17); assert.equal(saved.windowRadiusDays, 3); assert.equal(saved.load, 'heavy'); assert.equal(saved.enabled, true);
+    assert.equal(saved.recommendedCycleDays, 17);
+    assert.equal(saved.windowRadiusDays, 3);
+    assert.equal(saved.load, 'heavy');
+    assert.equal(saved.enabled, true);
   } finally { h.connection.close(); }
 });
 
@@ -166,7 +172,10 @@ test('individual settings save numeric edits automatically without a save button
     assert.equal(input(reopened, '家事周期の日数').props.value, '17');
     assert.equal(input(reopened, '実施期間の日数幅').props.value, '3');
     const saved = h.snapshot().chores.find((item) => item.id === h.chore.id);
-    assert.equal(saved.enabled, true); assert.equal(saved.load, 'heavy'); assert.equal(saved.holidayPriority, true); assert.equal(saved.laundryDryingPreference, 'outdoors');
+    assert.equal(saved.enabled, true);
+    assert.equal(saved.load, 'heavy');
+    assert.equal(saved.holidayPriority, true);
+    assert.equal(saved.laundryDryingPreference, 'outdoors');
   } finally { h.connection.close(); }
 });
 
@@ -190,7 +199,9 @@ test('individual settings keep invalid drafts out of the DB while saving indepen
     await screen.change('実施期間の日数幅', '999');
     await setChecked(screen, '家事を有効にする', true);
     const saved = h.snapshot().chores.find((item) => item.id === h.chore.id);
-    assert.equal(saved.enabled, true); assert.equal(saved.windowRadiusDays, h.chore.windowRadiusDays); assert.equal(saved.recommendedCycleDays, h.chore.recommendedCycleDays);
+    assert.equal(saved.enabled, true);
+    assert.equal(saved.windowRadiusDays, h.chore.windowRadiusDays);
+    assert.equal(saved.recommendedCycleDays, h.chore.recommendedCycleDays);
     assert.ok(screen.text().includes('周期は1日以上') && screen.text().includes('期間幅は±0〜±14'));
     await screen.change('家事周期の日数', '２１'); await screen.change('実施期間の日数幅', '0'); await screen.endEditing('家事周期の日数');
     assert.equal(h.snapshot().chores.find((item) => item.id === h.chore.id).recommendedCycleDays, 21);
@@ -356,7 +367,9 @@ test('appliance autosave restores manufacturer cycles without changing steps or 
     await setChecked(screen, '家事を有効にする', false);
     await screen.change('家事周期の日数', ''); await screen.endEditing('家事周期の日数');
     const actual = h.snapshot().chores.find((item) => item.id === chore.id);
-    assert.equal(actual.manufacturerRecommendedIntervalDays, 30); assert.equal(actual.userIntervalDays, undefined); assert.equal(actual.recommendedCycleDays, undefined);
+    assert.equal(actual.manufacturerRecommendedIntervalDays, 30);
+    assert.equal(actual.userIntervalDays, undefined);
+    assert.equal(actual.recommendedCycleDays, undefined);
     assert.equal(actual.enabled, false); assert.equal(input(screen, '家事周期の日数').props.value, '30');
     assert.deepEqual(actual.steps, chore.steps); assert.deepEqual(actual.applianceCareSource, chore.applianceCareSource);
   } finally { h.connection.close(); }

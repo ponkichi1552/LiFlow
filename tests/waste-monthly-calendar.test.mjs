@@ -14,7 +14,10 @@ for (const platform of ['ios', 'android']) {
     assert.equal(field(ui).props.value, '31');
     const save = ui.button('変更を保存'); ui.button('2027/02/21を選択').props.onPress(); save.props.onPress();
     for (let i = 0; i < 8; i++) await ui.flush();
-    assert.equal(saved.monthlyDay, 21); assert.equal(saved.recurrence, 'monthly'); assert.deepEqual(saved.collectionWeekdays, []); assert.equal(saved.id, 'oversized-waste');
+    assert.equal(saved.monthlyDay, 21);
+    assert.equal(saved.recurrence, 'monthly');
+    assert.deepEqual(saved.collectionWeekdays, []);
+    assert.equal(saved.id, 'oversized-waste');
   });
   test(`${platform} viewing a shorter month highlights its last day without rewriting a monthly day 31 setting`, async () => {
     let saved;

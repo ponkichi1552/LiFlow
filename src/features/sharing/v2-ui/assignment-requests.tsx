@@ -53,7 +53,10 @@ function AssignmentRequestCard({ model, actions, busy, run, requestId, onResolve
     if (disabled || !review.canVote || inFlight.current) return;
     inFlight.current = true; setSaving(true); setError(null);
     try { await run(async () => {
-      try { await actions.answerAssignment(requestId, decision, { expectedReviewRevision: review.revision }); setSaved(true); }
+      try {
+        await actions.answerAssignment(requestId, decision, { expectedReviewRevision: review.revision });
+        setSaved(true);
+      }
       catch (cause) { setError(cause instanceof Error && 'code' in cause && cause.code === 'sharing/v2-authority-denied'
         ? '担当変更の回答を保存できませんでした。' : cause instanceof Error ? cause.message : '担当変更の回答を保存できませんでした。'); }
     }); } finally { inFlight.current = false; setSaving(false); }

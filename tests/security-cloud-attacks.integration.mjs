@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ if (!/^(127\.0\.0\.1|localhost):\d+$/u.test(process.env.FIRESTORE_EMULATOR_HOST 
 let environment;
 before(async () => { environment = await initializeTestEnvironment({ projectId: 'demo-liflow-security-audit',
   firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await environment.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(environment));
 after(async () => { await environment?.cleanup(); });
 const db = uid => uid ? environment.authenticatedContext(uid).firestore() : environment.unauthenticatedContext().firestore();
 const root = (store, group = 'target') => doc(store, 'sharingGroups', group);

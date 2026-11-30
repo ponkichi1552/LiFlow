@@ -34,7 +34,8 @@ for (const platform of ['ios', 'android']) {
   for (const embedded of [false, true]) test(`${platform} v2 request approval is explicitly saved and remains awaiting until its server receipt arrives embedded=${embedded}`, async () => {
     const f = await decisionFixture();
     try {
-      const { screen, update } = await ui(f, 'owner', platform, { embedded }); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
+      const { screen, update } = await ui(f, 'owner', platform, { embedded });
+      const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       assert.ok(screen.text().includes('正式な日時：2026年10月30日')); assert.ok(screen.text().includes('申請した日時：2026年10月31日'));
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
       await screen.press('日時変更を承認'); assert.ok(screen.text().includes('回答を端末に保存しました'));
@@ -54,13 +55,17 @@ for (const platform of ['ios', 'android']) {
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await owner.screen.press('代替案を送らず戻る'); assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
       await owner.screen.press('代替日時を提案…'); await owner.screen.press('この日時を代替案として送る'); await f.deliver(f.owner);
-      let model = await f.a.readModel(range); assert.equal(model.requests[0].kind, 'counteroffered'); assert.deepEqual(model.requests[0].formal, { precision: 'date', date: '2026-10-30' });
+      let model = await f.a.readModel(range);
+      assert.equal(model.requests[0].kind, 'counteroffered');
+      assert.deepEqual(model.requests[0].formal, { precision: 'date', date: '2026-10-30' });
       assert.equal(model.requestReviews[0].acceptableCounterofferIds.length, 0);
       const member = await ui(f, 'member', platform);
       assert.equal(member.screen.nodes().some((node) => node.props.accessibilityLabel === '日時変更を承認'), false);
       await member.screen.press('この代替日時を承諾（2026年11月1日）');
       assert.equal((await f.b.readModel(range)).requests[0].kind, 'counteroffered'); await f.deliver(f.member);
-      model = await f.a.readModel(range); assert.equal(model.requests[0].kind, 'approved'); assert.deepEqual(model.requests[0].formal, { precision: 'date', date: '2026-11-01' });
+      model = await f.a.readModel(range);
+      assert.equal(model.requests[0].kind, 'approved');
+      assert.deepEqual(model.requests[0].formal, { precision: 'date', date: '2026-11-01' });
       assert.equal((await f.owner.repository.readState()).assessment.view.ofType('requestDecision').length, 2);
     } finally { f.close(); }
   });
@@ -102,8 +107,11 @@ for (const platform of ['ios', 'android']) {
       const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…');
       for (const [label, value] of [['実施日', '2026-11-01'], ['開始時刻', '01:30'], ['終了日', '2026-11-01'], ['終了時刻', '01:45']]) await screen.change(label, value);
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
-      await screen.press('この日時を代替案として送る'); assert.ok(screen.text().includes('どの時刻か')); assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
-      const choices = screen.nodes().filter((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '2回目（UTC-05:00）'); assert.equal(choices.length, 2);
+      await screen.press('この日時を代替案として送る');
+      assert.ok(screen.text().includes('どの時刻か'));
+      assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
+      const choices = screen.nodes().filter((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '2回目（UTC-05:00）');
+      assert.equal(choices.length, 2);
       choices[0].props.onPress(); choices[1].props.onPress(); await screen.flush(); await screen.press('この日時を代替案として送る');
       const answer = (await f.owner.repository.readState()).assessment.view.ofType('requestDecision')[0];
       assert.deepEqual(answer.payload.target, { precision: 'interval', start: '2026-11-01T06:30:00.000Z', end: '2026-11-01T06:45:00.000Z' });
@@ -117,7 +125,9 @@ for (const platform of ['ios', 'android']) {
       const { screen } = await ui(f, 'owner', platform); assert.ok(screen.text().includes('回答が競合しています'));
       assert.ok(screen.text().includes('：承認')); assert.ok(screen.text().includes('：拒否'));
       assert.equal(screen.button('日時変更を承認').props.disabled, true);
-      const flag = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '競合している回答を確認した'); flag.props.onPress(); await screen.flush();
+      const flag = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '競合している回答を確認した');
+      flag.props.onPress();
+      await screen.flush();
       await screen.press('日時変更を承認'); await f.deliver(f.owner, [f.owner, f.member, f.owner2]);
       for (const controller of [f.a, f.b, f.c]) assert.equal((await controller.readModel(range)).requests[0].kind, 'approved');
       assert.equal((await f.owner.repository.readState()).assessment.view.ofType('requestDecision').length, 3);
@@ -154,7 +164,10 @@ for (const platform of ['ios', 'android']) {
       assert.equal(screen.button(button).props.disabled, true, 'a changed group context must first be reviewed');
       await screen.press('最新の申請内容を表示'); assert.equal(screen.button(button).props.disabled, false);
       assert.deepEqual(props.model.requests[0].deadline, before); await screen.press(button); assert.ok(screen.text().includes('回答を端末に保存'));
-      await f.deliver(f.owner); await update(); assert.equal(props.model.requests[0].kind, 'approved'); assert.deepEqual(props.model.requests[0].deadline, before);
+      await f.deliver(f.owner);
+      await update();
+      assert.equal(props.model.requests[0].kind, 'approved');
+      assert.deepEqual(props.model.requests[0].deadline, before);
       assert.equal(props.model.requests[0].timeZone, 'Asia/Tokyo');
       const round = props.model.plan.occurrences.find((entry) => entry.anchorDate === ref.anchorDate);
       assert.equal(round.subjects[0].formalDate.kind, cancellation ? 'automatic' : 'manual');

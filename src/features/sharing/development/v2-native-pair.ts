@@ -42,7 +42,10 @@ export async function createV2NativePair(input: {
   check(); await initializeSharingRegistry(input.registry);
   const readRecord = async () => { check(); const record = await readSharingWorkspace(input.registry, scope.userId, scope.groupId); check();
     if (!record) throw new Error('先に作成または参加申請を保存してください。'); return record; };
-  const update = (change: Parameters<typeof updateSharingWorkspace>[3]) => updateSharingWorkspace(input.registry, scope.userId, scope.groupId, record => { check(); return change(record); });
+  const update = (change: Parameters<typeof updateSharingWorkspace>[3]) => updateSharingWorkspace(input.registry, scope.userId, scope.groupId, record => {
+    check();
+    return change(record);
+  });
   async function open() {
     check(); if (session) return session;
     if (opening) return opening;
@@ -101,7 +104,10 @@ export async function createV2NativePair(input: {
   }
   return {
     scope,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     async prepareOwner() {
       check(); if (scope.role !== 'owner') throw new Error('検査用所有者の操作です。');
       if (!await readSharingWorkspace(input.registry, scope.userId, scope.groupId)) {
@@ -188,7 +194,8 @@ export async function createV2NativePair(input: {
     /** Metadata only, even after removal. Never opens a business controller or relaxes its access guard. */
     async retainedProof() {
       check(); const record = await readRecord();
-      const outbox = await listSharingOutbox(input.database, scope.groupId, Number.MAX_SAFE_INTEGER); check();
+      const outbox = await listSharingOutbox(input.database, scope.groupId, Number.MAX_SAFE_INTEGER);
+      check();
       return { groupId: scope.groupId, role: scope.role, status: record.status, outbox: outbox.length };
     },
     async recoveryPanel() {
@@ -217,7 +224,12 @@ export async function createV2NativePair(input: {
       } finally { key.fill(0); }
       check(); changed();
     },
-    async removeMember() { check(); if (scope.role !== 'owner') throw new Error('検査用所有者の操作です。'); await (await open()).manager.removeMembers([scope.memberId]); changed(); },
+    async removeMember() {
+      check();
+      if (scope.role !== 'owner') throw new Error('検査用所有者の操作です。');
+      await (await open()).manager.removeMembers([scope.memberId]);
+      changed();
+    },
     close() { closed = true; listeners.clear(); },
   };
 }

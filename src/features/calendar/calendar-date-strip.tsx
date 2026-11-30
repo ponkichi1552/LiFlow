@@ -19,7 +19,9 @@ export function CalendarDateStrip({ date, rangeStart = date, today, days, isOwnB
   const first = addDays(weekStart(rangeStart), Math.max(0, parseLocalDate(rangeStart).getUTCDay() + days - 7));
   const last = addDays(rangeStart, days - 1);
   return <View style={styles.week}>{Array.from({ length: 7 }, (_, index) => {
-    const day = addDays(first, index); const selected = rangeStart <= day && day <= last; const holiday = japanesePublicHoliday(day);
+    const day = addDays(first, index);
+    const selected = rangeStart <= day && day <= last;
+    const holiday = japanesePublicHoliday(day);
     const current = day === today; const focused = day === date;
     const birthday = isOwnBirthday?.(day);
     const status = [current ? '今日' : '', focused ? '選択日' : selected ? `表示中の${daysBetween(rangeStart, day) + 1}日目` : ''].filter(Boolean).join('、');

@@ -67,14 +67,17 @@ for (const platform of ['ios', 'android']) test(`${platform} timeline date and c
   } });
   for (const [mode, days] of [['1日表示', 1], ['2日表示', 2]]) {
     await selectCalendarView(screen, mode);
-    const header = screen.nodes().find(node => node.props.testID === 'calendar-fixed-day-heading'); const list = screen.nodes().find(node => node.props.testID === 'calendar-timeline');
+    const header = screen.nodes().find(node => node.props.testID === 'calendar-fixed-day-heading');
+    const list = screen.nodes().find(node => node.props.testID === 'calendar-timeline');
     assert.ok(header && list); assert.equal(descendants(list).includes(header), false);
     const panels = screen.nodes().find(node => node.props.testID === 'calendar-day-panels');
     assert.ok(panels); assert.equal(descendants(list).includes(panels), false);
     const toggles = descendants(panels).filter(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.includes('の家事を'));
     assert.equal(toggles.length, days); const calls = []; list.props.ref.current = { scrollToOffset: value => calls.push(value) };
     if (toggles[0].props.accessibilityState.expanded) { await toggles[0].props.onPress(); await screen.flush(); }
-    await screen.nodes().find(node => node.props.accessibilityLabel === toggles[0].props.accessibilityLabel?.replace('閉じる', '開く')).props.onPress(); await screen.flush(); assert.ok(screen.text().includes('手順:2026-10-31'));
+    await screen.nodes().find(node => node.props.accessibilityLabel === toggles[0].props.accessibilityLabel?.replace('閉じる', '開く')).props.onPress();
+    await screen.flush();
+    assert.ok(screen.text().includes('手順:2026-10-31'));
     const pane = screen.nodes().find(node => node.props.testID === 'calendar-fixed-chores');
     assert.ok(pane); assert.equal(descendants(list).includes(pane), false);
     assert.equal(calls.length, 0, 'expanding the fixed list must not jump the timeline away from the appointments');
@@ -126,7 +129,10 @@ for (const platform of ['ios', 'android']) test(`${platform} all-day appointment
   await saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft('2026-11-30', 'Asia/Tokyo'), title: 'Synthetic same date appointment', allDay: true } });
   await saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft(start, 'Asia/Tokyo'), title: 'Synthetic midnight endpoint', startMinute: 23 * 60, endDate: end, endMinute: 0 } });
   const snapshot = await readLocalCalendar(h.database), opened = [];
-  const local = { database: h.database, snapshot, loading: false, error: null, refresh: async () => {}, prepareDraft: draft => { opened.push(structuredClone(draft)); return draft; } };
+  const local = { database: h.database, snapshot, loading: false, error: null, refresh: async () => {}, prepareDraft: draft => {
+    opened.push(structuredClone(draft));
+    return draft;
+  } };
   const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: {
     today: '2026-11-16', selectedDate: start, timeZone: 'Asia/Tokyo', local, dayInfo: () => ({ loaded: true, pending: 0, total: 0 }), renderChores: () => null,
   } }); t.after(() => screen.unmount());
@@ -204,8 +210,10 @@ for (const platform of ['ios', 'android']) test(`${platform} all-day content sha
       await screen.press(`${formatJapaneseDate(next, { year: true })}の家事を閉じる`);
     }
     screen.nodes().find(node => node.props.testID === 'calendar-viewport').props.onLayout({ nativeEvent: { layout: { height: 700 } } });
-    screen.nodes().find(node => node.props.testID === 'calendar-fixed-day-heading').props.onLayout({ nativeEvent: { layout: { height: 100 } } }); await screen.flush();
-    local.snapshot = { ...local.snapshot, events: [{ ...local.snapshot.events[0], title: '一件でも長い旅行予定を時計から独立して読む'.repeat(6), revision: local.snapshot.events[0].revision + 1 }] }; screen.render();
+    screen.nodes().find(node => node.props.testID === 'calendar-fixed-day-heading').props.onLayout({ nativeEvent: { layout: { height: 100 } } });
+    await screen.flush();
+    local.snapshot = { ...local.snapshot, events: [{ ...local.snapshot.events[0], title: '一件でも長い旅行予定を時計から独立して読む'.repeat(6), revision: local.snapshot.events[0].revision + 1 }] };
+    screen.render();
     assert.equal(screen.nodes().some(node => node.props.accessibilityLabel?.startsWith('旅行予定0')), false);
     const currentButton = screen.button(`${local.snapshot.events[0].title}を編集`);
     assert.equal(descendants(screen.nodes().find(node => node.props.testID === 'calendar-timeline')).includes(currentButton), false);
@@ -226,7 +234,8 @@ for (const platform of ['ios', 'android']) test(`${platform} replaced all-day co
   } }); t.after(() => screen.unmount());
   for (let edit = 0; edit < 18; edit++) {
     const prefix = `Synthetic content ${edit}:`;
-    local.snapshot = { ...local.snapshot, events: initialEvents.map(row => ({ ...row, title: `${prefix}${row.id}`, revision: edit + 1 })) }; screen.render();
+    local.snapshot = { ...local.snapshot, events: initialEvents.map(row => ({ ...row, title: `${prefix}${row.id}`, revision: edit + 1 })) };
+    screen.render();
     await selectCalendarView(screen, ['1日表示', '2日表示', '3日表示'][edit % 3]);
     const panes = screen.nodes().filter(node => node.props.testID === 'calendar-fixed-all-day');
     const events = panes.flatMap(descendants).filter(node => node.props.accessibilityLabel?.startsWith('Synthetic content'));
@@ -243,7 +252,10 @@ for (const platform of ['ios', 'android']) test(`${platform} compact all-day row
   const title = `Synthetic inclusive trip ${'長い予定名'.repeat(12)}`, location = 'Synthetic saved location';
   const id = await saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft(start, 'Asia/Tokyo'), title, location, allDay: true, endDate: end } });
   const snapshot = await readLocalCalendar(h.database), opened = [];
-  const local = { database: h.database, snapshot, loading: false, error: null, refresh: async () => {}, prepareDraft: draft => { opened.push(structuredClone(draft)); return draft; } };
+  const local = { database: h.database, snapshot, loading: false, error: null, refresh: async () => {}, prepareDraft: draft => {
+    opened.push(structuredClone(draft));
+    return draft;
+  } };
   const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, width: 320, props: {
     today: start, timeZone: 'Asia/Tokyo', local, dayInfo: () => ({ loaded: true, pending: 0, total: 0 }), renderChores: () => null,
   } }); t.after(() => screen.unmount());

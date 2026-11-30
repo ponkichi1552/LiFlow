@@ -23,7 +23,10 @@ for (const platform of ['ios', 'android']) {
         '@/features/google-sync/background-task': {},
         '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: false }) },
         '@/platform/google-tasks/google-sign-in-gateway': { hasGoogleTasksSession: async () => { googleReads++; return false; } },
-        '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() { permissions++; return true; } } },
+        '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() {
+          permissions++;
+          return true;
+        } } },
         '@/features/weather/use-municipality-suggestions': { useMunicipalitySuggestions: (_query, enabled) => ({ status: 'idle', candidates: enabled ? [candidate] : [] }) },
       } });
     t.after(() => { screen.unmount(); h.connection.close(); }); await flush(screen);
@@ -32,7 +35,8 @@ for (const platform of ['ios', 'android']) {
     }
     assert.equal(permissions, 0); assert.equal(googleReads, 0); assert.deepEqual(routes, []);
     const query = '横浜市'; await screen.change('天気予報に使う市区町村', query); await screen.press('ダーク'); await flush(screen);
-    assert.deepEqual(appearance, ['dark']); assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '天気予報に使う市区町村').props.value, query);
+    assert.deepEqual(appearance, ['dark']);
+    assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '天気予報に使う市区町村').props.value, query);
     await screen.press(candidate.label); await flush(screen);
     assert.equal(snapshot.settings.weatherLocation.municipalityId, candidate.id);
     const notify = screen.nodes().find(node => node.props.accessibilityLabel === '家事の通知を受け取る'); notify.props.onPress(); await flush(screen);
@@ -53,7 +57,10 @@ for (const platform of ['ios', 'android']) {
     const runtime = { store: { read: async () => { calls.push('read'); return {}; }, save: async () => { calls.push('save'); return {}; } },
       requestPermission: async () => { calls.push('permission'); return true; }, permissionStatus: async () => true,
       synchronize: async () => ({ skippedDates: [] }), clear: async () => ({}) };
-    const active = { protocol: 2, userId: 'owner', groupId: 'group', identity: { deviceId: 'device' }, reminders: async () => { calls.push('load'); return runtime; } };
+    const active = { protocol: 2, userId: 'owner', groupId: 'group', identity: { deviceId: 'device' }, reminders: async () => {
+      calls.push('load');
+      return runtime;
+    } };
     const context = { _currentValue: { userId: 'owner', active } };
     const screen = screenHarness('src/features/settings/general-group-notifications.tsx', { exportName: 'GeneralGroupNotifications', platform,
       effectDependencies: true, layoutEffect: fn => fn(), mocks: {

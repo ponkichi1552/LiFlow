@@ -42,7 +42,8 @@ export function createMonthDragDriver<Capture, Preview>(clock = {
   const refresh = () => { if (session && environment) environment.preview(session.start, session.point, environment.resolve(session.start, session.point)); };
   const canScroll = () => {
     if (!session?.claimed || !environment) return 0;
-    const speed = monthDragEdgeSpeed(environment.viewport(), session.point); const offset = environment.offset();
+    const speed = monthDragEdgeSpeed(environment.viewport(), session.point);
+    const offset = environment.offset();
     return speed < 0 && offset > 0 || speed > 0 && offset < environment.limit() ? speed : 0;
   };
   const tick = (at: number) => {
@@ -64,16 +65,25 @@ export function createMonthDragDriver<Capture, Preview>(clock = {
     }
   };
   return {
-    update(next: MonthDragEnvironment<Capture, Preview>) { environment = next; if (!next.enabled) cancel(); },
+    update(next: MonthDragEnvironment<Capture, Preview>) {
+      environment = next;
+      if (!next.enabled) cancel();
+    },
     start(input: MonthDragStart<Capture, Preview>) {
       if (session || !environment?.enabled || !environment.viewport()) return false;
-      session = { start: input, point: input.point, claimed: false }; environment.begin(input); refresh(); return true;
+      session = { start: input, point: input.point, claimed: false };
+      environment.begin(input);
+      refresh();
+      return true;
     },
     active: () => Boolean(session),
     claim() { if (session) session.claimed = true; },
     move(point: MonthDragPoint, touches: number) {
       if (!session) return;
-      if (touches !== 1 || !Number.isFinite(point.x) || !Number.isFinite(point.y)) { cancel(); return; }
+      if (touches !== 1 || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        cancel();
+        return;
+      }
       session.point = point; refresh(); schedule();
     },
     observedScroll() { refresh(); },

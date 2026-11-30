@@ -14,9 +14,18 @@ const intent = (attemptId = 'attempt-a') => ({ ...identity, attemptId, startedAt
 
 test('audit100 a timed out shared Tasks journal cannot release its caller while a SQLite transaction is still running', async () => {
   const h = await googleFixture(); const remote = memoryTaskClaims(h.namespace); const budget = createGoogleOperationBudget(60_000);
-  let release; let entered; const started = new Promise(resolve => { entered = resolve; }); const gate = new Promise(resolve => { release = resolve; });
+  let release;
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
   const read = h.d.database.getAllAsync; let settled = false;
-  h.d.database.getAllAsync = async (sql, ...params) => { if (sql.startsWith('INSERT INTO private_google_task_create_intents')) { entered(); await gate; } return read(sql, ...params); };
+  h.d.database.getAllAsync = async (sql, ...params) => {
+    if (sql.startsWith('INSERT INTO private_google_task_create_intents')) {
+    entered();
+    await gate;
+  }
+    return read(sql, ...params);
+  };
   const journal = sharedTaskCreateJournal(h.store.port.taskCreateJournal, remote.cloud, { budget, assertCurrent: async () => {} });
   const result = journal.reserve(identity).then(() => { settled = true; }, () => { settled = true; });
   try {
@@ -51,7 +60,9 @@ test('a reserved shared Tasks POST cannot be granted again by replay or an elaps
 
 test('shared Tasks acknowledgement and confirmed deletion are fenced to the exact recorded task', () => {
   const key = sharedTaskClaimKey(namespace, identity); const reserved = reserveSharedTaskClaim(null, key, intent());
-  const linked = linkSharedTaskClaim(reserved, key, 'task-a', intent().attemptId); assert.equal(linked.phase, 'linked'); assert.equal(linked.attemptId, intent().attemptId);
+  const linked = linkSharedTaskClaim(reserved, key, 'task-a', intent().attemptId);
+  assert.equal(linked.phase, 'linked');
+  assert.equal(linked.attemptId, intent().attemptId);
   assert.equal(linkSharedTaskClaim(linked, key, 'task-a'), null); assert.throws(() => linkSharedTaskClaim(linked, key, 'task-b'));
   assert.equal(releaseSharedTaskClaim(linked, { attemptId: intent().attemptId }), null);
   assert.equal(releaseSharedTaskClaim(linked, { taskId: 'task-b' }), null);
@@ -100,7 +111,11 @@ test('a denied cross-device Tasks claim releases only its unused local reservati
 test('a lost Cloud creation-grant response remains held across another attempt and never becomes a second provider POST', async () => {
   const h = await googleFixture(); const remote = memoryTaskClaims(h.namespace); const budget = createGoogleOperationBudget(10000); let calls = 0;
   try {
-    const cloud = { ...remote.cloud, async reserveBatch(intents) { calls++; await remote.cloud.reserveBatch(intents); throw Object.assign(new Error('lost commit response'), { code: 'unavailable' }); } };
+    const cloud = { ...remote.cloud, async reserveBatch(intents) {
+      calls++;
+      await remote.cloud.reserveBatch(intents);
+      throw Object.assign(new Error('lost commit response'), { code: 'unavailable' });
+    } };
     const journal = sharedTaskCreateJournal(h.store.port.taskCreateJournal, cloud, { budget, assertCurrent: async () => {} });
     await assert.rejects(journal.reserve(identity), /lost commit/u); assert.equal(await journal.reserve(identity), null); assert.equal(calls, 1);
     assert.equal(h.d.connection.prepare('SELECT COUNT(*) AS n FROM private_google_task_create_intents').get().n, 1);
@@ -111,7 +126,10 @@ test('an expired native Tasks reservation rolls back before Cloud and an explici
   const h = await googleFixture(); let tick = 0; const budget = createGoogleOperationBudget(15, () => tick); let calls = 0;
   try {
     const local = h.store.port.taskCreateJournal; const reserveBatch = local.reserveBatch.bind(local); let fences = 0;
-    const journal = sharedTaskCreateJournal({ ...local, reserveBatch: (ids, fence) => reserveBatch(ids, () => { if (++fences === 2) tick = 16; fence(); }) },
+    const journal = sharedTaskCreateJournal({ ...local, reserveBatch: (ids, fence) => reserveBatch(ids, () => {
+      if (++fences === 2) tick = 16;
+      fence();
+    }) },
       { reserveBatch: async () => { calls++; return [true]; } }, { budget, assertCurrent: async () => {} });
     await assert.rejects(journal.reserve(identity)); assert.equal(calls, 0);
     assert.equal(h.d.connection.prepare('SELECT COUNT(*) AS n FROM private_google_task_create_intents').get().n, 0);

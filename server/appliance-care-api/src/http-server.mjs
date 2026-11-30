@@ -148,10 +148,12 @@ export function createApplianceCareHttpServer({ dependencies, aiConfigured = tru
       sendJson(response, removed ? 200 : 404, { acknowledged: removed }); return;
     }
     if (!isAnalyzeRequest && !isJobRequest && !jobStatusMatch && !isUsage && !isAdmission) {
-      rejectRequest(request, response, 404, { error: { code: 'NOT_FOUND', message: 'API endpointが見つかりません。' } }); return;
+      rejectRequest(request, response, 404, { error: { code: 'NOT_FOUND', message: 'API endpointが見つかりません。' } });
+      return;
     }
     if (billingOnly) {
-      sendJson(response, 503, { status: 'error', code: 'DEVICE_VERIFICATION_UNAVAILABLE', message: '家電AIは安全な端末確認の準備中です。購入・復元は利用できます。' }); return;
+      sendJson(response, 503, { status: 'error', code: 'DEVICE_VERIFICATION_UNAVAILABLE', message: '家電AIは安全な端末確認の準備中です。購入・復元は利用できます。' });
+      return;
     }
     const principal = publicAccess ? await publicAccess.authenticate(request) : null;
     if (principal && !allowPublicUser(principal.uid)) {
@@ -189,7 +191,8 @@ export function createApplianceCareHttpServer({ dependencies, aiConfigured = tru
       return;
     }
     if (publicAccess && isAnalyzeRequest) {
-      sendJson(response, 405, { status: 'error', code: 'INVALID_REQUEST', message: '家電AIは解析ジョブとして開始してください。' }); return;
+      sendJson(response, 405, { status: 'error', code: 'INVALID_REQUEST', message: '家電AIは解析ジョブとして開始してください。' });
+      return;
     }
     // Cheap identity validation precedes either upload format.
     if (publicAccess) publicJobId(principal, request.headers['x-idempotency-key']);
@@ -285,7 +288,11 @@ export function createApplianceCareHttpServer({ dependencies, aiConfigured = tru
       jobsByRequest.set(key, jobId);
       for (const [requestKey, id] of jobsByRequest) { if (!jobsById.has(id)) jobsByRequest.delete(requestKey); }
       void runner.run(analysisRequest, (stage) => { job.stage = stage; }, { bypassCache: body.forceReanalysis === true })
-        .then((result) => { job.result = result; job.done = true; job.expiresAt = Date.now() + JOB_RETENTION_MS; })
+        .then((result) => {
+          job.result = result;
+          job.done = true;
+          job.expiresAt = Date.now() + JOB_RETENTION_MS;
+        })
         .catch(() => {
           job.result = { status: 'error', code: 'ANALYSIS_FAILED', message: '解析を完了できませんでした。時間をおいて再試行してください。' };
           job.done = true;
@@ -356,7 +363,9 @@ function readBody(request, maxBytes) {
         tooLarge = true;
         chunks.length = 0;
         request.pause();
-        const error = new Error('Request body too large'); error.code = 'BODY_TOO_LARGE'; reject(error);
+        const error = new Error('Request body too large');
+        error.code = 'BODY_TOO_LARGE';
+        reject(error);
       } else if (!tooLarge) {
         chunks.push(chunk);
       }

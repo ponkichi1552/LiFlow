@@ -33,7 +33,12 @@ export function createTaskMutations(dependencies: {
   let undoReceipt: TaskUndoReceipt | undefined;
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
   let command = 0;
-  const clearUndo = () => { clearTimeout(undoTimer); undoTimer = undefined; undoReceipt = undefined; state = { ...state, undoAvailable: false }; };
+  const clearUndo = () => {
+    clearTimeout(undoTimer);
+    undoTimer = undefined;
+    undoReceipt = undefined;
+    state = { ...state, undoAvailable: false };
+  };
   const targets = new Map<string, DateTask>();
   const listeners = new Set<() => void>();
   const emit = () => { for (const fn of listeners) try { fn(); } catch { /* A failed view observer cannot prevent a stored change. */ } };
@@ -49,7 +54,8 @@ export function createTaskMutations(dependencies: {
     if (!canToggle(task)) return;
     const token = ++command; clearUndo();
     targets.set(key, task);
-    state = { ...state, overrides: new Map(state.overrides).set(key, keepChecked || !task.completed), pending: new Set(state.pending).add(key), error: null }; emit();
+    state = { ...state, overrides: new Map(state.overrides).set(key, keepChecked || !task.completed), pending: new Set(state.pending).add(key), error: null };
+    emit();
     let saved = false;
     try {
       const receipt = await write(); saved = true;
@@ -81,12 +87,25 @@ export function createTaskMutations(dependencies: {
   async function retryRead() {
     if (!current() || state.pending.size || state.reading) return;
     state = { ...state, reading: true }; emit();
-    try { await dependencies.refresh(); if (current()) { targets.clear(); state = { ...state, overrides: new Map(), error: null, requiresReload: false }; } }
+    try {
+      await dependencies.refresh();
+      if (current()) {
+      targets.clear();
+      state = { ...state, overrides: new Map(), error: null, requiresReload: false };
+    }
+    }
     catch { /* Retain the saved overlay and its retry message. */ }
     finally { state = { ...state, reading: false }; if (current()) emit(); }
   }
   return {
-    activate: () => { live = true; if (state.requiresReload) void retryRead(); else if (current()) emit(); }, deactivate: () => { live = false; command++; clearUndo(); },
+    activate: () => {
+      live = true;
+      if (state.requiresReload) void retryRead(); else if (current()) emit();
+    }, deactivate: () => {
+      live = false;
+      command++;
+      clearUndo();
+    },
     getSnapshot: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     dismissUndo() { command++; clearUndo(); emit(); },
@@ -103,7 +122,9 @@ export function createTaskMutations(dependencies: {
       const byDate = calendarPendingChoreIdsByDate(entries, remaining, completedOverrides);
       const entryIds = new Set(entries.map(entry => entry.id));
       for (const [key, task] of targets) if (state.overrides.get(key) === false && !entryIds.has(key) && !hasOtherCompletion(task, remaining)) {
-        const chores = byDate.get(task.suggestedDate) ?? new Set<string>(); chores.add(task.choreId); byDate.set(task.suggestedDate, chores);
+        const chores = byDate.get(task.suggestedDate) ?? new Set<string>();
+        chores.add(task.choreId);
+        byDate.set(task.suggestedDate, chores);
       }
       return new Map([...byDate].map(([date, chores]) => [date, chores.size]));
     },

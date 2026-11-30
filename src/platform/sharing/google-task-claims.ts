@@ -40,7 +40,9 @@ export function createSharedGoogleTaskClaims(input: { firestore: Firestore; user
     if (new Set(refs.map(ref => ref.path)).size !== refs.length) throw new Error('同じGoogle家事の作成記録が重複しています。');
     await check();
     await runTransaction(input.firestore, async transaction => {
-      await check(); const before = await Promise.all(refs.map(ref => transaction.get(ref))); await check();
+      await check();
+      const before = await Promise.all(refs.map(ref => transaction.get(ref)));
+      await check();
       for (const [index, snapshot] of before.entries()) {
         const intent = intents[index];
         const next = releaseSharedTaskClaim(body(snapshot, intent), { attemptId: intent.attemptId });
@@ -62,7 +64,9 @@ export function createSharedGoogleTaskClaims(input: { firestore: Firestore; user
       if (new Set(refs.map(ref => ref.path)).size !== refs.length) throw new Error('同じGoogle家事を一度に作成できません。');
       await check();
       const accepted = await runTransaction(input.firestore, async transaction => {
-        await check(); const before = await Promise.all(refs.map(ref => transaction.get(ref))); await check();
+        await check();
+        const before = await Promise.all(refs.map(ref => transaction.get(ref)));
+        await check();
         return before.map((snapshot, index) => {
           const intent = intents[index];
           const next = reserveSharedTaskClaim(body(snapshot, intent), key(intent), intent);
@@ -72,7 +76,10 @@ export function createSharedGoogleTaskClaims(input: { firestore: Firestore; user
       await check(); return accepted;
     },
     reject: intent => rejectBatch([intent]), rejectBatch,
-    linked: (identity, taskId, expectedAttemptId) => { const captured = { ...identity }; return update(captured, row => linkSharedTaskClaim(row, key(captured), taskId, expectedAttemptId)); },
+    linked: (identity, taskId, expectedAttemptId) => {
+      const captured = { ...identity };
+      return update(captured, row => linkSharedTaskClaim(row, key(captured), taskId, expectedAttemptId));
+    },
     deleted: (identity, taskId, attemptId) => update({ ...identity }, row => deleteSharedTaskClaim(row, taskId, attemptId)),
   };
 }

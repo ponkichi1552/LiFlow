@@ -49,6 +49,7 @@ import { splitWasteOccurrencesByVisibility } from '@/features/waste/occurrence-v
 import type { Appliance, ApplianceCareAnalysisDraft } from '@/features/appliance-care/contracts';
 import type { UploadedManualInput } from '@/features/appliance-care/api-contracts';
 import { removeUnreferencedApplianceManualInside, storeApplianceManualInside } from './appliance-manual-storage';
+import { canReadLocalAppliance, type LocalAppliance } from './appliance-access.ts';
 import { applianceDisplayName } from '@/features/appliance-care/display-name';
 import { toApplianceCareChore, type ApprovedApplianceCareTask, type ApplianceCareProductIdentity } from '@/features/appliance-care/to-chore-definition';
 import { ApplianceTaskCycleConflict, applianceTaskCadenceKey, findApplianceTaskChore, planReviewedApplianceSave } from '@/features/appliance-care/persistence-policy';
@@ -247,7 +248,7 @@ export interface PlannerSnapshot {
   widgetCompletionGenerations?: Record<string, number>;
   planningInputRevision?: number;
   personalSharedPlanning?: CapturedSharedPlanning;
-  appliances: Appliance[];
+  appliances: LocalAppliance[];
   states: ChoreState[];
   members: HouseholdMember[];
   assignments: { choreId: EntityId; memberIds: EntityId[] }[];
@@ -370,6 +371,7 @@ interface ApplianceRow {
   official_product_url: string | null;
   official_manual_url: string;
   analysis_json: string;
+  local_owner_uid: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -462,14 +464,19 @@ async function repairRetainedFutureCompletionStates(database: SQLiteDatabase): P
     FROM chore_completions WHERE household_id=? AND outcome='completed'
       AND adaptive_operation_id IS NULL AND seasonal_work IS NULL ORDER BY completed_at DESC, rowid DESC`, LOCAL_HOUSEHOLD_ID);
   const byChore = new Map<string, typeof rows>();
-  for (const row of rows) { const history = byChore.get(row.chore_id) ?? []; history.push(row); byChore.set(row.chore_id, history); }
+  for (const row of rows) {
+    const history = byChore.get(row.chore_id) ?? [];
+    history.push(row);
+    byChore.set(row.chore_id, history);
+  }
   const future = (row: (typeof rows)[number]) => {
     const timing = { completedAt: row.completed_at, scheduledDate: (row.scheduled_date ?? undefined) as LocalDate | undefined,
       scheduledWindowStart: (row.scheduled_window_start ?? undefined) as LocalDate | undefined };
     return completionWasRecordedBeforeWindow(timing) && completionCycleDate(timing) > today;
   };
   for (const [choreId, history] of byChore) {
-    const latest = history[0]; if (!future(latest) || latest.previous_chore_state_json === null) continue;
+    const latest = history[0];
+    if (!future(latest) || latest.previous_chore_state_json === null) continue;
     const state = await database.getFirstAsync<StateRow>(`SELECT chore_id, last_completed_date, last_completed_estimated,
       initial_pending, initial_scheduled_date, unknown_reason FROM chore_state WHERE chore_id=?`, choreId);
     if (!state || state.initial_pending || state.last_completed_estimated
@@ -486,9 +493,10 @@ async function repairRetainedFutureCompletionStates(database: SQLiteDatabase): P
   }
 }
 
-function applianceFromRow(row: ApplianceRow): Appliance { return {
+function applianceFromRow(row: ApplianceRow): LocalAppliance { return {
     id: row.id,
     householdId: row.household_id,
+    ...(row.local_owner_uid != null ? { localOwnerUid: row.local_owner_uid } : {}),
     manufacturer: row.manufacturer || null,
     productName: row.product_name || null,
     modelNumber: row.model_number || null,
@@ -504,13 +512,14 @@ function applianceFromRow(row: ApplianceRow): Appliance { return {
 async function loadApplianceCareReviewContextImpl(
   database: SQLiteDatabase,
   applianceId: EntityId,
+  viewer: string | null = null,
 ): Promise<ApplianceCareReviewContext | null> {
   const row = await database.getFirstAsync<ApplianceRow>(
     `SELECT id, household_id, manufacturer, product_name, model_number, category, display_name,
-     official_product_url, official_manual_url, analysis_json, created_at, updated_at
+     official_product_url, official_manual_url, analysis_json, local_owner_uid, created_at, updated_at
      FROM appliances WHERE id = ? AND household_id = ?`, applianceId, LOCAL_HOUSEHOLD_ID,
   );
-  if (!row) return null;
+  if (!row || !canReadLocalAppliance(row.local_owner_uid, viewer)) return null;
   const settings = await database.getFirstAsync<{ frequency_mode: FrequencyMode }>('SELECT frequency_mode FROM household_settings WHERE household_id=?', LOCAL_HOUSEHOLD_ID);
   const definitionRows = await database.getAllAsync<DefinitionRow>(
     'SELECT id, enabled, definition_json FROM chore_definitions WHERE household_id = ?', LOCAL_HOUSEHOLD_ID,
@@ -591,7 +600,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
     database.getAllAsync<WasteRow>(localWasteScheduleQuery, LOCAL_HOUSEHOLD_ID),
     database.getAllAsync<ApplianceRow>(
       `SELECT id, household_id, manufacturer, product_name, model_number, category, display_name,
-       official_product_url, official_manual_url, analysis_json, created_at, updated_at
+       official_product_url, official_manual_url, analysis_json, local_owner_uid, created_at, updated_at
        FROM appliances WHERE household_id = ? ORDER BY display_name`, LOCAL_HOUSEHOLD_ID,
     ),
     database.getAllAsync<HiddenWasteRow>(localHiddenWasteQuery, LOCAL_HOUSEHOLD_ID),
@@ -790,7 +799,13 @@ export async function applyRegionalWeatherToPlannerSnapshot(database: SQLiteData
   const zone = snapshot.timeZone ?? getDeviceTimeZone();
   const day = snapshot.timeZone ? sharedLocalDate(clock(), zone) : localDateFromDate(clock());
   const sourceOwner = cachedPlannerSnapshots.get(database)?.snapshot === snapshot ? cachedPlannerSnapshots.get(database)?.owner : undefined;
-  try { sourceOwner?.assertCurrent(); await sourceOwner?.assertCommitCurrent?.(); } catch (error) { if (isPlannerReadRace(error)) return null; throw error; }
+  try {
+    sourceOwner?.assertCurrent();
+    await sourceOwner?.assertCommitCurrent?.();
+  } catch (error) {
+    if (isPlannerReadRace(error)) return null;
+    throw error;
+  }
   if (snapshot.today && snapshot.today !== day) return null;
   if (!canCommit() || expected === undefined || await plannerDataVersion(database) !== expected) return null;
   const prior = await readRegionalWeatherInside(database, region.id);
@@ -1242,7 +1257,10 @@ async function movePersonalChoreDateImpl(database: SQLiteDatabase, input: {
   const digest = sharedDocumentDigest(input);
   await withAdaptiveOwnerTransaction(database, async () => {
     const receipt = await database.getFirstAsync<{ chore_id: string; request_digest: string }>('SELECT chore_id,request_digest FROM personal_adaptive_actions WHERE operation_id=?', input.operationId);
-    if (receipt) { if (receipt.chore_id !== input.choreId || receipt.request_digest !== digest) throw new Error('同じ操作の内容が異なります。'); return; }
+    if (receipt) {
+      if (receipt.chore_id !== input.choreId || receipt.request_digest !== digest) throw new Error('同じ操作の内容が異なります。');
+      return;
+    }
     const observed = await readPersonalChoreDateImpl(database, input.choreId, input.roundId);
     if (observed.signature !== input.definition || observed.roundId !== input.roundId || observed.planRevision !== input.planRevision || observed.definition.archived || !observed.definition.enabled) throw new Error('家事の予定が更新されました。開き直してください。');
     const current = await readAdaptivePersonalInside(database, input.choreId);
@@ -1401,15 +1419,17 @@ async function saveReviewedApplianceCareImpl(
   approvedTasks: readonly ApprovedApplianceCareTask[],
   manual?: UploadedManualInput,
   expectedUpdatedAt?: string | null,
+  owner: string | null = null,
 ): Promise<SaveReviewedApplianceResult> {
   await ensureLocalHouseholdImpl(database);
   const applianceId = product.applianceId ?? createId('appliance');
   return withAdaptiveOwnerTransaction(database, async () => {
-    const existing = await database.getFirstAsync<{ created_at: string; updated_at: string; manufacturer: string; product_name: string; model_number: string; manual_digest: string | null }>(
-      `SELECT created_at,updated_at,manufacturer,product_name,model_number,
+    const existing = await database.getFirstAsync<{ created_at: string; updated_at: string; manufacturer: string; product_name: string; model_number: string; local_owner_uid: string | null; manual_digest: string | null }>(
+      `SELECT created_at,updated_at,manufacturer,product_name,model_number,local_owner_uid,
         CASE WHEN json_valid(analysis_json) THEN json_extract(analysis_json,'$.manualSource.sha256') END AS manual_digest
         FROM appliances WHERE id=? AND household_id=?`, applianceId, LOCAL_HOUSEHOLD_ID);
-    if (expectedUpdatedAt !== undefined && (existing?.updated_at ?? null) !== expectedUpdatedAt) {
+    if (existing && !canReadLocalAppliance(existing.local_owner_uid, owner)
+      || expectedUpdatedAt !== undefined && (existing?.updated_at ?? null) !== expectedUpdatedAt) {
       throw new ApplianceTaskCycleConflict('家電の情報が更新されました。保存済みの家電を読み直してください。');
     }
     const rows = await database.getAllAsync<DefinitionRow>('SELECT id, enabled, definition_json FROM chore_definitions WHERE household_id=?', LOCAL_HOUSEHOLD_ID);
@@ -1426,12 +1446,12 @@ async function saveReviewedApplianceCareImpl(
     }
     const appliance = plan.appliance;
     await database.runAsync(`INSERT INTO appliances (id, household_id, manufacturer, product_name, model_number, category, display_name,
-      official_product_url, official_manual_url, analysis_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET manufacturer=excluded.manufacturer, product_name=excluded.product_name, model_number=excluded.model_number,
+      official_product_url, official_manual_url, analysis_json, created_at, updated_at, local_owner_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET local_owner_uid=excluded.local_owner_uid, manufacturer=excluded.manufacturer, product_name=excluded.product_name, model_number=excluded.model_number,
       category=excluded.category, display_name=excluded.display_name, official_product_url=excluded.official_product_url,
       official_manual_url=excluded.official_manual_url, analysis_json=excluded.analysis_json, updated_at=excluded.updated_at`, appliance.id, appliance.householdId,
       appliance.manufacturer ?? '', appliance.productName ?? '', appliance.modelNumber ?? '', appliance.category ?? null, appliance.displayName,
-      appliance.officialProductUrl ?? null, appliance.officialManualUrl, JSON.stringify(appliance.analysis), appliance.createdAt, appliance.updatedAt);
+      appliance.officialProductUrl ?? null, appliance.officialManualUrl, JSON.stringify(appliance.analysis), appliance.createdAt, appliance.updatedAt, existing?.local_owner_uid ?? owner);
     if (existing?.manual_digest && existing.manual_digest !== appliance.analysis.manualSource?.sha256) {
       await removeUnreferencedApplianceManualInside(database, existing.manual_digest);
     }
@@ -1456,19 +1476,19 @@ export interface ApplianceTaskCycleChange {
   days: number;
 }
 
-async function setApplianceTaskCycleImpl(database: SQLiteDatabase, id: EntityId, input: ApplianceTaskCycleChange): Promise<ChoreDefinition> {
+async function setApplianceTaskCycleImpl(database: SQLiteDatabase, id: EntityId, input: ApplianceTaskCycleChange, viewer: string | null = null): Promise<ChoreDefinition> {
   if (!Number.isSafeInteger(input.days) || input.days < 1 || input.days > 3650) throw new RangeError('周期は1〜3650日で入力してください。');
   await assertPersonalPlannerDatabase(database);
   return withIsolatedSqliteTransaction(database, async transaction => {
-    const context = await reviewedApplianceForCycle(transaction, id, input.analysisUpdatedAt);
+    const context = await reviewedApplianceForCycle(transaction, id, input.analysisUpdatedAt, viewer);
     return (await setApplianceTaskCycleInside(transaction, context, input))!;
   });
 }
 
 type ApplianceReviewCycleEdit = Omit<ApplianceTaskCycleChange, 'analysisUpdatedAt' | 'days'> & { days?: number };
 
-async function reviewedApplianceForCycle(transaction: SQLiteDatabase, id: EntityId, updatedAt: string) {
-  const context = await loadApplianceCareReviewContextImpl(transaction, id);
+async function reviewedApplianceForCycle(transaction: SQLiteDatabase, id: EntityId, updatedAt: string, viewer: string | null) {
+  const context = await loadApplianceCareReviewContextImpl(transaction, id, viewer);
   if (!context || context.appliance.updatedAt !== updatedAt || !isRenderableApplianceAnalysis(context.appliance.analysis)) {
     throw new ApplianceTaskCycleConflict('家電の情報が更新されました。読み直してから設定してください。');
   }
@@ -1509,13 +1529,13 @@ async function setApplianceTaskCycleInside(transaction: SQLiteDatabase, context:
   return definition;
 }
 
-async function saveReviewedApplianceCyclesImpl(database: SQLiteDatabase, id: EntityId, updatedAt: string, edits: readonly ApplianceReviewCycleEdit[]) {
+async function saveReviewedApplianceCyclesImpl(database: SQLiteDatabase, id: EntityId, updatedAt: string, edits: readonly ApplianceReviewCycleEdit[], viewer: string | null = null) {
   if (edits.length === 0) return;
   if (new Set(edits.map(edit => edit.taskName)).size !== edits.length || edits.some(edit => edit.days !== undefined
     && (!Number.isSafeInteger(edit.days) || edit.days < 1 || edit.days > 3650))) throw new RangeError('周期は1〜3650日の整数で入力してください。');
   await assertPersonalPlannerDatabase(database);
   await withIsolatedSqliteTransaction(database, async transaction => {
-    const context = await reviewedApplianceForCycle(transaction, id, updatedAt);
+    const context = await reviewedApplianceForCycle(transaction, id, updatedAt, viewer);
     for (const edit of edits) await setApplianceTaskCycleInside(transaction, context, edit);
   });
 }
@@ -1598,7 +1618,8 @@ async function completeChoreWithReceiptImpl(database: SQLiteDatabase, entry: Cho
 /** A durable native input uses the same journal and Google intent transaction as an ordinary completion. */
 async function commitWidgetCompletionOperationImpl(database: SQLiteDatabase, raw: WidgetCompletionOperation,
   assertAccess: () => void | Promise<void>): Promise<'saved' | 'alreadyApplied' | 'targetChanged'> {
-  const operation = validateWidgetCompletionOperation(raw); const digest = sharedDocumentDigest(operation);
+  const operation = validateWidgetCompletionOperation(raw);
+  const digest = sharedDocumentDigest(operation);
   await assertAccess(); await assertPersonalPlannerDatabase(database);
   let outcome: 'saved' | 'alreadyApplied' | 'targetChanged' = 'targetChanged';
   await withAdaptiveOwnerTransaction(database, async () => {
@@ -1684,7 +1705,11 @@ async function mirrorSharedChoreCompletionsImpl(database: SQLiteDatabase, input:
     }
     const known = new Map(existing.map(row => [row.schedule_entry_id, row]));
     const bySharedChore = new Map<string, typeof links>();
-    for (const link of links) { const values = bySharedChore.get(link.sharedChoreId) ?? []; values.push(link); bySharedChore.set(link.sharedChoreId, values); }
+    for (const link of links) {
+      const values = bySharedChore.get(link.sharedChoreId) ?? [];
+      values.push(link);
+      bySharedChore.set(link.sharedChoreId, values);
+    }
     for (const fact of [...input.completions].sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt) || a.id.localeCompare(b.id))) {
       if (!fact.scheduleEntryId) continue;
       if (!Number.isFinite(Date.parse(fact.completedAt))) throw new Error('共有家事の実施日時を確認してください。');
@@ -1896,7 +1921,8 @@ async function applyAdaptiveCompletionInside(database: SQLiteDatabase, entry: Co
       await readPersonalSeasonalInside(database, chore.id), context.today, context.assignedMemberIds(chore.id)));
     return operationId;
   }
-  const current = await readAdaptivePersonalInside(database, entry.choreId); if (!current) return undefined;
+  const current = await readAdaptivePersonalInside(database, entry.choreId);
+  if (!current) return undefined;
   const context = await readPersonalAdaptiveContextInside(database, { householdId: LOCAL_HOUSEHOLD_ID, memberId: LOCAL_MEMBER_ID,
     now: new Date(), timeZone: getDeviceTimeZone() });
   if (!context) throw new Error('個人家事の実施先を確認してください。');
@@ -2493,7 +2519,10 @@ async function restoreDeletedWasteScheduleImpl(database: SQLiteDatabase, token: 
     const value = normalizeWasteSchedule({ label: row.label, collectionWeekdays: JSON.parse(row.weekdays_json), recurrence: row.recurrence, ...(row.anchor_date ? { anchorDate: row.anchor_date } : {}), ...(row.monthly_day ? { monthlyDay: row.monthly_day } : {}) });
     if (row.id !== saved.schedule_id || row.household_id !== LOCAL_HOUSEHOLD_ID) throw new Error('復元する保存先が一致しません。');
     await database.runAsync('INSERT INTO weekly_waste_schedules(id,household_id,label,weekdays_json,recurrence,anchor_date,monthly_day) VALUES(?,?,?,?,?,?,?)', saved.schedule_id, LOCAL_HOUSEHOLD_ID, value.label, JSON.stringify(value.collectionWeekdays), value.recurrence, value.anchorDate ?? null, value.monthlyDay ?? null);
-    for (const date of JSON.parse(saved.hidden_json)) { parseLocalDate(date); await database.runAsync('INSERT INTO hidden_waste_occurrences(schedule_id,occurrence_date) VALUES(?,?)', saved.schedule_id, date); }
+    for (const date of JSON.parse(saved.hidden_json)) {
+      parseLocalDate(date);
+      await database.runAsync('INSERT INTO hidden_waste_occurrences(schedule_id,occurrence_date) VALUES(?,?)', saved.schedule_id, date);
+    }
     await database.runAsync('DELETE FROM deleted_waste_schedules WHERE token=? AND household_id=?', token, LOCAL_HOUSEHOLD_ID);
   });
 }
@@ -2981,7 +3010,10 @@ export const deleteGoogleTaskCreate = serializeDatabaseOperation((database: SQLi
 const personalTaskReadCaches = new WeakMap<SQLiteDatabase, ReturnType<typeof createGoogleTaskReadCache>>();
 export function personalGoogleTaskReadCache(database: SQLiteDatabase) {
   let cache = personalTaskReadCaches.get(database);
-  if (!cache) { cache = createGoogleTaskReadCache(work => withPlannerDatabaseOperation(database, () => withIsolatedSqliteTransaction(database, work))); personalTaskReadCaches.set(database, cache); }
+  if (!cache) {
+    cache = createGoogleTaskReadCache(work => withPlannerDatabaseOperation(database, () => withIsolatedSqliteTransaction(database, work)));
+    personalTaskReadCaches.set(database, cache);
+  }
   return cache;
 }
 export function readPersonalGoogleStatusSnapshot(database: SQLiteDatabase, today: LocalDate, householdId = LOCAL_HOUSEHOLD_ID) {

@@ -14,7 +14,8 @@ test('audit50 a shared event conflict reserves every candidate time without bloc
   const value = { ...newEventDraft('2026-11-07', 'UTC'), title: 'conflicted' };
   const head = (id, startMinute) => ({ operationId: id, logicalClock: 1, payload: { eventId: 'event', scope: 'series', anchorDate: null, basisOperationIds: [], resetExceptionIds: [], value: { ...value, startMinute, endMinute: startMinute + 60 }, category: { id: 'personal', name: '私用', color: '#338899' } } });
   const common = { initialized: true, groupId: 'group', members: [{ userId: 'owner', active: true }], chores: [], occurrences: [], history: [] };
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', common, sharedCalendar: [{ id: 'event', heads: [head('one', 540), head('two', 780)], exceptions: [] }], assertCurrent() {} })); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', common, sharedCalendar: [{ id: 'event', heads: [head('one', 540), head('two', 780)], exceptions: [] }], assertCurrent() {} }));
+  t.after(stop);
   const context = await readPersonalAdaptiveContextInside(h.database, { householdId: 'local-household', memberId: 'member', now: new Date(), timeZone: 'UTC', today: '2026-11-07' });
   const geometry = context.prepareGeometry();
   assert.deepEqual(geometry.busy, [{ start: Date.parse('2026-11-07T09:00:00Z'), end: Date.parse('2026-11-07T10:00:00Z') }, { start: Date.parse('2026-11-07T13:00:00Z'), end: Date.parse('2026-11-07T14:00:00Z') }]);

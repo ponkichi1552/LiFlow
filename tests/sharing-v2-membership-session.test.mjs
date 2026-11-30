@@ -12,7 +12,10 @@ async function session({ switchDuringRead = false } = {}) {
   const dependencies = { groupId, userId: 'owner', database: d.database, identity: f.owner, crypto,
     cloud: { readRoster: async (_id, revision) => f.archive[revision - 1], readGroup: async () => ({ roster: f.archive.at(-1), group: { rotationRequired: false } }),
       createInvitation: async () => { invitations++; } },
-    readRecord: async () => { if (switchDuringRead) active = false; return { groupId, userId: 'owner', status: 'active', anchor: f.archive[0], rosterArchive: f.archive }; },
+    readRecord: async () => {
+      if (switchDuringRead) active = false;
+      return { groupId, userId: 'owner', status: 'active', anchor: f.archive[0], rosterArchive: f.archive };
+    },
     saveArchive: async () => { saves++; },
     readKey: async () => { throw new Error('Membership validation must not read a group secret'); },
     saveKey: async () => { throw new Error('Membership validation must not create a group secret'); },
@@ -36,9 +39,12 @@ test('v2 membership verification refuses an account switch during its read befor
 test('v2 membership verification rejects a foreign signed group and the legacy manager still refuses schema2 by default', async () => {
   const f = await session();
   try {
-    await assert.rejects(f.synchronizer.verifyMembership(createSharedRoster('foreign-group', 'owner', f.f.owner, { schemaVersion: 2 }))); assert.equal(f.saved(), 0);
+    await assert.rejects(f.synchronizer.verifyMembership(createSharedRoster('foreign-group', 'owner', f.f.owner, { schemaVersion: 2 })));
+    assert.equal(f.saved(), 0);
     const manager = createSharedGroupManager({ ...f.dependencies, project: f.d.repository.project,
       sync: async () => ({ sent: 0, received: 0, pending: 0, waitingForApproval: false, complete: true }), makeId: () => 'forbidden-invite', markLeft: async () => {} });
-    await assert.rejects(manager.createInvitation(), { code: 'sharing/scheduler-version-mismatch' }); assert.equal(f.saved(), 0); assert.equal(f.invited(), 0);
+    await assert.rejects(manager.createInvitation(), { code: 'sharing/scheduler-version-mismatch' });
+    assert.equal(f.saved(), 0);
+    assert.equal(f.invited(), 0);
   } finally { f.close(); }
 });

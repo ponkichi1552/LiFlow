@@ -13,7 +13,13 @@ function fixture() {
     assert.equal(revision, state.revision); writes.push(structuredClone(value));
     if (JSON.stringify(value) !== JSON.stringify(state.preferences)) { state.revision++; state.preferences = structuredClone(value); }
     return structuredClone(state);
-  } }, async requestPermission() { permissions++; return permitted; }, async permissionStatus() { return permitted; }, async synchronize() { syncs++; return { skippedDates: [] }; } };
+  } }, async requestPermission() {
+    permissions++;
+    return permitted;
+  }, async permissionStatus() { return permitted; }, async synchronize() {
+    syncs++;
+    return { skippedDates: [] };
+  } };
   return { runtime, state, writes, permissions: () => permissions, syncs: () => syncs, permit(value) { permitted = value; } };
 }
 async function open(h, platform, load = async () => h.runtime, embedded = false) {
@@ -63,10 +69,14 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} normal v2 notification route fences stale UI writes after the selected workspace changes`, async () => {
-    const h = fixture(); const active = { protocol: 2, userId: 'owner', groupId: 'group-a', identity: { deviceId: 'device' }, reminders: async () => h.runtime };
+    const h = fixture();
+    const active = { protocol: 2, userId: 'owner', groupId: 'group-a', identity: { deviceId: 'device' }, reminders: async () => h.runtime };
     const context = { ready: true, active, userId: 'owner' }; const effects = []; let load;
     const screen = screenHarness('src/app/group-v2/notifications.tsx', { platform, layoutEffect: callback => effects.push(callback), mocks: {
-      '../../hooks/use-workspace': { useWorkspace: () => context }, '../../features/sharing/v2-ui/reminder-screen': { V2ReminderScreen: props => { load = props.load; return null; } },
+      '../../hooks/use-workspace': { useWorkspace: () => context }, '../../features/sharing/v2-ui/reminder-screen': { V2ReminderScreen: props => {
+        load = props.load;
+        return null;
+      } },
     } });
     effects.shift()(); const session = await load(); await session.store.read();
     context.active = { ...active, groupId: 'group-b' }; screen.render(); effects.at(-1)();
@@ -76,17 +86,27 @@ for (const platform of ['ios', 'android']) {
     for (const active of [null, { protocol: 1 }, { protocol: 2, userId: 'foreign', identity: { deviceId: 'other' } }]) {
       let opened = 0; const context = { ready: true, active, userId: 'owner' };
       const screen = screenHarness('src/app/group-v2/notifications.tsx', { platform, mocks: {
-        '../../hooks/use-workspace': { useWorkspace: () => context }, '../../features/sharing/v2-ui/reminder-screen': { V2ReminderScreen: () => { opened++; return null; } },
+        '../../hooks/use-workspace': { useWorkspace: () => context }, '../../features/sharing/v2-ui/reminder-screen': { V2ReminderScreen: () => {
+          opened++;
+          return null;
+        } },
       } });
-      assert.match(screen.text(), /通知を設定する共有グループ/u); assert.equal(opened, 0); assert.equal(screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
+      assert.match(screen.text(), /通知を設定する共有グループ/u);
+      assert.equal(opened, 0);
+      assert.equal(screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
     }
   });
   test(`${platform} v2 reminder QA route is unavailable in release before any identity database or notification permission opens`, () => {
     const previous = globalThis.__DEV__; globalThis.__DEV__ = false; let opens = 0;
     try {
       const screen = screenHarness('src/app/development/v2-reminder-preview.tsx', { platform,
-        mocks: { '../../platform/sharing/v2-reminder-preview': { createV2ReminderPreview: async () => { opens++; throw new Error('must not open'); } } } });
-      assert.match(screen.text(), /開発ビルド専用/u); assert.equal(opens, 0); assert.equal(screen.nodes().some(row => row.props.accessibilityRole === 'checkbox' || row.type === 'TextInput'), false);
+        mocks: { '../../platform/sharing/v2-reminder-preview': { createV2ReminderPreview: async () => {
+          opens++;
+          throw new Error('must not open');
+        } } } });
+      assert.match(screen.text(), /開発ビルド専用/u);
+      assert.equal(opens, 0);
+      assert.equal(screen.nodes().some(row => row.props.accessibilityRole === 'checkbox' || row.type === 'TextInput'), false);
     } finally { if (previous === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = previous; }
   });
   test(`${platform} v2 reminders UI requests permission only on enable and valid time edits autosave`, async () => {
@@ -97,7 +117,9 @@ for (const platform of ['ios', 'android']) {
     const ui = await open(h, platform);
     assert.equal(h.permissions(), 0); assert.equal(h.writes.length, 0);
     assert.equal(ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.accessibilityState.checked, false);
-    const page = ui.screen.nodes().find(node => node.type === 'ScrollView'); assert.equal(page.props.automaticallyAdjustKeyboardInsets, true); assert.equal(page.props.keyboardDismissMode, 'on-drag');
+    const page = ui.screen.nodes().find(node => node.type === 'ScrollView');
+    assert.equal(page.props.automaticallyAdjustKeyboardInsets, true);
+    assert.equal(page.props.keyboardDismissMode, 'on-drag');
     assert.equal(clock(ui.screen), undefined, 'an OFF reminder must not show time settings');
     ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox').props.onPress(); await flush(ui.screen);
     assert.equal(h.writes.length, 0);
@@ -161,11 +183,22 @@ for (const platform of ['ios', 'android']) {
 }
 
 test('v2 reminder editor retains incomplete input while editing and discards it on departure', async () => {
-  const h = fixture(); let release; let entered; const ready = new Promise(resolve => { entered = resolve; }); const wait = new Promise(resolve => { release = resolve; });
+  const h = fixture();
+  let release;
+  let entered;
+  const ready = new Promise(resolve => { entered = resolve; });
+  const wait = new Promise(resolve => { release = resolve; });
   const save = h.runtime.store.save;
   const store = { ...h.runtime.store, async save(...args) { entered(); await wait; return save(...args); } };
-  const editor = createV2ReminderEditor({ store, saved: await store.read(), delayMs: 10_000 }); editor.change({ hour: '18' }); const pending = editor.flush(); await ready;
-  editor.change({ minute: '' }); release(); assert.equal(await pending, false); assert.equal(editor.getSnapshot().raw.minute, ''); assert.equal(h.state.preferences.minute, 0);
+  const editor = createV2ReminderEditor({ store, saved: await store.read(), delayMs: 10_000 });
+  editor.change({ hour: '18' });
+  const pending = editor.flush();
+  await ready;
+  editor.change({ minute: '' });
+  release();
+  assert.equal(await pending, false);
+  assert.equal(editor.getSnapshot().raw.minute, '');
+  assert.equal(h.state.preferences.minute, 0);
   let navigate = 0; assert.equal(await editor.navigateAfterSave(() => navigate++), true); assert.equal(navigate, 1);
   assert.equal(editor.getSnapshot().raw.minute, '0'); editor.resumeNavigation();
   editor.change({ minute: '25' }); assert.equal(await editor.flush(), true); assert.equal(h.state.preferences.minute, 25);
@@ -176,6 +209,7 @@ test('v2 reminder QA service rejects release calls before Native device identity
   try {
     const source = readFileSync(new URL('../src/platform/sharing/v2-reminder-preview.ts', import.meta.url), 'utf8');
     const mocks = Object.fromEntries([...source.matchAll(/from ['"]([^'"]+)['"]/gu)].map(match => [match[1], {}]));
-    const api = loadNativeModule('src/platform/sharing/v2-reminder-preview.ts', mocks); await assert.rejects(api.createV2ReminderPreview(), /開発ビルド専用/u);
+    const api = loadNativeModule('src/platform/sharing/v2-reminder-preview.ts', mocks);
+    await assert.rejects(api.createV2ReminderPreview(), /開発ビルド専用/u);
   } finally { if (previous === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = previous; }
 });

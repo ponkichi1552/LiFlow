@@ -14,11 +14,18 @@ const draft = value => ({ eventId: null, anchorDate: null, revision: 0, exceptio
 
 function memory(initial = null) {
   const data = new Map(initial ? [[MONTH_DETAIL_KEY, initial]] : []), writes = [];
-  return { data, writes, fail: false, getItemSync: key => data.get(key) ?? null, setItemSync(key, value) { if (this.fail) throw new Error('storage unavailable'); data.set(key, value); writes.push([key, value]); } };
+  return { data, writes, fail: false, getItemSync: key => data.get(key) ?? null, setItemSync(key, value) {
+    if (this.fail) throw new Error('storage unavailable');
+    data.set(key, value);
+    writes.push([key, value]);
+  } };
 }
 test('month detail is a device preference with idempotent writes and failed saves keep the accepted mode', () => {
   const storage = memory(), store = createCalendarMonthDetailStore(storage);
-  assert.equal(store.getSnapshot(), 'standard'); assert.equal(storage.writes.length, 0); store.select('standard'); assert.equal(storage.writes.length, 0);
+  assert.equal(store.getSnapshot(), 'standard');
+  assert.equal(storage.writes.length, 0);
+  store.select('standard');
+  assert.equal(storage.writes.length, 0);
   store.select('detailed'); assert.equal(store.getSnapshot(), 'detailed'); assert.deepEqual(storage.writes, [[MONTH_DETAIL_KEY, 'detailed']]);
   assert.equal(createCalendarMonthDetailStore(storage).getSnapshot(), 'detailed');
   storage.fail = true; assert.throws(() => store.select('compact')); assert.equal(store.getSnapshot(), 'detailed');
@@ -96,10 +103,13 @@ for (const [platform, inputName, manualName, boundaryName, detailName, guidanceN
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-15T03:00:00Z') });
     const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database);
     const local = { database: h.database, snapshot: await calendars.readLocalCalendar(h.database), refresh: async () => {} }; const saved = [];
-    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: draft(), local, onClose() {}, onSaved: date => saved.push(date) } }); t.after(() => ui.unmount());
+    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: draft(), local, onClose() {}, onSaved: date => saved.push(date) } });
+    t.after(() => ui.unmount());
     const title = '来週の火曜日18時から友達と食事'; await ui.change('予定名', title);
-    assert.equal(ui.button('開始日を選択').props.accessibilityValue.text, '2026/11/17'); assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '18:00');
-    assert.equal(ui.button('終了を選択').props.accessibilityValue.text, '19:00'); assert.equal((await calendars.readLocalCalendar(h.database)).events.length, 0);
+    assert.equal(ui.button('開始日を選択').props.accessibilityValue.text, '2026/11/17');
+    assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '18:00');
+    assert.equal(ui.button('終了を選択').props.accessibilityValue.text, '19:00');
+    assert.equal((await calendars.readLocalCalendar(h.database)).events.length, 0);
     await ui.press('予定を保存'); for (let n = 0; n < 16; n++) await ui.flush();
     const events = (await calendars.readLocalCalendar(h.database)).events; assert.equal(events.length, 1); assert.equal(events[0].title, title);
     assert.equal(events[0].startDate, '2026-11-17'); assert.equal(events[0].startMinute, 1080); assert.deepEqual(saved, ['2026-11-17']);
@@ -107,7 +117,8 @@ for (const [platform, inputName, manualName, boundaryName, detailName, guidanceN
   test(manualName, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-15T03:00:00Z') }); let picker;
     const local = { database: {}, snapshot: { events: [], exceptions: [], categories: [], drafts: [] }, refresh: async () => {} };
-    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, datePicker: value => { picker = value; }, props: { initial: draft(), local, onClose() {}, onSaved() {} } }); t.after(() => ui.unmount());
+    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, datePicker: value => { picker = value; }, props: { initial: draft(), local, onClose() {}, onSaved() {} } });
+    t.after(() => ui.unmount());
     await ui.change('予定名', '明日18時に食事'); await ui.press('開始を選択');
     const picked = new Date('2026-11-16T20:00:00Z');
     if (platform === 'ios') {
@@ -116,7 +127,9 @@ for (const [platform, inputName, manualName, boundaryName, detailName, guidanceN
       assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '20:00');
     }
     else { picker.onValueChange({}, picked); await ui.flush(); }
-    await ui.change('予定名', '明日19時に食事'); assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '20:00'); assert.equal(ui.button('終了を選択').props.accessibilityValue.text, '21:00');
+    await ui.change('予定名', '明日19時に食事');
+    assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '20:00');
+    assert.equal(ui.button('終了を選択').props.accessibilityValue.text, '21:00');
   });
   test(boundaryName, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-15T03:00:00Z') });
@@ -135,15 +148,29 @@ for (const [platform, inputName, manualName, boundaryName, detailName, guidanceN
   });
   test(detailName, async t => {
     const storage = memory(); let closed = 0;
-    const props = { value: 'two', onSelect() { assert.fail('density must not choose another view'); }, onClose() { closed++; }, monthDetail: 'standard', onMonthDetail: value => { store.select(value); props.monthDetail = store.getSnapshot(); } };
-    const store = createCalendarMonthDetailStore(storage), ui = screenHarness('src/features/calendar/view-menu.tsx', { exportName: 'CalendarViewMenu', platform, props }); t.after(() => ui.unmount());
-    storage.fail = true; await ui.press('月表示を詳しくにする'); assert.equal(closed, 0); assert.equal(store.getSnapshot(), 'standard'); assert.match(ui.text(), /保存できません/u);
+    const props = { value: 'two', onSelect() { assert.fail('density must not choose another view'); }, onClose() { closed++; }, monthDetail: 'standard', onMonthDetail: value => {
+      store.select(value);
+      props.monthDetail = store.getSnapshot();
+    } };
+    const store = createCalendarMonthDetailStore(storage), ui = screenHarness('src/features/calendar/view-menu.tsx', { exportName: 'CalendarViewMenu', platform, props });
+    t.after(() => ui.unmount());
+    storage.fail = true;
+    await ui.press('月表示を詳しくにする');
+    assert.equal(closed, 0);
+    assert.equal(store.getSnapshot(), 'standard');
+    assert.match(ui.text(), /保存できません/u);
     storage.fail = false; await ui.press('月表示を詳しくにする'); assert.equal(closed, 1); assert.equal(store.getSnapshot(), 'detailed');
     assert.equal(ui.button('月表示を詳しくにする').props.accessibilityState.selected, true); assert.deepEqual(storage.writes, [[MONTH_DETAIL_KEY, 'detailed']]);
   });
   test(guidanceName, async t => {
-    let closed = 0, shown = 0, phase = 0; const effects = []; const targets = { add: { x: 310, y: 60, width: 44, height: 44 }, mode: { x: 250, y: 60, width: 56, height: 44 }, search: { x: 270, y: 740, width: 88, height: 44 } };
-    const ui = screenHarness('src/features/calendar/calendar-help.tsx', { exportName: 'CalendarHelp', platform, props: { onClose: () => closed++, onShow: () => shown++, measureTargets: done => { done({ ...targets, event: { x: 50, y: phase ? 300 : 40, width: 80, height: 30 } }); return () => {}; } }, effectDependencies: true, effect: callback => effects.push(callback) }); t.after(() => ui.unmount());
+    let closed = 0, shown = 0, phase = 0;
+    const effects = [];
+    const targets = { add: { x: 310, y: 60, width: 44, height: 44 }, mode: { x: 250, y: 60, width: 56, height: 44 }, search: { x: 270, y: 740, width: 88, height: 44 } };
+    const ui = screenHarness('src/features/calendar/calendar-help.tsx', { exportName: 'CalendarHelp', platform, props: { onClose: () => closed++, onShow: () => shown++, measureTargets: done => {
+      done({ ...targets, event: { x: 50, y: phase ? 300 : 40, width: 80, height: 30 } });
+      return () => {};
+    } }, effectDependencies: true, effect: callback => effects.push(callback) });
+    t.after(() => ui.unmount());
     for (const effect of effects.splice(0)) effect(); await ui.flush();
     phase = 1; ui.nodes().find(node => node.type === 'Modal').props.onShow(); await ui.flush();
     assert.match(ui.text(), /予定・家事を追加/u);

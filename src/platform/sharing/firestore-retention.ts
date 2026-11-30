@@ -21,8 +21,10 @@ export function createSharingHistoryRetention({ firestore, userId, checkAccount,
     for (const name of ['events', 'snapshots', 'snapshotChunks', 'quarantines', 'recoveries', 'receipts'] as const) {
       guard(); const room = 100 - removals.length; if (!room) { pending = true; break; }
       const isSequence = ['events', 'quarantines', 'receipts'].includes(name);
-      const field = isSequence ? 'uploadSequence' : 'keyVersion'; const boundary = isSequence ? checkpoint.throughSequence : checkpoint.keyVersion;
-      const digest = sharedDocumentDigest(checkpoint); const cursor = name === 'receipts' ? receiptPositions.get(groupId) : undefined;
+      const field = isSequence ? 'uploadSequence' : 'keyVersion';
+      const boundary = isSequence ? checkpoint.throughSequence : checkpoint.keyVersion;
+      const digest = sharedDocumentDigest(checkpoint);
+      const cursor = name === 'receipts' ? receiptPositions.get(groupId) : undefined;
       const after = cursor?.digest === digest ? cursor.sequence : undefined;
       const page = await getDocsFromServer(query(collection(ref, name), where(field, '<=', boundary), orderBy(field), orderBy(documentId()),
         ...(after === undefined ? [] : [where(field, '>', after)]), limit(room))); guard();
@@ -37,7 +39,8 @@ export function createSharingHistoryRetention({ firestore, userId, checkAccount,
     let deleted = 0;
     for (let offset = 0; offset < removals.length; offset += 10) {
       guard(); const count = await runTransaction(firestore, async transaction => {
-        guard(); const current = parseSharedCloudGroup((await transaction.get(ref)).data(), groupId).group;
+        guard();
+        const current = parseSharedCloudGroup((await transaction.get(ref)).data(), groupId).group;
         const recovery = await transaction.get(lock);
         if (current.snapshotId !== group.snapshotId || current.keyVersion !== group.keyVersion || current.retentionThroughSequence !== checkpoint.throughSequence
           || recovery.data()?.keyVersion === current.keyVersion) throw new SharingCloudChangedError('履歴整理中に共有状態が更新されました。');

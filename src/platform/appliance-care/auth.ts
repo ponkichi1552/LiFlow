@@ -52,7 +52,8 @@ export async function bindApplianceAccount(uid: string): Promise<import('../../f
   const baseUrl = process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL?.trim().replace(/\/+$/, '');
   if (!baseUrl) throw failure('家電AIの接続先が未設定のため、端末との紐づけはまだ確認できません。');
   const timeout = process.env.EXPO_PUBLIC_APPLIANCE_NATIVE_PROOF === 'required' ? 45_000 : 10_000;
-  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeout);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const { isApplianceCareUsage, abortApplianceWait } = await import('../../features/appliance-care/api-client');
     const session = await abortApplianceWait(() => authorizeApplianceCareApi(baseUrl), controller.signal);

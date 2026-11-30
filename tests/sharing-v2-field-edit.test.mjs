@@ -6,7 +6,10 @@ import { createV2GroupController } from '../src/features/sharing/v2/controller.t
 import { applyReceivedSharedFacts, loadSharedFacts, listSharingOutbox, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
-function controller(d) { let id = 0; return createV2GroupController(d.repository, { makeId: () => `${d.options.userId}-detail-${++id}`, now, sync: async () => {} }); }
+function controller(d) {
+  let id = 0;
+  return createV2GroupController(d.repository, { makeId: () => `${d.options.userId}-detail-${++id}`, now, sync: async () => {} });
+}
 const ids = (field) => field.candidates.map((candidate) => candidate.operationId);
 const details = async (c) => (await c.readModel(range, { detailChoreId: 'floor' })).choreDetails.find((row) => row.choreId === 'floor').fields;
 async function receive(d, facts) {
@@ -33,7 +36,8 @@ test('v2 detail edits merge unrelated fields and reject a stale overwrite while 
     await c.actions.patchChoreDetails('floor', [{ field: 'instructions', value: ['別端末の手順'], basisOperationIds: [] }]);
     const saved = await c.actions.patchChoreDetails('floor', [{ field: 'name', value: '新しい床掃除', basisOperationIds: ids(base.name) }]);
     assert.equal(saved.operations.length, 1); assert.equal(saved.fields.name.value, '新しい床掃除');
-    assert.deepEqual(ids(saved.fields.name), [saved.operations[0].operationId]); assert.equal(saved.fields.name.candidates[0].recordedAt, now().toISOString());
+    assert.deepEqual(ids(saved.fields.name), [saved.operations[0].operationId]);
+    assert.equal(saved.fields.name.candidates[0].recordedAt, now().toISOString());
     assert.deepEqual((await details(c)).instructions.value, ['別端末の手順']); const before = await listSharingOutbox(d.database, groupId);
     await assert.rejects(c.actions.patchChoreDetails('floor', [{ field: 'name', value: '古い画面からの名前', basisOperationIds: ids(base.name) }]), { code: 'sharing/v2-stale-settings' });
     assert.deepEqual(await listSharingOutbox(d.database, groupId), before);
@@ -53,7 +57,8 @@ test('v2 detail autosave splits a large multi-field batch into individually boun
     ]);
     assert.equal(saved.operations.length, 2); assert.deepEqual(saved.operations.map((operation) => operation.deviceSequence), [5, 6]);
     assert.equal(saved.fields.description.value, description); assert.deepEqual(saved.fields.instructions.value, instructions);
-    assert.deepEqual(ids(saved.fields.description), [saved.operations[0].operationId]); assert.deepEqual(ids(saved.fields.instructions), [saved.operations[1].operationId]);
+    assert.deepEqual(ids(saved.fields.description), [saved.operations[0].operationId]);
+    assert.deepEqual(ids(saved.fields.instructions), [saved.operations[1].operationId]);
     assert.equal((await listSharingOutbox(owner.database, groupId)).length, before.length + 2);
     await receive(member, await loadSharedFacts(owner.database, groupId));
     assert.equal((await details(controller(member))).description.value, description);
@@ -65,7 +70,10 @@ test('v2 detail autosave splits a large multi-field batch into individually boun
 test('v2 an oversized individual detail rolls back every field and outbox entry without consuming the next device sequence', async () => {
   const f = await fixture(); const d = await f.device();
   try {
-    await d.repository.commit(seeds()); const c = controller(d); const initial = await details(c); const before = await listSharingOutbox(d.database, groupId);
+    await d.repository.commit(seeds());
+    const c = controller(d);
+    const initial = await details(c);
+    const before = await listSharingOutbox(d.database, groupId);
     await assert.rejects(c.actions.patchChoreDetails('floor', [
       { field: 'name', value: '部分的に保存してはいけない名前', basisOperationIds: ids(initial.name) },
       { field: 'description', value: '文'.repeat(90000), basisOperationIds: [] },
@@ -103,7 +111,10 @@ test('v2 large-batch retries revalidate displayed sources after a concurrent sav
 test('v2 detail bases must belong to their authenticated field and cannot reactivate or resurrect a chore', async () => {
   const f = await fixture(); const d = await f.device();
   try {
-    await d.repository.commit(seeds()); const c = controller(d); const base = await details(c); const before = await listSharingOutbox(d.database, groupId);
+    await d.repository.commit(seeds());
+    const c = controller(d);
+    const base = await details(c);
+    const before = await listSharingOutbox(d.database, groupId);
     for (const edits of [
       [{ field: 'name', value: 'invalid', basisOperationIds: ['missing-id'] }],
       [{ field: 'instructions', value: ['invalid'], basisOperationIds: ids(base.name) }],

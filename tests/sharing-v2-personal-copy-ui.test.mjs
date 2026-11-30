@@ -19,10 +19,19 @@ function fixture() {
   const runtime = { async load() { return structuredClone(state); }, async prepare(revision, ids, preset) {
     calls.push(['prepare', revision, [...ids], preset]); assert.equal(revision, state.control.revision);
     state.control = { revision: revision + 1, status: 'review', synchronization: null,
-      review: prepareV2PersonalCopy(source, context, ids, preset, () => `ui-copy-${++ordinal}`, new Date('2026-10-29T01:00:00Z')) }; return structuredClone(state.control);
+      review: prepareV2PersonalCopy(source, context, ids, preset, () => `ui-copy-${++ordinal}`, new Date('2026-10-29T01:00:00Z')) };
+    return structuredClone(state.control);
   }, async confirm(reference) { calls.push(['confirm', { ...reference }]); if (fail) throw new Error('source changed');
-    assert.equal(reference.digest, state.control.review.digest); state.control.status = 'committed'; state.control.synchronization = 'pending'; state.control.revision++; return structuredClone(state.control);
-  }, async clear(revision) { calls.push(['clear', revision]); state.control = { revision: revision + 1, review: null, status: null, synchronization: null }; return structuredClone(state.control); } };
+    assert.equal(reference.digest, state.control.review.digest);
+    state.control.status = 'committed';
+    state.control.synchronization = 'pending';
+    state.control.revision++;
+    return structuredClone(state.control);
+  }, async clear(revision) {
+    calls.push(['clear', revision]);
+    state.control = { revision: revision + 1, review: null, status: null, synchronization: null };
+    return structuredClone(state.control);
+  } };
   return { source, state, calls, runtime, fail() { fail = true; } };
 }
 async function open(h, platform, loader = async () => h.runtime) {

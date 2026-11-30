@@ -52,7 +52,8 @@ for (const platform of ['ios', 'android']) {
     } });
     const props = screen.nodes().find(node => node.type === 'GroupScreen').props;
     assert.equal(props.personalGuide.snapshot, personal.snapshot);
-    props.onPersonalAppliance('private'); assert.deepEqual(navigation.at(-1), ['push', { pathname: '/manual/appliances/[id]', params: { id: 'private', returnTo: '/manual' } }]);
+    props.onPersonalAppliance('private');
+    assert.deepEqual(navigation.at(-1), ['push', { pathname: '/manual/appliances/[id]', params: { id: 'private', returnTo: '/manual' } }]);
     assert.equal(props.onAddPersonalAppliance, undefined, 'a joined group has no second registration destination');
     props.onApplianceReview(); assert.deepEqual(navigation.at(-1), ['push', { pathname: '/manual/shared-review', params: {} }]);
   });
@@ -105,4 +106,23 @@ test('returning to the personal appliance tab can retry a failing analysis read 
   assert.deepEqual(routes, [['push', { pathname: '/manual/appliance-care', params: {
     applianceId: 'saved-appliance', returnTo: '/manual', workId: 'pdf-work-id',
   } }]]);
+});
+
+test('the joined appliance library hides only the retained copy of a shown shared appliance', async t => {
+  const { retainedApplianceId } = await import('../src/platform/storage/appliance-access.ts');
+  const shared = { id: 'group-washer', manufacturer: 'Maker', modelNumber: 'M1', displayName: '共有の洗濯機' };
+  const copy = { ...shared, id: retainedApplianceId('owner', 'group', shared.id) };
+  const personal = { ...shared, id: 'personal-washer', displayName: '個人の洗濯機' };
+  const opened = [];
+  const screen = screenHarness('src/features/sharing/v2-ui/appliance-library.tsx', { exportName: 'V2ApplianceLibrary',
+    props: { model: { viewerUserId: 'owner', plan: { groupId: 'group' }, appliances: { rows: [shared] } },
+      personal: [copy, personal], onOpen: id => opened.push(['shared', id]), onPersonal: id => opened.push(['personal', id]) },
+    mocks: { './use-analysis-work': { useAnalysisWorkList: () => ({ items: [] }) } },
+  });
+  t.after(() => screen.unmount());
+  const list = screen.nodes().find(node => node.type === 'FlatList');
+  assert.deepEqual(list.props.data.map(row => row.id), [personal.id, shared.id]);
+  list.props.renderItem({ item: list.props.data[0] }).props.onPress();
+  list.props.renderItem({ item: list.props.data[1] }).props.onPress();
+  assert.deepEqual(opened, [['personal', personal.id], ['shared', shared.id]]);
 });

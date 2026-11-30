@@ -20,19 +20,37 @@ import * as localCalendarPlanning from '../src/features/calendar/private-availab
 import * as sharedCalendarPlanning from '../src/features/calendar/shared-events.ts';
 import * as privateCalendarAvailability from '../src/features/sharing/v2/private-availability.ts';
 import { newEventDraft } from '../src/features/calendar/events.ts';
+import * as reminderPreferences from '../src/features/calendar/reminder-preferences.ts';
 const personalCatalog = await import('../src/domain/chores/personal-catalog.ts');
 const sharedAdaptive = await import('../src/features/planner/shared-adaptive-load.ts');
 
 async function setup() {
   const f = await fixture(); const d = await f.device(); await d.repository.commit(seeds());
-  const calls = []; const scheduled = new Map(); let active = true; let failPersonal = false; let completionCalls = 0; let events = [];
+  const calls = [];
+  const scheduled = new Map();
+  const presented = new Map();
+  let active = true;
+  let failPersonal = false;
+  let completionCalls = 0;
+  let events = [];
   const guard = () => { if (!active) throw new Error('account changed'); };
-  const gateway = { maximumScheduledRequests: 60, async requestPermission() { calls.push('request-permission'); return true; }, async hasPermission() { return true; },
-    async getScheduledRequests() { return [...scheduled.values()]; }, async schedule(request) { scheduled.set(request.key, request); return request.key; }, async cancel(key) { scheduled.delete(key); } };
+  const gateway = { maximumScheduledRequests: 60, async requestPermission() {
+    calls.push('request-permission');
+    return true;
+  }, async hasPermission() { return true; },
+    async getScheduledRequests() { return [...scheduled.values()]; }, async schedule(request) {
+      scheduled.set(request.key, request);
+      return request.key;
+    }, async cancel(key) { scheduled.delete(key); } };
   const personal = { async closeAsync() { calls.push('personal-close'); } };
   const controller = createV2GroupController(d.repository, { now: () => new Date(), makeId: () => 'unused-id', sync: async () => {} });
   const nativeMocks = {
-    'expo-sqlite': { async openDatabaseAsync(name, options) { assert.equal(name, 'housework.db'); assert.equal(options.useNewConnection, true); calls.push('personal-open'); return personal; } },
+    'expo-sqlite': { async openDatabaseAsync(name, options) {
+      assert.equal(name, 'housework.db');
+      assert.equal(options.useNewConnection, true);
+      calls.push('personal-open');
+      return personal;
+    } },
     '../storage/planning-input-revision': { readPlanningInputRevision: async () => 0 },
     '../storage/repository': { async readPersonalPlannerOverlaySnapshot(db, now) { assert.equal(db, personal); calls.push('personal-read'); if (failPersonal) { active = false; }
       return { today: sharedLocalDate(now, 'Asia/Tokyo'), timeZone: 'Asia/Tokyo', snapshot: { household: { id: 'local-household' },
@@ -46,6 +64,7 @@ async function setup() {
     '../storage/calendar-events': { readLocalCalendar: async () => ({ events, exceptions: [] }) },
     '../../features/calendar/private-availability': localCalendarPlanning,
     '../../features/calendar/shared-events': sharedCalendarPlanning,
+    '../../features/calendar/reminder-preferences': reminderPreferences,
     '../../features/sharing/v2/private-availability': privateCalendarAvailability,
     '../../features/notifications/reconcile-local-notifications': reconciliation, '../../features/sharing/v2/native-identity': identity,
     '../../features/sharing/v2/completion-notices': completionNotices, '../../domain/scheduling/local-date': localDate,
@@ -53,17 +72,27 @@ async function setup() {
     'react-native': { Platform: { OS: process.env.HOUSEWORK_TEST_PLATFORM ?? 'ios' } },
     'expo-notifications': { AndroidImportance: { DEFAULT: 3 }, setNotificationChannelAsync: async () => {},
       scheduleNotificationAsync: async request => { calls.push(['immediate', request]); return request.identifier; },
-      getPresentedNotificationsAsync: async () => [], dismissNotificationAsync: async () => {}, cancelScheduledNotificationAsync: async key => scheduled.delete(key) },
+      getPresentedNotificationsAsync: async () => [...presented.values()],
+      dismissNotificationAsync: async key => presented.delete(key), cancelScheduledNotificationAsync: async key => scheduled.delete(key) },
     './private-calendar-runtime': { openPrivateCalendarRuntime(uid) { assert.equal(uid, scope.userId); guard(); calls.push('local-calendar');
-      return { subscribe: () => () => {}, async readPlannerPreferences() { guard(); return null; }, async readForPlan() { guard(); return null; }, async readOwnCalendar() { throw new Error('notification rendering must not acquire Google'); } }; } },
-    './v2-completion-notices': { createNativeV2CompletionNotices(input) { assert.equal(input.repository, d.repository); return { synchronize: async () => { completionCalls++; } }; },
+      return { subscribe: () => () => {}, async readPlannerPreferences() {
+        guard();
+        return null;
+      }, async readForPlan() {
+        guard();
+        return null;
+      }, async readOwnCalendar() { throw new Error('notification rendering must not acquire Google'); } }; } },
+    './v2-completion-notices': { createNativeV2CompletionNotices(input) {
+      assert.equal(input.repository, d.repository);
+      return { synchronize: async () => { completionCalls++; } };
+    },
       clearInactiveV2CompletionNotices: async () => {}, clearV2CompletionNoticesForScope: async () => {} },
   };
   nativeMocks['./v2-immediate-notices'] = loadNativeModule('src/platform/sharing/v2-immediate-notices.ts', nativeMocks);
   nativeMocks['./v2-local-planning'] = loadNativeModule('src/platform/sharing/v2-local-planning.ts', nativeMocks);
   const module = loadNativeModule('src/platform/sharing/v2-reminders.ts', nativeMocks);
   const runtime = module.createNativeV2Reminders({ ...scope, database: d.database, repository: d.repository, controller, assertAccess: guard });
-  return { f, d, module, runtime, controller, calls, scheduled, setEvents(value) { events = value; },
+  return { f, d, module, runtime, controller, calls, scheduled, presented, setEvents(value) { events = value; },
     readPlanning: now => nativeMocks['./v2-local-planning'].readV2LocalPlanning({ userId: scope.userId, assertAccess: guard }, now),
     completionCalls: () => completionCalls, stopDuringPersonalRead() { failPersonal = true; }, close() { d.connection.close(); } };
 }
@@ -73,10 +102,13 @@ test('native shared Tasks and reminders include app calendar revisions and agree
     await h.d.repository.commit([{ operationId: 'heavy-local', entityType: 'chore', entityId: 'floor', operationType: 'patch', payload: { load: 'heavy' } }]);
     const instant = new Date('2026-10-31T01:00:00Z'); const range = { from: '2026-11-01', through: '2026-11-09', asOfDate: '2026-10-31' };
     const model = await h.controller.readModel(range); const common = JSON.stringify(model.plan);
-    const baseline = await h.readPlanning(instant); const first = baseline.personalize(model.plan).recommendations.find(row => row.date === '2026-11-03'); assert.ok(first);
+    const baseline = await h.readPlanning(instant);
+    const first = baseline.personalize(model.plan).recommendations.find(row => row.date === '2026-11-03');
+    assert.ok(first);
     h.setEvents([{ ...newEventDraft('2026-11-03', 'Asia/Tokyo'), title: '非公開の予定', allDay: true, id: 'native-local-event', revision: 1 }]);
     const changed = await h.readPlanning(instant); assert.notEqual(changed.revision, baseline.revision);
-    const taskPlan = changed.personalize(model.plan); assert.notEqual(taskPlan.recommendations.find(row => row.subjectOccurrenceId === first.subjectOccurrenceId).date, first.date);
+    const taskPlan = changed.personalize(model.plan);
+    assert.notEqual(taskPlan.recommendations.find(row => row.subjectOccurrenceId === first.subjectOccurrenceId).date, first.date);
     const session = screenModule.createV2ScreenSession({ controller: { readModel: async () => model }, userId: scope.userId, groupId: scope.groupId, now: () => instant,
       readPreferences: () => changed.preferences, privateTasks: changed.privateTasks, calendar: changed.calendar, localCalendar: changed.localCalendar });
     assert.deepEqual((await session.readModel()).personal, taskPlan); assert.equal(JSON.stringify(model.plan), common);
@@ -88,7 +120,8 @@ test('native v2 reminders default off without permission, personal-data read or 
   const h = await setup(); try {
     await h.runtime.synchronize(); assert.deepEqual(h.calls, []);
     await h.runtime.store.save(0, { enabled: true, hour: 10, minute: 0 }); await h.runtime.synchronize(); assert.ok(h.scheduled.size > 0);
-    assert.equal(h.calls.filter(row=>row==='personal-read').length, 1); assert.equal(h.calls.filter(row=>row==='personal-open').length,h.calls.filter(row=>row==='personal-close').length);
+    assert.equal(h.calls.filter(row=>row==='personal-read').length, 1);
+    assert.equal(h.calls.filter(row=>row==='personal-open').length,h.calls.filter(row=>row==='personal-close').length);
     assert.ok([...h.scheduled.values()].every(row => row.key.startsWith(identity.v2NotificationPrefix(scope.userId, scope.groupId))));
     assert.equal(h.d.connection.prepare('SELECT COUNT(*) AS n FROM households').get().n, 0, 'v2 stays out of legacy planner rows');
     assert.equal(h.calls.includes('request-permission'), false);
@@ -118,17 +151,36 @@ test('native shared Tasks and reminders use the same shared all-day calendar inp
 test('native v2 reminders close the personal handle and reject account changes during private read before native writes', async () => {
   const h = await setup(); try {
     await h.runtime.store.save(0, { enabled: true, hour: 10, minute: 0 }); h.stopDuringPersonalRead();
-    await assert.rejects(h.runtime.synchronize(), /account changed/u); assert.deepEqual(h.calls, ['personal-open', 'local-calendar', 'personal-read', 'personal-close']); assert.equal(h.scheduled.size, 0);
+    await assert.rejects(h.runtime.synchronize(), /account changed/u);
+    assert.deepEqual(h.calls, ['personal-open', 'local-calendar', 'personal-read', 'personal-close']);
+    assert.equal(h.scheduled.size, 0);
   } finally { h.close(); }
 });
 
 test('native v2 cleanup retains valid current-account scopes and never cancels personal or v1 notifications', async () => {
   const h = await setup(); try {
-    const valid = identity.v2NotificationPrefix(scope.userId, scope.groupId) + 'today'; const stale = identity.v2NotificationPrefix('previous-account', scope.groupId) + 'today';
+    const valid = identity.v2NotificationPrefix(scope.userId, scope.groupId) + 'today';
+    const stale = identity.v2NotificationPrefix('previous-account', scope.groupId) + 'today';
     for (const key of [valid, stale, 'housework-digest:today', 'liflow-group-digest:' + 'a'.repeat(64) + ':today']) h.scheduled.set(key, { key, title: '', body: '', fireAt: '2026-10-30T00:00:00Z' });
-    await h.module.clearInactiveV2Reminders([scope]); assert.equal(h.scheduled.has(stale), false); assert.equal(h.scheduled.size, 3); assert.ok(h.scheduled.has(valid));
-    await assert.rejects(h.module.clearInactiveV2Reminders([], () => { throw new Error('superseded account'); }), /superseded account/u); assert.equal(h.scheduled.size, 3);
+    h.presented.set(valid, { request: { identifier: valid } });
+    h.presented.set(stale, { request: { identifier: stale } });
+    for (const [digit, calendarScope] of [
+      ['2', reminderPreferences.calendarReminderScope(scope.userId, scope.groupId)],
+      ['3', reminderPreferences.calendarReminderScope('previous-account', scope.groupId)],
+      ['4', 'personal'],
+    ]) {
+      const identifier = 'liflow-calendar:' + digit.repeat(64);
+      h.presented.set(identifier, { request: { identifier, content: { data: { kind: 'calendar-event', scope: calendarScope } } } });
+    }
+    await h.module.clearInactiveV2Reminders([scope]);
+    assert.equal(h.scheduled.has(stale), false);
+    assert.equal(h.scheduled.size, 3);
+    assert.ok(h.scheduled.has(valid));
+    assert.deepEqual([...h.presented.keys()], [valid, 'liflow-calendar:' + '2'.repeat(64), 'liflow-calendar:' + '4'.repeat(64)]);
+    await assert.rejects(h.module.clearInactiveV2Reminders([], () => { throw new Error('superseded account'); }), /superseded account/u);
+    assert.equal(h.scheduled.size, 3);
     await h.module.clearV2RemindersForScope(scope.userId, scope.groupId); assert.equal(h.scheduled.size, 2);
+    assert.deepEqual([...h.presented.keys()], ['liflow-calendar:' + '4'.repeat(64)]);
   } finally { h.close(); }
 });
 

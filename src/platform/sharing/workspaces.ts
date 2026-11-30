@@ -52,8 +52,14 @@ type Listener = (selection?: SharingChange) => void;
 const listeners = new Set<Listener>();
 let localPlanningRevision = 0;
 export function sharingLocalPlanningRevision() { return localPlanningRevision; }
-export function subscribeSharingChanges(listener: Listener): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; }
-function changed(selection?: SharingChange) { if (!selection?.statusOnly) localPlanningRevision++; for (const listener of listeners) try { listener(selection); } catch { /* A view cannot invalidate a committed edit. */ } }
+export function subscribeSharingChanges(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function changed(selection?: SharingChange) {
+  if (!selection?.statusOnly) localPlanningRevision++;
+  for (const listener of listeners) try { listener(selection); } catch { /* A view cannot invalidate a committed edit. */ }
+}
 export function notifySharingWorkspaceChanged() { changed(); }
 const keyForScope = (selection: SharingSelection) => canonicalJson([selection.userId, selection.groupId]);
 let registryPromise: Promise<SQLiteDatabase> | null = null;
@@ -79,7 +85,10 @@ export function sharingRegistryDatabase(options?: { presentationOnly?: boolean }
   const registry = openSharingRegistry();
   // An encrypted saved view never supplies authority. Its first frame need not
   // wait for the independent signature memo used by the verified live session.
-  return options?.presentationOnly ? registry : registry.then(async db => { await initializeNativeSignatureCache(db); return db; });
+  return options?.presentationOnly ? registry : registry.then(async db => {
+    await initializeNativeSignatureCache(db);
+    return db;
+  });
 }
 export async function sharingSessionUser(): Promise<User | null> {
   if (!isSharingConfigured()) return null;
@@ -224,18 +233,28 @@ async function buildLegacyMigrationWorkspace(context: WorkspaceOpenContext): Pro
     const assertGeneration = (current: SharingWorkspaceRecord) => { if (current.localGeneration !== generation) throw new SharingAccessError('再参加前のデータは読み取り専用で保持されています。'); };
     const assertAccount = () => { if (getSharingServices().auth.currentUser?.uid !== userId) throw new SharingAccessError('この共有グループは現在編集できません。'); };
     const readRecord = async () => {
-      assertAccount(); const latest = await readSharingWorkspace(registry, userId, groupId); assertAccount();
-      if (!latest) throw new Error('共有グループが見つかりません。'); assertGeneration(latest); record = latest; return latest;
+      assertAccount();
+      const latest = await readSharingWorkspace(registry, userId, groupId);
+      assertAccount();
+      if (!latest) throw new Error('共有グループが見つかりません。');
+      assertGeneration(latest);
+      record = latest;
+      return latest;
     };
     const update = async (change: (prior: SharingWorkspaceRecord) => SharingWorkspaceRecord) => {
       assertAccount();
-      record = await updateSharingWorkspace(registry, userId, groupId, (prior) => { assertAccount(); assertGeneration(prior); return change(prior); });
+      record = await updateSharingWorkspace(registry, userId, groupId, (prior) => {
+        assertAccount();
+        assertGeneration(prior);
+        return change(prior);
+      });
       assertAccount(); changed(selection); return record;
     };
     let sync: (options?: { force?: boolean; budgetMs?: number }) => Promise<SharingSyncResult>;
     // A migration imports authenticated facts only. It never mounts a legacy planner or recalculates a legacy schedule.
     const project: SharedSyncDependencies['project'] = async (_transaction, replica) => {
-      assertAccount(); if (replica.groupId !== groupId) throw new SharingAccessError('移行するグループが一致しません。');
+      assertAccount();
+      if (replica.groupId !== groupId) throw new SharingAccessError('移行するグループが一致しません。');
     };
     const deps: SharedSyncDependencies = { ...selection, database, identity, crypto: nativeSharingCrypto, cloud, readRecord,
       saveArchive: async (archive) => {
@@ -256,7 +275,11 @@ async function buildLegacyMigrationWorkspace(context: WorkspaceOpenContext): Pro
     let runRequested = false;
     let forceRequested = false;
     sync = (options = {}) => {
-      if (serviceRun) { runRequested = true; forceRequested ||= Boolean(options.force); return serviceRun; }
+      if (serviceRun) {
+        runRequested = true;
+        forceRequested ||= Boolean(options.force);
+        return serviceRun;
+      }
       const pending = (async () => {
         try {
           const current = await readRecord();
@@ -321,7 +344,9 @@ async function buildLegacyMigrationWorkspace(context: WorkspaceOpenContext): Pro
         if (metadata.roster.body.schemaVersion === 2) {
           const archive = await readCloudWorkspaceArchive(await readRecord(), metadata.roster, cloud.readRoster);
           assertAccount();
-          await deps.saveArchive(archive); workspacePromises.delete(keyForScope(selection)); changed(selection);
+          await deps.saveArchive(archive);
+          workspacePromises.delete(keyForScope(selection));
+          changed(selection);
           const next = await openSharedWorkspace(selection); return next.sync(options);
         }
         // No legacy edits or private Google sync run here. Only pre-existing outbox/history is drained for conversion.
@@ -336,7 +361,8 @@ async function buildLegacyMigrationWorkspace(context: WorkspaceOpenContext): Pro
 
 /** Registry writes stay bound to the account and approved local generation that opened this session. */
 function workspaceRegistryAccess(context: WorkspaceOpenContext) {
-  const { selection: { userId, groupId }, registry } = context; const generation = context.record.localGeneration;
+  const { selection: { userId, groupId }, registry } = context;
+  const generation = context.record.localGeneration;
   let record = context.record; let archive = context.archive; let retired = false;
   const assertAccount = () => {
     if (retired) throw new SharingAccessError('表示する所属グループが更新されています。');
@@ -344,13 +370,23 @@ function workspaceRegistryAccess(context: WorkspaceOpenContext) {
   };
   const assertGeneration = (current: SharingWorkspaceRecord) => { if (current.localGeneration !== generation) throw new SharingAccessError('再参加前のデータは読み取り専用で保持されています。'); };
   const readRecord = async () => {
-    assertAccount(); const current = await readSharingWorkspace(registry, userId, groupId); assertAccount();
-    if (!current) throw new Error('共有グループが見つかりません。'); assertGeneration(current); record = current; return record;
+    assertAccount();
+    const current = await readSharingWorkspace(registry, userId, groupId);
+    assertAccount();
+    if (!current) throw new Error('共有グループが見つかりません。');
+    assertGeneration(current);
+    record = current;
+    return record;
   };
   const update = async (change: (prior: SharingWorkspaceRecord) => SharingWorkspaceRecord) => {
-    const previous = canonicalJson(record); const { lastSuccessfulSyncAt: _lastSync, ...beforeContent } = record;
+    const previous = canonicalJson(record);
+    const { lastSuccessfulSyncAt: _lastSync, ...beforeContent } = record;
     assertAccount();
-    record = await updateSharingWorkspace(registry, userId, groupId, (prior) => { assertAccount(); assertGeneration(prior); return change(prior); });
+    record = await updateSharingWorkspace(registry, userId, groupId, (prior) => {
+      assertAccount();
+      assertGeneration(prior);
+      return change(prior);
+    });
     const { lastSuccessfulSyncAt: _nextSync, ...afterContent } = record;
     assertAccount();
     if (canonicalJson(record) !== previous) changed({ ...context.selection, statusOnly: canonicalJson(beforeContent) === canonicalJson(afterContent) });
@@ -380,15 +416,26 @@ function workspaceRegistryAccess(context: WorkspaceOpenContext) {
 
 async function submitWorkspaceJoin(context: WorkspaceOpenContext, record: SharingWorkspaceRecord): Promise<void> {
   if (!record.join) throw new Error('参加要求が見つかりません。');
-  try { await context.cloud.submitJoinRequest(record.join.invitation, record.join.request); }
-  catch (error) {
-    const actual = await context.cloud.readInvitation(record.join.invitation.body.inviteId);
+  const { invitation, request } = record.join;
+  try {
+    await context.cloud.submitJoinRequest(invitation, request);
+  } catch (error) {
+    const actual = await context.cloud.readInvitation(invitation.body.inviteId).catch(async cause => {
+      if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'permission-denied') {
+        // Prove that this account can still read its own membership before
+        // interpreting the invitation-specific denial as a closed link.
+        await context.cloud.readMembership();
+        throw Object.assign(new Error('この招待は終了しました。新しい招待リンクで参加してください。'), { code: 'sharing/invitation-ended' });
+      }
+      throw error;
+    });
     if (actual.status !== 'used' || actual.usedBy !== context.selection.userId) throw error;
   }
 }
 
 function buildPendingWorkspace(context: WorkspaceOpenContext): PendingSharedWorkspace {
-  const access = workspaceRegistryAccess(context); let running: Promise<SharingSyncResult> | null = null;
+  const access = workspaceRegistryAccess(context);
+  let running: Promise<SharingSyncResult> | null = null;
   const waiting = (): SharingSyncResult => ({ sent: 0, received: 0, pending: 0, waitingForApproval: true, complete: false });
   const ended = (record: SharingWorkspaceRecord) => record.lastErrorCode === 'sharing/invitation-rejected' || record.lastErrorCode === 'sharing/invitation-ended';
   const workspace: PendingSharedWorkspace = { ...context.selection, protocol: null, database: null, manager: null, cloud: context.cloud, identity: context.identity,
@@ -413,13 +460,15 @@ function buildPendingWorkspace(context: WorkspaceOpenContext): PendingSharedWork
         catch (error) {
           access.assertAccount();
           const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-          if (['permission-denied', 'sharing/access-denied'].includes(code)) return waiting(); throw error;
+          if (['permission-denied', 'sharing/access-denied'].includes(code)) return waiting();
+          throw error;
         }
         const archive = await readCloudWorkspaceArchive(await access.readRecord(), metadata.roster, context.cloud.readRoster);
         access.assertAccount();
         await access.saveArchive(archive);
         if (!archive.at(-1)!.body.members.some((member) => member.userId === context.selection.userId && member.devices.some((device) => device.identity.deviceId === context.identity.deviceId))) return waiting();
-        const cacheKey = keyForScope(context.selection); const cached = workspacePromises.get(cacheKey);
+        const cacheKey = keyForScope(context.selection);
+        const cached = workspacePromises.get(cacheKey);
         if (cached && await cached === workspace && workspacePromises.get(cacheKey) === cached) workspacePromises.delete(cacheKey);
         const opened = await openSharedWorkspace(context.selection);
         if (opened.protocol === null) return waiting();
@@ -529,7 +578,11 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
       } });
     const maintainHistory = async (budgetMs = 120_000) => {
       const deadline = Date.now() + budgetMs;
-      const remaining = () => { const left = deadline - Date.now(); if (left < 1000) throw new Error('履歴の整理は次回同期で続けます。'); return left; };
+      const remaining = () => {
+        const left = deadline - Date.now();
+        if (left < 1000) throw new Error('履歴の整理は次回同期で続けます。');
+        return left;
+      };
       if (access.record().status !== 'active') return;
       await historyRetention.run(remaining());
       const state = await session.repository.readState(); remaining();
@@ -546,7 +599,9 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
           if (!result.pending) break;
         }
       }
-      const { group } = await cloud.readGroup(groupId); remaining(); if (group.rotationRequired) return;
+      const { group } = await cloud.readGroup(groupId);
+      remaining();
+      if (group.rotationRequired) return;
       if (group.headSequence - group.snapshotThroughSequence >= 256 && !await cloud.minimumStorageActive(groupId)) await session.manager.publishSnapshot(remaining());
       remaining(); await cloud.compactHistory(groupId, Date.now(), remaining);
     };
@@ -587,7 +642,9 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
       void googleTasks().then(runtime => runtime.synchronize({ localChange })).catch(() => undefined);
       void googleCalendar().then(runtime => runtime.synchronize()).catch(() => undefined);
     };
-    let running: Promise<SharingSyncResult> | null = null; let requested = false; let forceRequested = false;
+    let running: Promise<SharingSyncResult> | null = null;
+    let requested = false;
+    let forceRequested = false;
     let unboundedRequested = false; let requestedDeadline: number | undefined;
     sync = (options = {}) => {
       if (running) {
@@ -622,15 +679,23 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
             try { await cloud.bindMembership(groupId); membershipBound = true; }
             catch (error) {
               if (['sharing/access-denied', 'permission-denied'].includes((error as { code?: string }).code ?? '')) {
-                const confirmed = await cloud.readMembership().catch(() => null); access.assertAccount();
+                const confirmed = await cloud.readMembership().catch(() => null);
+                access.assertAccount();
                 const known = confirmed && confirmed !== groupId ? await readSharingWorkspace(context.registry, userId, confirmed) : null;
                 if (known?.status === 'active') {
                   // Verify the retained local view before replacing its display
                   // scope. Unknown/unapproved/empty workspaces cannot be adopted.
                   const nextKey = keyForScope(known); let candidate = workspacePromises.get(nextKey);
                   const created = !candidate; let next: SharedWorkspace | undefined;
-                  if (!candidate) { candidate = buildWorkspace(known); workspacePromises.set(nextKey, candidate); }
-                  try { next = await candidate; if (next.protocol !== 2) throw error; await next.readOverview(); }
+                  if (!candidate) {
+                    candidate = buildWorkspace(known);
+                    workspacePromises.set(nextKey, candidate);
+                  }
+                  try {
+                    next = await candidate;
+                    if (next.protocol !== 2) throw error;
+                    await next.readOverview();
+                  }
                   catch {
                     if (workspacePromises.get(nextKey) === candidate) workspacePromises.delete(nextKey);
                     if (created && next?.database) await next.database.closeAsync().catch(() => undefined);
@@ -694,12 +759,20 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
           throw error;
         }
       })(); running = task;
-      void task.finally(() => { if (running === task) { running = null; syncDeadline = null; } changed({ ...selection, statusOnly: true });
+      void task.finally(() => { if (running === task) {
+        running = null;
+        syncDeadline = null;
+      } changed({ ...selection, statusOnly: true });
         // The bounded coordinator refreshes reminders once with its actual remaining time.
         if (options.budgetMs === undefined) refreshIntegrations?.();
         if (requested) {
-          const force = forceRequested; const unbounded = unboundedRequested; const deadline = requestedDeadline;
-          requested = false; forceRequested = false; unboundedRequested = false; requestedDeadline = undefined;
+          const force = forceRequested;
+          const unbounded = unboundedRequested;
+          const deadline = requestedDeadline;
+          requested = false;
+          forceRequested = false;
+          unboundedRequested = false;
+          requestedDeadline = undefined;
           setTimeout(() => {
             const remaining = unbounded || deadline === undefined ? undefined : deadline - Date.now();
             if (remaining !== undefined && remaining < 1_000) return;
@@ -722,17 +795,27 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
     };
     return { ...selection, protocol: 2, database, session, identity, cloud, manager: session.manager, sync, reminders, googleTasks, googleCalendar, record: access.readRecord,
       roster: () => access.archive()?.at(-1), checkpoint: () => readSharingCheckpoint(database, groupId),
-      drain: async () => { await drainPlannerDatabaseOperations(database); await drainSharingLedger(database); }, cancelJoinRequest: access.cancelJoinRequest,
+      drain: async () => {
+        await drainPlannerDatabaseOperations(database);
+        await drainSharingLedger(database);
+      }, cancelJoinRequest: access.cancelJoinRequest,
       watch: (callback, failed) => cloud.watch(groupId, callback, failed),
       async readOverview() {
-        const model = await session.controller.readModel(({ timeZone }) => { const today = sharedLocalDate(new Date(), timeZone); return { from: today, through: today, asOfDate: today }; });
+        const model = await session.controller.readModel(({ timeZone }) => {
+          const today = sharedLocalDate(new Date(), timeZone);
+          return { from: today, through: today, asOfDate: today };
+        });
         if (!model.plan.initialized) throw new Error('初回同期を完了してから共有グループを開いてください。');
         return { timeZone: model.plan.timeZone, members: model.plan.members.filter((member) => member.active).map((member) => ({ id: member.userId, displayName: member.displayName })),
           chores: model.plan.chores, hasConflicts: model.configurations.some((entry) => entry.candidates.length > 1),
           ...(model.recoverySummary ? { recoverySummary: model.recoverySummary } : {}) };
       },
       maintainHistory };
-  } catch (error) { clearTimeout(debounce); await database.closeAsync().catch(() => undefined); throw error; }
+  } catch (error) {
+    clearTimeout(debounce);
+    await database.closeAsync().catch(() => undefined);
+    throw error;
+  }
 }
 
 /** The caller must explicitly choose a kind. New v2 groups never convert an existing workspace in place. */
@@ -786,7 +869,8 @@ export function copyV2SharingWorkspace(source: V2SharedWorkspace, name: string):
 
 async function createWorkspaceIntent(name: string, timeZone: string, options: { kind: 'family' | 'roommates'; userId: string;
   copy?: { groupId: string; origin: WorkspaceCopyOrigin; signed: SignedWorkspaceCopy } }): Promise<SharedWorkspace> {
-  const trimmed = name.trim(); if (!trimmed || trimmed.length > 100) throw new Error('グループ名は1〜100文字で入力してください。');
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 100) throw new Error('グループ名は1〜100文字で入力してください。');
   if (!isSharedTimeZone(timeZone)) throw new Error('共有するタイムゾーンを確認してください。');
   const user = await requireUser(options.userId);
   const userId = user.uid;
@@ -890,7 +974,8 @@ export async function syncSharingWorkspace(budgetMs = 20_000, options: { deltaOn
   if (options.pendingOnly && !pendingRestoration) {
     if (!record) return { kind: 'skipped' };
     if (record.status === 'active' && !record.lastErrorCode) {
-      const workspace = await openSharedWorkspace(record); const checkpoint = await workspace.checkpoint();
+      const workspace = await openSharedWorkspace(record);
+      const checkpoint = await workspace.checkpoint();
       if (!checkpoint.pendingCount) {
         const queuedTasks = workspace.protocol === 2 ? await (await workspace.googleTasks()).hasPendingWork() : false;
         const calendar = workspace.protocol === 2 ? await (await workspace.googleCalendar()).readControl() : null;
@@ -1005,7 +1090,10 @@ export async function syncSharingWorkspace(budgetMs = 20_000, options: { deltaOn
 export async function hasOtherGoogleWorkspaceConnections(except: SQLiteDatabase): Promise<boolean> {
   if (sharedRepositoryAdapter(except)) {
     const personal = await openDatabaseAsync('housework.db', { useNewConnection: true });
-    try { const state = await loadGoogleSyncState(personal); if (state && !state.disconnected && (state.accountSubject || state.taskListId || state.enabled)) return true; }
+    try {
+      const state = await loadGoogleSyncState(personal);
+      if (state && !state.disconnected && (state.accountSubject || state.taskListId || state.enabled)) return true;
+    }
     finally { await personal.closeAsync(); }
   }
   if (!await hasSharingSessionEnabled()) return false;

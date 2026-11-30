@@ -19,7 +19,8 @@ export function V2ConfigurationConflict({ model, row, controller, onSaved, onBac
   const alive = useRef(true);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null); const nameOf = v2MemberLabels(model.plan.members);
+  const [error, setError] = useState<string | null>(null);
+  const nameOf = v2MemberLabels(model.plan.members);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const choose = async (candidate: typeof row.candidates[number]) => {
     if (pending.current || saved) return; pending.current = true; setBusy(true); setError(null);
@@ -40,7 +41,11 @@ export function V2ConfigurationConflict({ model, row, controller, onSaved, onBac
     <Text accessibilityRole="alert" style={styles.error}>共通設定が競合しています。候補を開いて確認してください。</Text>
     {saved ? <AppButton title="保存済みの設定を再読込" variant="secondary" disabled={busy} onPress={() => void onSaved().catch(() => setError('端末に保存済みです。画面を開き直してください。'))} /> : <>
       {row.candidates.some(candidate => expanded[candidate.operationId]) ? <V2TextField label="競合解決の適用開始日" value={from} editable={!busy}
-        onChangeText={(value) => { if (!pending.current) { input.current = value; setFrom(value); setError(null); } }} /> : null}
+        onChangeText={(value) => { if (!pending.current) {
+          input.current = value;
+          setFrom(value);
+          setError(null);
+        } }} /> : null}
       {row.candidates.map((candidate, index) => {
         const cfg = candidate.configuration; const policy = cfg.policy;
         const rotation = policy.assignment.mode === 'selected' ? policy.assignment.rotation : undefined;

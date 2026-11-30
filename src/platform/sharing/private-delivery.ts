@@ -23,10 +23,13 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
   sign(value: unknown, deviceId: string): Promise<string>;
   state(): Promise<{ identity: DevicePublicIdentity; authority: VerifiedPrivateCalendarAuthority | null } | null> }): PrivateDeliveryPort {
   const { firestore, userId, archive } = port; const root = doc(firestore, 'privateCalendars', userId);
-  let authority: VerifiedPrivateCalendarAuthority | undefined; let identity: DevicePublicIdentity | undefined;
+  let authority: VerifiedPrivateCalendarAuthority | undefined;
+  let identity: DevicePublicIdentity | undefined;
   let relay: ReturnType<typeof createSharingDeliveryRelay<unknown>> | undefined;
   let proof: ReturnType<typeof createDeliveryProofClient> | undefined;
-  let needsServing = true; let serving: Promise<void> | undefined; let stopRelay: (() => void) | undefined;
+  let needsServing = true;
+  let serving: Promise<void> | undefined;
+  let stopRelay: (() => void) | undefined;
   const listeners = new Set<{ changed(): void; failed(error: unknown): void }>();
   let confirmations: Promise<void> = Promise.resolve();
   let last: { scopeKey: string; progress: PrivateDeliveryProgress } | undefined;
@@ -48,7 +51,11 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
   }
   function watchRelay() {
     if (!relay || !listeners.size || stopRelay) return;
-    stopRelay = relay.watch(userId, () => { needsServing = true; checkedPolicy = undefined; for (const observer of listeners) observer.changed(); }, reportFailure);
+    stopRelay = relay.watch(userId, () => {
+      needsServing = true;
+      checkedPolicy = undefined;
+      for (const observer of listeners) observer.changed();
+    }, reportFailure);
   }
   async function current(expected: VerifiedPrivateCalendarAuthority) {
     port.assertOwner(); const state = await port.state(); port.assertOwner();
@@ -65,12 +72,17 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
       proof = createDeliveryProofClient({ firestore, kind: 'private', userId, deviceId, check: port.assertOwner,
         authority(raw) {
           if (!authority || raw?.authorityDigest !== authority.digest || !raw.deviceIds?.includes(deviceId)) return null;
-          group(raw); return { digest: authority.digest, keyVersion: authority.signed.body.keyVersion };
+          group(raw);
+          return { digest: authority.digest, keyVersion: authority.signed.body.keyVersion };
         },
         sign: value => port.sign(value, deviceId),
       });
       relay = createSharingDeliveryRelay<unknown>({ firestore, userId, checkAccount: port.assertOwner, reference: () => root,
-        proof, parseRoot: raw => group(raw), readGroup: async () => { const value = await getDocFromServer(root); port.assertOwner(); return { group: group(value.data()) }; } }, deviceId, archive);
+        proof, parseRoot: raw => group(raw), readGroup: async () => {
+          const value = await getDocFromServer(root);
+          port.assertOwner();
+          return { group: group(value.data()) };
+        } }, deviceId, archive);
       watchRelay();
     }
     if (needsServing && !serving) {
@@ -130,14 +142,34 @@ export function createPrivateDelivery(port: { firestore: Firestore; userId: stri
     return run;
   }
   return {
-    async remember(expected, id, value) { const transport = await current(expected); await transport.archive.saveChunk(id, value); port.assertOwner(); },
-    async recover(expected, id) { const transport = await current(expected); const value = await transport.snapshotChunk(userId, id, 0); port.assertOwner(); return value; },
+    async remember(expected, id, value) {
+      const transport = await current(expected);
+      await transport.archive.saveChunk(id, value);
+      port.assertOwner();
+    },
+    async recover(expected, id) {
+      const transport = await current(expected);
+      const value = await transport.snapshotChunk(userId, id, 0);
+      port.assertOwner();
+      return value;
+    },
     confirm: (expected, kind, digest) => report(expected, { kind, digest }),
     prepare: expected => report(expected),
-    async has(id) { port.assertOwner(); const stored = await archive.chunk(id); port.assertOwner(); return stored !== null; },
+    async has(id) {
+      port.assertOwner();
+      const stored = await archive.chunk(id);
+      port.assertOwner();
+      return stored !== null;
+    },
     watch(changed, failed) {
       const observer = { changed, failed }; listeners.add(observer); watchRelay();
-      return () => { listeners.delete(observer); if (!listeners.size) { stopRelay?.(); stopRelay = undefined; } };
+      return () => {
+        listeners.delete(observer);
+        if (!listeners.size) {
+        stopRelay?.();
+        stopRelay = undefined;
+      }
+      };
     },
   };
 }

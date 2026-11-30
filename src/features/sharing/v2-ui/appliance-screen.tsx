@@ -21,7 +21,9 @@ import { deviceAnalysisWork } from '../../../platform/storage/analysis-work';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
 import type { V2ApplianceReview, V2ApplianceReviewResult } from '../v2/appliance-actions';
 import type { V2MutationOutcome } from './mutation-outcome';
-import { readApplianceManual } from '../../../platform/storage/appliance-manuals';
+import type { ManualReadScope } from '../../../platform/storage/appliance-access';
+import { isCurrentManualViewer } from '../../../platform/appliance-care/manual-viewer-access';
+import { readScopedApplianceManual } from '../../../platform/storage/appliance-manuals';
 import { SettingsCheckbox } from '../../../components/settings-checkbox';
 import { ApplianceManualAction, useLocalManualPages } from '../../appliance-care/appliance-manual-action';
 
@@ -62,6 +64,11 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const [manual, setManual] = useState<ManualSelection>();
   const manualRef = useRef<ManualSelection | undefined>(undefined);
   const [picking, setPicking] = useState(false); const pickingRef = useRef(false);
+  const viewer = model.viewerUserId;
+  const groupId = model.plan.groupId;
+  const analysisScope: ManualReadScope | undefined = currentWork ? { kind: 'analysis', id: currentWork.id, owner: viewer } : undefined;
+  const sharedScope: ManualReadScope | undefined = applianceId ? { kind: 'shared', id: applianceId, owner: viewer, groupId } : undefined;
+  const isCurrentViewer = () => isCurrentManualViewer(viewer);
   const retainedDigest = currentWork?.manualDigest ?? starting?.analysis.manualSource?.sha256;
   const [selection, setSelection] = useState<{ key: string; names: string[] }>();
   const selectionRef = useRef<typeof selection>(undefined);
@@ -91,7 +98,10 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     : detail ? JSON.stringify([model.viewerUserId, model.plan.groupId, detail.row.selection, candidateId ?? null]) : undefined;
   const reviewed = Boolean(reviewKey && reviewedKey === reviewKey);
   const chosen = selection?.key === reviewKey ? selection?.names ?? [] : [];
-  const check = (value: boolean) => { reviewedRef.current = value ? reviewKey : undefined; setReviewedKey(reviewedRef.current); };
+  const check = (value: boolean) => {
+    reviewedRef.current = value ? reviewKey : undefined;
+    setReviewedKey(reviewedRef.current);
+  };
   const analyze = async () => {
     if (working.current || locked || pickingRef.current || savedRef.current || invalidManual) return;
     if (model.manualStorageSupported === false) { setError('解析前に、グループ管理で互換更新を行ってください。'); return; }
@@ -106,7 +116,9 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     setSelection(undefined);
     try {
       const id = await trackSubmission(async () => {
-        const stored = !manualRef.current && retainedDigest ? await readApplianceManual(personalDatabase, retainedDigest) : null;
+        const scope = analysisScope ?? sharedScope;
+        const stored = !manualRef.current && retainedDigest && scope
+          ? await readScopedApplianceManual(personalDatabase, retainedDigest, scope, isCurrentViewer) : null;
         const submitted = manualRef.current ?? (stored && { input: { base64: stored, rightsConfirmed: true as const }, filename: currentWork?.filename ?? starting?.displayName });
         if (!submitted) throw new Error('取扱説明書PDFを選んでください。');
         const reanalysis = applianceReanalysisOptions(starting);
@@ -126,11 +138,17 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     finally { working.current = false; setStartingWork(false); }
   };
   const execute = async (work: () => Promise<unknown>) => {
-    if (working.current || locked || pickingRef.current) return; working.current = true; setError(null);
+    if (working.current || locked || pickingRef.current) return;
+    working.current = true;
+    setError(null);
     try {
       const outcome = await perform(work);
       if (!outcome.committed) throw outcome.error instanceof Error ? outcome.error : new Error('家電の変更を保存できませんでした。');
-      setDisplayFailed(false); setPendingRead(!outcome.refreshed); setDeleting(false); setCandidateId(null); check(false);
+      setDisplayFailed(false);
+      setPendingRead(!outcome.refreshed);
+      setDeleting(false);
+      setCandidateId(null);
+      check(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : '家電の変更を保存できませんでした。'); }
     finally { working.current = false; }
   };
@@ -139,8 +157,8 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
       ? '製品情報・手順・注意事項を確認してください。' : 'メーカー・型番・手順・注意事項を確認してください。');
     let selectedManual: UploadedManualInput | undefined;
     if (mode === 'applianceReview' && currentWork && review.result.analysis.manualSource) {
-      if (!personalDatabase || applianceId && !currentWork.basis?.selection) throw new Error('解析時の家電を確認できませんでした。');
-      const base64 = await readApplianceManual(personalDatabase, currentWork.manualDigest);
+      if (!personalDatabase || !analysisScope || applianceId && !currentWork.basis?.selection) throw new Error('解析時の家電を確認できませんでした。');
+      const base64 = await readScopedApplianceManual(personalDatabase, currentWork.manualDigest, analysisScope, isCurrentViewer);
       if (!base64) throw new Error('解析したPDFを読み込めませんでした。');
       selectedManual = { base64, rightsConfirmed: true };
     }
@@ -172,9 +190,10 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const primaryName = product ? appliancePrimaryName({ ...product, analysis }, productName) : 'お手入れ';
   const secondaryName = product ? applianceSecondaryLabel(primaryName, [productName, applianceDisplayName(product)]) : '';
   const modelPage = response?.analysis.manualSource && manualModelPageLabel(response.product.modelNumber, response.product.modelPages);
-  const manualAccess = personalDatabase && analysis?.manualSource && (mode === 'appliance' || currentWork?.manualDigest === analysis.manualSource.sha256)
+  const readScope = mode === 'appliance' ? sharedScope : analysisScope;
+  const manualAccess = personalDatabase && readScope && analysis?.manualSource && (mode === 'appliance' || currentWork?.manualDigest === analysis.manualSource.sha256)
     ? { database: personalDatabase, digest: analysis.manualSource.sha256, label: primaryName,
-      accessKey: JSON.stringify([model.viewerUserId, model.plan.groupId, appliance?.id ?? currentWork?.id]), disabled: locked } : undefined;
+      accessKey: JSON.stringify([readScope.kind, viewer, groupId, readScope.id]), readScope, disabled: locked } : undefined;
   const manualPages = useLocalManualPages(manualAccess);
   const instructionsDiffer = (name: string, steps: string[]) => model.plan.chores.some(chore => chore.applianceId === applianceId && chore.applianceTaskName === name
     && (chore.instructions.length !== steps.length || chore.instructions.some((step, index) => step !== steps[index])));
@@ -206,12 +225,19 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
           onManual={(value, name) => {
             if (working.current || locked || saved) return;
             manualRef.current = value ? { input: value, filename: name } : undefined;
-            setManual(manualRef.current); setIgnoredWork(analysisWork?.id); setError(null); check(false);
+            setManual(manualRef.current);
+            setIgnoredWork(analysisWork?.id);
+            setError(null);
+            check(false);
           }} onAnalyze={() => void analyze()} /> : null}
       </> : !detail ? <Text style={warning}>対象の共有家電を表示できません。一覧から開き直してください。</Text> : <>
         {detail.row.needsReview ? <Card><Text style={warning}>{detail.row.deleted ? 'この家電は削除されています。' : detail.alive.kind === 'conflict' ? '削除と編集が重なっています。' : '解析内容の確認が必要です。'}</Text>
           {detail.candidates.map((candidate, index) => <AppButton key={candidate.operationId} title={`家電の候補${index + 1}を確認`} variant="quiet" disabled={locked}
-            onPress={() => { setCandidateId(candidate.operationId); check(false); setDeleting(false); }} />)}
+            onPress={() => {
+              setCandidateId(candidate.operationId);
+              check(false);
+              setDeleting(false);
+            }} />)}
           {currentCandidate ? <Text style={caption}>候補の作成者：{currentCandidate.authorUserId} · {currentCandidate.recordedAt ?? '受付前'}{!currentCandidate.appliance ? '\nこの候補は再解析が必要です。' : ''}</Text> : null}
           {!analysis && onReview ? <AppButton title="この共有家電を再解析" variant="secondary" disabled={locked} onPress={() => onReview(applianceId)} /> : null}
         </Card> : null}

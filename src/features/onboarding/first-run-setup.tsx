@@ -121,7 +121,10 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
   useEffect(() => { openHome.current = onComplete; }, [onComplete]);
   useEffect(() => {
     if (!openingHome) return;
-    return retryPlannerDisplayRead(async () => { await openHome.current(); return true; }, recovered => {
+    return retryPlannerDisplayRead(async () => {
+      await openHome.current();
+      return true;
+    }, recovered => {
       setHomeUnavailable(!recovered);
       setOpeningHome(false);
     });
@@ -369,7 +372,10 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
         {optional === 'weather' ? (
           <>
             <Text style={styles.hint}>天気に合わせて洗濯予定を調整します。</Text>
-            <SearchField value={weatherRegion} editable={!saving} onChangeText={value => { setWeatherRegion(value); setWeatherSearchEnabled(true); }}
+            <SearchField value={weatherRegion} editable={!saving} onChangeText={value => {
+              setWeatherRegion(value);
+              setWeatherSearchEnabled(true);
+            }}
               placeholder="市区町村名（例：横浜市）" accessibilityLabel="天気予報に使う市区町村" />
             {searchForWeather ? <>
               <MunicipalityChoices candidates={weatherSuggestions.candidates} disabled={saving} onSelect={selectWeatherCandidate} />
@@ -388,7 +394,10 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
           <>
 
             <WasteScheduleEditor key={editingWaste?.id ?? 'new'} initial={editingWaste} disabled={saving} setup={wasteEditor}
-              onCancel={editingWaste ? () => { wasteEditor.drafts.delete(editingWaste.id ?? ''); setEditingWaste(undefined); } : undefined}
+              onCancel={editingWaste ? () => {
+                wasteEditor.drafts.delete(editingWaste.id ?? '');
+                setEditingWaste(undefined);
+              } : undefined}
               onSubmit={async (schedule) => {
                 const draft = { ...schedule, id: schedule.id ?? `setup-waste-${Date.now()}-${wasteSequence.current++}` };
                 setWasteSchedules((current) => current.some((item) => item.id === draft.id)

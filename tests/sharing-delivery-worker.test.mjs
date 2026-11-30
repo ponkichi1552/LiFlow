@@ -98,7 +98,9 @@ test('large received recovery backlogs make bounded progress and schedule anothe
   for (let attempt = 0; attempt < 4 && received.some(path => f.records.has(path)); attempt++) await f.sweep();
   assert.ok(received.every(path => !f.records.has(path)));
   assert.ok(pending.every(path => f.records.has(path)));
-  const idle = await f.sweep(); assert.equal(idle.deleted, 0); assert.ok(idle.nextAt > f.now(), 'only the pending TTL remains, not an immediate idle sweep');
+  const idle = await f.sweep();
+  assert.equal(idle.deleted, 0);
+  assert.ok(idle.nextAt > f.now(), 'only the pending TTL remains, not an immediate idle sweep');
 });
 
 test('a full cleanup page reads shared controls once to seal it while still rechecking each deletion', async () => {

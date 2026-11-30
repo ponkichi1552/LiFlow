@@ -73,7 +73,10 @@ function displayedState({ model, round, subject }: Props) {
   const ref: V2RoundReference = { choreId: round.choreId, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: subject.subjectUserId,
     expectedConfigurationIds: model.configurations.find((entry) => entry.choreId === round.choreId)?.candidates.map((entry) => entry.operationId), expectedTimeZone: model.plan.timeZone };
   let originalMissingTime = false;
-  try { const source = v2DateChangeOriginal(rules.map((fact) => fact.rule), round, model.plan.timeZone); originalMissingTime = source.originalMissingTime && source.originalReferenceAt === null; } catch { /* Changed recurrence and timezone stay explicit reviews. */ }
+  try {
+    const source = v2DateChangeOriginal(rules.map((fact) => fact.rule), round, model.plan.timeZone);
+    originalMissingTime = source.originalMissingTime && source.originalReferenceAt === null;
+  } catch { /* Changed recurrence and timezone stay explicit reviews. */ }
   return { ref, ruleIds, rules, target, mode, currentLabel: formal.kind === 'automatic' ? `現在の候補日：${subject.suggestedDate}` : `現在：${v2TargetLabel(target, formal.kind === 'manual' ? formal.timeZone : model.plan.timeZone)}`, originalMissingTime, originalTimeZone: formal.kind === 'manual' ? formal.timeZone : model.plan.timeZone,
     timeZone: model.plan.timeZone, assignees: [...subject.assigneeIds],
     assignmentIds: [...round.assignmentOperationIds], conflictIds: [...round.assignmentConflictIds], claimIds: [...round.claimOperationIds], reviewIds: [...subject.requestReviewIds],
@@ -148,7 +151,9 @@ function DateEditor(props: Props) {
   const editCancelScope = (patch: Partial<typeof cancelScope>) => {
     if (inFlight.current) return;
     cancelInput.current = { ...cancelInput.current, ...patch }; setCancelScope(cancelInput.current);
-    inputRevision.current++; setConfirmation({ kind: 'cancel', revision: inputRevision.current }); setError(null);
+    inputRevision.current++;
+    setConfirmation({ kind: 'cancel', revision: inputRevision.current });
+    setError(null);
   };
   const askConfirmation = (kind: ConfirmationKind) => {
     confirmationOutcome.current ??= outcome;
@@ -228,10 +233,17 @@ function DateEditor(props: Props) {
           : '日時指定を端末に保存しました。他のメンバーへの反映状況は同期表示で確認できます。'); setConfirmation(null);
         savedDirectly = created[0]?.entityType !== 'changeRequest';
       } catch (cause) {
-        if (cause instanceof V2ActionConfirmationError) { askConfirmation(cause.reason); return; } throw cause;
+        if (cause instanceof V2ActionConfirmationError) {
+          askConfirmation(cause.reason);
+          return;
+        }
+        throw cause;
       }
     }); if (savedDirectly) props.onSaved?.(input.current.fields.day as LocalDate); }
-    catch (cause) { if (!props.renderCalendarForm) throw cause; setError(cause instanceof Error ? cause.message : '変更を保存できませんでした。'); }
+    catch (cause) {
+      if (!props.renderCalendarForm) throw cause;
+      setError(cause instanceof Error ? cause.message : '変更を保存できませんでした。');
+    }
     finally { inFlight.current = false; setSaving(false); props.onBusyChange?.(false); }
   };
   const cancel = async (revision: number) => {
@@ -309,8 +321,16 @@ function DateEditor(props: Props) {
     {unavailable ? <Text accessibilityRole="alert" style={styles.error}>{unavailable}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {confirmation && confirmation.kind !== 'cancel' ? <V2DateConfirmation kind={confirmation.kind} disabled={disabled}
-      onConfirm={() => { if (confirmation.revision !== inputRevision.current) return; confirmed.current[confirmation.kind as Exclude<ConfirmationKind, 'cancel'>] = true; setConfirmation(null); void submit(); }}
-      onCancel={() => { confirmationOutcome.current = null; setConfirmation(null); }} /> : !props.renderCalendarForm && previewFailed ? <SettingsAction title="変更権限を再確認" onPress={() => setPreviewAttempt(value => value + 1)} />
+      onConfirm={() => {
+        if (confirmation.revision !== inputRevision.current) return;
+        confirmed.current[confirmation.kind as Exclude<ConfirmationKind, 'cancel'>] = true;
+        setConfirmation(null);
+        void submit();
+      }}
+      onCancel={() => {
+        confirmationOutcome.current = null;
+        setConfirmation(null);
+      }} /> : !props.renderCalendarForm && previewFailed ? <SettingsAction title="変更権限を再確認" onPress={() => setPreviewAttempt(value => value + 1)} />
       : !props.renderCalendarForm ? <SettingsAction title={outcome === 'direct' ? 'この日に変更' : outcome === 'request' ? '変更を申請' : '日時を確認'} intent="primary" disabled={disabled || !preview} onPress={() => void submit()} /> : null}
   </View></DatePresentation>;
   return <DatePresentation {...presentation}><Card><SectionHeading title="日時の指定・変更" />
@@ -345,9 +365,16 @@ function DateEditor(props: Props) {
     {unavailable ? <Text accessibilityRole="alert" style={styles.error}>{unavailable}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {confirmation && confirmation.kind !== 'cancel' ? <V2DateConfirmation kind={confirmation.kind} disabled={disabled}
-      onConfirm={() => { if (confirmation.revision !== inputRevision.current || confirmation.kind === 'cancel') { setConfirmation(null); return; }
+      onConfirm={() => { if (confirmation.revision !== inputRevision.current || confirmation.kind === 'cancel') {
+        setConfirmation(null);
+        return;
+      }
         confirmed.current[confirmation.kind] = true; setConfirmation(null); return submit(); }}
-      onCancel={() => { confirmationOutcome.current = null; setConfirmation(null); confirmed.current = { recentWork: false, highLoad: false, calendar: false }; }} />
+      onCancel={() => {
+        confirmationOutcome.current = null;
+        setConfirmation(null);
+        confirmed.current = { recentWork: false, highLoad: false, calendar: false };
+      }} />
       : !props.renderCalendarForm && previewFailed ? <SettingsAction title="変更権限を再確認" onPress={() => setPreviewAttempt(value => value + 1)} />
       : !props.renderCalendarForm ? <AppButton title={outcome === 'request' ? '日時変更を申請' : outcome === 'direct' ? '日時変更を保存' : '日時を確認'} disabled={disabled || !preview} onPress={submit} /> : null}
     {displayed.rules.length ? <View style={{ gap: 8 }}>

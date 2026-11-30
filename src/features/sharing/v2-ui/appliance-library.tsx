@@ -6,7 +6,7 @@ import { AppButton, palette, typography } from '../../../components/planner-ui';
 import { ApplianceLibrary, type ApplianceLibraryItem } from '../../appliance-care/appliance-library';
 import { applianceAnalysisConfigured } from '../../appliance-care/ai-account';
 import type { Appliance } from '../../appliance-care/contracts';
-import { applianceManualIdentity, applianceProductIdentity } from '../../appliance-care/product-identity';
+import { retainedApplianceId } from '../../../platform/storage/appliance-access';
 import type { V2GroupScreenModel } from '../v2/controller';
 import { AnalysisWorkRows } from '../../appliance-care/analysis-work-rows';
 import { useAnalysisWorkList } from '../../appliance-care/use-analysis-work';
@@ -20,14 +20,9 @@ export function V2ApplianceLibrary({ model, personal, personalDatabase, busy, he
   const [deletedOpen, setDeletedOpen] = useState(false);
   const rows = model.appliances?.rows ?? [];
   const groupRows = rows.filter(row => !row.deleted);
-  const common = new Set(groupRows.flatMap(row => row.manufacturer && row.modelNumber ? [applianceProductIdentity(row.manufacturer, row.modelNumber)] : []));
-  const commonManuals = new Set(groupRows.flatMap(row => row.manualDigest
-    ? [applianceManualIdentity(row.manufacturer, row.productName, row.modelNumber, row.manualDigest)] : []));
+  const shownCopies = new Set(groupRows.map(row => retainedApplianceId(model.viewerUserId, model.plan.groupId, row.id)));
   const items: ApplianceLibraryItem[] = [
-    ...(personal ?? []).filter(row => row.manufacturer && row.modelNumber ? !common.has(applianceProductIdentity(row.manufacturer, row.modelNumber))
-      : !row.analysis?.manualSource || !commonManuals.has(
-        applianceManualIdentity(row.manufacturer, row.productName, row.modelNumber, row.analysis.manualSource.sha256)))
-      .map(row => ({ ...row, source: 'personal' as const })),
+    ...(personal ?? []).filter(row => !shownCopies.has(row.id)).map(row => ({ ...row, source: 'personal' as const })),
     ...groupRows.map(row => ({ ...row, source: 'shared' as const })),
   ];
   const analysis = useAnalysisWorkList(personalDatabase, model.viewerUserId, model.plan.groupId);

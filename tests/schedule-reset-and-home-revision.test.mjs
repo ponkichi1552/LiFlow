@@ -14,7 +14,10 @@ import { receiptsFor } from './helpers/sharing-v2-repository-fixture.mjs';
 import { prepareStartupDisplay, finishStartupDisplay } from '../src/platform/diagnostics/startup-splash.ts';
 const repository = await import('../src/platform/storage/repository.ts');
 const range = { from: '2026-10-27', through: '2026-11-30', asOfDate: '2026-10-29' };
-function controller(d) { let n = 0; return createV2GroupController(d.repository, { makeId: () => `${d.options.identity.deviceId}.reset.${++n}`, now, sync: async () => {} }); }
+function controller(d) {
+  let n = 0;
+  return createV2GroupController(d.repository, { makeId: () => `${d.options.identity.deviceId}.reset.${++n}`, now, sync: async () => {} });
+}
 
 test('schedule reset restores catalog defaults by stable ID while preserving enabled state names procedures and provenance', () => {
   for (const base of createHouseholdChoreDefinitions('home')) for (const enabled of [false, true]) {
@@ -30,8 +33,14 @@ test('schedule reset restores catalog defaults by stable ID while preserving ena
 
 test('condition-based appliance reset never disables a chore or invents a manufacturer cycle', () => {
   const current = { ...createHouseholdChoreDefinitions('home')[0], id: 'care.1', applianceId: 'appliance', userIntervalDays: 19, recommendedCycleDays: 19, enabled: true };
-  const next = resetChoreSchedule(current); assert.equal(next.enabled, true); assert.equal(next.userIntervalDays, 19); assert.equal(next.load, 'light'); assert.equal(next.windowRadiusDays, 1);
-  const maker = resetChoreSchedule({ ...current, manufacturerRecommendedIntervalDays: 30 }); assert.equal(maker.userIntervalDays, undefined); assert.equal(maker.enabled, true);
+  const next = resetChoreSchedule(current);
+  assert.equal(next.enabled, true);
+  assert.equal(next.userIntervalDays, 19);
+  assert.equal(next.load, 'light');
+  assert.equal(next.windowRadiusDays, 1);
+  const maker = resetChoreSchedule({ ...current, manufacturerRecommendedIntervalDays: 30 });
+  assert.equal(maker.userIntervalDays, undefined);
+  assert.equal(maker.enabled, true);
 });
 
 test('private condition-based appliance reset releases its fixed period and keeps its enabled choice without inheriting a placeholder cadence', async () => {
@@ -102,7 +111,10 @@ test('personal all-chore reset is atomic and preserves all enabled flags complet
       definitions: h.connection.prepare('SELECT id,enabled,name FROM chore_definitions ORDER BY id').all() });
     const preserved = before(); await repository.resetAllChoreSchedules(h.database); assert.deepEqual(before(), preserved);
     snapshot = await repository.loadPlannerSnapshot(h.database, range.asOfDate); const reset = snapshot.chores.find(chore => chore.id === base.id);
-    assert.equal(reset.name, '名前を保持'); assert.deepEqual(reset.instructions, ['手順を保持']); assert.equal(reset.enabled, false); assert.equal(reset.recommendedCycleDays, undefined);
+    assert.equal(reset.name, '名前を保持');
+    assert.deepEqual(reset.instructions, ['手順を保持']);
+    assert.equal(reset.enabled, false);
+    assert.equal(reset.recommendedCycleDays, undefined);
     await repository.updateChoreSettings(h.database, base.id, { cycleDays: 35 });
     const rows = h.connection.prepare('SELECT * FROM chore_definitions ORDER BY id').all();
     h.connection.exec(`CREATE TRIGGER stop_reset BEFORE UPDATE ON chore_definitions WHEN NEW.id='liflow-catalog-6.002' BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END`);
@@ -111,7 +123,8 @@ test('personal all-chore reset is atomic and preserves all enabled flags complet
     h.connection.exec('DROP TRIGGER stop_reset'); await repository.updateChoreSettings(h.database, 'liflow-catalog-6.002', { cycleDays: 15 });
     const atFailure = h.connection.prepare('SELECT * FROM chore_definitions ORDER BY id').all();
     h.connection.exec(`CREATE TRIGGER stop_reset BEFORE UPDATE ON chore_definitions WHEN NEW.id='liflow-catalog-6.002' BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END`);
-    await assert.rejects(repository.resetAllChoreSchedules(h.database), /synthetic rollback/); assert.deepEqual(h.connection.prepare('SELECT * FROM chore_definitions ORDER BY id').all(), atFailure);
+    await assert.rejects(repository.resetAllChoreSchedules(h.database), /synthetic rollback/);
+    assert.deepEqual(h.connection.prepare('SELECT * FROM chore_definitions ORDER BY id').all(), atFailure);
     assert.ok(rows.length > 0);
   } finally { h.connection.close(); }
 });
@@ -127,7 +140,9 @@ test('shared reset keeps configuration assignment policy activation and history 
     await c.actions.resetChoreSchedules(['floor'], { floor: config.ruleVersion }, '2026-10-29');
     const after = await c.readModel(range); const reset = after.configurations[0].configuration;
     assert.equal(reset.intervalDays, 7); assert.equal(reset.windowBeforeDays, 2); assert.equal(reset.active, false);
-    assert.deepEqual(reset.policy, config.policy); assert.equal(reset.anchorDate, config.anchorDate); assert.deepEqual(after.plan.history, before.plan.history);
+    assert.deepEqual(reset.policy, config.policy);
+    assert.equal(reset.anchorDate, config.anchorDate);
+    assert.deepEqual(after.plan.history, before.plan.history);
     assert.equal(after.plan.chores[0].name, '保持する家事名'); assert.equal(after.plan.chores[0].load, 'normal');
     const facts = await loadSharedFacts(d.database, groupId); const cursor = await readSharingCheckpoint(member.database, groupId);
     await applyReceivedSharedFacts(member.database, groupId, facts, String(facts.length), member.repository.project, cursor.cursor, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
@@ -159,10 +174,13 @@ test('a compatible shared reset retains fixed future assignees and draft-40 grou
     await d.repository.commit(seeds()); const c = controller(d);
     await c.actions.patchChoreConfiguration('floor', 1, { intervalDays: 14 }, '2026-10-28');
     await c.actions.assign({ choreId: 'floor', anchorDate: '2026-11-10', ruleVersion: 2, subjectUserId: null }, ['member'], 'this', true);
-    const prior = (await c.readModel(range)).plan.occurrences.find(round => round.anchorDate === '2026-11-10'); assert.deepEqual(prior.assigneeIds, ['member']);
+    const prior = (await c.readModel(range)).plan.occurrences.find(round => round.anchorDate === '2026-11-10');
+    assert.deepEqual(prior.assigneeIds, ['member']);
     await c.actions.resetChoreSchedules(['floor'], { floor: 2 }, '2026-10-29');
     const model = await c.readModel(range); const next = model.plan.occurrences.find(round => round.anchorDate === '2026-11-10');
-    assert.deepEqual(next.assigneeIds, ['member']); assert.equal(next.assignmentFixed, true); assert.equal(model.configurations[0].configuration.intervalDays, 7);
+    assert.deepEqual(next.assigneeIds, ['member']);
+    assert.equal(next.assignmentFixed, true);
+    assert.equal(model.configurations[0].configuration.intervalDays, 7);
     assert.equal(f.archive.at(-1).body.schedulerVersion, 'liflow-shared-2-draft-40'); assert.equal(d.state().rejected.length, 0);
   } finally { d.connection.close(); }
 });

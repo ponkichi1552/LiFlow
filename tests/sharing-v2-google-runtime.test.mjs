@@ -20,8 +20,11 @@ test('shared Tasks pending checks retain real SQLite completions without Google 
     const [item] = await h.entries(); await h.actions.complete(item.target); assert.equal(await runtime.hasPendingWork(), true);
     let control = await h.store.readControl(); await h.store.saveSyncState({ ...control.state, status: 'authRequired' }, control.revision);
     const preparedBeforeAuth = prepared; assert.equal(await runtime.hasPendingWork(), false); assert.equal(prepared, preparedBeforeAuth);
-    control = await h.store.readControl(); await h.store.saveSyncState({ ...control.state, status: 'retryPending', nextRetryAt: new Date(clock.getTime() + 60_000).toISOString() }, control.revision);
-    assert.equal(await runtime.hasPendingWork(), false); clock = new Date(clock.getTime() + 60_001); assert.equal(await runtime.hasPendingWork(), true);
+    control = await h.store.readControl();
+    await h.store.saveSyncState({ ...control.state, status: 'retryPending', nextRetryAt: new Date(clock.getTime() + 60_000).toISOString() }, control.revision);
+    assert.equal(await runtime.hasPendingWork(), false);
+    clock = new Date(clock.getTime() + 60_001);
+    assert.equal(await runtime.hasPendingWork(), true);
     assert.equal(h.calls.length, before);
   } finally { h.close(); }
 });
@@ -34,7 +37,11 @@ test('manual synchronization joining a background full-scan deferral gets its ow
     preparePlan:async()=>{if(++prepared===1){entered();await gate;}},createApi:()=>h.api});
   try{await h.connect();const background=runtime.synchronize({deltaOnly:true});await start;
     const manual=runtime.synchronize({force:true,deltaOnly:false});release();
-    assert.equal((await background).foregroundRequired,true);const result=await manual;assert.equal(result.kind,'success');assert.equal(result.created,3);assert.equal(prepared,2);
+    assert.equal((await background).foregroundRequired,true);
+    const result=await manual;
+    assert.equal(result.kind,'success');
+    assert.equal(result.created,3);
+    assert.equal(prepared,2);
   }finally{release?.();await withGoogleSyncOperation(async()=>{});h.close();}
 });
 
@@ -72,7 +79,10 @@ test('longer foreground automatic Tasks budget does not bypass provider backoff 
       await h.connect(); const control = await h.store.readControl();
       await h.store.saveSyncState({ ...control.state, status, nextRetryAt: new Date(now().getTime() + 60_000).toISOString() }, control.revision);
       assert.deepEqual(await runtime.synchronize({ localChange: true }), { kind: 'success', skipped: true });
-      assert.equal(tokenReads, 0); assert.equal(preparations,0); assert.equal(h.tasks.size, 0); assert.equal((await h.store.readControl()).state.status, status);
+      assert.equal(tokenReads, 0);
+      assert.equal(preparations,0);
+      assert.equal(h.tasks.size, 0);
+      assert.equal((await h.store.readControl()).state.status, status);
     } finally { await withGoogleSyncOperation(async () => {}); h.close(); }
   }
 });
@@ -125,8 +135,13 @@ test('v2 Tasks runtime stays offline and never restores OAuth or reads private p
 
 test('v2 Tasks connection requires explicit account review and grants only the reviewed account without auto-sync', async () => {
   const h = await setup(); try {
-    const review = await h.runtime.reviewConnection(); assert.deepEqual(h.nativeCalls, ['restore']); assert.equal((await h.runtime.readControl()).state, null);
-    await h.runtime.connect(review); assert.deepEqual(h.nativeCalls, ['restore', 'authorize']); assert.equal((await h.runtime.readControl()).state.enabled, true); assert.equal(h.tasks.size, 0);
+    const review = await h.runtime.reviewConnection();
+    assert.deepEqual(h.nativeCalls, ['restore']);
+    assert.equal((await h.runtime.readControl()).state, null);
+    await h.runtime.connect(review);
+    assert.deepEqual(h.nativeCalls, ['restore', 'authorize']);
+    assert.equal((await h.runtime.readControl()).state.enabled, true);
+    assert.equal(h.tasks.size, 0);
     const result = await h.runtime.synchronize({ force: true }); assert.equal(result.kind, 'success'); assert.equal(result.created, 3);
     assert.deepEqual(h.nativeCalls, ['restore', 'authorize', 'prepare', 'token']);
   } finally { h.close(); }
@@ -201,14 +216,23 @@ test('v2 Tasks detects a Native account switch during HTTP before importing or s
   const h = await setup(); try {
     await h.connect(); h.hooks.beforeRead = async () => { h.account('different-subject'); };
     const result = await h.runtime.synchronize({ force: true }); assert.deepEqual(result, { kind: 'authRequired', code: 'google_account_mismatch' });
-    assert.equal(h.tasks.size, 0); assert.equal((await h.links()).length, 0); assert.equal((await h.store.readControl()).state.accountSubject, 'synthetic-google-subject');
+    assert.equal(h.tasks.size, 0);
+    assert.equal((await h.links()).length, 0);
+    assert.equal((await h.store.readControl()).state.accountSubject, 'synthetic-google-subject');
   } finally { h.close(); }
 });
 
 test('v2 Tasks receives a local undo during PATCH and follows it up before its shared sync promise finishes', async () => {
   const h = await setup(); try {
-    await h.connect(); await h.runtime.synchronize({ force: true }); const item = (await h.entries())[0]; const [done] = await h.actions.complete(item.target);
-    h.hooks.afterPatch = async () => { delete h.hooks.afterPatch; await h.actions.undo(done.operationId); h.runtime.synchronize({ localChange: true }); };
+    await h.connect();
+    await h.runtime.synchronize({ force: true });
+    const item = (await h.entries())[0];
+    const [done] = await h.actions.complete(item.target);
+    h.hooks.afterPatch = async () => {
+      delete h.hooks.afterPatch;
+      await h.actions.undo(done.operationId);
+      h.runtime.synchronize({ localChange: true });
+    };
     assert.equal((await h.runtime.synchronize({ force: true })).kind, 'success');
     const link = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
     assert.equal(link.pendingStatus, undefined); assert.equal(h.tasks.get(link.googleTaskId).status, 'needsAction');
@@ -224,7 +248,10 @@ test('v2 Tasks timeout bounds its caller while a late HTTP result remains fenced
     const joined = h.runtime.synchronize({ budgetMs: 20 }); assert.equal(first, joined);
     assert.deepEqual(await first, { kind: 'retry', code: 'timeout' }); assert.equal(h.context().budget.signal.aborted, true);
     assert.equal(h.runtime.synchronize(), first, 'late requests do not open a second sync beside an unsettled operation');
-    release(); for (let i = 0; i < 20; i++) await turn(); assert.equal(h.tasks.size, 0); assert.equal((await h.store.readControl()).state.status, 'retryPending');
+    release();
+    for (let i = 0; i < 20; i++) await turn();
+    assert.equal(h.tasks.size, 0);
+    assert.equal((await h.store.readControl()).state.status, 'retryPending');
   } finally { release?.(); h.close(); }
 });
 
@@ -350,7 +377,10 @@ test('v2 Tasks pause stops an in-flight budget, keeps mappings, and never signs 
   try {
     await h.connect(); await h.runtime.synchronize({ force: true }); const links = await h.links();
     const waiting = new Promise(resolve => { release = resolve; }); h.hooks.beforeRead = async () => { started(); await waiting; };
-    const work = h.runtime.synchronize({ force: true }); await ready; const control = await h.store.readControl(); const stop = h.runtime.pause(control.revision, true);
+    const work = h.runtime.synchronize({ force: true });
+    await ready;
+    const control = await h.store.readControl();
+    const stop = h.runtime.pause(control.revision, true);
     assert.equal(h.context().budget.signal.aborted, true); release(); await work; await stop;
     const after = await h.store.readControl(); assert.equal(after.state.enabled, false); assert.equal(after.state.disconnected, true);
     assert.deepEqual(await h.links(), links); assert.equal(h.nativeCalls.some(call => call.includes('sign-out')), false);

@@ -14,7 +14,10 @@ async function receive(d, facts) {
   const checkpoint = await readSharingCheckpoint(d.database, groupId);
   await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts)));
 }
-function controller(d) { let n = 0; return createV2GroupController(d.repository, { makeId: () => `configuration-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} }); }
+function controller(d) {
+  let n = 0;
+  return createV2GroupController(d.repository, { makeId: () => `configuration-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} });
+}
 async function setup() {
   const f = await fixture(); const secondIdentity = await createDeviceIdentity(sharingTestCrypto);
   f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'owner', secondIdentity));

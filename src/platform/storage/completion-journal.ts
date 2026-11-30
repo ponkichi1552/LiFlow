@@ -83,7 +83,9 @@ export function previousCompletionState(targetAction: CompletionActionRow, actio
     let beforeSequence = prior.sequence;
     const undoneByDate = new Map<LocalDate, (CompletionActionRow & { cycleDate: LocalDate })[]>();
     if (prior.action === 'legacy') for (const row of datedHistory) if (row.outcome === 'incomplete' && row.previous_chore_state_json !== null) {
-      const rows = undoneByDate.get(row.cycleDate) ?? []; rows.push(row); undoneByDate.set(row.cycleDate, rows);
+      const rows = undoneByDate.get(row.cycleDate) ?? [];
+      rows.push(row);
+      undoneByDate.set(row.cycleDate, rows);
     }
     for (const rows of undoneByDate.values()) rows.sort((a, b) => b.sequence - a.sequence);
     // A saved prior state may itself point at a completion that was undone earlier.
@@ -91,7 +93,10 @@ export function previousCompletionState(targetAction: CompletionActionRow, actio
       const previousDate = previousState.lastCompletedDate;
       const rows = undoneByDate.get(previousDate) ?? [];
       let low = 0; let high = rows.length;
-      while (low < high) { const middle = (low + high) >>> 1; if (rows[middle].sequence >= beforeSequence) low = middle + 1; else high = middle; }
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (rows[middle].sequence >= beforeSequence) low = middle + 1; else high = middle;
+      }
       const undonePrevious = rows[low];
       if (!undonePrevious) break;
       previousState = JSON.parse(undonePrevious.previous_chore_state_json!) as ChoreState | null;

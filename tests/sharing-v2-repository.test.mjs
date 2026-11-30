@@ -126,7 +126,9 @@ test('v2 repository binds a fresh database and preserves every personal table an
       .map(({ name }) => [name, h.connection.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`).all().sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))])) });
   try {
     await migrateLocalDatabase(personal.database); await ensureLocalHousehold(personal.database);
-    const before = dump(personal); await assert.rejects(initializeV2EventStore(personal.database, scope), /個人DB/); assert.deepEqual(dump(personal), before);
+    const before = dump(personal);
+    await assert.rejects(initializeV2EventStore(personal.database, scope), /個人DB/);
+    assert.deepEqual(dump(personal), before);
     await initializeSharedProjection(legacy.database, scope); const legacyBefore = dump(legacy);
     await assert.rejects(initializeV2EventStore(legacy.database, scope), /separate v2 database/); assert.deepEqual(dump(legacy), legacyBefore);
   } finally { personal.connection.close(); legacy.connection.close(); }
@@ -145,7 +147,8 @@ test('v2 local repository atomically signs operations and outbox, retains origin
     const before = d.state(); const restart = createV2EventRepository(d.database, { ...d.options, now: () => new Date('2026-10-28T00:00:00Z') });
     const retry = await restart.commit(seeds()); assert.deepEqual(retry, created); assert.deepEqual(d.state(), before);
     await assert.rejects(restart.commit([draft('configuration', 'chorePolicy', 'floor', { configuration: {} })]));
-    assert.equal((await listSharingOutbox(d.database, groupId)).length, 4); assert.equal(d.connection.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+    assert.equal((await listSharingOutbox(d.database, groupId)).length, 4);
+    assert.equal(d.connection.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     d.stopWrites(); await assert.rejects(restart.commit([draft('new', 'chore', 'floor', { name: '変更' })]), /account changed/);
   } finally { d.connection.close(); }
 });
@@ -189,8 +192,11 @@ test('v2 projection rejects missing or altered original author proofs before cha
 test('v2 encrypted snapshots retain original proofs, restore authority state and refuse manifest protocol tampering', async () => {
   const f = await fixture(); const owner = await f.device(); const receiver = await f.device('member', f.member);
   try {
-    await owner.repository.commit(seeds()); const replica = await loadSharedReplica(owner.database, groupId); const facts = await loadSharedFacts(owner.database, groupId);
-    const resolve = (uid, device, version) => sharedAuthorIdentity(f.archive[version - 1], uid, device, version); const key = await crypto.randomBytes(32);
+    await owner.repository.commit(seeds());
+    const replica = await loadSharedReplica(owner.database, groupId);
+    const facts = await loadSharedFacts(owner.database, groupId);
+    const resolve = (uid, device, version) => sharedAuthorIdentity(f.archive[version - 1], uid, device, version);
+    const key = await crypto.randomBytes(32);
     const receipts = receiptsFor(facts);
     await applyReceivedSharedFacts(owner.database, groupId, facts, '4', owner.repository.project, null,
       now().getTime(), owner.repository.evidenceForServerReceipts(receipts));
@@ -203,7 +209,8 @@ test('v2 encrypted snapshots retain original proofs, restore authority state and
     assert.equal(receiver.state(), null); assert.equal((await readSharingCheckpoint(receiver.database, groupId)).cursor, null);
     await applySharingSnapshot(receiver.database, groupId, opened, receiver.repository.project, null,
       now().getTime(), receiver.repository.evidenceForServerReceipts(receipts));
-    assert.deepEqual(receiver.state(), owner.state()); assert.deepEqual((await loadSharedReplica(receiver.database, groupId)).frontier, replica.frontier);
+    assert.deepEqual(receiver.state(), owner.state());
+    assert.deepEqual((await loadSharedReplica(receiver.database, groupId)).frontier, replica.frontier);
     await assert.rejects(openEncryptedSharedSnapshot(crypto, { ...encrypted, manifest: { ...encrypted.manifest, body: { ...encrypted.manifest.body, schemaVersion: 1 } } },
       key, f.archive.at(-1), resolve), /manifest/);
   } finally { owner.connection.close(); receiver.connection.close(); }
@@ -211,8 +218,11 @@ test('v2 encrypted snapshots retain original proofs, restore authority state and
 test('v2 snapshots without independent server receipts remain unconfirmed and cannot acknowledge the original offline outbox', async () => {
   const f = await fixture(); const owner = await f.device(); const receiver = await f.device('member', f.member);
   try {
-    await owner.repository.commit(seeds()); const replica = await loadSharedReplica(owner.database, groupId); const facts = await loadSharedFacts(owner.database, groupId);
-    const key = await crypto.randomBytes(32); const resolve = (uid, device, version) => sharedAuthorIdentity(f.archive[version - 1], uid, device, version);
+    await owner.repository.commit(seeds());
+    const replica = await loadSharedReplica(owner.database, groupId);
+    const facts = await loadSharedFacts(owner.database, groupId);
+    const key = await crypto.randomBytes(32);
+    const resolve = (uid, device, version) => sharedAuthorIdentity(f.archive[version - 1], uid, device, version);
     const sealed = await createEncryptedSharedSnapshot(crypto, replica, facts, f.archive.at(-1), f.owner, key, 'without-receipts', 4, resolve);
     const snapshot = await openEncryptedSharedSnapshot(crypto, sealed, key, f.archive.at(-1), resolve);
     await applySharingSnapshot(receiver.database, groupId, snapshot, receiver.repository.project, null,
@@ -297,11 +307,17 @@ async function receiveRequestFacts(d, facts, cursor, receipts) {
 }
 
 test('v2 request receipts atomically project pending and approved dates on two databases and survive restart and an encrypted snapshot', async () => {
-  const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member); const restored = await f.device('member', f.member);
+  const f = await fixture();
+  const owner = await f.device();
+  const member = await f.device('member', f.member);
+  const restored = await f.device('member', f.member);
   try {
-    await owner.repository.commit(seeds()); const initial = await loadSharedFacts(owner.database, groupId); const initialReceipts = receiptsFor(initial);
+    await owner.repository.commit(seeds());
+    const initial = await loadSharedFacts(owner.database, groupId);
+    const initialReceipts = receiptsFor(initial);
     await receiveRequestFacts(owner, initial, 4, initialReceipts); await receiveRequestFacts(member, initial, 4, initialReceipts);
-    await member.repository.commit([requestDraft()]); const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
+    await member.repository.commit([requestDraft()]);
+    const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
     assert.equal(requestStates(member)[0].kind, 'pendingDelivery');
     const requestReceipt = { ...receiptsFor([request])[0], uploadSequence: 5 };
     await receiveRequestFacts(owner, [request], 5, [requestReceipt]); await receiveRequestFacts(member, [request], 5, [requestReceipt]);
@@ -311,13 +327,17 @@ test('v2 request receipts atomically project pending and approved dates on two d
     const approval = (await loadSharedFacts(owner.database, groupId)).find((fact) => fact.operation.operationId === 'approve-date');
     const approvalReceipt = { ...receiptsFor([approval])[0], uploadSequence: 6, receivedAtMs: now().getTime() + 1000 };
     await receiveRequestFacts(owner, [approval], 6, [approvalReceipt]); await receiveRequestFacts(member, [approval], 6, [approvalReceipt]);
-    const confirmed = requestStates(owner); assert.equal(confirmed[0].kind, 'approved'); assert.deepEqual(confirmed[0].formal, { precision: 'date', date: '2026-10-30' });
+    const confirmed = requestStates(owner);
+    assert.equal(confirmed[0].kind, 'approved');
+    assert.deepEqual(confirmed[0].formal, { precision: 'date', date: '2026-10-30' });
     assert.deepEqual(requestStates(member), confirmed); assert.deepEqual(member.state(), owner.state());
-    assert.equal((await listSharingOutbox(member.database, groupId)).length, 0); assert.equal((await listSharingOutbox(owner.database, groupId)).length, 0);
+    assert.equal((await listSharingOutbox(member.database, groupId)).length, 0);
+    assert.equal((await listSharingOutbox(owner.database, groupId)).length, 0);
     const restarted = createV2EventRepository(owner.database, { ...owner.options, now: () => new Date('2036-01-01T00:00:00Z') });
     const replica = await loadSharedReplica(owner.database, groupId);
     await withIsolatedSqliteTransaction(owner.database, (tx) => restarted.project(tx, replica)); assert.deepEqual(requestStates(owner), confirmed);
-    const resolve = (uid, device, version) => sharedAuthorIdentity(f.archive[version - 1], uid, device, version); const key = await crypto.randomBytes(32);
+    const resolve = (uid, device, version) => sharedAuthorIdentity(f.archive[version - 1], uid, device, version);
+    const key = await crypto.randomBytes(32);
     const encrypted = await createEncryptedSharedSnapshot(crypto, replica, await loadSharedFacts(owner.database, groupId), f.archive.at(-1), f.owner, key, 'request-snapshot', 6, resolve);
     const opened = await openEncryptedSharedSnapshot(crypto, encrypted, key, f.archive.at(-1), resolve);
     await applySharingSnapshot(restored.database, groupId, opened, restored.repository.project, null, now().getTime(),
@@ -330,7 +350,8 @@ test('v2 an offline approval delivered after expiry is retained and acknowledged
   try {
     await owner.repository.commit(seeds()); const initial = await loadSharedFacts(owner.database, groupId);
     for (const d of [owner, member]) await applyReceivedSharedFacts(d.database, groupId, initial, '4', d.repository.project, null, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(initial)));
-    await member.repository.commit([requestDraft()]); const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
+    await member.repository.commit([requestDraft()]);
+    const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
     const requestReceipt = { ...receiptsFor([request])[0], uploadSequence: 5 };
     await receiveRequestFacts(owner, [request], 5, [requestReceipt]);
     const expiresAt = requestStates(owner)[0].deadline.expiresAt;
@@ -347,7 +368,8 @@ test('v2 an administrator request delivered after ownership transfer loses autom
   try {
     await d.repository.commit(seeds()); const initial = await loadSharedFacts(d.database, groupId);
     await applyReceivedSharedFacts(d.database, groupId, initial, '4', d.repository.project, null, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(initial)));
-    await d.repository.commit([requestDraft('owner')]); const request = (await loadSharedFacts(d.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
+    await d.repository.commit([requestDraft('owner')]);
+    const request = (await loadSharedFacts(d.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
     assert.equal(requestStates(d)[0].kind, 'pendingDelivery');
     f.archive.push(transferSharedOwnership(f.archive.at(-1), f.owner, { userId: 'member', deviceId: f.member.deviceId }));
     const requestReceipt = { ...receiptsFor([request])[0], uploadSequence: 5, receivedKeyVersion: 3 };
@@ -360,7 +382,8 @@ test('v2 an administrator request delivered after ownership transfer loses autom
       deviceSequence: 1, keyVersion: 3, entityId: 'current-owner-approval' }, f.member);
     const receipts = [{ ...receiptsFor([oldApproval])[0], uploadSequence: 6, receivedKeyVersion: 3 }, { ...receiptsFor([newApproval])[0], uploadSequence: 7 }];
     await receiveRequestFacts(d, [newApproval, oldApproval], 7, receipts);
-    assert.equal(requestStates(d)[0].kind, 'approved'); assert.deepEqual(d.state().rejected.map((entry) => entry.operationId), ['former-owner-approval']);
+    assert.equal(requestStates(d)[0].kind, 'approved');
+    assert.deepEqual(d.state().rejected.map((entry) => entry.operationId), ['former-owner-approval']);
     assert.equal(requestStates(d)[0].decisions[0].operationId, 'current-owner-approval');
   } finally { d.connection.close(); }
 });
@@ -398,7 +421,9 @@ test('v2 a second date request can reference an approved semantic rule and repla
     assert.equal(requestStates(f.owner).length, 2); assert.ok(requestStates(f.owner).every((state) => state.kind === 'approved'));
     assert.deepEqual(formalRules(f.owner), formalRules(f.member));
     const selected = selectManualRule(formalRules(f.owner), { id: v2OccurrenceId(groupId, 'floor', '2026-10-27'), choreId: 'floor', anchorDate: '2026-10-27', ruleVersion: 1 }, null, 'Asia/Tokyo');
-    assert.equal(selected.kind, 'selected'); assert.equal(selected.fact.rule.target.date, '2026-10-31'); assert.equal(selected.fact.sourceRequestId, 'second-request');
+    assert.equal(selected.kind, 'selected');
+    assert.equal(selected.fact.rule.target.date, '2026-10-31');
+    assert.equal(selected.fact.sourceRequestId, 'second-request');
     const stale = requestDraft(); stale.operationId = stale.entityId = 'stale-request';
     await assert.rejects(f.member.repository.commit([stale]), /formal date/);
   } finally { f.close(); }
@@ -430,7 +455,8 @@ test('v2 approved fixed intervals participate in later shared overlap checks and
     requested.payload.proposedOptions.adminLocked = false;
     // Family policy requires approval for dates after its common window.
     requested.payload.proposed = { precision: 'interval', start: '2026-10-30T01:00:00Z', end: '2026-10-30T02:00:00Z' };
-    await member.repository.commit([requested]); const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
+    await member.repository.commit([requested]);
+    const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
     await receiveRequestFacts(owner, [request], 5, [{ ...receiptsFor([request])[0], uploadSequence: 5 }]);
     await owner.repository.commit([draft('approve-fixed', 'requestDecision', 'approve-fixed', { requestId: 'request-date', decision: 'approve', target: null, referenceDecisionId: null })]);
     const approval = (await loadSharedFacts(owner.database, groupId)).find((fact) => fact.operation.operationId === 'approve-fixed');
@@ -453,7 +479,8 @@ test('v2 a batch of 256 counteroffers retains all facts and converges through 10
   try {
     await owner.repository.commit(seeds()); const initial = await loadSharedFacts(owner.database, groupId);
     await receiveRequestFacts(owner, initial, 4, receiptsFor(initial)); await receiveRequestFacts(member, initial, 4, receiptsFor(initial));
-    await member.repository.commit([requestDraft()]); const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
+    await member.repository.commit([requestDraft()]);
+    const request = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === 'request-date');
     const receipt = { ...receiptsFor([request])[0], uploadSequence: 5 };
     await receiveRequestFacts(owner, [request], 5, [receipt]); await receiveRequestFacts(member, [request], 5, [receipt]);
     await owner.repository.commit(Array.from({ length: 256 }, (_, index) => {
@@ -532,7 +559,8 @@ test('v2 repository observer failures after commit cannot report a durable edit 
     try {
       const repository = createV2EventRepository(d.database, { ...d.options, afterCommit: observer });
       assert.equal((await repository.commit(seeds())).length, 4); await Promise.resolve();
-      assert.equal((await listSharingOutbox(d.database, groupId)).length, 4); assert.equal((await repository.readState()).assessment.view.ready.length, 4);
+      assert.equal((await listSharingOutbox(d.database, groupId)).length, 4);
+      assert.equal((await repository.readState()).assessment.view.ready.length, 4);
     } finally { d.connection.close(); }
   }
 });

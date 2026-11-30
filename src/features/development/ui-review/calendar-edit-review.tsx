@@ -56,7 +56,10 @@ export function CalendarEditReview({ seedDraft, onExit }: { seedDraft: boolean; 
     if (database) setSnapshot(await readLocalCalendar(database));
   }, [database]);
   if (!database) return <PlannerLoadState header={<SettingsHeader title="カレンダー" onBack={onExit} backAccessibilityLabel="UI確認用データ一覧へ戻る" />}
-    message="予定を読み込んでいます。" error={loadError} retry={async () => { setLoadError(null); setAttempt(value => value + 1); }} />;
+    message="予定を読み込んでいます。" error={loadError} retry={async () => {
+      setLoadError(null);
+      setAttempt(value => value + 1);
+    }} />;
   return <PlannerCalendar today={today} timeZone={timeZone} local={{ database, snapshot, loading: false, error: null, refresh }}
     dayInfo={() => ({ loaded: true, total: 0, pending: 0, minutes: 0 })} renderChores={() => null}
     preview={{ preferences, currentMinute: 540, onExit }} />;

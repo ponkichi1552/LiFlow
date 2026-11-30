@@ -11,7 +11,12 @@ const viewport = { x: 0, y: 100, width: 700, height: 400 };
 function clock() {
   let id = 0; let at = 0; const pending = new Map();
   return { request: callback => { pending.set(++id, callback); return id; }, cancel: id => pending.delete(id),
-    step: (count = 1) => { for (let i = 0; i < count; i++) { at += 16; const work = [...pending.values()]; pending.clear(); work.forEach(callback => callback(at)); } },
+    step: (count = 1) => { for (let i = 0; i < count; i++) {
+      at += 16;
+      const work = [...pending.values()];
+      pending.clear();
+      work.forEach(callback => callback(at));
+    } },
     queued: () => pending.size };
 }
 function fixture() {
@@ -44,8 +49,16 @@ test('a stationary held pointer scrolls through unseen weeks and months and save
 test('month edge scrolling reverses stops in the middle and cancels on gesture or view interruption', () => {
   const f = fixture(); f.driver.start(f.start); f.driver.claim(); f.driver.move({ x: 50, y: 495 }, 1); f.frames.step(80);
   const down = f.offset(); f.driver.move({ x: 50, y: 105 }, 1); f.frames.step(30); assert.ok(f.offset() < down);
-  f.driver.move({ x: 50, y: 300 }, 1); const stopped = f.offset(); f.frames.step(80); assert.equal(f.offset(), stopped); assert.equal(f.frames.queued(), 0);
-  f.driver.move({ x: 50, y: 495 }, 1); f.driver.move({ x: 50, y: 495 }, 2); assert.equal(f.driver.active(), false); assert.equal(f.frames.queued(), 0); assert.deepEqual(f.writes, []);
+  f.driver.move({ x: 50, y: 300 }, 1);
+  const stopped = f.offset();
+  f.frames.step(80);
+  assert.equal(f.offset(), stopped);
+  assert.equal(f.frames.queued(), 0);
+  f.driver.move({ x: 50, y: 495 }, 1);
+  f.driver.move({ x: 50, y: 495 }, 2);
+  assert.equal(f.driver.active(), false);
+  assert.equal(f.frames.queued(), 0);
+  assert.deepEqual(f.writes, []);
   f.driver.start(f.start); f.driver.claim(); f.driver.move({ x: 50, y: 495 }, 1); f.driver.update({ ...f.config, enabled: false });
   f.frames.step(20); assert.equal(f.driver.active(), false); assert.equal(f.frames.queued(), 0); assert.deepEqual(f.writes, []);
 });

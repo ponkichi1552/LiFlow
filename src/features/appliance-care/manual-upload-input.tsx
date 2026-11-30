@@ -70,7 +70,10 @@ export function ManualUploadInput({ onChange, onPickingChange, disabled = false,
       onPress={() => {
         if (picking.current || disabled || onPickingChange?.(true) === false) return;
         picking.current = true; setBusy(true); setError(null);
-        void pickApplianceManual().then(value => { if (value) { setPickedName(value.name); onChange({ base64: value.base64, rightsConfirmed: true }, value.name); } })
+        void pickApplianceManual().then(value => { if (value) {
+          setPickedName(value.name);
+          onChange({ base64: value.base64, rightsConfirmed: true }, value.name);
+        } })
           .catch(cause => setError(cause instanceof ManualSelectionError ? cause.message : 'PDFを読み込めませんでした。'))
           .finally(() => { picking.current = false; onPickingChange?.(false); setBusy(false); });
       }} />

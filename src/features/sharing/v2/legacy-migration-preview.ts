@@ -12,7 +12,10 @@ export function previewLegacyMigration(checkpoint: VerifiedLegacyMigration, choi
   const active = new Set(replica.completions.flatMap(item => item.activeOperationIds));
   const undo = new Map<string, string[]>();
   for (const op of replica.operations) if (op.entityType === 'completion' && op.operationType === 'undo') {
-    const target = op.payload.targetOperationId as string; const ids = undo.get(target) ?? []; ids.push(op.operationId); undo.set(target, ids);
+    const target = op.payload.targetOperationId as string;
+    const ids = undo.get(target) ?? [];
+    ids.push(op.operationId);
+    undo.set(target, ids);
   }
   return {
     mode: 'previewOnly' as const, mayActivate: false as const, groupId: replica.groupId,

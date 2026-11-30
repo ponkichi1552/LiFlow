@@ -28,13 +28,23 @@ async function setup(path) {
 
 test('an unchanged thousand-task delta reads no cached item rows while confirmed writes invalidate the exact inventory',async()=>{
   const h=await setup();let taskRows=0,pages=0;const read=h.database.getAllAsync;
-  h.database.getAllAsync=async(sql,...args)=>{const rows=await read(sql,...args);if(sql.startsWith('SELECT task_json FROM private_google_task_read_items'))taskRows+=rows.length;return rows;};
+  h.database.getAllAsync=async(sql,...args)=>{
+    const rows=await read(sql,...args);
+    if(sql.startsWith('SELECT task_json FROM private_google_task_read_items'))taskRows+=rows.length;
+    return rows;
+  };
   try{
-    const start=performance.now();await h.read({listTaskPage:async()=>{const page=pages++;return{items:Array.from({length:100},(_,n)=>task(`task-${page*100+n}`)),...(page<9?{nextPageToken:`page-${page+1}`}:{ }),serverDate};}});
+    const start=performance.now();
+    await h.read({listTaskPage:async()=>{
+      const page=pages++;
+      return{items:Array.from({length:100},(_,n)=>task(`task-${page*100+n}`)),...(page<9?{nextPageToken:`page-${page+1}`}:{ }),serverDate};
+    }});
     assert.equal(taskRows,1000);const initialMs=performance.now()-start;taskRows=0;
     const deltaStart=performance.now();for(let n=0;n<3;n++)assert.equal((await h.read({listTaskPage:async()=>({items:[],serverDate})})).length,1000);
     assert.equal(taskRows,0);const deltaMs=performance.now()-deltaStart;
-    await h.cache.written(scope,[task('task-0','completed')]);assert.equal((await h.cache.tasks(scope)).find(row=>row.id==='task-0').status,'completed');assert.equal(taskRows,1000);
+    await h.cache.written(scope,[task('task-0','completed')]);
+    assert.equal((await h.cache.tasks(scope)).find(row=>row.id==='task-0').status,'completed');
+    assert.equal(taskRows,1000);
     console.log(JSON.stringify({audit:'N02-O01',tasks:1000,initialItemRows:1000,unchangedPasses:3,unchangedItemRows:0,initialMs,threeUnchangedMs:deltaMs}));
   }finally{h.connection.close();}
 });
@@ -69,7 +79,10 @@ for (const corrupt of ['not-json', JSON.stringify({ ...task('one'), status: 'inv
     await assert.rejects(h.cache.tasks(scope), { name: 'GoogleTaskFullSyncRequiredError' });
     assert.equal((await h.cache.read(scope)).complete, false);
     assert.equal((await h.cache.tasks(other)).length, 1);
-    assert.equal((await h.read({ listTaskPage: async (_token, _list, query) => { assert.equal(query.updatedMin, undefined); return { items: [task('one')], serverDate }; } })).length, 1);
+    assert.equal((await h.read({ listTaskPage: async (_token, _list, query) => {
+      assert.equal(query.updatedMin, undefined);
+      return { items: [task('one')], serverDate };
+    } })).length, 1);
   } finally { h.connection.close(); }
 });
 
@@ -158,7 +171,10 @@ test('a real total-budget timeout keeps committed Tasks pages and the next worke
     for (let turn = 0; turn < 20 && !blocked; turn++) await new Promise(setImmediate);
     assert.equal(typeof blocked, 'function'); context.mock.timers.tick(1_000); await rejection;
     assert.equal((await h.cache.read(scope)).scan.pageToken, 'next');
-    const resumed = await h.read({ listTaskPage: async (_token, _list, query) => { assert.equal(query.pageToken, 'next'); return { items: [task('second')], serverDate }; } });
+    const resumed = await h.read({ listTaskPage: async (_token, _list, query) => {
+      assert.equal(query.pageToken, 'next');
+      return { items: [task('second')], serverDate };
+    } });
     blocked(Response.json({ items: [task('stale')] }, { headers: { Date: serverDate } })); await new Promise(setImmediate);
     assert.deepEqual(resumed.map(row => row.id), ['first', 'second']); assert.deepEqual(queries, [null, 'next']);
     assert.deepEqual((await h.cache.tasks(scope)).map(row => row.id), ['first', 'second']);
@@ -176,13 +192,19 @@ test('an expired Tasks cursor keeps the committed baseline and restarts a full r
     await assert.rejects(h.read(api), { code: 'task_read_restart' });
     const state = await h.cache.read(scope); assert.equal(state.scan, null); assert.equal(state.watermark, null);
     assert.deepEqual((await h.cache.tasks(scope)).map(row => row.id), ['old']);
-    const rows = await h.read({ listTaskPage: async (_token, _list, query) => { assert.equal(query.updatedMin, undefined); return { items: [task('new')], serverDate }; } });
+    const rows = await h.read({ listTaskPage: async (_token, _list, query) => {
+      assert.equal(query.updatedMin, undefined);
+      return { items: [task('new')], serverDate };
+    } });
     assert.deepEqual(rows.map(row => row.id), ['new']);
   } finally { h.connection.close(); }
 });
 
 test('a failed Tasks page transaction rolls back its cursor and rows, while stale independent connections cannot append', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'liflow-task-cas-')); const path = join(directory, 'test.db'); const a = await setup(path); const b = await setup(path);
+  const directory = mkdtempSync(join(tmpdir(), 'liflow-task-cas-'));
+  const path = join(directory, 'test.db');
+  const a = await setup(path);
+  const b = await setup(path);
   try {
     const empty = await a.cache.read(scope); const stale = await b.cache.read(scope);
     const active = await a.cache.start(scope, empty, now.toISOString());
@@ -218,10 +240,17 @@ test('Tasks checkpoints isolate account and list, preserve the earliest cutoff t
 test('Tasks caches without a server clock stay on full reads and a periodic full scan removes only confirmed absent cache entries', async () => {
   const h = await setup(); let calls = 0;
   try {
-    const noClock = { listTaskPage: async (_token, _list, query) => { assert.equal(query.updatedMin, undefined); calls++; return { items: [task('one')] }; } };
+    const noClock = { listTaskPage: async (_token, _list, query) => {
+      assert.equal(query.updatedMin, undefined);
+      calls++;
+      return { items: [task('one')] };
+    } };
     await h.read(noClock); await h.read(noClock); assert.equal(calls, 2); assert.equal((await h.cache.read(scope)).watermark, null);
     await h.read({ listTaskPage: async () => ({ items: [task('one')], serverDate }) });
-    const rows = await h.read({ listTaskPage: async (_token, _list, query) => { assert.equal(query.updatedMin, undefined); return { items: [], serverDate }; } }, new Date(now.getTime() + 8 * 24 * 3600_000));
+    const rows = await h.read({ listTaskPage: async (_token, _list, query) => {
+      assert.equal(query.updatedMin, undefined);
+      return { items: [], serverDate };
+    } }, new Date(now.getTime() + 8 * 24 * 3600_000));
     assert.deepEqual(rows, []);
   } finally { h.connection.close(); }
 });
@@ -231,7 +260,10 @@ test('a corrected backward device clock forces one full Tasks check and corrupt 
   try {
     const api = { listTaskPage: async () => ({ items: [task('one')], serverDate }) };
     await h.read(api, new Date('2099-01-01T00:00:00Z')); await h.read(api, now, other);
-    await h.read({ listTaskPage: async (_token, _list, query) => { assert.equal(query.updatedMin, undefined); return { items: [task('rechecked')], serverDate }; } });
+    await h.read({ listTaskPage: async (_token, _list, query) => {
+      assert.equal(query.updatedMin, undefined);
+      return { items: [task('rechecked')], serverDate };
+    } });
     h.connection.exec("CREATE TABLE protected_operation_receipt(value TEXT); INSERT INTO protected_operation_receipt VALUES('do-not-delete');");
     h.connection.prepare('UPDATE private_google_task_read_control SET state_json=? WHERE account_subject=? AND task_list_id=?').run('not-json', scope.accountSubject, scope.taskListId);
     assert.equal((await h.cache.read(scope)).complete, false);
@@ -251,7 +283,7 @@ test('schema26 adds resumable Google read caches without changing schema25 setti
     assert.ok(before.history.length);
     h.connection.exec('DROP TABLE private_google_task_read_control; DROP TABLE private_google_task_read_items; DROP TABLE private_google_task_read_staging; PRAGMA user_version=25;');
     await migrateLocalDatabase(h.database); await migrateLocalDatabase(h.database);
-    assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 34);
+    assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 35);
     assert.deepEqual(await repository.listGoogleTaskLinks(h.database), before.links);
     assert.deepEqual(h.history(), before.history);
     assert.deepEqual(h.connection.prepare('SELECT * FROM chore_definitions ORDER BY id').all(), before.settings);
@@ -266,8 +298,13 @@ test('the actual v2 Tasks store uses a private paged cache and a delta completio
     h.api.listTaskPage = async (token, list, query) => {
       queries.push(query); return { items: await h.api.listTasks(token, list), serverDate: v2Now().toUTCString() };
     };
-    await h.connect(); await h.sync(); const item = (await h.entries())[0]; const link = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
-    h.tasks.get(link.googleTaskId).status = 'completed'; h.tasks.get(link.googleTaskId).completed = v2Now().toISOString(); h.tasks.get(link.googleTaskId).hidden = true;
+    await h.connect();
+    await h.sync();
+    const item = (await h.entries())[0];
+    const link = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
+    h.tasks.get(link.googleTaskId).status = 'completed';
+    h.tasks.get(link.googleTaskId).completed = v2Now().toISOString();
+    h.tasks.get(link.googleTaskId).hidden = true;
     const second = await h.sync(); assert.equal(second.imported, 1); assert.ok(queries[1].updatedMin);
     assert.equal((await h.sync()).imported, 0);
     assert.equal(h.d.connection.prepare('SELECT count(*) AS n FROM private_google_task_read_control').get().n, 1);
@@ -279,9 +316,16 @@ test('the personal SQLite Tasks adapter keeps cached IDs and imports a delta wit
   const h = await createIntegration({ cycleDays: 30 }); const queries = [];
   try {
     const readPage = h.dependencies.api.listTaskPage;
-    h.dependencies.api.listTaskPage = async (...args) => { queries.push(args[2]); return { ...await readPage(...args), serverDate: personalNow.toUTCString() }; };
+    h.dependencies.api.listTaskPage = async (...args) => {
+      queries.push(args[2]);
+      return { ...await readPage(...args), serverDate: personalNow.toUTCString() };
+    };
     h.dependencies.taskReadCache = repository.personalGoogleTaskReadCache(h.database);
-    await h.sync(); const remote = [...h.tasks.values()][0]; remote.status = 'completed'; remote.completed = personalNow.toISOString(); remote.hidden = true;
+    await h.sync();
+    const remote = [...h.tasks.values()][0];
+    remote.status = 'completed';
+    remote.completed = personalNow.toISOString();
+    remote.hidden = true;
     assert.equal((await h.sync()).imported, 1); assert.ok(queries[1].updatedMin);
     assert.equal((await h.sync()).imported, 0); assert.equal(h.history().filter(row => row.schedule_entry_id === h.entries[0].id).length, 1);
   } finally { h.connection.close(); }
@@ -379,7 +423,10 @@ test('an aged Tasks baseline still receives background deltas while its periodic
 test('one hundred Tasks from one response cross the SQLite bridge in bounded batches without changing cache contents', async t => {
   const h = await setup(); let stagingWrites = 0;
   const run = h.database.runAsync;
-  h.database.runAsync = async (sql, ...args) => { if (sql.startsWith('INSERT INTO private_google_task_read_staging')) stagingWrites++; return run(sql, ...args); };
+  h.database.runAsync = async (sql, ...args) => {
+    if (sql.startsWith('INSERT INTO private_google_task_read_staging')) stagingWrites++;
+    return run(sql, ...args);
+  };
   try {
     const items = Array.from({ length: 100 }, (_, n) => task(`batch-${String(n).padStart(3, '0')}`));
     const rows = await h.read({ listTaskPage: async () => ({ items, serverDate }) });

@@ -30,7 +30,11 @@ function moduleCxxLinks(root) {
   }
   for (const module of modules) {
     const candidate = path.join(module, 'android/.cxx');
-    try { const stat = lstatSync(candidate); checked += 1; if (stat.isSymbolicLink()) links.push(candidate); }
+    try {
+      const stat = lstatSync(candidate);
+      checked += 1;
+      if (stat.isSymbolicLink()) links.push(candidate);
+    }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return { checked, links };
@@ -38,7 +42,10 @@ function moduleCxxLinks(root) {
 
 function checkProviderSources(root) {
   const project = path.join(root, 'ios/LiFlow.xcodeproj/project.pbxproj');
-  if (!existsSync(project)) { pass('Generated provider source check', 'Xcode project not generated yet'); return; }
+  if (!existsSync(project)) {
+    pass('Generated provider source check', 'Xcode project not generated yet');
+    return;
+  }
   const section = readFileSync(project, 'utf8').match(/\/\* Begin PBXSourcesBuildPhase section \*\/([\s\S]*?)\/\* End PBXSourcesBuildPhase section \*\//u)?.[1];
   const phases = [...(section ?? '').matchAll(/([A-F0-9]+) \/\* Sources \*\/ = \{\s*isa = PBXSourcesBuildPhase;[\s\S]*?files = \(([\s\S]*?)\);/gu)];
   const duplicates = phases.filter(([, , files]) => (files.match(/ExpoModulesProvider\.swift in Sources/gu) ?? []).length > 1);

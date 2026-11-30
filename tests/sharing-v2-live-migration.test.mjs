@@ -130,7 +130,8 @@ test('receivers refuse omitted accepted legacy history and pending offline edits
     await verifyKnownLegacyHistory(f.source.database, f.groupId, f.opened);
     const omitted = structuredClone(f.opened); omitted.base.operationIndex.pop();
     await assert.rejects(verifyKnownLegacyHistory(f.source.database, f.groupId, omitted));
-    const fact = f.opened.facts[0]; await f.source.database.runAsync('INSERT INTO sharing_operations VALUES (?,?,?,?,?,?,?)', fact.operation.operationId, f.groupId,
+    const fact = f.opened.facts[0];
+    await f.source.database.runAsync('INSERT INTO sharing_operations VALUES (?,?,?,?,?,?,?)', fact.operation.operationId, f.groupId,
       fact.operation.authorDeviceId, fact.operation.deviceSequence, fact.operation.logicalClock, canonicalJson(fact.operation), fact.authorSignature);
     await f.source.database.runAsync('INSERT INTO sharing_outbox (operation_id) VALUES (?)', fact.operation.operationId);
     await assert.rejects(verifyKnownLegacyHistory(f.source.database, f.groupId, f.opened), /未送信/u);

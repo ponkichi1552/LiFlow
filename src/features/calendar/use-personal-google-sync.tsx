@@ -11,7 +11,9 @@ export function usePersonalGoogleSync(database: SQLiteDatabase, waitForInitialRe
   const request = useRef<((from: LocalDate, through: LocalDate, options?: { refresh?: boolean }) => void) | null>(null);
   const earlyRange = useRef<[LocalDate, LocalDate, { refresh?: boolean }?] | null>(null);
   useEffect(() => {
-    let alive = true; let timer: ReturnType<typeof setTimeout> | undefined; let remoteRequested = false;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let remoteRequested = false;
     const worker = createDemandWorker({ active: () => alive && AppState.currentState === 'active', run: async () => {
       const remote = remoteRequested; remoteRequested = false;
       try {
@@ -29,25 +31,42 @@ export function usePersonalGoogleSync(database: SQLiteDatabase, waitForInitialRe
         return control.retryAt > Date.now() ? { retryAt: control.retryAt } : true;
       } catch (error) { remoteRequested ||= remote; throw error; }
     } });
-    const schedule = (localOnly = false) => { if (!localOnly) remoteRequested = true; clearTimeout(timer); timer = setTimeout(worker.request, 400); };
+    const schedule = (localOnly = false) => {
+      if (!localOnly) remoteRequested = true;
+      clearTimeout(timer);
+      timer = setTimeout(worker.request, 400);
+    };
     request.current = (from, through, options) => {
       void import('../../platform/google-calendar/personal-runtime').then(async ({ nativePersonalGoogleCalendar }) => {
         if (!alive) return;
-        const runtime = nativePersonalGoogleCalendar(database); const extended = await runtime.requestRange(from, through);
+        const runtime = nativePersonalGoogleCalendar(database);
+        const extended = await runtime.requestRange(from, through);
         if (!alive) return;
         if (extended) { schedule(); return; }
         if (options?.refresh) {
-          const control = await runtime.readControl(); if (!alive || !control.enabled || control.authRequired) return;
+          const control = await runtime.readControl();
+          if (!alive || !control.enabled || control.authRequired) return;
           const at = Date.parse(control.lastSyncAt ?? '');
           if (!Number.isFinite(at) || at > Date.now() || Date.now() - at >= 30_000) schedule();
         }
       }).catch(() => { /* Offline range requests must not block a calendar gesture. */ });
     };
-    if (earlyRange.current) { const range = earlyRange.current; earlyRange.current = null; request.current(...range); }
+    if (earlyRange.current) {
+      const range = earlyRange.current;
+      earlyRange.current = null;
+      request.current(...range);
+    }
     schedule();
     const unsubscribe = subscribeLocalCalendar(database, change => { if (change === 'events') schedule(true); });
     const state = AppState.addEventListener('change', value => { if (value === 'active') schedule(); });
-    return () => { alive = false; request.current = null; clearTimeout(timer); worker.stop(); unsubscribe(); state.remove(); };
+    return () => {
+      alive = false;
+      request.current = null;
+      clearTimeout(timer);
+      worker.stop();
+      unsubscribe();
+      state.remove();
+    };
   }, [database, waitForInitialRead]);
   return useCallback((from: LocalDate, through: LocalDate, options?: { refresh?: boolean }) => {
     if (request.current) request.current(from, through, options);

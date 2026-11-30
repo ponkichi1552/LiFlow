@@ -17,7 +17,8 @@ export function capturedSharedRecommendations(common: V2CommonPlan, fallback: V2
   if (!captured || captured.sourceHash !== common.sourceHash || captured.groupId !== common.groupId || captured.ownerUserId !== fallback.viewerUserId) return fallback;
   const byId = new Map(captured.plan.recommendations.map(row => [row.subjectOccurrenceId, row]));
   const recommendations = fallback.recommendations.map(row => byId.get(row.subjectOccurrenceId) ?? row);
-  const pages = []; for (let offset = 0; offset < recommendations.length; offset += 1000) pages.push(sharedDocumentDigest(recommendations.slice(offset, offset + 1000)));
+  const pages = [];
+  for (let offset = 0; offset < recommendations.length; offset += 1000) pages.push(sharedDocumentDigest(recommendations.slice(offset, offset + 1000)));
   return { ...fallback, recommendations, localHash: sharedDocumentDigest([common.planHash, fallback.viewerUserId, pages]) };
 }
 
@@ -43,7 +44,8 @@ export function sharedAdaptiveLoad(plan: V2CommonPlan, ownerUserId: string, toda
   for (const record of completed.values()) {
     const chore = chores.get(record.choreId);
     if (!chore || record.performerUserId !== ownerUserId || sharedLocalDate(new Date(record.performedAt), timeZone) !== today) continue;
-    const roundId = `shared:${plan.groupId}:${record.subjectOccurrenceId}`; spent.add(record.subjectOccurrenceId);
+    const roundId = `shared:${plan.groupId}:${record.subjectOccurrenceId}`;
+    spent.add(record.subjectOccurrenceId);
     loads.set(roundId, { roundId, date: today, load: chore.load, minutes: chore.estimatedMinutes ?? null, slot: null });
   }
   for (const occurrence of plan.occurrences) {

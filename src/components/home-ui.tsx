@@ -70,6 +70,15 @@ export function homeChoreListCorners(first = true, last = true, surface = false)
   return [first && styles.listStart, last && styles.listEnd, surface && styles.listSurface];
 }
 
+export function sharedHomeListRowStyle(kind: string, previousKind?: string, nextKind?: string) {
+  const chore = kind === 'today' || kind === 'expired' || kind === 'upcoming';
+  const first = previousKind !== kind;
+  return [
+    (!chore || first) && styles.listSectionSpacing,
+    chore && homeChoreListCorners(first, nextKind !== kind),
+  ];
+}
+
 export function useHomeSupportingColor() {
   const { value } = useHomeBackground();
   const colors = plannerColorsForScheme(useColorScheme());
@@ -191,6 +200,7 @@ const styles = StyleSheet.create({
   listStart: { borderTopLeftRadius: 14, borderTopRightRadius: 14, overflow: 'hidden' },
   listEnd: { borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: 'hidden' },
   listSurface: { backgroundColor: palette.background },
+  listSectionSpacing: { marginTop: 10 },
   header: { flexDirection: 'row', gap: 6, alignItems: 'center' }, identity: { flex: 1, minWidth: 0, gap: 2 },
   date: { ...typography.subheading, color: palette.ink, fontWeight: '600' }, workspace: { ...typography.caption, color: palette.muted },
   birthdayGreeting: { flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, marginTop: 5, backgroundColor: palette.warningSoft },

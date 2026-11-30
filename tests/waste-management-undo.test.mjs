@@ -34,7 +34,10 @@ test('waste Undo can retry a failed durable restore without duplicating successf
     let snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01'); let attempts = 0;
     screen = screenHarness('src/app/waste.tsx', { database: h.database, snapshot: () => snapshot,
       refresh: async () => { snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01'); },
-      mocks: { '@/platform/storage/repository': { ...repository, restoreDeletedWasteSchedule: async (...args) => { if (++attempts === 1) throw new Error('保存できません'); return repository.restoreDeletedWasteSchedule(...args); } } },
+      mocks: { '@/platform/storage/repository': { ...repository, restoreDeletedWasteSchedule: async (...args) => {
+        if (++attempts === 1) throw new Error('保存できません');
+        return repository.restoreDeletedWasteSchedule(...args);
+      } } },
       effectDependencies: true, effect: callback => callback() });
     await screen.press('削除'); await screen.press('びんを元に戻す');
     assert.equal(snapshot.wasteSchedules.length, 0); assert.match(screen.text(), /保存できません/);
@@ -50,8 +53,14 @@ test('waste display retry after a committed deletion never repeats the deletion'
   let snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01');
   let deletes = 0, reads = 0;
   const screen = screenHarness('src/app/waste.tsx', { database: h.database, snapshot: () => snapshot,
-    refresh: async () => { if (++reads === 1) throw new Error('synthetic display failure'); snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01'); },
-    mocks: { '@/platform/storage/repository': { ...repository, deleteWeeklyWasteSchedule: (...args) => { deletes++; return repository.deleteWeeklyWasteSchedule(...args); } } } });
+    refresh: async () => {
+      if (++reads === 1) throw new Error('synthetic display failure');
+      snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01');
+    },
+    mocks: { '@/platform/storage/repository': { ...repository, deleteWeeklyWasteSchedule: (...args) => {
+      deletes++;
+      return repository.deleteWeeklyWasteSchedule(...args);
+    } } } });
   t.after(() => screen.unmount());
   await screen.press('削除');
   assert.match(screen.text(), /保存済みですが、表示を更新できませんでした/u);
@@ -69,15 +78,32 @@ for (const recurrence of ['weekly', 'biweekly', 'monthly']) test(`waste ${recurr
     ...(recurrence === 'biweekly' ? { anchorDate: '2026-11-02' } : {}), ...(recurrence === 'monthly' ? { monthlyDay: 2 } : {}) };
   await repository.saveWeeklyWasteSchedule(h.database, rule);
   await repository.setWasteOccurrenceHidden(h.database, rule.id, '2026-11-02', true);
-  let snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01'); let release; let began; let refreshCount = 0; let refreshed; let retryEntered;
+  let snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01');
+  let release;
+  let began;
+  let refreshCount = 0;
+  let refreshed;
+  let retryEntered;
   const retryRefreshing = new Promise(resolve => { retryEntered = resolve; });
   const refreshedAgain = new Promise(resolve => { refreshed = resolve; });
   const entered = new Promise(resolve => { began = resolve; }); let restoring; let restoreBegan; let attempts = 0;
   const enteredRestore = new Promise(resolve => { restoreBegan = resolve; });
   screen = screenHarness('src/app/waste.tsx', { database: h.database, snapshot: () => snapshot,
-    refresh: async () => { refreshCount++; await new Promise(resolve => { release = resolve; if (refreshCount === 1) began(); else retryEntered(); }); snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01'); if (refreshCount === 2) refreshed(); },
+    refresh: async () => {
+      refreshCount++;
+      await new Promise(resolve => {
+      release = resolve;
+      if (refreshCount === 1) began(); else retryEntered();
+    });
+      snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01');
+      if (refreshCount === 2) refreshed();
+    },
     mocks: { '@/platform/storage/repository': { ...repository, restoreDeletedWasteSchedule: async (...args) => {
-      if (++attempts === 1) { restoreBegan(); await new Promise(resolve => { restoring = resolve; }); throw new Error('synthetic restore unavailable'); }
+      if (++attempts === 1) {
+        restoreBegan();
+        await new Promise(resolve => { restoring = resolve; });
+        throw new Error('synthetic restore unavailable');
+      }
       return repository.restoreDeletedWasteSchedule(...args);
     } } }, effectDependencies: true, effect: callback => callback() });
   const removing = screen.press('削除'); await entered; screen.render();

@@ -24,7 +24,13 @@ export function sharingCloudWithDeadline<T extends object>(cloud: T, millisecond
       const timeout = operationDeadline?.(key, args) ?? milliseconds;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(Object.assign(new Error('Sharing request timed out; delivery remains unconfirmed'), { code: 'unavailable' })), timeout);
-        pending.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+        pending.then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        }, (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
       });
     }) as T[keyof T];
   }

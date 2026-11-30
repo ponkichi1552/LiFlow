@@ -11,7 +11,11 @@ function fixture(platform, extraProps = {}) {
   const group = { groupId: 'group-test', userId: 'owner' };
   const workspace = { userId: 'owner', group, active: { drain: async () => events.push('drain') }, refreshSharing: async () => events.push('refresh') };
   const screen = screenHarness('src/features/settings/google-account-switch.tsx', { exportName: 'GoogleAccountSwitch', platform,
-    effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(), props: { database: {}, prepare: async () => { events.push('save'); if (blocked) await blocked; return saved; }, ...extraProps }, mocks: {
+    effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(), props: { database: {}, prepare: async () => {
+      events.push('save');
+      if (blocked) await blocked;
+      return saved;
+    }, ...extraProps }, mocks: {
       '../../contexts/workspace-context': { WorkspaceContext: { _currentValue: workspace } },
       '../google-sync/account-switch': { changeGoogleAccount: async () => { events.push('select'); if (selectionError) throw selectionError; } },
       '../../platform/google-tasks/google-sign-in-gateway': { getCurrentGoogleSubject: async () => 'native-subject' },
@@ -34,7 +38,15 @@ for (const platform of ['ios', 'android']) {
         props: { section: 'account', snapshot, database: h.database, refresh: async () => {} }, mocks: {
           '@/contexts/workspace-context': { WorkspaceContext: context }, '../../contexts/workspace-context': { WorkspaceContext: context },
           '@/platform/google-tasks/google-sign-in-gateway': gateway, '../../platform/google-tasks/google-sign-in-gateway': gateway,
-          '../google-sync/account-switch': { changeGoogleAccount: async () => { subject = 'selected'; events.push('select'); notifyGoogleAccountChanged(h.database); }, signOutGoogleAccount: async () => { subject = null; events.push('logout'); notifyGoogleAccountChanged(h.database); } },
+          '../google-sync/account-switch': { changeGoogleAccount: async () => {
+            subject = 'selected';
+            events.push('select');
+            notifyGoogleAccountChanged(h.database);
+          }, signOutGoogleAccount: async () => {
+            subject = null;
+            events.push('logout');
+            notifyGoogleAccountChanged(h.database);
+          } },
           '@/features/google-sync/background-task': {}, '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: false }) },
           '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => ({ readControl: async () => ({ enabled: false, generation: 0, subject: '', calendars: [] }), readConflicts: async () => [], isConnected: async () => false }) },
           '@/features/settings/use-settings-autosave': { useSettingsAutosave: () => ({ status: { phase: 'idle' }, flush: async () => true }) },
@@ -77,7 +89,10 @@ for (const platform of ['ios', 'android']) {
           '@/features/google-sync/background-task': {},
           '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: false }) },
           '@/platform/google-tasks/google-sign-in-gateway': { hasGoogleTasksSession: async () => false },
-          '@/features/settings/use-settings-autosave': { useSettingsAutosave: () => ({ status: { phase: 'idle' }, flush: async () => { events.push('save'); return saved; } }) },
+          '@/features/settings/use-settings-autosave': { useSettingsAutosave: () => ({ status: { phase: 'idle' }, flush: async () => {
+            events.push('save');
+            return saved;
+          } }) },
           '@/features/settings/personal-capacity-settings': { PersonalCapacitySettings: () => assert.fail('the account page must not mount unrelated rhythm inputs') },
         } });
       assert.ok(screen.button('Googleアカウントを変更'));

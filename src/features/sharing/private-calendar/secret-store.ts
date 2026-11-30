@@ -40,7 +40,9 @@ function stateFromProtectedStorage(raw: string, userId: string): SecretState {
     || authority && !['firstDeviceSetup', 'approvedPairing'].includes(state.origin ?? '')) throw new Error('本人用の信頼情報が不完全です。');
   let previous = 0;
   for (const key of state.keys) {
-    exactRecord(key, ['keyVersion', 'value']); positiveInteger(key.keyVersion); hexBytes(key.value, 32);
+    exactRecord(key, ['keyVersion', 'value']);
+    positiveInteger(key.keyVersion);
+    hexBytes(key.value, 32);
     if (key.keyVersion <= previous || key.keyVersion > (authority?.signed.body.keyVersion ?? 0)) throw new Error('本人用の鍵世代が一致しません。');
     previous = key.keyVersion;
   }
@@ -137,7 +139,8 @@ export function createPrivateCalendarSecretStore(port: PrivateCalendarSecretPort
       let size = 0;
       const owned = history.map((value) => {
         const copy = snapshotPrivateCalendarAuthority(value); size += canonicalJson(copy).length;
-        if (size > 4 * 1024 * 1024) throw new Error('本人用の認証履歴が上限を超えています。自動で鍵を生成せず復旧を確認してください。'); return copy;
+        if (size > 4 * 1024 * 1024) throw new Error('本人用の認証履歴が上限を超えています。自動で鍵を生成せず復旧を確認してください。');
+        return copy;
       });
       return transact(userId, async (value) => {
         const state = requiredState(value); const current = currentAuthority(state);

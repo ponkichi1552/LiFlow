@@ -25,7 +25,10 @@ export async function auditPrivateCalendarPair(development: boolean, step: Priva
   const { reference: sourceReference, request: sourceRequest, deviceId: targetDeviceId } = input;
   const { userId, secrets, cloud, authoritySync, pair, delivery, cache, crypto } = ctx;
   const checks: string[] = [];
-  const check = (value: unknown, label: string) => { if (!value) throw new Error(`検査に失敗：${label}`); checks.push(label); };
+  const check = (value: unknown, label: string) => {
+    if (!value) throw new Error(`検査に失敗：${label}`);
+    checks.push(label);
+  };
   let reference: string | undefined; let request: string | undefined;
   if (step === 'reference') {
     if (!await secrets.authority(userId)) await createPrivateCalendarFirstDeviceSetup({ userId, secrets, intents: ctx.intents, cloud }).prepareAndResume();
@@ -49,7 +52,8 @@ export async function auditPrivateCalendarPair(development: boolean, step: Priva
     const joined = await pair.join(); check(joined.kind === 'ready', '確認したpinからの署名履歴と受信鍵を保護');
   } else if (step === 'main' || step === 'revoke') {
     if (typeof targetDeviceId !== 'string') throw new Error('確認した検査端末IDが必要です。');
-    const current = (await authoritySync.refresh()).authority; const identity = await secrets.identity(userId);
+    const current = (await authoritySync.refresh()).authority;
+    const identity = await secrets.identity(userId);
     check(current.signed.body.devices.some(device => device.deviceId === targetDeviceId), '確認した検査端末だけを対象に変更');
     if (step === 'revoke' && targetDeviceId === identity.deviceId) throw new Error('この検査で自身の端末は解除しません。');
     const changed = await authoritySync.change({ devices: current.signed.body.devices.filter(device => step === 'main' || device.deviceId !== targetDeviceId),
@@ -57,7 +61,12 @@ export async function auditPrivateCalendarPair(development: boolean, step: Priva
     check(changed.kind !== 'review', '同じ変更の実受付と保護checkpointを確認');
     await delivery.queueApprovedDevices();
     check((await delivery.flush({ force: true })).kind === 'sent', '現在の承認世代の配布を確認');
-    if (step === 'revoke') { const latest = await secrets.authority(userId); if (!latest) throw new Error('設定がありません。'); const generated = await secrets.createCurrentKey(userId, latest); generated.fill(0); }
+    if (step === 'revoke') {
+      const latest = await secrets.authority(userId);
+      if (!latest) throw new Error('設定がありません。');
+      const generated = await secrets.createCurrentKey(userId, latest);
+      generated.fill(0);
+    }
   } else if (step === 'revoked') {
     let denied = false;
     try { await pair.join(); } catch (error) { denied = error instanceof Error && error.message.includes('承認が解除されています'); }
@@ -106,10 +115,13 @@ export async function auditPrivateCalendarPair(development: boolean, step: Priva
           check(persisted?.intervals.length === 20000, '通信前に保存済み2万区間をSQLiteから復元');
           result.restoredBeforeFetch = true;
         }
-        encrypted = await cloud.readCache(current); if (!encrypted) throw new Error('現在のメイン端末の完全なcacheがありません。');
-        await cache.save(encrypted, { ...options, origin: 'remote' }); checks.push('別OSの完全な暗号文を本人用SQLiteへ保存');
+        encrypted = await cloud.readCache(current);
+        if (!encrypted) throw new Error('現在のメイン端末の完全なcacheがありません。');
+        await cache.save(encrypted, { ...options, origin: 'remote' });
+        checks.push('別OSの完全な暗号文を本人用SQLiteへ保存');
       }
-      const opened = await cache.read(options); check(opened?.intervals.length === 20000, '受信鍵で2万区間を復元');
+      const opened = await cache.read(options);
+      check(opened?.intervals.length === 20000, '受信鍵で2万区間を復元');
       const start = Date.parse('2026-10-28T00:00:00.000Z');
       check(opened!.intervals.every((part, index) => part.start === new Date(start + index * 120000).toISOString() && part.end === new Date(start + index * 120000 + 60000).toISOString()), '全区間の時刻と順序を合成原本と照合');
       result.cacheProof = sharedDocumentDigest(encrypted.manifest);
@@ -117,6 +129,7 @@ export async function auditPrivateCalendarPair(development: boolean, step: Priva
       result.chunkCount = encrypted.chunks.length; result.intervalCount = opened!.intervals.length;
     }
     await ctx.assertOtherUserDenied(); checks.push('実Rulesで別UIDの読取を拒否');
-    check((await secrets.authority(userId))?.digest === current.digest, '検査中の本人設定とUIDが一致'); return result;
+    check((await secrets.authority(userId))?.digest === current.digest, '検査中の本人設定とUIDが一致');
+    return result;
   } finally { key?.fill(0); key = null; }
 }

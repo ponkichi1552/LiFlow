@@ -16,10 +16,16 @@ async function base() {
 }
 
 test('v2 screen session reads the own local Calendar once and changes only private recommendations without exporting intervals or binding', async () => {
-  const f = await base(); let reads = 0; const before = JSON.stringify(f.model.plan); const baseline = await createV2ScreenSession(f.input).readModel();
+  const f = await base();
+  let reads = 0;
+  const before = JSON.stringify(f.model.plan);
+  const baseline = await createV2ScreenSession(f.input).readModel();
   const reviewed = []; const readOwnCalendar = async target => { reviewed.push(target); return { kind: 'conflict' }; };
   const session = createV2ScreenSession({ ...f.input, calendar: { readForPlan: async () => { reads++; return busy(); }, readOwnCalendar } });
-  const value = await session.readModel(); assert.equal(reads, 1); assert.equal(value.plan.planHash, baseline.plan.planHash); assert.equal(JSON.stringify(f.model.plan), before);
+  const value = await session.readModel();
+  assert.equal(reads, 1);
+  assert.equal(value.plan.planHash, baseline.plan.planHash);
+  assert.equal(JSON.stringify(f.model.plan), before);
   const first = baseline.personal.recommendations.find(row => row.date === '2026-10-27'); assert.ok(first);
   assert.equal(value.personal.recommendations.find(row => row.subjectOccurrenceId === first.subjectOccurrenceId).date, '2026-10-28');
   const target = { precision: 'interval', start: '2026-10-27T00:00:00Z', end: '2026-10-27T01:00:00Z' };
@@ -31,15 +37,22 @@ test('v2 screen session reads the own local Calendar once and changes only priva
 
 test('v2 screen session skips private Calendar entirely during management and treats private read failures as unconfirmed', async () => {
   const f = await base(); let reads = 0; const session = createV2ScreenSession({ ...f.input, calendar: {
-    readForPlan: async () => { reads++; throw new Error('protected data unavailable'); }, readOwnCalendar: async () => { throw new Error('not invoked by render'); } } });
+    readForPlan: async () => {
+      reads++;
+      throw new Error('protected data unavailable');
+    }, readOwnCalendar: async () => { throw new Error('not invoked by render'); } } });
   assert.equal((await session.readModel({ management: true })).personal, undefined); assert.equal(reads, 0);
-  const result = await session.readModel(); assert.equal(reads, 1); assert.ok(result.personal.recommendations.every(row => row.calendar.kind === 'unknown'));
+  const result = await session.readModel();
+  assert.equal(reads, 1);
+  assert.ok(result.personal.recommendations.every(row => row.calendar.kind === 'unknown'));
 });
 
 test('v2 screen session rejects a different owner in any private Calendar binding before building a personal recommendation', async () => {
   const f = await base();
   for (const change of [value => { value.ownerUserId = 'b'; }, value => { value.binding = { ...value.binding, ownerUserId: 'b' }; }, value => { value.cache.ownerUserId = 'b'; }]) {
-    const value = busy(); change(value); const session = createV2ScreenSession({ ...f.input, calendar: { readForPlan: async () => value, readOwnCalendar: async () => ({ kind: 'clear' }) } });
+    const value = busy();
+    change(value);
+    const session = createV2ScreenSession({ ...f.input, calendar: { readForPlan: async () => value, readOwnCalendar: async () => ({ kind: 'clear' }) } });
     await assert.rejects(() => session.readModel(), /本人のCalendar/u);
   }
 });

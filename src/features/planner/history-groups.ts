@@ -6,7 +6,9 @@ export function groupHistoryByDay<T>(records: readonly T[], read: (record: T) =>
   const days = new Map<LocalDate, { value: T; id: string; timestamp: string; instant: number }[]>();
   for (const value of records) {
     const { id, date, timestamp } = read(value); parseLocalDate(date);
-    const rows = days.get(date) ?? []; rows.push({ value, id, timestamp, instant: Date.parse(timestamp) }); days.set(date, rows);
+    const rows = days.get(date) ?? [];
+    rows.push({ value, id, timestamp, instant: Date.parse(timestamp) });
+    days.set(date, rows);
   }
   let previousMonth = '';
   return [...days].sort(([a], [b]) => b.localeCompare(a)).map(([date, rows]) => {

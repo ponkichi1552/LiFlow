@@ -13,7 +13,10 @@ import { sharingCloudWithDeadline } from './network-deadline.ts';
 export function createPrivateCalendarConnectionCloud(firestore: Firestore, userId: string, currentUserId: () => string | null) {
   assertSharedIdentifier(userId);
   const check = () => { if (currentUserId() !== userId) throw new Error('接続するアカウントが変わりました。'); };
-  const ref = (id: string) => { hexBytes(id, 32); return doc(firestore, 'privateCalendars', userId, 'connectionCodes', id); };
+  const ref = (id: string) => {
+    hexBytes(id, 32);
+    return doc(firestore, 'privateCalendars', userId, 'connectionCodes', id);
+  };
   function parse(data: DocumentData | undefined, id: string): PrivateCalendarConnectionRecord {
     exactRecord(data, ['schemaVersion', 'issuerDeviceId', 'authorityDigest', 'grantJson', 'expiresAt', 'state', 'requestJson', 'proof', 'claimedAt', 'createdAt', 'updatedAt']);
     if (data.schemaVersion !== 1 || !(data.expiresAt instanceof Timestamp) || !(data.createdAt instanceof Timestamp) || !(data.updatedAt instanceof Timestamp)
@@ -33,7 +36,13 @@ export function createPrivateCalendarConnectionCloud(firestore: Firestore, userI
   function matches(record: PrivateCalendarConnectionRecord, grant: PrivateCalendarConnectionGrant) {
     if (canonicalJson(record.grant) !== canonicalJson(grant)) throw new Error('接続コードが更新されています。新しいコードを受け取ってください。');
   }
-  async function read(id: string, assertBudget: () => void = () => {}) { assertBudget(); check(); const value = await getDocFromServer(ref(id)); check(); return value.exists() ? parse(value.data(), id) : null; }
+  async function read(id: string, assertBudget: () => void = () => {}) {
+    assertBudget();
+    check();
+    const value = await getDocFromServer(ref(id));
+    check();
+    return value.exists() ? parse(value.data(), id) : null;
+  }
   return sharingCloudWithDeadline({
     read,
     async create(incoming: PrivateCalendarConnectionGrant, assertBudget: () => void = () => {}) {
@@ -46,7 +55,11 @@ export function createPrivateCalendarConnectionCloud(firestore: Firestore, userI
         const target = ref(b.codeId), previous = await transaction.get(target);
         check();
         assertBudget();
-        if (previous.exists()) { const record = parse(previous.data(), b.codeId); matches(record, grant); return; }
+        if (previous.exists()) {
+          const record = parse(previous.data(), b.codeId);
+          matches(record, grant);
+          return;
+        }
         transaction.set(target, { schemaVersion: 1, issuerDeviceId: b.issuerDeviceId, authorityDigest: b.reference.authorityDigest,
           grantJson: canonicalJson(grant), expiresAt: Timestamp.fromMillis(b.expiresAt), state: 'open', requestJson: null, proof: null, claimedAt: null,
           createdAt: serverTimestamp(), updatedAt: serverTimestamp() });

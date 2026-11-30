@@ -15,7 +15,10 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
   label: string; date: LocalDate; minute: number; mode: 'date' | 'time'; onDate?: (date: LocalDate) => void; onMinute?: (minute: number) => void;
   disabled?: boolean; hideLabel?: boolean; displayValue?: string; commitOnDone?: boolean | 'or-backdrop'; borderless?: boolean; empty?: boolean;
 }) {
-  const [open, setOpen] = useState(false); const scheme = useColorScheme(); const parsed = parseLocalDate(date); const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState(false);
+  const scheme = useColorScheme();
+  const parsed = parseLocalDate(date);
+  const insets = useSafeAreaInsets();
   const [pickedValue, setPickedValue] = useState<Date | null>(null);
   const pickerSession = useRef<{ value: Date; selected: boolean } | null>(null);
   const colors = plannerColorsForScheme(scheme);
@@ -35,7 +38,11 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}を選択`} accessibilityValue={{ text: empty ? '未指定' : displayValue ?? (mode === 'date' ? date.replaceAll('-', '/') : minuteLabel(minute)) }} disabled={disabled} onPress={() => {
       if (Platform.OS === 'android') DateTimePickerAndroid.open({ value, mode, is24Hour: true, timeZoneName: 'UTC',
         ...(mode === 'time' ? { minuteInterval: 5 as const, display: 'spinner' as const } : {}), onValueChange: (_event, picked) => accept(picked) });
-      else { pickerSession.current = { value, selected: false }; setPickedValue(value); setOpen(true); }
+      else {
+        pickerSession.current = { value, selected: false };
+        setPickedValue(value);
+        setOpen(true);
+      }
     }} style={({ pressed }) => [styles.button, { borderColor: colors.inputBorder }, borderless && { borderWidth: 0, backgroundColor: colors.surface },
       pressed && !disabled && { backgroundColor: pressColors.tinted }]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[styles.value, { color: empty ? colors.muted : colors.ink }]}>{empty ? '--:--' : displayValue ?? (mode === 'date' ? date.replaceAll('-', '/') : minuteLabel(minute))}</Text>
       <SymbolView name={mode === 'date' ? { ios: 'calendar', android: 'calendar_month' } : { ios: 'clock', android: 'schedule' }} size={19} tintColor={colors.accent} /></Pressable>

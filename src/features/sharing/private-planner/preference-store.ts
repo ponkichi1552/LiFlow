@@ -19,7 +19,10 @@ export interface PrivatePlannerPreferencePort {
   subscribe?(listener: () => void): () => void;
 }
 export class PrivatePlannerPreferenceConflict extends Error {
-  constructor() { super('本人の設定が別の操作で更新されています。保存済みの内容を再読込して確認してください。'); this.name = 'PrivatePlannerPreferenceConflict'; }
+  constructor() {
+    super('本人の設定が別の操作で更新されています。保存済みの内容を再読込して確認してください。');
+    this.name = 'PrivatePlannerPreferenceConflict';
+  }
 }
 /** Local value, accepted baseline and exact pending envelope share one protected publication. */
 export function createPrivatePlannerPreferenceStore(port: PrivatePlannerPreferencePort) {
@@ -58,7 +61,8 @@ export function createPrivatePlannerPreferenceStore(port: PrivatePlannerPreferen
     let result: PrivatePreferenceSyncState;
     try {
       result = await port.exclusive(ownerUserId, async () => {
-        const before = await saved(); const after = snapshotPrivatePreferenceSyncState(work(before), ownerUserId);
+        const before = await saved();
+        const after = snapshotPrivatePreferenceSyncState(work(before), ownerUserId);
         if (canonicalJson(before) === canonicalJson(after)) return before;
         prepared = after;
         await port.assertOwner(ownerUserId);

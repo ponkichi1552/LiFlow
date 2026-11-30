@@ -13,7 +13,9 @@ import { createPrivateCalendarAccountKey, wrapPrivateCalendarKey, unwrapPrivateC
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 async function fixture() {
-  const main = await createDeviceIdentity(crypto); const second = await createDeviceIdentity(crypto); const outsider = await createDeviceIdentity(crypto);
+  const main = await createDeviceIdentity(crypto);
+  const second = await createDeviceIdentity(crypto);
+  const outsider = await createDeviceIdentity(crypto);
   const authority = await createPrivateCalendarRoot(crypto, 'private-owner', main); const accountKey = new Uint8Array(randomBytes(32));
   const calendarBinding = 'private-google-binding';
   const cache = { ownerUserId: authority.signed.body.ownerUserId, accountGeneration: authority.signed.body.accountGeneration,
@@ -60,7 +62,8 @@ test('private Calendar device revocation forces a new key version and revoked de
 });
 
 test('private Calendar authority rejects altered signatures, owner changes, skipped revisions and unbounded device registrations', async () => {
-  const f = await fixture(); const joined = advancePrivateCalendarAuthority(f.authority, { mainDeviceId: f.main.deviceId, devices: [f.main, f.second], keyVersion: 1 }, f.main);
+  const f = await fixture();
+  const joined = advancePrivateCalendarAuthority(f.authority, { mainDeviceId: f.main.deviceId, devices: [f.main, f.second], keyVersion: 1 }, f.main);
   for (const change of [{ ownerUserId: 'another-member' }, { accountGeneration: 'replacement-generation' }, { revision: 10 }, { keyVersion: 0 }, { previousDigest: '0'.repeat(64) }, { suite: 'group-roster-v1' }]) {
     const value = clone(joined.signed); Object.assign(value.body, change); value.signature = signSharedDocument(value.body, f.main);
     assert.throws(() => verifyPrivateCalendarAuthorityUpdate(f.authority, value));
@@ -102,7 +105,10 @@ test('private Calendar accelerated SHA256 preserves the portable wire format and
   const f = await fixture();
   const random = () => { let part = 1; return async length => new Uint8Array(length).fill(part++); };
   const portable = { ...crypto, randomBytes: random() }; let digestCalls = 0;
-  const accelerated = { ...crypto, randomBytes: random(), digestSha256: async bytes => { digestCalls++; return new Uint8Array(createHash('sha256').update(bytes).digest()); } };
+  const accelerated = { ...crypto, randomBytes: random(), digestSha256: async bytes => {
+    digestCalls++;
+    return new Uint8Array(createHash('sha256').update(bytes).digest());
+  } };
   const input = { cache: f.cache, authority: f.authority, calendarBinding: f.calendarBinding, accountKey: f.accountKey, mainDevice: f.main, sequence: 1 };
   const first = await sealPrivateCalendarCache(portable, input); const second = await sealPrivateCalendarCache(accelerated, input);
   assert.deepEqual(second, first, 'deterministic synthetic transport must have identical signatures, headers and ciphertext');
@@ -114,7 +120,10 @@ test('private Calendar accelerated SHA256 preserves the portable wire format and
 
 test('private Calendar native hash failure cannot publish an incomplete manifest or decrypt unverified ciphertext', async () => {
   const f = await fixture(); const encrypted = await f.seal(); let decryptions = 0;
-  const faulty = { ...crypto, digestSha256: async () => new Uint8Array(31), decrypt: async (...args) => { decryptions++; return crypto.decrypt(...args); } };
+  const faulty = { ...crypto, digestSha256: async () => new Uint8Array(31), decrypt: async (...args) => {
+    decryptions++;
+    return crypto.decrypt(...args);
+  } };
   const options = { authority: f.authority, calendarBinding: f.calendarBinding, accountKey: f.accountKey };
   await assert.rejects(() => sealPrivateCalendarCache(faulty, { ...options, cache: f.cache, mainDevice: f.main, sequence: 1 }), /検証/u);
   await assert.rejects(() => openPrivateCalendarCache(faulty, encrypted, options), /検証/u); assert.equal(decryptions, 0);
@@ -123,7 +132,14 @@ test('private Calendar native hash failure cannot publish an incomplete manifest
 test('private Calendar encryption snapshots its account key and requested sequence before native asynchronous work', async () => {
   const f = await fixture(); const originalKey = f.accountKey.slice(); let entered; let resume;
   const started = new Promise(resolve => { entered = resolve; }); const gate = new Promise(resolve => { resume = resolve; }); let first = true;
-  const delayed = { ...crypto, randomBytes: async length => { if (first) { first = false; entered(); await gate; } return crypto.randomBytes(length); } };
+  const delayed = { ...crypto, randomBytes: async length => {
+    if (first) {
+    first = false;
+    entered();
+    await gate;
+  }
+    return crypto.randomBytes(length);
+  } };
   const input = { cache: f.cache, authority: f.authority, calendarBinding: f.calendarBinding, accountKey: f.accountKey, mainDevice: f.main, sequence: 1 };
   const pending = sealPrivateCalendarCache(delayed, input); await started; input.accountKey.fill(9); input.sequence = 99; resume();
   const encrypted = await pending; assert.equal(encrypted.manifest.body.sequence, 1);
@@ -133,16 +149,34 @@ test('private Calendar encryption snapshots its account key and requested sequen
 test('private Calendar decryption snapshots the authenticated manifest, pieces and key across native hash awaits', async () => {
   const f = await fixture(); const encrypted = await f.seal(); let entered; let resume; let first = true;
   const started = new Promise(resolve => { entered = resolve; }); const gate = new Promise(resolve => { resume = resolve; });
-  const delayed = { ...crypto, digestSha256: async bytes => { if (first) { first = false; entered(); await gate; } return new Uint8Array(createHash('sha256').update(bytes).digest()); } };
+  const delayed = { ...crypto, digestSha256: async bytes => {
+    if (first) {
+    first = false;
+    entered();
+    await gate;
+  }
+    return new Uint8Array(createHash('sha256').update(bytes).digest());
+  } };
   const pending = openPrivateCalendarCache(delayed, encrypted, { authority: f.authority, accountKey: f.accountKey, calendarBinding: f.calendarBinding });
-  await started; f.accountKey.fill(9); encrypted.manifest.body.chunkDigests[0] = '00'.repeat(32); encrypted.chunks[0].encryptedPayload = 'ff'.repeat(20); resume();
+  await started;
+  f.accountKey.fill(9);
+  encrypted.manifest.body.chunkDigests[0] = '00'.repeat(32);
+  encrypted.chunks[0].encryptedPayload = 'ff'.repeat(20);
+  resume();
   assert.deepEqual(await pending, f.cache);
 });
 
 test('private Calendar key wrapping snapshots the private key before requesting native randomness', async () => {
   const f = await fixture(); const originalKey = f.accountKey.slice(); let entered; let resume; let first = true;
   const started = new Promise(resolve => { entered = resolve; }); const gate = new Promise(resolve => { resume = resolve; });
-  const delayed = { ...crypto, randomBytes: async length => { if (first) { first = false; entered(); await gate; } return crypto.randomBytes(length); } };
+  const delayed = { ...crypto, randomBytes: async length => {
+    if (first) {
+    first = false;
+    entered();
+    await gate;
+  }
+    return crypto.randomBytes(length);
+  } };
   const pending = wrapPrivateCalendarKey(delayed, f.accountKey, f.authority, f.main, f.main.deviceId);
   await started; f.accountKey.fill(9); resume(); const wrapped = await pending;
   const received = await unwrapPrivateCalendarKey(crypto, wrapped, f.authority, f.main);

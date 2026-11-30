@@ -33,7 +33,11 @@ export function V2InitialConfiguration({ model, choreId, controller, onSaved, on
   const rowStyle = [styles.row, { borderBottomColor: colors.border }];
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useFocusEffect(useCallback(() => { if (!advancedOnly) retained.resumeBasic(); }, [retained, advancedOnly]));
-  const edit = (patch: Partial<typeof draft>) => { if (pending.current) return; retained.change({ ...retained.read(), ...patch }); setError(null); };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (pending.current) return;
+    retained.change({ ...retained.read(), ...patch });
+    setError(null);
+  };
   const discard = () => {
     if (pending.current) return;
     const value = { preset: '' as typeof draft.preset, memberIds: [] as string[], advanceOn: 'completion' as SharedChoreRotation['advanceOn'], anchor: model.plan.range.asOfDate as string, monthly: false, interval: '', before: '0', after: '0' };
@@ -52,7 +56,9 @@ export function V2InitialConfiguration({ model, choreId, controller, onSaved, on
       if (!value.preset) throw new Error('担当を選んでください。');
       const number = (text: string, min: number, max: number, label: string) => {
         if (!/^\d+$/u.test(text)) throw new Error(`${label}を整数で入力してください。`);
-        const parsed = Number(text); if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) throw new Error(`${label}は${min}〜${max}日で入力してください。`); return parsed;
+        const parsed = Number(text);
+        if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) throw new Error(`${label}は${min}〜${max}日で入力してください。`);
+        return parsed;
       };
       try { parseLocalDate(value.anchor as LocalDate); } catch { throw new Error('繰り返しの開始日を選んでください。'); }
       await controller.actions.configureChore(choreId, { policy: chorePolicyFromPreset(value.preset, value.memberIds, value.advanceOn), anchorDate: value.anchor as LocalDate,
@@ -77,10 +83,14 @@ export function V2InitialConfiguration({ model, choreId, controller, onSaved, on
         accessibilityLabel={`初回の基準日より${index === 0 ? '前' : '後'}`} value={draft[field]} editable={!busy} onChangeText={text => edit({ [field]: text })} />)}
     </View></View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {onAdvanced || advanced || draft.preset === 'rotation' ? <V2AdvancedSettings choreId={choreId} needsReview={advancedNeedsReview} onOpen={onAdvanced ? () => { retained.openDetails(); onAdvanced(); } : undefined}>
+    {onAdvanced || advanced || draft.preset === 'rotation' ? <V2AdvancedSettings choreId={choreId} needsReview={advancedNeedsReview} onOpen={onAdvanced ? () => {
+      retained.openDetails();
+      onAdvanced();
+    } : undefined}>
       {draft.preset === 'rotation' ? <V2RotationSettings members={members} disabled={busy} value={{ sequence: draft.memberIds, advanceOn: draft.advanceOn }} onChange={update => {
         const current = retained.read(); if (current.preset !== 'rotation') return;
-        const value = update({ sequence: current.memberIds, advanceOn: current.advanceOn }); edit({ memberIds: value.sequence, advanceOn: value.advanceOn });
+        const value = update({ sequence: current.memberIds, advanceOn: current.advanceOn });
+        edit({ memberIds: value.sequence, advanceOn: value.advanceOn });
       }} /> : null}
       {advanced}</V2AdvancedSettings> : null}
     <ScheduleResetAction accessibilityLabel="入力を戻す" disabled={busy || !retained.getSnapshot().hasDraft} onReset={async () => discard()} />

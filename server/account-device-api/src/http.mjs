@@ -1,7 +1,13 @@
 import { createServer } from 'node:http';
 import { AccountDeviceApiError } from './service.mjs';
 
-const paths = new Map([['/v1/restore/read', 'read'], ['/v1/restore/request', 'request'], ['/v1/restore/accept', 'accept'], ['/v1/restore/acknowledge', 'acknowledge']]);
+const paths = new Map([
+  ['/v1/restore/read', 'read'],
+  ['/v1/restore/request', 'request'],
+  ['/v1/restore/accept', 'accept'],
+  ['/v1/restore/acknowledge', 'acknowledge'],
+  ['/v1/private-calendar/authority', 'writePrivateCalendarAuthority'],
+]);
 export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcurrent = 8 }) {
   if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 32) throw new Error('Invalid account device concurrency');
   let active = 0;
@@ -18,11 +24,23 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
     response.end(JSON.stringify(body));
   };
   const server = createServer(async (request, response) => {
-    if (request.method === 'GET' && request.url === '/health') { reply(response, 200, { ok: true }); return; }
+    if (request.method === 'GET' && request.url === '/health') {
+      reply(response, 200, { ok: true });
+      return;
+    }
     const method = paths.get(request.url);
-    if (!method || request.method !== 'POST') { reply(response, 404, { code: 'not_found' }); return; }
-    if (active >= maxConcurrent || limited(`ip:${request.socket.remoteAddress}`, 240)) { reply(response, 429, { code: 'retry_later' }); return; }
-    if (!/^application\/json(?:\s*;.*)?$/iu.test(String(request.headers['content-type'] ?? ''))) { reply(response, 415, { code: 'json_required' }); return; }
+    if (!method || typeof service[method] !== 'function' || request.method !== 'POST') {
+      reply(response, 404, { code: 'not_found' });
+      return;
+    }
+    if (active >= maxConcurrent || limited(`ip:${request.socket.remoteAddress}`, 240)) {
+      reply(response, 429, { code: 'retry_later' });
+      return;
+    }
+    if (!/^application\/json(?:\s*;.*)?$/iu.test(String(request.headers['content-type'] ?? ''))) {
+      reply(response, 415, { code: 'json_required' });
+      return;
+    }
     const bearer = /^Bearer ([A-Za-z0-9._-]{1,12000})$/u.exec(String(request.headers.authorization ?? ''));
     if (!bearer) { reply(response, 401, { code: 'identity_required' }); return; }
     active++;

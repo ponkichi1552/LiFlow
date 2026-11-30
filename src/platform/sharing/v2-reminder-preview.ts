@@ -26,7 +26,12 @@ export async function createV2ReminderPreview() {
   const database = await openSharingV2Database(userId, groupId, 'development-reminders-20261029');
   let closed = false;
   const guard = () => { if (!__DEV__ || closed) throw new Error('通知の検査用領域を閉じています。'); };
-  const close = async () => { if (closed) return; closed = true; await drainSharingLedger(database); await database.closeAsync(); };
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await drainSharingLedger(database);
+    await database.closeAsync();
+  };
   try {
     guard(); const roster = createSharedRoster(groupId, userId, identity, { schemaVersion: 2 });
     await initializeV2EventStore(database, { userId, groupId, householdId: 'qa-v2-reminders' });
@@ -67,7 +72,8 @@ export async function createV2ReminderPreview() {
         return verifyOther(async () => {
           const saved = await store.read();
           if (!saved.preferences.enabled || saved.preferences.hour !== 19 || saved.preferences.minute !== 17) throw new Error('検査時刻を19時17分・通知ONに設定してください。');
-          await runtime.synchronize(); const all = await expoLocalNotificationGateway.getScheduledRequests();
+          await runtime.synchronize();
+          const all = await expoLocalNotificationGateway.getScheduledRequests();
           const count = all.filter(row => row.key.startsWith(prefix)).length;
           if (!count || expoLocalNotificationGateway.maximumScheduledRequests !== undefined && all.length > expoLocalNotificationGateway.maximumScheduledRequests) throw new Error('通知の予約・上限を確認できません。');
           return `通知予約検査 PASS：${count}件・他領域保持`;

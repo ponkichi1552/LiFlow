@@ -63,7 +63,10 @@ export function ChoreReview({ scenario, onExit }: { scenario: string; onExit(): 
         saveAttempted.current = true;
         if (first && scenario === 'chore-toggle-failure') throw new Error('設定を保存できませんでした。');
         const changed = new Set(ids);
-        if (first && scenario === 'chore-toggle-refresh') { pendingDisplay.current = { changed, enabled }; return { refreshed: false }; }
+        if (first && scenario === 'chore-toggle-refresh') {
+          pendingDisplay.current = { changed, enabled };
+          return { refreshed: false };
+        }
         setChores(current => current.map(chore => changed.has(chore.id) ? { ...chore, enabled } : chore));
       }} />
   </Page> : <ChoreLibrary chores={chores} header={header('家事一覧')} state={listState} onOpen={setGuideId} triviaCount={trivia.length}

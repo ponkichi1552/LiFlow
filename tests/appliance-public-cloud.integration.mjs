@@ -238,7 +238,10 @@ test('real Firestore refuses a new paid admission without a live worker and prun
   clock = receipt.deadlineAt + 1; assert.ok(await store().prune());
   assert.equal((await firestore.collection('applianceApi/v1/analysisInputChunks').get()).size, 0);
   let calls = 0;
-  assert.equal((await runAnalysisQueueBatch({ store: store(), now, authorize: async () => {}, createDependencies: () => ({}), analyze: async () => { calls++; return output; } })).settled, 1);
+  assert.equal((await runAnalysisQueueBatch({ store: store(), now, authorize: async () => {}, createDependencies: () => ({}), analyze: async () => {
+    calls++;
+    return output;
+  } })).settled, 1);
   assert.equal(calls, 0); assert.equal((await store().read(who('queue-owner'), receipt.jobId)).result.code, 'ANALYSIS_INTERRUPTED');
 });
 
@@ -359,7 +362,9 @@ test('expired API records prune without resetting monthly usage or deleting a co
   const item = await store.admit(input('prune-user', 'prune-first')); await store.finish(item, output);
   const unrelated = firestore.doc('sharingGroups/preserved-by-api-pruning'); await unrelated.set({ synthetic: true });
   clock += PUBLIC_API_POLICY.retentionMs + 1;
-  await store.ready(); assert.equal(await store.prune(), 2);
+  await store.ready(); assert.equal(await store.prune(), 3);
+  const expired = await firestore.collection('applianceApi/v1/admissions').get();
+  assert.deepEqual(expired.docs.map(row => row.data()), [{ expired: true }]);
   assert.equal((await store.usage(who('prune-user'))).used, 1); assert.equal((await unrelated.get()).exists, true);
   assert.equal(await store.read(who('prune-user'), item.jobId), null);
   const reuse = firestore.doc('applianceApi/v1/reuse/synthetic-renewed-pointer');
@@ -377,7 +382,8 @@ test('expired API records prune without resetting monthly usage or deleting a co
 });
 
 test('revoked Firebase refresh tokens cannot poll or start further API work even while the original ID token has not expired', async () => {
-  const user = await google(); const access = createPublicApiAccess({ verifyDevice: async (_req, { uid }) => ({ ...who(uid), reinstallProtection: 'verified' }), store: createFirestoreUsageStore({ firestore }),
+  const user = await google();
+  const access = createPublicApiAccess({ verifyDevice: async (_req, { uid }) => ({ ...who(uid), reinstallProtection: 'verified' }), store: createFirestoreUsageStore({ firestore }),
     verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
   const req = { headers: { authorization: `Bearer ${user.token}` } };
   assert.equal((await access.authenticate(req)).uid, user.uid);
@@ -389,7 +395,10 @@ test('revoked Firebase refresh tokens cannot poll or start further API work even
 test('real Firestore synchronizes device and account minimum quotas and retains a first-account reinstall lock across denied requests and server restart', async () => {
   let clock = Date.parse('2026-10-31T23:59:59.999Z'); const store = createFirestoreUsageStore({ firestore, now: () => clock });
   const first = who('first-monthly', 'same-device'); const second = who('second-monthly', 'same-device');
-  for (let n = 0; n < 3; n++) { const accepted = await store.admit({ ...input(first.uid, `device-count-${n}`), principal: first }); await store.finish(accepted, output); }
+  for (let n = 0; n < 3; n++) {
+    const accepted = await store.admit({ ...input(first.uid, `device-count-${n}`), principal: first });
+    await store.finish(accepted, output);
+  }
   assert.equal((await store.usage(second)).remaining, 2);
   const reinstalled = { ...second, installationId: 'synthetic-installation-0002' };
   await assert.rejects(store.admit({ ...input(second.uid, 'after-reinstall'), principal: reinstalled }), e => e.code === 'REINSTALL_ACCOUNT_LOCKED');

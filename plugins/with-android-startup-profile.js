@@ -69,12 +69,18 @@ function preloadLauncherReactHost(source) {
 }
 
 function withAndroidStartupProfile(config) {
-  config = withAndroidManifest(config, mod => { mod.modResults = deferWorkManager(mod.modResults); return mod; });
+  config = withAndroidManifest(config, mod => {
+    mod.modResults = deferWorkManager(mod.modResults);
+    return mod;
+  });
   config = withMainApplication(config, mod => {
     mod.modResults.contents = skipIsolatedProcessStartup(provideWorkManagerConfiguration(mod.modResults.contents));
     return mod;
   });
-  config = withAppBuildGradle(config, mod => { mod.modResults.contents = addWorkManagerDependency(mod.modResults.contents); return mod; });
+  config = withAppBuildGradle(config, mod => {
+    mod.modResults.contents = addWorkManagerDependency(mod.modResults.contents);
+    return mod;
+  });
   config = withMainActivity(config, mod => {
     // An OTA updates delegate may select a bundle asynchronously. Let Expo
     // load that bundle itself; only the embedded release starts in parallel.

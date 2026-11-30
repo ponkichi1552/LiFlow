@@ -14,7 +14,8 @@ async function openRoute(preview, platform, file, params, navigation, readyText)
     navigate: (...args) => navigation.push(args), focusEffect: (callback) => { focus = callback; },
     transformSource: (path, source) => path.endsWith('/v2-preview-route.tsx') ? source.replaceAll('__DEV__', 'true') : source,
     mocks: { '@/platform/sharing/development-v2-preview': { developmentV2Preview: async () => preview } } });
-  const leave = focus(); for (let i = 0; i < 30 && !(readyText === '共有カレンダー' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(readyText)); i++) await screen.flush();
+  const leave = focus();
+  for (let i = 0; i < 30 && !(readyText === '共有カレンダー' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(readyText)); i++) await screen.flush();
   assert.ok((readyText === '共有カレンダー' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(readyText)));
   return { screen, leave: () => { leave(); screen.unmount(); } };
 }
@@ -24,7 +25,10 @@ test('v2 every isolated preview route denies release execution before opening th
   for (const platform of ['ios', 'android']) for (const file of ['index', 'round', 'date', 'configuration', 'history', 'requests', 'assignment', 'assignment-requests', 'calendar', 'chores', 'details', 'add-chore', 'group-rules', 'date-rights', 'waste', 'appliances', 'appliance', 'appliance-review']) {
     const screen = screenHarness(`src/app/development/sharing-v2-preview/${file}.tsx`, { platform, params: {},
       focusEffect: () => focused++, transformSource: (path, source) => path.endsWith('/v2-preview-route.tsx') ? source.replaceAll('__DEV__', 'false') : source,
-      mocks: { '@/platform/sharing/development-v2-preview': { developmentV2Preview: () => { opened++; throw new Error('Release must not open synthetic storage'); } } } });
+      mocks: { '@/platform/sharing/development-v2-preview': { developmentV2Preview: () => {
+        opened++;
+        throw new Error('Release must not open synthetic storage');
+      } } } });
     assert.ok(screen.text().includes('この画面は開発ビルド専用です。')); assert.equal(screen.nodes().some((node) => node.type === 'TextInput'), false);
   }
   assert.equal(opened, 0); assert.equal(focused, 0);
@@ -46,7 +50,13 @@ async function screenFixture(platform, view = 'home', clock = () => new Date('20
 test('v2 development fixture refuses release execution before opening storage, creating identities or accessing an account', async () => {
   let calls = 0;
   await assert.rejects(createV2DevelopmentPreview({ development: false, makeId: () => { calls++; return 'unused'; }, now: () => new Date(),
-    crypto: { randomBytes: () => { calls++; throw new Error('Unexpected crypto'); } }, openDatabase: () => { calls++; throw new Error('Unexpected DB'); },
+    crypto: { randomBytes: () => {
+      calls++;
+      throw new Error('Unexpected crypto');
+    } }, openDatabase: () => {
+      calls++;
+      throw new Error('Unexpected DB');
+    },
     openPrivateDatabase: () => { calls++; throw new Error('Unexpected private DB'); } }));
   assert.equal(calls, 0);
 });
@@ -85,10 +95,15 @@ test('development personal-overlay seeding refuses any existing database before 
 test('v2 development fixture uses a fresh synthetic scope and real signed SQLite operations without cloud receipts or a personal database', async () => {
   let id = 0; let opened; const h = createDatabase();
   const preview = await createV2DevelopmentPreview({ development: true, crypto, makeId: () => `preview-${++id}`, now: () => new Date('2026-10-27T01:00:00Z'),
-    openDatabase: async (userId, groupId) => { opened = { userId, groupId }; return { database: h.database, close: async () => h.connection.close() }; } });
+    openDatabase: async (userId, groupId) => {
+      opened = { userId, groupId };
+      return { database: h.database, close: async () => h.connection.close() };
+    } });
   try {
     assert.ok(opened.userId.startsWith('qa-v2-owner-')); assert.ok(opened.groupId.startsWith('qa-v2-')); assert.notEqual(opened.userId, 'owner');
-    let model = await preview.readModel(); assert.equal(model.plan.chores.length, 79); assert.equal(model.plan.chores.filter((chore) => chore.enabled).length, 3);
+    let model = await preview.readModel();
+    assert.equal(model.plan.chores.length, 79);
+    assert.equal(model.plan.chores.filter((chore) => chore.enabled).length, 3);
     assert.equal(h.connection.prepare('SELECT count(*) AS n FROM sharing_v2_server_receipts').get().n, 0);
     const round = model.plan.occurrences.find((entry) => entry.anchorDate === model.plan.range.asOfDate && entry.configuration.policy.completion === 'one');
     const ref = { choreId: round.choreId, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: null };
@@ -102,7 +117,10 @@ test('v2 development fixture uses a fresh synthetic scope and real signed SQLite
 
 test('v2 development screen does not initialize a session or install a focus handler in a release build', async () => {
   let loaded = 0; let focused = 0;
-  const screen = screenHarness(screenFile, { exportName: 'V2DevelopmentPreviewScreen', props: { development: false, loadSession: () => { loaded++; throw new Error('Unexpected'); } },
+  const screen = screenHarness(screenFile, { exportName: 'V2DevelopmentPreviewScreen', props: { development: false, loadSession: () => {
+    loaded++;
+    throw new Error('Unexpected');
+  } },
     focusEffect: () => focused++ });
   assert.ok(screen.text().includes('開発ビルド専用')); assert.equal(loaded, 0); assert.equal(focused, 0);
 });
@@ -114,9 +132,13 @@ for (const platform of ['ios', 'android']) {
       await f.screen.press('部屋の清掃の説明を開く'); const [kind, occurrenceId, subjectId] = f.navigation.pop(); assert.equal(kind, 'round');
       Object.assign(f.props, { view: 'round', occurrenceId, subjectId }); f.screen.render();
       assert.ok(f.screen.text().includes('実施を記録'));
-      const choice = f.screen.nodes().find((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '以前実施した'); choice.props.onPress(); await f.screen.flush();
+      const choice = f.screen.nodes().find((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '以前実施した');
+      choice.props.onPress();
+      await f.screen.flush();
       await f.screen.change('実施日', '2026-10-27'); await f.screen.change('実施時刻', '08:00'); await f.screen.press('実施を記録する');
-      const model = await f.preview.readModel(); assert.equal(model.plan.history.length, 1); assert.equal(model.plan.history[0].performedAt, '2026-10-26T23:00:00.000Z');
+      const model = await f.preview.readModel();
+      assert.equal(model.plan.history.length, 1);
+      assert.equal(model.plan.history[0].performedAt, '2026-10-26T23:00:00.000Z');
       assert.equal(model.plan.history[0].recordedAt, '2026-10-27T01:00:00.000Z');
       f.props.view = 'history'; f.screen.render(); await f.screen.press('部屋の清掃の記録の詳細');
       assert.ok(f.screen.text().includes('実施者：検査ユーザー')); assert.ok(f.screen.text().includes('当時の担当者：'));
@@ -199,7 +221,8 @@ for (const platform of ['ios', 'android']) {
         anchorDate: '2026-10-12', intervalDays: 30, windowBeforeDays: 2, windowAfterDays: 2, effectiveFrom: '2026-10-12', active: true });
       assert.equal((await f.preview.readModel()).plan.occurrences.find(round => round.choreId === chore.entityId).subjects[0].automaticBacklog, 'pending');
       const navigation = []; let { screen, leave } = await openRoute(f.preview, platform, 'calendar', {}, navigation, '共有カレンダー'); cleanup = leave;
-      const day = screen.nodes().find((node) => node.props.accessibilityLabel?.startsWith('2026年10月12日') && /共有家事1件/u.test(node.props.accessibilityLabel)); assert.ok(day);
+      const day = screen.nodes().find((node) => node.props.accessibilityLabel?.startsWith('2026年10月12日') && /共有家事1件/u.test(node.props.accessibilityLabel));
+      assert.ok(day);
       await openCalendarDay(screen, '2026-10-12');
       await screen.press('過去の家事の今回の日付を変更');
       const changedDate = navigation.at(-1); assert.equal(changedDate[1].pathname, '/development/sharing-v2-preview/date');
@@ -227,7 +250,13 @@ for (const platform of ['ios', 'android']) {
       } };
       const before = (await f.preview.readModel()).pendingChanges;
       const { screen, leave } = await openRoute(preview, platform, 'calendar', {}, [], '共有カレンダー'); cleanup = leave;
-      await moveCalendarMonth(screen, 1); await moveCalendarMonth(screen, 1); for (let i = 0; i < 35 && !failed; i++) { await new Promise(resolve => setTimeout(resolve, 10)); await screen.flush(); } assert.ok(screen.text().includes('表示を更新できませんでした'));
+      await moveCalendarMonth(screen, 1);
+      await moveCalendarMonth(screen, 1);
+      for (let i = 0; i < 35 && !failed; i++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        await screen.flush();
+      }
+      assert.ok(screen.text().includes('表示を更新できませんでした'));
       assert.equal(screen.text().includes('端末に保存済みです'), false); assert.equal(screen.text().includes('この日の共有家事はありません'), false);
       assert.equal((await f.preview.readModel()).pendingChanges, before);
       await screen.press('この月を再読込'); assert.ok(screen.text().includes('2026年12月'));
@@ -237,13 +266,22 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 assignment routes preserve the group round identity through explicit save and request-list navigation`, async () => {
     const f = await screenFixture(platform); let cleanup;
     try {
-      const model = await f.preview.readModel(); const round = model.plan.occurrences.find((r) => r.anchorDate === model.plan.range.asOfDate && r.configuration.policy.completion === 'one');
+      const model = await f.preview.readModel();
+      const round = model.plan.occurrences.find((r) => r.anchorDate === model.plan.range.asOfDate && r.configuration.policy.completion === 'one');
       const subject = round.subjects[0]; const navigation = [];
-      let { screen, leave } = await openRoute(f.preview, platform, 'round', { occurrenceId: round.id, subjectId: subject.id }, navigation, '実施を記録'); cleanup = leave;
-      await screen.press('担当を変更'); assert.deepEqual(navigation.at(-1), ['push', { pathname: '/development/sharing-v2-preview/assignment', params: { occurrenceId: round.id, subjectId: subject.id } }]);
-      cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'assignment', { occurrenceId: round.id, subjectId: subject.id }, navigation, '担当変更を保存')); cleanup = leave;
-      const before = await f.preview.readModel(); const control = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：検査ユーザー');
-      assert.ok(control); control.props.onPress(); await screen.flush(); assert.equal((await f.preview.readModel()).pendingChanges, before.pendingChanges);
+      let { screen, leave } = await openRoute(f.preview, platform, 'round', { occurrenceId: round.id, subjectId: subject.id }, navigation, '実施を記録');
+      cleanup = leave;
+      await screen.press('担当を変更');
+      assert.deepEqual(navigation.at(-1), ['push', { pathname: '/development/sharing-v2-preview/assignment', params: { occurrenceId: round.id, subjectId: subject.id } }]);
+      cleanup();
+      ({ screen, leave } = await openRoute(f.preview, platform, 'assignment', { occurrenceId: round.id, subjectId: subject.id }, navigation, '担当変更を保存'));
+      cleanup = leave;
+      const before = await f.preview.readModel();
+      const control = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：検査ユーザー');
+      assert.ok(control);
+      control.props.onPress();
+      await screen.flush();
+      assert.equal((await f.preview.readModel()).pendingChanges, before.pendingChanges);
       await screen.press('担当変更を保存'); assert.ok(screen.text().includes('担当変更を保存しました'));
       assert.deepEqual((await f.preview.readModel()).plan.occurrences.find((entry) => entry.id === round.id).assigneeIds, [model.viewerUserId]);
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'index', {}, navigation, '今日の家事')); cleanup = leave;
@@ -298,17 +336,22 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 date route carries the actual group occurrence and subject into a signed form without opening a private chore`, async () => {
     const f = await screenFixture(platform); let cleanup;
     try {
-      const model = await f.preview.readModel(); const round = model.plan.occurrences.find((r) => r.anchorDate === model.plan.range.asOfDate && r.configuration.policy.completion === 'one');
+      const model = await f.preview.readModel();
+      const round = model.plan.occurrences.find((r) => r.anchorDate === model.plan.range.asOfDate && r.configuration.policy.completion === 'one');
       const params = { occurrenceId: round.id, subjectId: round.subjects[0].id }; const navigation = [];
       let { screen, leave } = await openRoute(f.preview, platform, 'round', params, navigation, '日時を変更'); cleanup = leave;
       await screen.press('日時を変更'); assert.equal(navigation[0][0], 'push');
-      assert.equal(navigation[0][1].pathname, '/development/sharing-v2-preview/date'); assert.deepEqual(navigation[0][1].params, { occurrenceId: round.id, subjectId: round.subjects[0].id });
+      assert.equal(navigation[0][1].pathname, '/development/sharing-v2-preview/date');
+      assert.deepEqual(navigation[0][1].params, { occurrenceId: round.id, subjectId: round.subjects[0].id });
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'date', params, navigation, '日時の指定・変更')); cleanup = leave;
       await screen.change('実施日', '2026-10-28'); await screen.press('日時変更を保存');
       for (let i = 0; i < 30 && !screen.text().includes('日時指定を端末に保存'); i++) await screen.flush();
       assert.ok(screen.text().includes('日時指定を端末に保存')); const next = await f.preview.readModel();
       assert.deepEqual(next.plan.occurrences.find((r) => r.id === round.id).subjects[0].formalDate.target, { precision: 'date', date: '2026-10-28' });
-      params.subjectId = 'unrelated-private-id'; screen.render(); assert.ok(screen.text().includes('対象の家事回を表示できません')); assert.equal(screen.nodes().some((n) => n.type === 'TextInput'), false);
+      params.subjectId = 'unrelated-private-id';
+      screen.render();
+      assert.ok(screen.text().includes('対象の家事回を表示できません'));
+      assert.equal(screen.nodes().some((n) => n.type === 'TextInput'), false);
     } finally { cleanup?.(); f.leave(); await f.preview.close(); }
   });
 }

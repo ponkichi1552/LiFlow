@@ -23,5 +23,8 @@ export default function SharedGoogleCalendarRoute() {
   const back = () => backOrReplace(router, group ? '/group-v2' : '/sharing');
   return current?.runtime ? <SharedGoogleCalendarSettings runtime={current.runtime} onBack={back} />
     : <PlannerLoadState title="共有予定とGoogle" message={group ? '接続設定を読み込んでいます。' : '参加中のグループを確認してください。'}
-      error={current?.error ?? null} retry={async () => { setState(undefined); setAttempt(value => value + 1); }} onBack={back} />;
+      error={current?.error ?? null} retry={async () => {
+        setState(undefined);
+        setAttempt(value => value + 1);
+      }} onBack={back} />;
 }

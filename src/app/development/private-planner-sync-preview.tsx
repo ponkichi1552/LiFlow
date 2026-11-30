@@ -35,16 +35,26 @@ function Preview({ host, port, expected }: { host: unknown; port: unknown; expec
       return value;
     } catch (error) { if (pending.current === current) pending.current = null; throw error; }
   }, [host, port]);
-  const load = useCallback(async () => { const value = await context(); return { store: value.store, defaults,
-    sync: { engine: value.engine, synchronize: async () => { const result = await value.synchronize(); setOffline(false); return result; }, onConfigure: () => router.back() } }; }, [context, router]);
+  const load = useCallback(async () => { const value = await context();
+      return { store: value.store, defaults,
+    sync: { engine: value.engine, synchronize: async () => {
+      const result = await value.synchronize();
+      setOffline(false);
+      return result;
+    }, onConfigure: () => router.back() } }; }, [context, router]);
   const values = (version: number) => ({ ...defaults, restDays: [version as 1 | 2 | 3 | 4],
     allowedBands: [{ weekday: 1 as const, startMinute: 1140 + version, endMinute: 1200 + version }] });
   async function seed(version: number, send: boolean) {
     if (busy) return; setBusy(true); setProof(null);
     try {
       const value = await context(); if (!send) { await value.pauseTransport(); setOffline(true); }
-      const before = await value.store.read(); await value.store.save(before?.revision ?? 0, values(version));
-      if (send) { const result = await value.synchronize(); setOffline(false); if (!['sent', 'received'].includes(result.kind)) throw new Error('合成本人設定の送信が未確認です。'); }
+      const before = await value.store.read();
+      await value.store.save(before?.revision ?? 0, values(version));
+      if (send) {
+        const result = await value.synchronize();
+        setOffline(false);
+        if (!['sent', 'received'].includes(result.kind)) throw new Error('合成本人設定の送信が未確認です。');
+      }
       setAttempt(n => n + 1); setProof(`合成本人設定${version}：${send ? '送信済み' : '端末内だけに保存済み'}`);
     } catch { setProof('合成本人設定は未完了です。保存内容は保持しています。'); }
     finally { setBusy(false); }

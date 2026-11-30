@@ -22,7 +22,8 @@ export async function testSharedClient({ userId, groupId, identity, cloud, ancho
     roster = verifyPinnedSharedRoster(anchor, { groupId, digest: sharedRosterDigest(anchor), ownerUserId: anchor.body.ownerUserId, ownerIdentity: anchor.signer });
     record.rosterArchive = [anchor];
   }
-  await initializeSharedProjection(h.database, { userId, groupId, householdId: repository.LOCAL_HOUSEHOLD_ID }); await initializeSharingLedger(h.database);
+  await initializeSharedProjection(h.database, { userId, groupId, householdId: repository.LOCAL_HOUSEHOLD_ID });
+  await initializeSharingLedger(h.database);
   const now = new Date('2026-10-27T02:00:00Z');
   const adapter = createSharedPlannerRepository(h.database, { userId, groupId, householdId: repository.LOCAL_HOUSEHOLD_ID, identity,
     now: () => now, makeId: randomUUID, roster: () => { if (!roster) throw new Error('not approved'); return roster; } });

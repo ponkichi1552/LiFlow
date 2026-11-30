@@ -44,7 +44,13 @@ for (const platform of ['ios', 'android']) test(`${platform} invitation creates 
       '@/platform/sharing/auth': { startSharingOnDevice: signIn },
       '@/platform/sharing/workspaces': { enableSharingSession: async () => { calls.push('enabled'); },
         sharingSessionUser: async () => owner ? { uid: owner } : null,
-        requestSharingWorkspace: async (target, expectedOwner) => { assert.equal(target, link); assert.equal(expectedOwner, 'member'); assert.equal(owner, 'member'); calls.push('submitted'); return { groupId: 'joined-group' }; } },
+        requestSharingWorkspace: async (target, expectedOwner) => {
+          assert.equal(target, link);
+          assert.equal(expectedOwner, 'member');
+          assert.equal(owner, 'member');
+          calls.push('submitted');
+          return { groupId: 'joined-group' };
+        } },
     } });
   t.after(async () => { screen.unmount(); await h.close(); });
   await screen.flush();
@@ -70,7 +76,11 @@ for (const platform of ['ios', 'android']) for (const after of ['current', 'acco
         '@/hooks/use-workspace': { useWorkspace: () => ({ ready: true, userId: owner, group: null, refreshSharing: async () => {} }) },
         '@/platform/sharing/auth': {},
         '@/platform/sharing/workspaces': { enableSharingSession: async () => {}, sharingSessionUser: async () => ({ uid: owner }), sharingFailureMessage: () => '取得に失敗',
-          requestSharingWorkspace: async () => { starts++; await new Promise(resolve => { release = resolve; }); return { userId: 'member', groupId: 'joined-group' }; } },
+          requestSharingWorkspace: async () => {
+            starts++;
+            await new Promise(resolve => { release = resolve; });
+            return { userId: 'member', groupId: 'joined-group' };
+          } },
       } });
     await screen.flush(); assert.equal(starts, 1);
     if (after === 'account-change') { owner = 'other'; screen.render(); }

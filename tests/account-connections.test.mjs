@@ -14,12 +14,21 @@ function connections(platform, group = true, signedIn = true) {
   const userId = signedIn ? 'owner' : null;
   let deviceView = { ownerUserId: userId, phase: 'unconfigured', deviceId: null, mainDeviceId: null, authorityDigest: null,
     revision: null, keyVersion: null, keyReady: false, devices: [], reference: null, request: null, pendingChange: null, pendingKeys: 0, cache: null };
-  const devices = { observeConnections: () => () => {}, subscribe: () => () => {}, read: async () => { calls.push('readDevices'); return deviceView; }, initializeFirstDevice: async () => {
+  const devices = { observeConnections: () => () => {}, subscribe: () => () => {}, read: async () => {
+    calls.push('readDevices');
+    return deviceView;
+  }, initializeFirstDevice: async () => {
     calls.push('initializeDevice'); deviceView = { ...deviceView, phase: 'approved', deviceId: 'device', mainDeviceId: 'device', keyReady: true,
       authorityDigest: 'authority', devices: [{ deviceId: 'device' }], reference: { anchor: { rootDigest: 'root' } } }; return deviceView;
   } };
   const context = { _currentValue: { userId, active: group ? { protocol: 2, userId: 'owner', groupId: 'group', identity: { deviceId: 'device' },
-    googleTasks: async () => { calls.push('loadTasks'); return tasks; }, googleCalendar: async () => { calls.push('loadCalendar'); return calendar; } } : null } };
+    googleTasks: async () => {
+      calls.push('loadTasks');
+      return tasks;
+    }, googleCalendar: async () => {
+      calls.push('loadCalendar');
+      return calendar;
+    } } : null } };
   let personalCalendarRenders = 0; let taskOpenings = 0;
   const screen = screenHarness('src/features/settings/account-connections.tsx', { exportName: 'AccountConnections', platform,
     effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(),
@@ -27,12 +36,24 @@ function connections(platform, group = true, signedIn = true) {
       calendarOptions: text('CALENDAR_AVAILABILITY'), onTasksOpen: () => taskOpenings++ }, navigate: (...value) => moves.push(value), mocks: {
       '@/contexts/workspace-context': { WorkspaceContext: context },
       '../../platform/google-tasks/google-sign-in-gateway': { readGoogleSyncConnection: async () => ({ subject: 'subject', label: 'TEST_GOOGLE', authorized: true }) },
-      '../calendar/personal-google-settings': { PersonalGoogleCalendarSettings: () => { personalCalendarRenders++; return text('PERSONAL_CALENDAR'); } },
-      '../sharing/private-calendar/source-screen': { PrivateCalendarSourceScreen: props => { sourceLoads.push(props); return text('PRIVATE_CALENDAR_SOURCE'); } },
-      '../sharing/private-planner/preference-screen': { PrivatePreferenceScreen: props => { privateLoads.push(props.load); return text('PRIVATE_SETTINGS_SYNC'); } },
+      '../calendar/personal-google-settings': { PersonalGoogleCalendarSettings: () => {
+        personalCalendarRenders++;
+        return text('PERSONAL_CALENDAR');
+      } },
+      '../sharing/private-calendar/source-screen': { PrivateCalendarSourceScreen: props => {
+        sourceLoads.push(props);
+        return text('PRIVATE_CALENDAR_SOURCE');
+      } },
+      '../sharing/private-planner/preference-screen': { PrivatePreferenceScreen: props => {
+        privateLoads.push(props.load);
+        return text('PRIVATE_SETTINGS_SYNC');
+      } },
       '../../platform/sharing/private-calendar-secrets': { nativePrivatePlannerPreferences: uid => { calls.push(['privateStore', uid]); return {}; } },
       '../../platform/sharing/private-calendar-runtime': { openPrivateCalendarRuntime: uid => { calls.push(['privateRuntime', uid]); return {}; } },
-      '../../platform/sharing/private-calendar-devices': { openPrivateCalendarDevices: uid => { calls.push(['deviceSession', uid]); return devices; } },
+      '../../platform/sharing/private-calendar-devices': { openPrivateCalendarDevices: uid => {
+        calls.push(['deviceSession', uid]);
+        return devices;
+      } },
       '../google-sync/calendar-availability': { getDeviceTimeZone: () => 'Asia/Tokyo' },
     } });
   return { screen, calls, context, privateLoads, sourceLoads, moves, taskOpenings: () => taskOpenings, personalCalendarRenders: () => personalCalendarRenders };
@@ -58,7 +79,8 @@ for (const platform of ['ios', 'android']) {
     const h = connections(platform); t.after(() => h.screen.unmount());
     await flush(h.screen);
     assert.match(h.screen.text(), /TEST_GOOGLE/u); assert.equal(h.calls.includes('connect'), false);
-    h.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '共有家事をGoogle Tasksと同期').props.onPress(); await flush(h.screen);
+    h.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '共有家事をGoogle Tasksと同期').props.onPress();
+    await flush(h.screen);
     assert.equal(h.calls.filter(value => value === 'review').length, 1);
     assert.equal(h.calls.filter(value => value === 'connect').length, 1);
     assert.equal(h.calls.filter(value => value === 'synchronize').length, 1);
@@ -121,7 +143,14 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} embedded Calendar controls share the account lock without bypassing connection review`, async t => {
     for (const shared of [false, true]) await t.test(shared ? 'shared export' : 'personal calendar', async () => {
       let busy = true; let releases = 0; let resolve; const calls = [];
-      const operation = { get busy() { return busy; }, acquire() { if (busy) return false; busy = true; return true; }, release() { busy = false; releases++; } };
+      const operation = { get busy() { return busy; }, acquire() {
+        if (busy) return false;
+        busy = true;
+        return true;
+      }, release() {
+        busy = false;
+        releases++;
+      } };
       const runtime = { readControl: async () => ({ enabled: false, revision: 0, calendars: [] }), readConflicts: async () => [],
         isConnected: async () => false,
         prepareConnection: async () => { calls.push('review'); return new Promise(done => { resolve = done; }); },
@@ -151,7 +180,14 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} embedded Tasks shares the account-operation lock and releases it after failed and unmounted work`, async () => {
     let resolveReview; let busy = true; let releases = 0; let grants = 0;
-    const operation = { get busy() { return busy; }, acquire() { if (busy) return false; busy = true; return true; }, release() { busy = false; releases++; } };
+    const operation = { get busy() { return busy; }, acquire() {
+      if (busy) return false;
+      busy = true;
+      return true;
+    }, release() {
+      busy = false;
+      releases++;
+    } };
     const runtime = { readControl: async () => ({ revision: 0, label: null, state: null }), reviewConnection: async () => {
       grants++; return new Promise(resolve => { resolveReview = resolve; });
     } };

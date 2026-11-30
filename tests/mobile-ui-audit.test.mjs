@@ -11,7 +11,14 @@ import { applianceResult } from './helpers/sharing-v2-appliance.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const { configurePersonalGoogleTaskSync } = await import('../src/features/google-sync/coordinator.ts');
 const today = localDateFromDate(new Date());
-const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+  resolve = yes;
+  reject = no;
+});
+  return { promise, resolve, reject };
+};
 const settingsMocks = {
   '@/features/google-sync/background-task': {},
   '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: false }) },
@@ -38,7 +45,10 @@ for (const platform of ['ios', 'android']) test(`${platform} settings use a comp
     root.unmount();
     const rhythm = settingsScreen('rhythm', { ...h.options, platform, mocks: settingsMocks });
     assert.ok(rhythm.button('月曜日')); await rhythm.press('こまめ');
-    for (let n = 0; n < 40 && h.snapshot().settings.frequencyMode !== 'frequent'; n++) { await new Promise(resolve => setTimeout(resolve, 25)); await rhythm.flush(); }
+    for (let n = 0; n < 40 && h.snapshot().settings.frequencyMode !== 'frequent'; n++) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      await rhythm.flush();
+    }
     assert.equal((await repository.loadPlannerSnapshot(h.database, today)).settings.frequencyMode, 'frequent'); rhythm.unmount();
     for (const [section, label] of [['notifications', '家事の通知を受け取る'], ['weather', '天気予報に使う市区町村'], ['birthdays', '自分の誕生日を選択']]) {
       const page = settingsScreen(section, { ...h.options, platform, mocks: settingsMocks });
@@ -50,7 +60,10 @@ for (const platform of ['ios', 'android']) test(`${platform} settings use a comp
 
 test('waste editor rejects same-frame duplicate saves and keeps the draft available after failure', async () => {
   const pending = deferred(); const saved = [];
-  const screen = screenHarness('src/features/waste/waste-schedule-editor.tsx', { exportName: 'WasteScheduleEditor', props: { onSubmit: async (value) => { saved.push(value); if (saved.length === 1) await pending.promise; } } });
+  const screen = screenHarness('src/features/waste/waste-schedule-editor.tsx', { exportName: 'WasteScheduleEditor', props: { onSubmit: async (value) => {
+    saved.push(value);
+    if (saved.length === 1) await pending.promise;
+  } } });
   await screen.change('ゴミの種類', 'かん'); await screen.press('缶を選択'); await screen.press('月');
   const save = screen.button('収集日を追加'); save.props.onPress(); save.props.onPress(); await screen.flush();
   assert.equal(saved.length, 1);
@@ -64,7 +77,8 @@ test('waste editor rejects same-frame duplicate saves and keeps the draft availa
 test('waste deletion and occurrence changes cannot overlap and unlock after a failure', async () => {
   const h = await fixture();
   try {
-    await repository.saveWeeklyWasteSchedule(h.database, { id: 'weekly', label: '可燃ごみ', recurrence: 'weekly', collectionWeekdays: [weekdayOf(today)] }); await h.options.refresh();
+    await repository.saveWeeklyWasteSchedule(h.database, { id: 'weekly', label: '可燃ごみ', recurrence: 'weekly', collectionWeekdays: [weekdayOf(today)] });
+    await h.options.refresh();
     const pending = deferred(); let deletions = 0; let hides = 0;
     const screen = screenHarness('src/app/waste.tsx', { ...h.options, mocks: { '@/platform/storage/repository': {
       deleteWeeklyWasteSchedule: async () => { deletions++; if (deletions === 1) await pending.promise; },
@@ -86,7 +100,10 @@ for (const [section, choice, method] of [['生活リズム', 'こまめ', 'updat
     const h = await fixture();
     try {
       const pending = deferred(); let writes = 0; const appStates = [];
-      const screen = settingsScreen('rhythm', { ...h.options, effect: callback => callback(), appStateListener: callback => { appStates.push(callback); }, mocks: { ...settingsMocks, '@/platform/storage/repository': { [method]: async () => { writes++; if (writes === 1) await pending.promise; } } } });
+      const screen = settingsScreen('rhythm', { ...h.options, effect: callback => callback(), appStateListener: callback => { appStates.push(callback); }, mocks: { ...settingsMocks, '@/platform/storage/repository': { [method]: async () => {
+        writes++;
+        if (writes === 1) await pending.promise;
+      } } } });
       await screen.flush();
       await screen.press(choice);
       for (const listener of appStates) { listener('background'); listener('background'); } await screen.flush();
@@ -103,8 +120,14 @@ test('notification permission denial does not enable notifications and a later a
     await repository.setNotificationsEnabled(h.database, false); await h.options.refresh();
     const pending = deferred(); let requests = 0; const saved = [];
     const screen = settingsScreen('notifications', { ...h.options, mocks: { ...settingsMocks,
-      '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() { requests++; return requests === 1 ? pending.promise : true; } } },
-      '@/platform/storage/repository': { setNotificationsEnabled: async (db, enabled) => { saved.push(enabled); await repository.setNotificationsEnabled(db, enabled); } },
+      '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async requestPermission() {
+        requests++;
+        return requests === 1 ? pending.promise : true;
+      } } },
+      '@/platform/storage/repository': { setNotificationsEnabled: async (db, enabled) => {
+        saved.push(enabled);
+        await repository.setNotificationsEnabled(db, enabled);
+      } },
     } });
     await screen.flush();
     const control = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '家事の通知を受け取る');
@@ -121,7 +144,10 @@ test('only focused notification settings read the OS permission and check it on 
   await repository.setNotificationsEnabled(h.database, true); await h.options.refresh();
   let focused = false; let reads = 0; const listeners = [];
   const options = { ...h.options, isFocused: () => focused, appStateListener: listener => listeners.push(listener), mocks: {
-    ...settingsMocks, '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async hasPermission() { reads++; return true; } } },
+    ...settingsMocks, '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { async hasPermission() {
+      reads++;
+      return true;
+    } } },
   } };
   const rhythm = settingsScreen('rhythm', options); t.after(() => rhythm.unmount());
   focused = true; await rhythm.flush(); assert.equal(reads, 0);
@@ -139,11 +165,19 @@ test('Google connection cannot open duplicate authorization flows and retries af
     const pending = deferred(); let authorizations = 0;
     const screen = settingsScreen('tasks', { ...h.options, mocks: { ...settingsMocks,
       '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: true }) },
-      '@/platform/google-tasks/google-sign-in-gateway': { authorizeGoogleTasks: async () => { authorizations++; if (authorizations === 1) await pending.promise; throw Object.assign(new Error('cancelled'), { name: 'GoogleAuthorizationCancelledError' }); }, hasGoogleTasksSession: async () => false },
+      '@/platform/google-tasks/google-sign-in-gateway': { authorizeGoogleTasks: async () => {
+        authorizations++;
+        if (authorizations === 1) await pending.promise;
+        throw Object.assign(new Error('cancelled'), { name: 'GoogleAuthorizationCancelledError' });
+      }, hasGoogleTasksSession: async () => false },
       '@/platform/storage/repository': { loadGoogleSyncState: async () => null, loadCalendarAvailabilityState: async () => null },
     } });
     await screen.flush();
-    const connect = screen.button('Googleと接続'); connect.props.onPress(); connect.props.onPress(); await screen.flush(); assert.equal(authorizations, 1);
+    const connect = screen.button('Googleと接続');
+    connect.props.onPress();
+    connect.props.onPress();
+    await screen.flush();
+    assert.equal(authorizations, 1);
     pending.resolve(); await screen.flush(); assert.ok(screen.text().includes('Googleとの接続をキャンセルしました'));
     await screen.press('Googleと接続'); assert.equal(authorizations, 2);
   } finally { h.connection.close(); }
@@ -161,7 +195,11 @@ test('connected Google settings serialize sync, pause, calendar permissions and 
       '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: true }) },
       '@/features/google-sync/background-task': { registerGoogleSyncBackgroundTask: async () => { registrations++; }, unregisterGoogleSyncBackgroundTask: async () => { unregistrations++; } },
       '@/features/google-sync/coordinator': { configurePersonalGoogleTaskSync,
-        syncGoogleTasks: async () => { syncs++; if (syncs === 2) await pending.promise; return { kind: 'success', created: 1, updated: 2, imported: 1 }; } },
+        syncGoogleTasks: async () => {
+          syncs++;
+          if (syncs === 2) await pending.promise;
+          return { kind: 'success', created: 1, updated: 2, imported: 1 };
+        } },
       '@/platform/google-tasks/google-sign-in-gateway': {
         authorizeGoogleTasks: async () => { connected = true; return subject; }, hasGoogleTasksSession: async () => connected,
         getGoogleTasksAccessToken: async () => 'test-token', disconnectGoogleTasksSession: async () => { revoked++; connected = false; },
@@ -210,7 +248,10 @@ test('weather selection keeps the first pending candidate consistent and permits
     const candidateLabel = index => candidates[index].label;
     const screen = settingsScreen('weather', { ...h.options, mocks: { ...settingsMocks,
       '@/features/weather/use-municipality-suggestions': { useMunicipalitySuggestions: () => ({ status: 'results', query: 'よこはま', error: null, candidates }) },
-      '@/platform/storage/repository': { saveWeatherLocation: async (_db, value) => { saved.push(value); if (saved.length === 1) await pending.promise; } },
+      '@/platform/storage/repository': { saveWeatherLocation: async (_db, value) => {
+        saved.push(value);
+        if (saved.length === 1) await pending.promise;
+      } },
     } });
     await screen.flush();
     await screen.change('天気予報に使う市区町村', 'よこはま');
@@ -253,7 +294,10 @@ test('Google settings distinguish pending hydration and failures from a disconne
       const screen = settingsScreen('tasks', { ...h.options, effect: callback => effects.push(callback), mocks: { ...settingsMocks,
         '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: true }) },
         '@/platform/google-tasks/google-sign-in-gateway': { hasGoogleTasksSession: async () => session },
-        '@/platform/storage/repository': { loadGoogleSyncState: async () => { if (status === 'read-failed') throw new Error('read failed'); return { enabled: true, status }; }, loadCalendarAvailabilityState: async () => null },
+        '@/platform/storage/repository': { loadGoogleSyncState: async () => {
+          if (status === 'read-failed') throw new Error('read failed');
+          return { enabled: true, status };
+        }, loadCalendarAvailabilityState: async () => null },
       } });
       assert.ok(screen.button('接続状況を確認中…').props.disabled);
       const cleanups = effects.splice(0).map(effect => effect()); await screen.flush();
@@ -281,7 +325,10 @@ test('onboarding finish cannot initialize twice and a failed save keeps selectio
   try {
     const pending = deferred(); const calls = []; let completed = 0;
     const screen = screenHarness('src/features/onboarding/first-run-setup.tsx', { exportName: 'FirstRunSetup', database: h.database, props: { snapshot: h.snapshot(), onComplete: async () => { completed++; } },
-      mocks: { '@/platform/storage/repository': { ...repository, completeFirstSetup: async (_db, input) => { calls.push(input); if (calls.length === 1) await pending.promise; } } } });
+      mocks: { '@/platform/storage/repository': { ...repository, completeFirstSetup: async (_db, input) => {
+        calls.push(input);
+        if (calls.length === 1) await pending.promise;
+      } } } });
     await screen.press('基本を全解除'); await screen.press('次へ');
     const finish = screen.button('設定して始める'); finish.props.onPress(); finish.props.onPress(); await screen.flush();
     assert.equal(calls.length, 1); assert.equal(completed, 0);

@@ -18,8 +18,11 @@ const contexts = new Map<string, Promise<DevelopmentV2NativePair>>();
 
 /** Named demo Firebase apps, mock UIDs, independent registry/ledger and device-only keys. No production auth is read. */
 export function developmentV2NativePair(host: unknown, port: unknown, run: unknown, role: unknown): Promise<DevelopmentV2NativePair> {
-  const scope = v2PairScope(__DEV__, run, role); const endpoint = privateCalendarAuditEndpoint(host, port);
-  const cacheKey = JSON.stringify([endpoint, scope]); const old = contexts.get(cacheKey); if (old) return old;
+  const scope = v2PairScope(__DEV__, run, role);
+  const endpoint = privateCalendarAuditEndpoint(host, port);
+  const cacheKey = JSON.stringify([endpoint, scope]);
+  const old = contexts.get(cacheKey);
+  if (old) return old;
   const pending = (async () => {
     const tag = randomUUID();
     const apps: ReturnType<typeof initializeApp>[] = [];
@@ -38,7 +41,10 @@ export function developmentV2NativePair(host: unknown, port: unknown, run: unkno
     }
     const dispose = async () => {
       if (disposed) return; disposed = true; pair?.close(); contexts.delete(cacheKey);
-      try { await Promise.all([database, registry].filter(value => !!value).map(async value => { await drainPlannerDatabaseOperations(value); await value.closeAsync(); })); }
+      try { await Promise.all([database, registry].filter(value => !!value).map(async value => {
+        await drainPlannerDatabaseOperations(value);
+        await value.closeAsync();
+      })); }
       finally { try { await Promise.all(stores.map(store => terminate(store))); } finally { await Promise.all(apps.map(app => deleteApp(app))); } }
     };
     try {
@@ -56,11 +62,17 @@ export function developmentV2NativePair(host: unknown, port: unknown, run: unkno
       const assertReadDenied = async (client: typeof store) => {
           if (disposed) throw new Error('検査接続は閉じています。');
           try { await getDocFromServer(doc(client, 'sharingGroups', scope.groupId)); }
-          catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'permission-denied') return; throw error; }
+          catch (error) {
+            if (error && typeof error === 'object' && 'code' in error && error.code === 'permission-denied') return;
+            throw error;
+          }
           throw new Error('検査対象の読取をRulesが拒否していません。');
       };
       return { ...pair, dispose,
-        async network(enabled: boolean) { if (disposed) throw new Error('検査接続は閉じています。'); await (enabled ? enableNetwork(store) : disableNetwork(store)); },
+        async network(enabled: boolean) {
+          if (disposed) throw new Error('検査接続は閉じています。');
+          await (enabled ? enableNetwork(store) : disableNetwork(store));
+        },
         assertOutsiderDenied: () => assertReadDenied(outsider), assertOwnReadDenied: () => assertReadDenied(store) };
     } catch (error) { await dispose(); throw error; }
   })();

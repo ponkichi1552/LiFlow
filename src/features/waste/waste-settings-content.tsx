@@ -128,7 +128,10 @@ export function WasteSettingsContent({ snapshot, header, refresh, saveSchedule, 
       <WasteRegistrationHeading count={snapshot.wasteSchedules.length} />
       {snapshot.wasteSchedules.length > 0 ? <View>{snapshot.wasteSchedules.map((schedule) => (
         <WasteRuleItem key={schedule.id} rule={schedule} rules={snapshot.wasteSchedules} disabled={busy || stale}
-          onEdit={() => { setEditing(schedule); setMessage(null); }} onDelete={() => void remove(schedule.id)} />
+          onEdit={() => {
+            setEditing(schedule);
+            setMessage(null);
+          }} onDelete={() => void remove(schedule.id)} />
       ))}</View> : null}
 
       {snapshot.wasteSchedules.length > 0 ? <SettingsGroup title="次の収集日">

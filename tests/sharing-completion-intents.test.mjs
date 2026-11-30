@@ -39,7 +39,8 @@ test('a shared completion intent commits its receipt, signature and Outbox atomi
     await ordinary.undo(completed[0].operationId);
     assert.deepEqual(await queued.complete(ref), [], 'a delayed acknowledgement cannot re-complete a later undone chore');
     assert.equal((await h.repository.readState()).replica.operations.filter(op => op.operationType === 'complete').length, 1);
-    h.stopWrites(); await assert.rejects(queued.complete(ref), /account changed/, 'a stored intent receipt never authorizes a removed or different account');
+    h.stopWrites();
+    await assert.rejects(queued.complete(ref), /account changed/, 'a stored intent receipt never authorizes a removed or different account');
   } finally { h.connection.close(); }
 });
 
@@ -56,7 +57,9 @@ test('a shared completion intent rejects a changed target or device instead of a
 test('a shared completion intent rolls back its marker and Outbox when authority or business validation rejects the change', async () => {
   const f = await fixture(); const h = await f.device();
   try {
-    await h.repository.commit(seeds()); const before = h.state(); const outbox = h.connection.prepare('SELECT count(*) AS n FROM sharing_outbox').get().n;
+    await h.repository.commit(seeds());
+    const before = h.state();
+    const outbox = h.connection.prepare('SELECT count(*) AS n FROM sharing_outbox').get().n;
     await assert.rejects(h.repository.commitCompletionIntent(intent, async () => [{ operationId: 'bad-completion', entityType: 'completion', entityId: 'unknown', operationType: 'complete',
       payload: { choreId: 'missing', anchorDate: '2026-10-27', subjectUserId: null, ruleVersion: 1, completedAt: now().toISOString(), completedByMemberId: 'other', originalAssigneeIds: [], outcome: 'completed' } }]));
     assert.equal(h.connection.prepare('SELECT count(*) AS n FROM sharing_v2_mutation_intents').get().n, 0);

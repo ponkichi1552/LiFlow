@@ -172,7 +172,10 @@ for (const platform of ['ios', 'android']) {
     let loads = 0; const selected = [];
     const props = {
       today: '2026-11-14', timeZone: 'Asia/Tokyo', local, onSelectDate: day => selected.push(day), dayInfo: () => ({ loaded: true, total: 1 }),
-      renderChores: day => `CHORE:${day}`, loadSearchChores: () => { loads++; return [{ key: 'personal:lazy', title: '窓の掃除', date: '2026-11-15', source: 'personal' }]; },
+      renderChores: day => `CHORE:${day}`, loadSearchChores: () => {
+        loads++;
+        return [{ key: 'personal:lazy', title: '窓の掃除', date: '2026-11-15', source: 'personal' }];
+      },
     };
     const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { platform, exportName: 'PlannerCalendar', props });
     try {
@@ -188,17 +191,27 @@ for (const platform of ['ios', 'android']) {
     } finally { ui.unmount(); }
   });
   test(`${platform} event notification choice saves atomically with the actual event while leaving housework notifications unchanged`, async t => {
-    const h = await setup(t); const local = { database: h.database, snapshot: await store.readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
-    let saved = 0; const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { platform, exportName: 'CalendarEditor', effectDependencies: true, effect: fn => fn(), props: {
+    const h = await setup(t);
+    const local = { database: h.database, snapshot: await store.readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
+    let saved = 0;
+    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { platform, exportName: 'CalendarEditor', effectDependencies: true, effect: fn => fn(), props: {
       local, initial: { eventId: null, revision: 0, scope: 'series', anchorDate: null, exceptionRevision: 0, value: { ...newEventDraft('2026-11-15', 'Asia/Tokyo'), title: '打ち合わせ' } }, onClose() {}, onSaved() { saved++; },
     } });
     try {
       await flush(ui); await ui.press('予定の通知を選択');
-      if (platform === 'ios') { ui.nodes().find(row => row.props.testID === 'calendar-option-wheel').props.onValueChange('10'); await ui.flush(); await ui.press('予定の通知の選択を完了'); }
+      if (platform === 'ios') {
+        ui.nodes().find(row => row.props.testID === 'calendar-option-wheel').props.onValueChange('10');
+        await ui.flush();
+        await ui.press('予定の通知の選択を完了');
+      }
       else await ui.press('10分前');
       await ui.press('予定を保存'); await flush(ui); assert.equal(saved, 1);
-      const settings = await reminders.readCalendarReminders(h.database); assert.equal(settings.enabled, false); assert.equal(settings.rules[0].minutes, 10);
-      const events = (await store.readLocalCalendar(h.database)).events; assert.equal(events.length, 1); assert.equal(settings.rules[0].eventId, events[0].id);
+      const settings = await reminders.readCalendarReminders(h.database);
+      assert.equal(settings.enabled, false);
+      assert.equal(settings.rules[0].minutes, 10);
+      const events = (await store.readLocalCalendar(h.database)).events;
+      assert.equal(events.length, 1);
+      assert.equal(settings.rules[0].eventId, events[0].id);
       const own = h.connection.prepare('SELECT notifications_enabled FROM household_settings').get(); assert.equal(own.notifications_enabled, 0);
     } finally { ui.unmount(); }
   });
@@ -344,7 +357,9 @@ test('calendar notifications follow recurring overrides deletion timing and curr
   const rows = calendarNotificationRequests(settings, [source], now);
   assert.equal(rows[0].fireAt, '2026-11-14T00:50:00.000Z');
   assert.ok(!rows.some(row => row.data.anchorDate === '2026-11-15'));
-  const moved = rows.find(row => row.data.anchorDate === '2026-11-16'); assert.equal(moved.title, '移動した面談'); assert.equal(moved.fireAt, '2026-11-17T02:50:00.000Z');
+  const moved = rows.find(row => row.data.anchorDate === '2026-11-16');
+  assert.equal(moved.title, '移動した面談');
+  assert.equal(moved.fireAt, '2026-11-17T02:50:00.000Z');
   assert.ok(!rows.some(row => row.title === '未指定')); assert.ok(rows.length <= 32);
   assert.deepEqual(calendarNotificationDestination(moved.data, [source], 'Asia/Tokyo'), { date: '2026-11-17', minute: 720 });
   assert.equal(calendarNotificationDestination(moved.data, [{ ...source, events: [] }], 'Asia/Tokyo'), null);
@@ -355,7 +370,10 @@ test('calendar notifications follow recurring overrides deletion timing and curr
 });
 test('calendar reconciliation cancels its stale notices after off or deletion while preserving housework and respecting native capacity', async () => {
   const requests = new Map([['housework-digest:2026-11-14', { key: 'housework-digest:2026-11-14', title: '家事', body: '', fireAt: '2026-11-14T12:00Z' }]]);
-  const gateway = { maximumScheduledRequests: 3, hasPermission: async () => true, getScheduledRequests: async () => [...requests.values()], schedule: async row => { requests.set(row.key, row); return row.key; }, cancel: async key => { requests.delete(key); } };
+  const gateway = { maximumScheduledRequests: 3, hasPermission: async () => true, getScheduledRequests: async () => [...requests.values()], schedule: async row => {
+    requests.set(row.key, row);
+    return row.key;
+  }, cancel: async key => { requests.delete(key); } };
   const source = { scope: 'personal', events: [event('面談', { recurrence: 'daily' })], exceptions: [] };
   const settings = { enabled: true, rules: [{ scope: 'personal', eventId: '面談', anchorDate: null, minutes: 0 }] };
   const desired = calendarNotificationRequests(settings, [source], now);
@@ -369,12 +387,16 @@ test('pending personal chore date change retains the exact round cadence history
   await repo.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [1,2,3,4,5,6,7], enabledChoreIds: [], previousDates: {}, weatherLocation: null });
   const chore = await repo.registerPersonalCalendarChore(h.database, { operationId: 'calendar-intent.create', name: '植物の水やり', date: '2026-11-15', repeat: true, intervalDays: 14,
     timing: { allDay: false, endDayOffset: 0, startMinute: 600, endMinute: 615, timeZone: 'Asia/Tokyo' } });
-  const before = await repo.readPersonalCalendarChore(h.database, chore.id); const history = h.connection.prepare('SELECT COUNT(*) n FROM chore_completions').get().n;
+  const before = await repo.readPersonalCalendarChore(h.database, chore.id);
+  const history = h.connection.prepare('SELECT COUNT(*) n FROM chore_completions').get().n;
   const command = { operationId: 'calendar-intent.change-date', choreId: chore.id, roundId: before.roundId, planRevision: before.planRevision, definition: before.signature, date: '2026-11-20', recordedAt: new Date(now).toISOString() };
   await repo.movePersonalChoreDate(h.database, command); await repo.movePersonalChoreDate(h.database, command);
-  const after = await readAdaptivePersonalInside(h.database, chore.id); assert.equal(after.plan.id, before.roundId); assert.equal(after.plan.recommendedDate, command.date);
+  const after = await readAdaptivePersonalInside(h.database, chore.id);
+  assert.equal(after.plan.id, before.roundId);
+  assert.equal(after.plan.recommendedDate, command.date);
   assert.equal(after.plan.slot.start, Date.parse('2026-11-20T01:00:00Z')); assert.equal(after.plan.slot.end - after.plan.slot.start, 15 * 60_000);
-  assert.equal((await repo.readPersonalCalendarChore(h.database, chore.id)).signature, before.signature); assert.equal(h.connection.prepare('SELECT COUNT(*) n FROM chore_completions').get().n, history);
+  assert.equal((await repo.readPersonalCalendarChore(h.database, chore.id)).signature, before.signature);
+  assert.equal(h.connection.prepare('SELECT COUNT(*) n FROM chore_completions').get().n, history);
   await assert.rejects(repo.movePersonalChoreDate(h.database, { ...command, operationId: 'calendar-intent.stale', date: '2026-11-21' }), /更新/);
   assert.equal((await readAdaptivePersonalInside(h.database, chore.id)).plan.recommendedDate, command.date);
 });
@@ -389,7 +411,8 @@ test('manual seasonal occurrence dates persist across region refresh without mov
   await repo.movePersonalChoreDate(h.database, { operationId: 'calendar-intent.seasonal', recordedAt: new Date(now).toISOString(), choreId: chore.id,
     roundId: selected.roundId, planRevision: selected.planRevision, definition: selected.signature, date: '2026-12-05' });
   const after = (await repo.loadPlannerSnapshot(h.database)).scheduleEntries.filter(row => row.choreId === chore.id);
-  assert.equal(after.find(row => row.id === before[0].id).suggestedDate, '2026-12-05'); assert.deepEqual(after.find(row => row.id === before[1].id), before[1]);
+  assert.equal(after.find(row => row.id === before[0].id).suggestedDate, '2026-12-05');
+  assert.deepEqual(after.find(row => row.id === before[1].id), before[1]);
   assert.equal(h.connection.prepare('SELECT COUNT(*) n FROM chore_completions').get().n, 0);
 });
 
@@ -397,7 +420,10 @@ for (const platform of ['ios', 'android']) test(`${platform} calendar notificati
   const h = await setup(t); await repo.setNotificationsEnabled(h.database, true);
   let allowed = false; let requests = 0;
   const ui = screenHarness('src/features/calendar/calendar-notification-settings.tsx', { platform, exportName: 'CalendarNotificationSettings', effectDependencies: true, effect: fn => fn(), props: { database: h.database }, mocks: {
-    '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: { requestPermission: async () => { requests++; return allowed; } } },
+    '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: { requestPermission: async () => {
+      requests++;
+      return allowed;
+    } } },
   } });
   try {
     await flush(ui);
@@ -407,13 +433,18 @@ for (const platform of ['ios', 'android']) test(`${platform} calendar notificati
     assert.ok(ui.nodes().some(node => node.props.accessibilityRole === 'alert'));
     ui.button('端末の設定を開く');
     allowed = true; await checkbox().props.onPress(); await flush(ui); assert.equal((await reminders.readCalendarReminders(h.database)).enabled, true);
-    await checkbox().props.onPress(); await flush(ui); assert.equal(requests, 2); assert.equal((await reminders.readCalendarReminders(h.database)).enabled, false);
+    await checkbox().props.onPress();
+    await flush(ui);
+    assert.equal(requests, 2);
+    assert.equal((await reminders.readCalendarReminders(h.database)).enabled, false);
     assert.equal(h.connection.prepare('SELECT notifications_enabled FROM household_settings').get().notifications_enabled, 1);
   } finally { ui.unmount(); }
 });
 
 test('calendar reminder reads cannot migrate or write a shared-only database', async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); h.connection.exec('CREATE TABLE sharing_v2_binding(singleton INTEGER PRIMARY KEY,user_id TEXT,group_id TEXT)');
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  h.connection.exec('CREATE TABLE sharing_v2_binding(singleton INTEGER PRIMARY KEY,user_id TEXT,group_id TEXT)');
   const before = h.connection.serialize();
   await assert.rejects(reminders.readCalendarReminders(h.database), /個人の保存先/);
   await assert.rejects(reminders.setCalendarNotificationsEnabled(h.database, true), /個人の保存先/);

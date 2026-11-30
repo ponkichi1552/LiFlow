@@ -70,25 +70,33 @@ test('personal future changes atomically retain past edits future edits cancella
   const beforeRules = await reminders.readCalendarReminders(f.h.database);
   const receipt = await storage.saveCalendarFutureEvent(f.h.database, f.draft), after = await storage.readLocalCalendar(f.h.database);
   const rows = plain(project(after));
-  assert.ok(rows.some(row => row.date === '2026-11-01' && row.title === '定例')); assert.ok(rows.some(row => row.date === '2026-11-09' && row.title === '過去の個別変更'));
-  assert.ok(rows.some(row => row.date === '2026-11-16' && row.title === '新しい定例')); assert.ok(rows.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
-  assert.equal(rows.filter(row => row.date === '2026-11-25').length, 1); assert.ok(!rows.some(row => row.date === '2026-11-23' || row.date === '2026-11-30'));
+  assert.ok(rows.some(row => row.date === '2026-11-01' && row.title === '定例'));
+  assert.ok(rows.some(row => row.date === '2026-11-09' && row.title === '過去の個別変更'));
+  assert.ok(rows.some(row => row.date === '2026-11-16' && row.title === '新しい定例'));
+  assert.ok(rows.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
+  assert.equal(rows.filter(row => row.date === '2026-11-25').length, 1);
+  assert.ok(!rows.some(row => row.date === '2026-11-23' || row.date === '2026-11-30'));
   const nextId = after.events.find(row => row.id !== f.id).id, rules = (await reminders.readCalendarReminders(f.h.database)).rules;
   assert.ok(rules.some(row => row.eventId === nextId && row.anchorDate === null && row.minutes === 60));
   assert.ok(rules.some(row => row.eventId === nextId && row.anchorDate === '2026-11-23' && row.minutes === 10));
   await receipt.undoFuture(); await receipt.undoFuture();
-  assert.deepEqual(plain(project(await storage.readLocalCalendar(f.h.database))), before); assert.deepEqual(await reminders.readCalendarReminders(f.h.database), beforeRules);
+  assert.deepEqual(plain(project(await storage.readLocalCalendar(f.h.database))), before);
+  assert.deepEqual(await reminders.readCalendarReminders(f.h.database), beforeRules);
 });
 test('personal future saves reject stale selected revisions and roll back a partial split without losing source data', async t => {
   const f = await localFixture(); t.after(() => f.h.connection.close()); const before = await storage.readLocalCalendar(f.h.database);
   await assert.rejects(storage.saveCalendarFutureEvent(f.h.database, { ...f.draft, revision: -1 }));
   const originalRun = f.h.database.runAsync;
-  f.h.database.runAsync = async (sql, ...values) => { if (sql.startsWith('INSERT INTO calendar_events')) throw new Error('disk full'); return originalRun(sql, ...values); };
+  f.h.database.runAsync = async (sql, ...values) => {
+    if (sql.startsWith('INSERT INTO calendar_events')) throw new Error('disk full');
+    return originalRun(sql, ...values);
+  };
   await assert.rejects(storage.saveCalendarFutureEvent(f.h.database, f.draft), /disk full/u); f.h.database.runAsync = originalRun;
   assert.deepEqual(await storage.readLocalCalendar(f.h.database), before);
   const receipt = await storage.saveCalendarFutureEvent(f.h.database, f.draft), after = await storage.readLocalCalendar(f.h.database), next = after.events.find(row => row.id !== f.id);
   await storage.saveCalendarEvent(f.h.database, { id: next.id, expectedRevision: next.revision, value: { ...next, notes: '別の編集' } });
-  await assert.rejects(receipt.undoFuture(), /上書きせず/u); assert.ok((await storage.readLocalCalendar(f.h.database)).events.some(row => row.notes === '別の編集'));
+  await assert.rejects(receipt.undoFuture(), /上書きせず/u);
+  assert.ok((await storage.readLocalCalendar(f.h.database)).events.some(row => row.notes === '別の編集'));
 });
 
 async function sharedFixture() {
@@ -98,7 +106,8 @@ async function sharedFixture() {
   await actions.saveCalendarEvent({ scope: 'series', anchorDate: null, value: value(), category }); const eventId = (await records())[0].id;
   for (const [anchorDate, body] of [['2026-11-08', value({ title: '過去の個別変更', startDate: '2026-11-09', endDate: '2026-11-09', recurrence: 'none', untilDate: null })],
     ['2026-11-22', value({ title: '今後の個別変更', startDate: '2026-11-25', endDate: '2026-11-25', recurrence: 'none', untilDate: null })], ['2026-11-29', null]]) {
-    const record = (await records())[0]; await actions.saveCalendarEvent({ eventId, scope: 'one', anchorDate, basisRevision: JSON.stringify([record.heads.map(row => row.operationId).sort(), []]), value: body, category: body ? category : null });
+    const record = (await records())[0];
+    await actions.saveCalendarEvent({ eventId, scope: 'one', anchorDate, basisRevision: JSON.stringify([record.heads.map(row => row.operationId).sort(), []]), value: body, category: body ? category : null });
   }
   const original = (await records())[0];
   const command = { eventId, scope: 'future', anchorDate: '2026-11-15', basisRevision: basis(original), expectedExceptionIds: allExceptionIds(original),
@@ -108,13 +117,18 @@ async function sharedFixture() {
 test('shared future changes use existing signed payloads preserve all explicit edits and converge on another device with idempotent save and undo', async t => {
   const f = await sharedFixture(); t.after(() => f.device.connection.close());
   const before = plain(project(projectSharedCalendarRecords(await f.records(), groupId)));
-  const operations = await f.actions.saveCalendarEvent(f.command); assert.ok(operations.length >= 2); assert.ok(operations.every(row => ['one', 'series'].includes(row.payload.scope)));
+  const operations = await f.actions.saveCalendarEvent(f.command);
+  assert.ok(operations.length >= 2);
+  assert.ok(operations.every(row => ['one', 'series'].includes(row.payload.scope)));
   const after = plain(project(projectSharedCalendarRecords(await f.records(), groupId)));
-  assert.ok(after.some(row => row.date === '2026-11-09' && row.title === '過去の個別変更')); assert.ok(after.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
+  assert.ok(after.some(row => row.date === '2026-11-09' && row.title === '過去の個別変更'));
+  assert.ok(after.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
   assert.ok(!after.some(row => row.date === '2026-11-23' || row.date === '2026-11-30'));
   assert.ok(after.some(row => row.date === '2026-11-16' && row.title === '新しい定例' && row.location === f.command.value.location));
   assert.ok(after.filter(row => row.title !== '新しい定例').every(row => row.location === ''));
-  const retry = await f.actions.saveCalendarEvent(f.command); assert.equal(retry.calendarEventId, operations[0].payload.eventId); assert.deepEqual(plain(project(projectSharedCalendarRecords(await f.records(), groupId))), after);
+  const retry = await f.actions.saveCalendarEvent(f.command);
+  assert.equal(retry.calendarEventId, operations[0].payload.eventId);
+  assert.deepEqual(plain(project(projectSharedCalendarRecords(await f.records(), groupId))), after);
   const second = await f.f.device('member', f.f.member); t.after(() => second.connection.close());
   const facts = await loadSharedFacts(f.device.database, groupId), checkpoint = await readSharingCheckpoint(second.database, groupId);
   await applyReceivedSharedFacts(second.database, groupId, facts, String(facts.length), second.repository.project, checkpoint.cursor, now().getTime(), second.repository.evidenceForServerReceipts(receiptsFor(facts)));
@@ -153,7 +167,8 @@ test('shared future edits keep detached exceptions when a changed recurrence no 
   const command = { ...f.command, value: value({ startDate: '2026-11-15', endDate: '2026-11-15', recurrence: 'none', untilDate: null }), intentId: 'calendar-intent.future-shortened-intent' };
   const operations = await f.actions.saveCalendarEvent(command), rows = plain(project(projectSharedCalendarRecords(await f.records(), groupId)));
   assert.ok(rows.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
-  const undo = calendarFutureUndoCommand(f.original, operations, 'calendar-intent.future-blocked-undo'); const branch = (await f.records()).find(row => row.id === operations[0].payload.eventId);
+  const undo = calendarFutureUndoCommand(f.original, operations, 'calendar-intent.future-blocked-undo');
+  const branch = (await f.records()).find(row => row.id === operations[0].payload.eventId);
   await f.actions.saveCalendarEvent({ eventId: branch.id, scope: 'series', anchorDate: null, basisRevision: basis(branch), value: { ...command.value, notes: '別の編集' }, category });
   await assert.rejects(f.actions.undoCalendarFutureEvent(undo), /上書きせず/u);
 });
@@ -170,20 +185,29 @@ test('future split at the first occurrence retains earlier detached edits and un
   await receipt.undoFuture(); assert.deepEqual(plain(project(await storage.readLocalCalendar(h.database))), plain(project(before)));
 });
 test('shared future split rejects another member atomically and refuses undo after authority is revoked', async t => {
-  const f = await sharedFixture(); t.after(() => f.device.connection.close()); const member = await f.f.device('member', f.f.member); t.after(() => member.connection.close());
+  const f = await sharedFixture();
+  t.after(() => f.device.connection.close());
+  const member = await f.f.device('member', f.f.member);
+  t.after(() => member.connection.close());
   const facts = await loadSharedFacts(f.device.database, groupId), checkpoint = await readSharingCheckpoint(member.database, groupId);
   await applyReceivedSharedFacts(member.database, groupId, facts, String(facts.length), member.repository.project, checkpoint.cursor, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
-  let id = 0; const actions = createV2CalendarActions(member.repository, () => `forbidden-future-${++id}`), before = await loadSharedFacts(member.database, groupId);
-  await assert.rejects(actions.saveCalendarEvent({ ...f.command, intentId: 'calendar-intent.forbidden-future' })); assert.deepEqual(await loadSharedFacts(member.database, groupId), before);
-  const operations = await f.actions.saveCalendarEvent(f.command), undo = calendarFutureUndoCommand(f.original, operations, 'calendar-intent.revoked-future-undo'); f.device.stopWrites();
+  let id = 0;
+  const actions = createV2CalendarActions(member.repository, () => `forbidden-future-${++id}`), before = await loadSharedFacts(member.database, groupId);
+  await assert.rejects(actions.saveCalendarEvent({ ...f.command, intentId: 'calendar-intent.forbidden-future' }));
+  assert.deepEqual(await loadSharedFacts(member.database, groupId), before);
+  const operations = await f.actions.saveCalendarEvent(f.command), undo = calendarFutureUndoCommand(f.original, operations, 'calendar-intent.revoked-future-undo');
+  f.device.stopWrites();
   await assert.rejects(f.actions.undoCalendarFutureEvent(undo), /account changed/u);
 });
 test('shared future split from the first occurrence preserves the entire individual history and rejects stale exception proofs', async t => {
-  const f = await sharedFixture(); t.after(() => f.device.connection.close()); const original = plain(project(projectSharedCalendarRecords(await f.records(), groupId)));
+  const f = await sharedFixture();
+  t.after(() => f.device.connection.close());
+  const original = plain(project(projectSharedCalendarRecords(await f.records(), groupId)));
   await assert.rejects(f.actions.saveCalendarEvent({ ...f.command, expectedExceptionIds: [], intentId: 'calendar-intent.stale-future-exceptions' }), /更新/u);
   const operations = await f.actions.saveCalendarEvent({ ...f.command, anchorDate: '2026-11-01', value: value({ startDate: '2026-11-02', endDate: '2026-11-02' }), intentId: 'calendar-intent.first-future' });
   const rows = plain(project(projectSharedCalendarRecords(await f.records(), groupId)));
-  assert.ok(rows.some(row => row.date === '2026-11-09' && row.title === '過去の個別変更')); assert.ok(rows.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
+  assert.ok(rows.some(row => row.date === '2026-11-09' && row.title === '過去の個別変更'));
+  assert.ok(rows.some(row => row.date === '2026-11-25' && row.title === '今後の個別変更'));
   await f.actions.undoCalendarFutureEvent(calendarFutureUndoCommand(f.original, operations, 'calendar-intent.first-future-undo'));
   assert.deepEqual(plain(project(projectSharedCalendarRecords(await f.records(), groupId))), original);
 });
@@ -196,8 +220,11 @@ test('forked shared reminder preferences stay in personal storage are idempotent
   const receipt = await reminders.forkCalendarReminders(h.database, input), after = await reminders.readCalendarReminders(h.database);
   assert.ok(after.rules.some(row => row.scope === scope && row.eventId === branchId && row.anchorDate === '2026-11-23' && row.minutes === 10));
   const writes = h.writes.length; await reminders.forkCalendarReminders(h.database, input); assert.equal(h.writes.length, writes);
-  await reminders.saveCalendarReminder(h.database, { scope, eventId: branchId, anchorDate: null, minutes: 0 }); await assert.rejects(receipt.assertCurrent(), /上書きせず/u);
-  await reminders.saveCalendarReminder(h.database, { scope, eventId: branchId, anchorDate: null, minutes: 60 }); await receipt.undo(); assert.deepEqual(await reminders.readCalendarReminders(h.database), before);
+  await reminders.saveCalendarReminder(h.database, { scope, eventId: branchId, anchorDate: null, minutes: 0 });
+  await assert.rejects(receipt.assertCurrent(), /上書きせず/u);
+  await reminders.saveCalendarReminder(h.database, { scope, eventId: branchId, anchorDate: null, minutes: 60 });
+  await receipt.undo();
+  assert.deepEqual(await reminders.readCalendarReminders(h.database), before);
 });
 
 test('an empty private reminder split stays complete after restart and never adopts a later source reminder', async t => {
@@ -233,18 +260,30 @@ for (const [platform, ...testNames] of [
     for (const label of ['この予定だけ', '今後の予定すべて', '繰り返し全体']) ui.button(label);
     await ui.press('今後の予定すべて'); assert.equal(ui.button('変更する範囲を選択').props.accessibilityValue.text, '今後の予定すべて');
     assert.equal(saved.length, 0); await ui.press('予定を保存');
-    assert.equal(saved[0].scope, 'future'); assert.equal(saved[0].anchorDate, '2026-11-15'); assert.equal(saved[0].value.recurrence, 'weekly'); assert.equal(saved[0].value.title, '入力途中の名前');
+    assert.equal(saved[0].scope, 'future');
+    assert.equal(saved[0].anchorDate, '2026-11-15');
+    assert.equal(saved[0].value.recurrence, 'weekly');
+    assert.equal(saved[0].value.title, '入力途中の名前');
   });
   test(testNames[1], async t => {
     let undo = 0; const writes = [], original = { ...value(), id: 'event', revision: 1 };
     const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, layoutEffect: callback => callback(), props: {
       today: '2026-11-15', timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null,
-      local: { database: {}, snapshot: { events: [original], exceptions: [], categories: [category], drafts: [] }, refresh: async () => {}, saveEvent: async draft => { writes.push(draft); return { undoFuture: async () => { undo++; } }; } },
+      local: { database: {}, snapshot: { events: [original], exceptions: [], categories: [category], drafts: [] }, refresh: async () => {}, saveEvent: async draft => {
+        writes.push(draft);
+        return { undoFuture: async () => { undo++; } };
+      } },
     } }); t.after(() => ui.unmount());
     await selectCalendarView(ui, '1日表示'); ui.button('定例を編集').props.onLongPress(); await ui.flush();
-    const card = ui.nodes().find(node => node.props.testID?.startsWith('calendar-movable-')); card.props.onPanResponderGrant(); card.props.onPanResponderRelease(null, { dx: 0, dy: 44 }); await ui.flush();
+    const card = ui.nodes().find(node => node.props.testID?.startsWith('calendar-movable-'));
+    card.props.onPanResponderGrant();
+    card.props.onPanResponderRelease(null, { dx: 0, dy: 44 });
+    await ui.flush();
     for (const label of ['この予定だけ', '今後の予定すべて', '繰り返し全体']) ui.button(label); assert.deepEqual(writes, []);
-    await ui.press('今後の予定すべて'); assert.equal(writes[0].scope, 'future'); assert.equal(writes[0].anchorDate, '2026-11-15'); assert.equal(writes[0].value.startMinute, 600);
+    await ui.press('今後の予定すべて');
+    assert.equal(writes[0].scope, 'future');
+    assert.equal(writes[0].anchorDate, '2026-11-15');
+    assert.equal(writes[0].value.startMinute, 600);
     await ui.press('移動を元に戻す'); assert.equal(undo, 1);
   });
 }

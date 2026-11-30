@@ -20,7 +20,11 @@ test('reversing an edit before debounce does not write unchanged settings or tri
 
 test('reversing an edit while a different value is already saving still persists the reversal', async () => {
   const writes = []; let finish;
-  const form = setup(async value => { writes.push(value.n); if (writes.length === 1) await new Promise(resolve => { finish = resolve; }); return value; });
+  const form = setup(async value => {
+    writes.push(value.n);
+    if (writes.length === 1) await new Promise(resolve => { finish = resolve; });
+    return value;
+  });
   form.change(() => ({ n: 2 })); const pending = form.flush(); form.change(() => ({ n: 1 })); finish(); await pending;
   assert.deepEqual(writes, [2, 1]); assert.equal(form.getSnapshot().raw.n, 1);
 });
@@ -29,7 +33,10 @@ test('an immediate edit queued in a saved observer microtask is not stranded beh
   const { createAutosaveQueue } = await import('../src/features/settings/autosave-queue.ts');
   const writes = []; let updated = false;
   const queue = createAutosaveQueue({ save: async patch => { writes.push(patch.n); }, delayMs: 60_000 });
-  queue.subscribe(() => { if (queue.getSnapshot().phase === 'saved' && !updated) { updated = true; queueMicrotask(() => queue.enqueue({ n: 2 }, true)); } });
+  queue.subscribe(() => { if (queue.getSnapshot().phase === 'saved' && !updated) {
+    updated = true;
+    queueMicrotask(() => queue.enqueue({ n: 2 }, true));
+  } });
   queue.enqueue({ n: 1 }); await queue.flush();
   for (let n = 0; n < 12; n++) await Promise.resolve();
   assert.deepEqual(writes, [1, 2]); assert.equal(queue.getSnapshot().phase, 'saved');

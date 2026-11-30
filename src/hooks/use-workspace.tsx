@@ -111,7 +111,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       })).catch(() => undefined);
     } catch (cause) {
       if (!await check()) return;
-      if (activeRef.current?.userId !== user?.uid) { activeRef.current = null; setActive(null); setGroup(null); showStartupDisplay(null); }
+      if (activeRef.current?.userId !== user?.uid) {
+        activeRef.current = null;
+        setActive(null);
+        setGroup(null);
+        showStartupDisplay(null);
+      }
       setUserId(user?.uid ?? null);
       const pending = isSharingInitialSyncPending(cause); setInitialSyncPending(pending);
       setError(pending ? null : cause instanceof Error ? cause.message : '所属グループを読み込めませんでした。保存内容を保持しています。');
@@ -125,7 +130,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       try {
         const saved = await traceStartup('workspace.savedStartup', readSavedStartupDisplay).catch(() => undefined);
         if (saved && alive.current && revision.current === 0) {
-          showStartupDisplay(saved); setGroup(saved.record); setUserId(saved.record.userId); setReady(true);
+          showStartupDisplay(saved);
+          setGroup(saved.record);
+          setUserId(saved.record.userId);
+          setReady(true);
           await waitForInitialFrame(true);
         }
         // The saved display already rechecked this protected selection. The
@@ -163,7 +171,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready || !userId || !sessionStarted) return;
     let stopped = false; let generation = 0; let subscriptions: (() => void)[] = [];
-    const stop = () => { generation++; subscriptions.forEach(unsubscribe => unsubscribe()); subscriptions = []; };
+    const stop = () => {
+      generation++;
+      subscriptions.forEach(unsubscribe => unsubscribe());
+      subscriptions = [];
+    };
     const start = async () => {
       stop(); const current = generation;
       const live = () => !stopped && current === generation && AppState.currentState === 'active';

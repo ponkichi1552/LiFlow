@@ -32,7 +32,9 @@ export function v2RegionChoices(query: string, current: string) {
 export function V2GroupSettingsFields({ autosave, model, admin }: {
   autosave: ReturnType<typeof useV2FieldAutosave>; model: V2GroupScreenModel; admin: boolean;
 }) {
-  const [search, setSearch] = useState(''); const current = String(autosave.raw.timeZone ?? ''); const found = v2RegionChoices(search, current);
+  const [search, setSearch] = useState('');
+  const current = String(autosave.raw.timeZone ?? '');
+  const found = v2RegionChoices(search, current);
   const [regionOpen, setRegionOpen] = useState(false);
   return <View style={styles.group}>
     {(['name', 'timeZone'] as const).map(field => {

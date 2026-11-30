@@ -37,14 +37,20 @@ export function CalendarTimedEvent<Capture>({ event, day, days, columnWidth, hou
   accessibleTime?: string;
 }) {
   const setHost = useCallback((node: ComponentRef<typeof View> | null) => { helpTarget?.(`timed:${event.id}:${day}`, draggable ? node : null); }, [helpTarget, event.id, day, draggable]);
-  const [animation] = useState(() => { const pan = new Animated.ValueXY(); return { pan, transform: pan.getTranslateTransform() }; });
+  const [animation] = useState(() => {
+    const pan = new Animated.ValueXY();
+    return { pan, transform: pan.getTranslateTransform() };
+  });
   const pan = animation.pan;
   const control = useMemo(() => createTimedDragControl(), []);
   const [target, setTarget] = useState<Target | null>(null);
   const session = useRef<{ capture: Capture; origin: Target; touch?: PagePoint; days: readonly LocalDate[]; columnWidth: number; hourHeight: number;
     columns?: readonly CalendarDragColumn[]; resolve?: (gesture: PanResponderGestureState) => Target | null } | null>(null);
   const touchBeforeHold = useRef<PagePoint | undefined>(undefined);
-  const claimed = useRef(false); const held = useRef(false); const saving = useRef(false); const alive = useRef(true);
+  const claimed = useRef(false);
+  const held = useRef(false);
+  const saving = useRef(false);
+  const alive = useRef(true);
   const reset = () => {
     session.current = null; claimed.current = false; pan.setValue({ x: 0, y: 0 });
     onActive(null); if (alive.current) setTarget(null);
@@ -71,15 +77,27 @@ export function CalendarTimedEvent<Capture>({ event, day, days, columnWidth, hou
         setTarget(previous => previous?.day === next?.day && previous?.minute === next?.minute ? previous : next);
       }, finish: (gesture, pointer) => {
       const value = session.current; const next = destination(gesture, pointer)?.next;
-      if (!value || !next || saving.current || next.day === value.origin.day && next.minute === value.origin.minute) { reset(); return; }
+      if (!value || !next || saving.current || next.day === value.origin.day && next.minute === value.origin.minute) {
+        reset();
+        return;
+      }
       session.current = null; saving.current = true;
       // The parent installs its pending position synchronously before the save awaits storage.
       const work = onCommit(value.capture, next); pan.setValue({ x: 0, y: 0 });
       onActive(null); if (alive.current) setTarget(null);
-      void work.catch(() => { /* The calendar owns save-error feedback. */ }).finally(() => { saving.current = false; reset(); });
+      void work.catch(() => { /* The calendar owns save-error feedback. */ }).finally(() => {
+        saving.current = false;
+        reset();
+      });
     } });
   });
-  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; if (session.current) onActive(null); }; }, [onActive]);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+    alive.current = false;
+    if (session.current) onActive(null);
+  };
+  }, [onActive]);
   return <Animated.View ref={setHost} {...control.panHandlers} testID={`calendar-movable-${event.id}`} onTouchEnd={() => { if (session.current && !claimed.current) reset(); }}
     onTouchCancel={() => { if (session.current && !claimed.current) reset(); }} style={[style, { transform: animation.transform }, target && styles.active]}>
     {background}

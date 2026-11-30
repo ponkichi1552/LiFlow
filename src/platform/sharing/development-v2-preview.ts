@@ -20,9 +20,11 @@ export function developmentV2Preview(includePrivateFixture = false): Promise<V2D
       openDatabase: async (userId, groupId) => { const database = await openSharingDatabase(userId, groupId, 'development-v2-preview');
         return { database, close: () => database.closeAsync() }; },
       ...(includePrivateFixture ? { openPrivateDatabase: async (userId: string, groupId: string) => {
-        const database = await openSharingDatabase(userId, groupId, 'development-v2-private-overlay'); return { database, close: () => database.closeAsync() };
+        const database = await openSharingDatabase(userId, groupId, 'development-v2-private-overlay');
+        return { database, close: () => database.closeAsync() };
       } } : {}) });
-    host[key] = pending; void pending.catch(() => { if (host[key] === pending) host[key] = undefined; });
+    host[key] = pending;
+    void pending.catch(() => { if (host[key] === pending) host[key] = undefined; });
   }
   return host[key]!;
 }

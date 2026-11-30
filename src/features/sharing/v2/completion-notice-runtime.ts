@@ -11,7 +11,11 @@ export function createV2CompletionNoticeRuntime(input: { userId: string; groupId
   let requested = false;
   let deadline = 0;
   const clock = input.budgetNow ?? Date.now;
-  const guard = async () => { if (clock() >= deadline) throw new Error('完了通知は次の同期で確認します。'); await input.assertAccess(); if (clock() >= deadline) throw new Error('完了通知は次の同期で確認します。'); };
+  const guard = async () => {
+    if (clock() >= deadline) throw new Error('完了通知は次の同期で確認します。');
+    await input.assertAccess();
+    if (clock() >= deadline) throw new Error('完了通知は次の同期で確認します。');
+  };
   async function execute() {
     for (let pass = 0; pass < 3; pass++) {
       requested = false; await guard(); if (!await input.store.enabled()) return; await guard();
@@ -28,9 +32,16 @@ export function createV2CompletionNoticeRuntime(input: { userId: string; groupId
           await guard();
           if (!await input.store.current(batch)) throw new Error('通知前に完了状態が変わりました。');
           await guard();
-        }, async () => { await guard(); issued = await input.store.issue(batch, guard); return issued; });
+        }, async () => {
+          await guard();
+          issued = await input.store.issue(batch, guard);
+          return issued;
+        });
         if (sent === false && issued) await input.store.notIssued(batch);
-        } catch (error) { if (error instanceof NoticeNotIssuedError && issued) await input.store.notIssued(batch); throw error; }
+        } catch (error) {
+          if (error instanceof NoticeNotIssuedError && issued) await input.store.notIssued(batch);
+          throw error;
+        }
         finally { if (issued) await input.store.settled?.(batch).catch(() => {}); }
         await guard();
       }
@@ -40,8 +51,13 @@ export function createV2CompletionNoticeRuntime(input: { userId: string; groupId
   }
   return { synchronize(budgetMs = 10_000) {
     if (!Number.isFinite(budgetMs) || budgetMs < 1 || budgetMs > 60_000) return Promise.reject(new Error('完了通知の時間枠を確認してください。'));
-    if (running) { requested = true; deadline = Math.min(deadline, clock() + budgetMs); return running; }
+    if (running) {
+      requested = true;
+      deadline = Math.min(deadline, clock() + budgetMs);
+      return running;
+    }
     deadline = clock() + budgetMs; const pending = execute(); running = pending;
-    void pending.finally(() => { if (running === pending) running = null; }).catch(() => {}); return pending;
+    void pending.finally(() => { if (running === pending) running = null; }).catch(() => {});
+    return pending;
   } };
 }

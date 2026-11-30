@@ -41,12 +41,20 @@ export function useTaskCompletion(database: SQLiteDatabase, refresh: () => Promi
         if (changed && typeof changed === 'object') return {
           undoTask: { ...task, completed: true, completion: changed },
           keepChecked: Boolean(sharedRepositoryAdapter(source.database)),
-          undo: async () => { const undone = await undoCompletionReceipt(source.database, changed, guard); if (undone) syncGoogleTasksAfterLocalCompletion(source.database); return undone; },
+          undo: async () => {
+            const undone = await undoCompletionReceipt(source.database, changed, guard);
+            if (undone) syncGoogleTasksAfterLocalCompletion(source.database);
+            return undone;
+          },
         };
       },
       refresh: async task => {
         const sources = task ? [target(task)] : secondary ? [primary, secondary] : [primary];
-        await Promise.all(sources.map(async source => { await source.refresh(); const error = source.readError?.(); if (error) throw new Error(error); }));
+        await Promise.all(sources.map(async source => {
+          await source.refresh();
+          const error = source.readError?.();
+          if (error) throw new Error(error);
+        }));
       },
     });
     return controller;
@@ -65,9 +73,17 @@ export function useTaskCompletion(database: SQLiteDatabase, refresh: () => Promi
   const originals = useMemo(() => new WeakMap<DateTask, DateTask>(), []);
   const [queuedUndo, setQueuedUndo] = useState<{ key: string; target: PersonalCompletionTarget } | null>(null);
   useEffect(() => runtime?.acquire(), [runtime]);
-  useEffect(() => { if (!queuedUndo) return; const timer = setTimeout(() => setQueuedUndo(null), 6500); return () => clearTimeout(timer); }, [queuedUndo]);
+  useEffect(() => {
+    if (!queuedUndo) return;
+    const timer = setTimeout(() => setQueuedUndo(null), 6500);
+    return () => clearTimeout(timer);
+  }, [queuedUndo]);
   useFocusEffect(useCallback(() => {
-    const stop = runtime?.watchDisplay(async () => { await refresh(); const failure = readError?.(); if (failure) throw new Error(failure); });
+    const stop = runtime?.watchDisplay(async () => {
+      await refresh();
+      const failure = readError?.();
+      if (failure) throw new Error(failure);
+    });
     runtime?.queue.retryRead();
     return () => { stop?.(); setQueuedUndo(null); };
   }, [runtime, refresh, readError]));
@@ -77,7 +93,9 @@ export function useTaskCompletion(database: SQLiteDatabase, refresh: () => Promi
     let key: string; try { key = keyFor(task); } catch { return task; }
     const completed = intents.values.get(key);
     if (completed === undefined || completed === task.completed) return task;
-    const projected = { ...task, completed }; originals.set(projected, original(task)); return projected;
+    const projected = { ...task, completed };
+    originals.set(projected, original(task));
+    return projected;
   }), [intents.values, keyFor, original, originals]);
   if (!runtime) return { ...state, ...binding, recoveryLabel: '表示を再読込' };
   const canToggle = (task: DateTask) => {

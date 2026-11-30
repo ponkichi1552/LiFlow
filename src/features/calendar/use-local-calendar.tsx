@@ -17,6 +17,7 @@ import { calendarReminderScope } from './reminder-preferences';
 import { canReadCalendarDraft, useCalendarDraftAccess } from './use-calendar-draft-access';
 import { recoverCalendarReminderUndos } from '../../platform/storage/calendar-reminders';
 import { CalendarHistoryLimitError } from '../../platform/storage/calendar-event-rows';
+import { readGoogleCalendarOwnerScope, subscribeGoogleCalendarOwner } from '../../platform/storage/google-calendar-owner';
 import { addDays, localDateFromDate } from '../../domain/scheduling/local-date';
 import { calendarMonth } from './events';
 import { waitForInitialFrame } from '../planner/initial-display-gate';
@@ -84,16 +85,22 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
     assertScope(draft);
     if (draft.audience === 'group' && readAccount() !== account) throw new Error('下書きを保存したアカウントを確認してください。');
   }, [assertScope, account, readAccount]);
-  const source = useMemo(() => ({ database, ownerScope }), [database, ownerScope]);
-  const [observedState, setObservedState] = useState<{ database: SQLiteDatabase; snapshot: LocalCalendarSnapshot; historyLimited: boolean; generation: number } | null>(null);
+  const googleOwner = useSyncExternalStore(subscribeGoogleCalendarOwner, readGoogleCalendarOwnerScope, readGoogleCalendarOwnerScope);
+  const source = useMemo(() => ({ database, ownerScope, googleOwner }), [database, ownerScope, googleOwner]);
+  type CalendarObservation = { database: SQLiteDatabase; googleOwner: string | null; snapshot: LocalCalendarSnapshot; historyLimited: boolean; generation: number };
+  const [observedState, setObservedState] = useState<CalendarObservation | null>(null);
   const [initialDisplayRange] = useState(() => {
     const today = localDateFromDate(new Date());
     return { from: calendarMonth(today, -1), through: addDays(calendarMonth(today, 2), -1) };
   });
   const requestedRange = useRef(initialDisplayRange);
-  const [error, setError] = useState<string | null>(null); const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const alive = useRef(true); const current = useRef<typeof source | null>(source);
-  useLayoutEffect(() => { current.current = source; return () => { current.current = null; }; }, [source]);
+  useLayoutEffect(() => {
+    current.current = source;
+    return () => { current.current = null; };
+  }, [source]);
   const workspaceSession = workspace?.active?.protocol === 2 && workspace.active.userId === account && workspace.active.groupId === groupId ? workspace.active.session : undefined;
   const appliedUndo = workspaceSession?.controller.actions.appliedCalendarReminderUndo;
   useEffect(() => {
@@ -112,15 +119,19 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') recover(); });
     return () => { mounted = false; subscription.remove(); };
   }, [database, ownerScope, source, readAccount, account, appliedUndo]);
-  const observed = useRef<{ database: SQLiteDatabase; snapshot: LocalCalendarSnapshot; historyLimited: boolean; generation: number } | null>(null);
+  const observed = useRef<CalendarObservation | null>(null);
   const generation = useRef(0);
   const retryRead = useRef<{ count: number; timer?: ReturnType<typeof setTimeout> }>({ count: 0 });
   const pending = useRef<{ source: typeof source; promise: Promise<void>; again: boolean; full: boolean } | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const reload = useCallback(async function readCalendar(draftsOnly = false, retrying = false) {
     if (!database || current.current !== source) return;
-    const full = !draftsOnly || observed.current?.database !== database;
-    if (pending.current?.source === source) { pending.current.again = true; pending.current.full ||= full; return pending.current.promise; }
+    const full = !draftsOnly || observed.current?.database !== database || observed.current.googleOwner !== googleOwner;
+    if (pending.current?.source === source) {
+      pending.current.again = true;
+      pending.current.full ||= full;
+      return pending.current.promise;
+    }
     const recovery = retryRead.current;
     clearTimeout(recovery.timer);
     recovery.timer = undefined;
@@ -135,7 +146,8 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
         if (AppState.currentState !== 'inactive' && AppState.currentState !== 'background') void readCalendar(!fullRead, true);
       }, delay);
     };
-    const attempt = { source, promise: Promise.resolve(), again: false, full }; pending.current = attempt;
+    const attempt = { source, promise: Promise.resolve(), again: false, full };
+    pending.current = attempt;
     const readOwner = () => current.current === source && account === readAccount() ? source.ownerScope : null;
     const work = (async () => {
       let value = observed.current?.database === database ? observed.current.snapshot : EMPTY_LOCAL_CALENDAR;
@@ -162,7 +174,10 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
         catch {
           // A newer viewport request wins over retrying an obsolete read.
           attempt.full ||= full;
-          if (boundedRange && boundedRange !== requestedRange.current) { attempt.again = true; continue; }
+          if (boundedRange && boundedRange !== requestedRange.current) {
+            attempt.again = true;
+            continue;
+          }
           if (++failures >= 2 || !attempt.again) { reportReadFailure(attempt.full); break; }
           continue;
         }
@@ -172,13 +187,14 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
           attempt.again = true;
           attempt.full = true;
         }
-        if (alive.current && current.current === source && !attempt.again) {
+        if (alive.current && current.current === source && !attempt.again && googleOwner === readGoogleCalendarOwnerScope()) {
           // The retained input arrays must also be the next draft read's baseline.
           // Otherwise every keystroke serializes the unchanged full event list again.
           const retained = retainCalendarInputs(observed.current?.database === database ? observed.current.snapshot : EMPTY_LOCAL_CALENDAR, value);
           const nextGeneration = ++generation.current;
-          observed.current = { database, snapshot: retained, historyLimited, generation: nextGeneration };
-          setObservedState({ database, snapshot: retained, historyLimited, generation: nextGeneration }); setError(null); }
+          const observation = { database, googleOwner, snapshot: retained, historyLimited, generation: nextGeneration };
+          observed.current = observation;
+          setObservedState(observation); setError(null); }
       } while (attempt.again && alive.current && current.current === source);
     })().catch(() => reportReadFailure(full))
       .finally(() => {
@@ -186,7 +202,7 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
         if (pending.current === attempt) pending.current = null;
       });
     attempt.promise = work; return work;
-  }, [database, source, account, readAccount]);
+  }, [database, source, account, readAccount, googleOwner]);
   const refresh = useCallback(() => reload(false), [reload]);
   const refreshDrafts = useCallback(() => reload(true), [reload]);
   const loadRange = useCallback((from: LocalDate, through: LocalDate) => {
@@ -208,10 +224,10 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
     const readingGeneration = currentObservation.generation;
     if (expectedGeneration !== undefined && expectedGeneration !== readingGeneration) throw new Error('検索中にカレンダーの保存先が変わりました。');
     const value = await readLocalCalendarHistoryPage(database, afterId, 500);
-    if (current.current !== source || account !== readAccount() || observed.current?.generation !== readingGeneration)
+    if (current.current !== source || account !== readAccount() || googleOwner !== readGoogleCalendarOwnerScope() || observed.current?.generation !== readingGeneration)
       throw new Error('検索中にカレンダーの保存先が変わりました。');
     return value;
-  }, [database, source, account, readAccount]);
+  }, [database, source, account, readAccount, googleOwner]);
   useEffect(() => {
     if (!database) return;
     let live = true, started = false;
@@ -233,7 +249,10 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
     let away = AppState.currentState === 'background' || AppState.currentState === 'inactive';
     const appState = AppState.addEventListener('change', state => {
       if (state === 'background' || state === 'inactive') away = true;
-      else if (state === 'active' && away) { away = false; if (!started) begin(); else void refresh(); }
+      else if (state === 'active' && away) {
+        away = false;
+        if (!started) begin(); else void refresh();
+      }
     });
     const recovery = retryRead.current;
     return () => {
@@ -242,9 +261,10 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
       unsubscribe(); appState.remove();
     };
   }, [database, source, refresh, reload, cachedAtMount]);
-  const currentSnapshot = observedState && observedState.database === database ? observedState.snapshot : EMPTY_LOCAL_CALENDAR;
-  const historyLimited = Boolean(observedState && observedState.database === database && observedState.historyLimited);
-  const historyGeneration = observedState && observedState.database === database ? observedState.generation : 0;
+  const activeObservation = observedState?.database === database && observedState?.googleOwner === googleOwner ? observedState : null;
+  const currentSnapshot = activeObservation?.snapshot ?? EMPTY_LOCAL_CALENDAR;
+  const historyLimited = activeObservation?.historyLimited ?? false;
+  const historyGeneration = activeObservation?.generation ?? 0;
   const visible = useMemo(() => {
     const drafts = (currentSnapshot.drafts ?? (currentSnapshot.draft ? [currentSnapshot.draft] : [])).filter(draft => canReadCalendarDraft(draft, groupId, ownerScope));
     return { ...currentSnapshot, drafts, draft: drafts[0] ?? null };

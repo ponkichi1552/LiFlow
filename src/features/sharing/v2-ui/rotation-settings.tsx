@@ -18,7 +18,10 @@ export function V2RotationSettings({ members, value, onChange, disabled = false,
   const colors = plannerColorsForScheme(useColorScheme()); const nameOf = v2MemberLabels(members);
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<number | null>(null);
   const active = members.filter(member => member.active);
-  const change = (update: (current: string[]) => string[]) => { if (!disabled) { setEditing(null); onChange(current => ({ ...current, sequence: update(current.sequence) })); } };
+  const change = (update: (current: string[]) => string[]) => { if (!disabled) {
+    setEditing(null);
+    onChange(current => ({ ...current, sequence: update(current.sequence) }));
+  } };
   const move = (index: number, by: number) => {
     change(current => { const next = [...current]; const other = index + by;
       if (other < 0 || other >= next.length) return next;

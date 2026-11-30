@@ -13,7 +13,10 @@ async function fixedFixture({ policy = {}, options = {} } = {}) {
   const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);
   const actions = (d) => { let id = 0; return createV2PlannerActions(d.repository, { makeId: () => `${d.options.userId}-fixed-${++id}`, now }); };
   const a = actions(owner); const b = actions(member);
-  const initial = seeds(); Object.assign(initial[0].payload.configuration, policy); initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']); await owner.repository.commit(initial);
+  const initial = seeds();
+  Object.assign(initial[0].payload.configuration, policy);
+  initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']);
+  await owner.repository.commit(initial);
   const [source] = await a.changeDate(ref, { mode: 'fixed', target: target('10:00', '10:30'), options });
   assert.equal(source.payload.configuration.adminLocked, false); assert.equal(source.payload.configuration.strict, options.strict === true);
   const deliver = async (facts, cursor) => { for (const d of [owner, member]) {
@@ -76,7 +79,8 @@ test('v2 fixed-time automatic approval remains disabled by strict instructions, 
   for (const settings of [{ options: { strict: true } }, { options: { forbidEarlier: true } }, { policy: { autoApproveEarlier: false } }]) {
     const f = await fixedFixture(settings);
     try {
-      const [change] = await f.b.changeDate(ref, { mode: 'fixed', target: target('09:00', '09:30') }); assert.equal(change.entityType, 'changeRequest');
+      const [change] = await f.b.changeDate(ref, { mode: 'fixed', target: target('09:00', '09:30') });
+      assert.equal(change.entityType, 'changeRequest');
       await f.deliver(await loadSharedFacts(f.member.database, groupId), 6);
       assert.equal((await f.member.repository.readState()).assessment.requestStates[0].kind, 'awaiting');
       assert.deepEqual((await f.b.readPlan(range)).occurrences[0].subjects[0].formalDate.target, target('10:00', '10:30'));

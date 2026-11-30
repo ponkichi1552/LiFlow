@@ -32,7 +32,12 @@ export async function createV2GoogleTasksPreview() {
   const database = await openSharingV2Database(userId, groupId, 'development-v2-tasks-20261029');
   let closed = false;
   const guard = () => { if (!__DEV__ || closed) fail('closed'); };
-  const close = async () => { if (closed) return; closed = true; await drainSharingLedger(database); await database.closeAsync(); };
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await drainSharingLedger(database);
+    await database.closeAsync();
+  };
   try {
     const roster = createSharedRoster(groupId, userId, identity, { schemaVersion: 2 });
     await initializeV2EventStore(database, { userId, groupId, householdId: 'qa-v2-tasks' });
@@ -53,7 +58,13 @@ export async function createV2GoogleTasksPreview() {
     const runtime = createNativeV2GoogleTasks({ repository, userId, groupId, assertAccess: guard, readPlanning: async instant => ({ revision: 'qa-static-owner-input',
       personalize: plan => buildV2PersonalPlan(plan, { viewerUserId: userId, now: instant.getTime(), settings }) }) });
     const namespace = v2NativeWorkspaceNamespace(userId, groupId); let firstTaskId: string | undefined;
-    async function synchronized() { guard(); const result = await runtime.synchronize({ force: true }); guard(); if (result.kind !== 'success' || result.skipped) return fail('sync'); return result; }
+    async function synchronized() {
+      guard();
+      const result = await runtime.synchronize({ force: true });
+      guard();
+      if (result.kind !== 'success' || result.skipped) return fail('sync');
+      return result;
+    }
     async function reference() {
       // A reopened QA context has not prepared the Native sync adapter's private cache yet.
       // Use the same pure projection with this fixture's explicit inputs; no extra Google fetch is needed.
@@ -97,8 +108,20 @@ export async function createV2GoogleTasksPreview() {
         for (const link of links) if (tasks.filter(task => !task.deleted && task.id === link.googleTaskId && task.notes === sharedGoogleOccurrenceNote(namespace, link.scheduleEntryId)).length !== 1) fail('mapping');
         await linked(); return 'Google Tasks予約検査 PASS：3件・本人専用・対応一致';
       },
-      async localComplete() { const value = await linked(); await controller.actions.complete(value.ref); await synchronized(); await verifyStatus('completed'); return 'Tasksアプリ完了検査 PASS：同じID・Google完了'; },
-      async localUndo() { const value = await linked(); await controller.actions.undoMany(value.item.undoCompletionIds); await synchronized(); await verifyStatus('needsAction'); return 'Tasksアプリ取消検査 PASS：同じID・Google未完了'; },
+      async localComplete() {
+        const value = await linked();
+        await controller.actions.complete(value.ref);
+        await synchronized();
+        await verifyStatus('completed');
+        return 'Tasksアプリ完了検査 PASS：同じID・Google完了';
+      },
+      async localUndo() {
+        const value = await linked();
+        await controller.actions.undoMany(value.item.undoCompletionIds);
+        await synchronized();
+        await verifyStatus('needsAction');
+        return 'Tasksアプリ取消検査 PASS：同じID・Google未完了';
+      },
       async remoteComplete() {
         const value = await linked();
         await remote((api, token, listId) => api.patchTask(token, listId, value.link.googleTaskId, { status: 'completed', completed: new Date(Date.now() - 1_000).toISOString() }));
@@ -121,7 +144,8 @@ export async function createV2GoogleTasksPreview() {
         await synchronized();
         const after = await linked();
         const task = await remote((api, token, listId) => api.getTask(token, listId, after.link.googleTaskId));
-        if (task.due?.slice(0, 10) !== addDays(today, 1)) fail('due'); return 'Tasks期日検査 PASS：家事回とGoogle IDを保持';
+        if (task.due?.slice(0, 10) !== addDays(today, 1)) fail('due');
+        return 'Tasks期日検査 PASS：家事回とGoogle IDを保持';
       },
       async verifySaved() { const control = await runtime.readControl(); if (!control.state?.enabled || !control.state.taskListId) fail('saved'); const links = await runtime.store.readSavedLinks();
         if (links.length !== 3) fail('saved-links');

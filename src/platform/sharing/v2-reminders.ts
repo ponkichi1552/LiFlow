@@ -11,6 +11,7 @@ import type { createV2EventRepository } from '../storage/sharing-v2-events';
 import { createNativeV2CompletionNotices } from './v2-completion-notices';
 import { v2CompletionNoticePrefix } from '../../features/sharing/v2/completion-notices';
 import { clearV2ImmediateNotices } from './v2-immediate-notices';
+import { calendarReminderScope } from '../../features/calendar/reminder-preferences';
 
 /** Local v2 projection only; never register a legacy planner adapter or acquire OAuth here. */
 export function createNativeV2Reminders(input: { database: SQLiteDatabase; userId: string; groupId: string;
@@ -44,13 +45,42 @@ export async function clearInactiveV2Reminders(allowed: readonly { userId: strin
   const failures: unknown[] = [];
   for (const prefix of prefixes) try { await reconcileLocalNotifications(expoLocalNotificationGateway, { prefix, enabled: false, desired: [], assertCurrent }); }
   catch (error) { failures.push(error); }
-  const immediateKeep = new Set(allowed.map(scope => v2CompletionNoticePrefix(scope.userId, scope.groupId)));
-  try { await clearV2ImmediateNotices(id => { const match = /^liflow-v2-(?:completed|load):[a-f0-9]{64}:/u.exec(id)?.[0]; return Boolean(match && !immediateKeep.has(match)); }, assertCurrent); } catch (error) { failures.push(error); }
+  try {
+    await clearV2ImmediateNotices(inactiveSharedNotice(allowed), assertCurrent);
+  } catch (error) { failures.push(error); }
   if (failures.length) throw failures[0];
 }
+
+export function dismissSubscriptionSharedNotices(assertCurrent: () => void) {
+  return clearV2ImmediateNotices(inactiveSharedNotice([]), assertCurrent, { presentedOnly: true });
+}
+
+function inactiveSharedNotice(allowed: readonly { userId: string; groupId: string }[]) {
+  const activeNamespaces = new Set(allowed.map(scope => v2NativeWorkspaceNamespace(scope.userId, scope.groupId)));
+  const activeCalendars = new Set(allowed.map(scope => calendarReminderScope(scope.userId, scope.groupId)));
+  return (id: string, data: unknown) => {
+    const namespace = /^liflow-v2-(?:completed|load|digest):([a-f0-9]{64}):/u.exec(id)?.[1];
+    if (namespace) return !activeNamespaces.has(namespace);
+    const calendar = sharedCalendarNotificationScope(id, data);
+    return calendar !== undefined && !activeCalendars.has(calendar);
+  };
+}
 export async function clearV2RemindersForScope(userId: string, groupId: string) {
-  const results = await Promise.allSettled([reconcileLocalNotifications(expoLocalNotificationGateway, { prefix: v2NotificationPrefix(userId, groupId), enabled: false, desired: [] }),
-    clearV2ImmediateNotices(id => id.startsWith(v2CompletionNoticePrefix(userId, groupId)) || id.startsWith(`liflow-v2-load:${v2NativeWorkspaceNamespace(userId, groupId)}:`), () => {})]);
+  const digest = v2NotificationPrefix(userId, groupId);
+  const completion = v2CompletionNoticePrefix(userId, groupId);
+  const load = `liflow-v2-load:${v2NativeWorkspaceNamespace(userId, groupId)}:`;
+  const calendarScope = calendarReminderScope(userId, groupId);
+  const results = await Promise.allSettled([
+    reconcileLocalNotifications(expoLocalNotificationGateway, { prefix: digest, enabled: false, desired: [] }),
+    clearV2ImmediateNotices((id, data) => id.startsWith(digest) || id.startsWith(completion) || id.startsWith(load)
+      || sharedCalendarNotificationScope(id, data) === calendarScope, () => {}),
+  ]);
   const failed = results.find(result => result.status === 'rejected');
   if (failed?.status === 'rejected') throw failed.reason;
+}
+
+function sharedCalendarNotificationScope(id: string, data: unknown) {
+  if (!/^liflow-calendar:[a-f0-9]{64}$/u.test(id) || !data || typeof data !== 'object') return undefined;
+  const { kind, scope } = data as { kind?: unknown; scope?: unknown };
+  return kind === 'calendar-event' && typeof scope === 'string' && /^group:[a-f0-9]{64}$/u.test(scope) ? scope : undefined;
 }

@@ -112,7 +112,10 @@ export function createPlannerRefreshController<Snapshot>(dependencies: {
     getSnapshot: () => state,
     // Network observers share this read; waiting never starts another calculation.
     waitForInitialRead: () => initialRead,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     refresh(options: PlannerRefreshOptions = {}): Promise<void> {
       clearTimeout(retryTimer); retryCount = 0;
       revision += 1;

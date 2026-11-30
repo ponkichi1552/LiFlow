@@ -49,7 +49,10 @@ export function screenHarness(filename, options = {}) {
     useRef: (value) => hook(() => ({ current: value }))[0],
     useMemo: (fn, deps) => {
       const [memo] = hook(() => ({ deps, value: fn() }));
-      if (!deps || !memo.deps || deps.length !== memo.deps.length || deps.some((value, i) => !Object.is(value, memo.deps[i]))) { memo.deps = deps; memo.value = fn(); }
+      if (!deps || !memo.deps || deps.length !== memo.deps.length || deps.some((value, i) => !Object.is(value, memo.deps[i]))) {
+        memo.deps = deps;
+        memo.value = fn();
+      }
       return memo.value;
     }, useCallback: (fn, deps) => react.useMemo(() => fn, deps), useEffect: (callback, deps) => effect(callback, deps, options.effect),
     useLayoutEffect: (callback, deps) => effect(callback, deps, options.layoutEffect),
@@ -58,7 +61,11 @@ export function screenHarness(filename, options = {}) {
     createElement: (type, props, ...children) => jsx(type, { ...props, children }),
   };
   const transition = { duration: () => transition, springify: () => transition, reduceMotion: () => transition };
+  const manualViewer = { isCurrentManualViewer: options.isCurrentManualViewer ?? (() => true) };
   const mocks = {
+    '@/platform/appliance-care/manual-viewer-access': manualViewer,
+    '../../platform/appliance-care/manual-viewer-access': manualViewer,
+    '../../../platform/appliance-care/manual-viewer-access': manualViewer,
     'expo-apple-authentication': {
       AppleAuthenticationButton: props => jsx('Pressable', props),
       AppleAuthenticationButtonType: { CONTINUE: 1 },
@@ -76,7 +83,10 @@ export function screenHarness(filename, options = {}) {
           const offset = event.nativeEvent.contentOffset.y;
           if (props.getItemLayout && props.data?.length) {
             let low = 0; let high = props.data.length - 1;
-            while (low < high) { const middle = Math.ceil((low + high) / 2); if (props.getItemLayout(props.data, middle).offset <= offset) low = middle; else high = middle - 1; }
+            while (low < high) {
+              const middle = Math.ceil((low + high) / 2);
+              if (props.getItemLayout(props.data, middle).offset <= offset) low = middle; else high = middle - 1;
+            }
             setPosition(low);
           } else if (options.flatListItemHeight) setPosition(Math.max(0, Math.floor(offset / options.flatListItemHeight)));
           props.onScroll?.({ ...event, nativeEvent: { layoutMeasurement: { width: options.width ?? 390, height: options.height ?? 844 }, ...event.nativeEvent } });
@@ -112,7 +122,10 @@ export function screenHarness(filename, options = {}) {
       useIsFocused: () => options.isFocused?.() ?? true,
       useRouter: () => options.scopedRouter ?? mocks['expo-router'].router,
       useRoute: () => options.route ?? { key: 'screen' },
-      useNavigation: () => options.navigation ?? ({ addListener: (event, listener) => { options.navigationListener?.(event, listener); return () => options.navigationUnsubscribe?.(event, listener); },
+      useNavigation: () => options.navigation ?? ({ addListener: (event, listener) => {
+        options.navigationListener?.(event, listener);
+        return () => options.navigationUnsubscribe?.(event, listener);
+      },
         setParams: (value) => { options.params = { ...options.params, ...value }; } }),
       router: { ...Object.fromEntries(['push', 'navigate', 'replace', 'back', 'dismissTo'].map((name) => [name, (...args) => options.navigate?.(name, ...args)])),
         canGoBack: () => options.canGoBack?.() ?? true,
@@ -160,12 +173,21 @@ export function screenHarness(filename, options = {}) {
     // Account/native boundaries have dedicated real-SQLite and identity tests.
     '@/features/google-sync/account-switch': { activateCurrentGoogleTaskAccount: async () => {} },
     // Identity and the system file provider are tested independently; screen tests never open real sign-in or Files.
-    '../../appliance-care/ai-account': { applianceAnalysisConfigured: () => true, ApplianceAiAccount: props => { props.onReady?.(true); return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' }); } },
-    '@/features/appliance-care/ai-account': { applianceAnalysisConfigured: () => true, ApplianceAiAccount: props => { props.onReady?.(true); return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' }); } },
+    '../../appliance-care/ai-account': { applianceAnalysisConfigured: () => true, ApplianceAiAccount: props => {
+      props.onReady?.(true);
+      return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' });
+    } },
+    '@/features/appliance-care/ai-account': { applianceAnalysisConfigured: () => true, ApplianceAiAccount: props => {
+      props.onReady?.(true);
+      return jsx('Text', { children: '検査用の正規端末・本人確認を注入済み' });
+    } },
     'expo-document-picker': { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///synthetic-cache/manual.pdf', name: 'manual.pdf' }] }) },
     expo: { requireOptionalNativeModule: () => null },
     'expo-file-system': { FileMode: { ReadOnly: 'r' }, Paths: { cache: { uri: 'file:///synthetic-cache' } }, File: class { constructor(uri) { this.uri = uri; } size = syntheticPdf().length; exists = true;
-      open() { const bytes = syntheticPdf(); return { offset: 0, async readBytes(length) { return bytes.subarray(this.offset, this.offset + length); }, close() {} }; }
+      open() {
+        const bytes = syntheticPdf();
+        return { offset: 0, async readBytes(length) { return bytes.subarray(this.offset, this.offset + length); }, close() {} };
+      }
       async base64() { return syntheticPdf().toString('base64'); } delete() { this.exists = false; } } },
     // The real API client imports Native Platform. Screen tests inject responses explicitly; never start a paid API job implicitly.
     '../../appliance-care/api-client': { analyzeApplianceCareRequest: async () => { throw new Error('Appliance API transport was not injected by this screen test'); } },
@@ -269,7 +291,14 @@ export function screenHarness(filename, options = {}) {
   return {
     render, nodes, text: () => tree.map(text).join(''), button, flush,
     componentKeys: name => renderedKeys.get(name) ?? [],
-    unmount() { for (const values of slots.values()) for (const value of values) if (value?.harnessEffect) { value.cleanup?.(); value.cleanup = undefined; } slots.clear(); tree = []; },
+    unmount() {
+      for (const values of slots.values()) for (const value of values) if (value?.harnessEffect) {
+      value.cleanup?.();
+      value.cleanup = undefined;
+    }
+      slots.clear();
+      tree = [];
+    },
     async press(name) {
       const node = button(name);
       assert.ok(!node.props.disabled && !node.props.accessibilityState?.disabled, `disabled button: ${name}`);

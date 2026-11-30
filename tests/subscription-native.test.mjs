@@ -9,14 +9,16 @@ import { reconcileLocalNotifications } from '../src/features/notifications/recon
 import * as purchaseFlow from '../src/features/subscription/purchase-flow.ts';
 import { createRequire } from 'node:module';
 
-test('mobile verified subscription cache presents the same account before a network response and never grants to a switched account', async () => {
+test('mobile verifies cold-start subscription time before opening saved content and never grants to a switched account', async () => {
   const { privateKey } = generateKeyPairSync('ed25519'); const signer = createSubscriptionSigner(privateKey.export({ format: 'pem', type: 'pkcs8' }));
   const at = Date.now(); const body = { schemaVersion: 1, userId: 'person-a', revision: 2, status: 'active', store: 'apple',
     productId: 'monthly', autoRenew: false, checkedAt: at, expiresAt: at + 86400_000, validUntil: at + 3600_000 };
-  const certificate = signer.sign(body); const saved = new Map([['subscription-certificate:person-a', JSON.stringify({ entitlement: certificate, lastWall: at })]]);
+  const certificate = signer.sign(body);
+  const saved = new Map([['subscription-certificate:person-a', JSON.stringify({ entitlement: certificate, lastWall: at })]]);
   let changed; let response; let calls = 0;
   const auth = { currentUser: { uid: 'person-a', getIdToken: async () => 'synthetic-firebase-token' }, authStateReady: async () => {} };
-  const previousFetch = globalThis.fetch; const env = ['EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS', 'EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY', 'EXPO_PUBLIC_APPLIANCE_CARE_API_URL'];
+  const previousFetch = globalThis.fetch;
+  const env = ['EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS', 'EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY', 'EXPO_PUBLIC_APPLIANCE_CARE_API_URL'];
   const previous = env.map(key => process.env[key]);
   process.env.EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS = 'required'; process.env.EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY = signer.publicKey;
   process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL = 'https://billing.example.invalid';
@@ -29,10 +31,16 @@ test('mobile verified subscription cache presents the same account before a netw
       'firebase/auth': { onIdTokenChanged: (_auth, observer) => { changed = observer; return () => {}; } },
     }, { setTimeout: (callback, ms) => { const value = { callback, ms }; timers.push(value); return value; }, clearTimeout() {} });
     await runtime.startSubscriptions();
-    assert.equal(runtime.subscriptionSnapshot().phase, 'active', 'cached valid content does not wait for HTTPS');
+    assert.equal(runtime.subscriptionSnapshot().phase, 'locked', 'a saved certificate cannot establish elapsed time on cold start');
     assert.equal(runtime.subscriptionSnapshot().userId, 'person-a');
     await new Promise(setImmediate); assert.equal(calls, 1);
+    const initialRefresh = runtime.refreshSubscription();
+    response({ ok: true, json: async () => ({ entitlement: certificate,
+      account: { appAccountToken: '12345678-1234-1234-1234-123456789012', obfuscatedAccountId: 'a'.repeat(64) } }) });
+    await initialRefresh;
+    assert.equal(runtime.subscriptionSnapshot().phase, 'active');
     const refresh = runtime.refreshSubscription();
+    await new Promise(setImmediate);
     auth.currentUser = { uid: 'person-b', getIdToken: async () => 'synthetic-other-token' }; changed(auth.currentUser);
     assert.notEqual(runtime.subscriptionSnapshot().phase, 'active');
     response({ ok: true, json: async () => ({ entitlement: signer.sign({ ...body, revision: 3 }),
@@ -74,7 +82,11 @@ test('notification reconciliation cancels old reservations beyond the verified s
   const existing = new Map([['own:future', { key: 'own:future', fireAt: '2030-01-03T00:00:00Z' }], ['other:future', { key: 'other:future', fireAt: '2030-01-03T00:00:00Z' }]]);
   const sent = [];
   const gateway = { hasPermission: async () => true, schedulingDeadline: async () => Date.parse('2030-01-02T00:00:00Z'),
-    getScheduledRequests: async () => [...existing.values()], schedule: async value => { sent.push(value.key); existing.set(value.key, value); return value.key; }, cancel: async key => existing.delete(key) };
+    getScheduledRequests: async () => [...existing.values()], schedule: async value => {
+      sent.push(value.key);
+      existing.set(value.key, value);
+      return value.key;
+    }, cancel: async key => existing.delete(key) };
   await reconcileLocalNotifications(gateway, { prefix: 'own:', enabled: true, desired: [
     { key: 'own:before', title: '', body: '', fireAt: '2030-01-01T00:00:00Z' },
     { key: 'own:boundary', title: '', body: '', fireAt: '2030-01-02T00:00:00Z' },
@@ -111,17 +123,35 @@ for (const platform of ['ios', 'android']) test(`${platform} store purchase uses
     const module = load('src/platform/subscription/purchases.ts', {
       'expo-application': { applicationId: 'app.current.build' },
       'react-native': { Platform: { OS: platform }, Linking: { openURL: async () => {} } }, '../../features/subscription/purchase-flow': purchaseFlow,
-      './runtime': { subscriptionSnapshot: () => state, subscriptionCurrentTime: () => Date.now(), acceptSubscription: async () => { state.phase = 'active'; }, subscriptionRequest: async path => { if (path === 'verify') verify++; return { body }; } },
-      'expo-iap': { initConnection: async () => { init++; return true; }, purchaseUpdatedListener: () => ({ remove() {} }), purchaseErrorListener: () => ({ remove() {} }),
-        fetchProducts: async () => [product], getAvailablePurchases: async () => { queries++; return available; }, requestPurchase: async value => { purchases.push(value); return null; },
-        finishTransaction: async ({ isConsumable }) => { assert.equal(isConsumable, false); finish++; }, ErrorCode: { UserCancelled: 'user-cancelled' } },
+      './runtime': { subscriptionSnapshot: () => state, subscriptionCurrentTime: () => Date.now(), acceptSubscription: async () => { state.phase = 'active'; }, subscriptionRequest: async path => {
+        if (path === 'verify') verify++;
+        return { body };
+      } },
+      'expo-iap': { initConnection: async () => {
+        init++;
+        return true;
+      }, purchaseUpdatedListener: () => ({ remove() {} }), purchaseErrorListener: () => ({ remove() {} }),
+        fetchProducts: async () => [product], getAvailablePurchases: async () => {
+          queries++;
+          return available;
+        }, requestPurchase: async value => {
+          purchases.push(value);
+          return null;
+        },
+        finishTransaction: async ({ isConsumable }) => {
+          assert.equal(isConsumable, false);
+          finish++;
+        }, ErrorCode: { UserCancelled: 'user-cancelled' } },
     });
     await module.startSubscriptionPurchases('person-a');
     assert.equal(module.subscriptionPurchaseSnapshot().product.price, platform === 'ios' ? '¥90' : '￥90');
     await module.purchaseSubscription(); assert.equal(state.phase, 'locked'); assert.equal(finish, 0);
     const request = purchases[0].request;
     if (platform === 'ios') assert.equal(request.apple.appAccountToken, state.account.appAccountToken);
-    else { assert.equal(request.google.obfuscatedAccountId, state.account.obfuscatedAccountId); assert.equal(request.google.subscriptionOffers[0].offerToken, 'native-offer'); }
+    else {
+      assert.equal(request.google.obfuscatedAccountId, state.account.obfuscatedAccountId);
+      assert.equal(request.google.subscriptionOffers[0].offerToken, 'native-offer');
+    }
     const purchase = { id: 'synthetic-paid', productId: 'monthly', store: platform === 'ios' ? 'apple' : 'google', storeId: platform === 'ios' ? 'apple' : 'play', purchaseState: 'purchased', purchaseToken: 'synthetic-proof' };
     available = [purchase, purchase]; await module.recoverSubscriptionPurchases('person-a');
     assert.deepEqual([init, queries, verify, finish], [1, 2, 1, 1]); assert.equal(state.phase, 'active');
@@ -130,8 +160,12 @@ for (const platform of ['ios', 'android']) test(`${platform} store purchase uses
 });
 
 for (const platform of ['ios', 'android']) test(`${platform} a product catalogue outage or another account receipt cannot block recovery of this accounts paid transaction`, async () => {
-  const field = platform === 'ios' ? 'EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID' : 'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID'; const old = process.env[field]; process.env[field] = 'monthly';
-  const state = { userId: 'person-a', phase: 'locked' }; let finish = 0; const valid = { id: 'valid', productId: 'monthly', store: platform === 'ios' ? 'apple' : 'google', storeId: platform === 'ios' ? 'apple' : 'play', purchaseState: 'purchased', purchaseToken: 'owned-proof' };
+  const field = platform === 'ios' ? 'EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID' : 'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID';
+  const old = process.env[field];
+  process.env[field] = 'monthly';
+  const state = { userId: 'person-a', phase: 'locked' };
+  let finish = 0;
+  const valid = { id: 'valid', productId: 'monthly', store: platform === 'ios' ? 'apple' : 'google', storeId: platform === 'ios' ? 'apple' : 'play', purchaseState: 'purchased', purchaseToken: 'owned-proof' };
   try {
     const module = load('src/platform/subscription/purchases.ts', {
       'expo-application': { applicationId: 'app.current.build' },
@@ -199,7 +233,8 @@ for (const platform of ['ios', 'android']) test(`${platform} explicit restore co
       'react-native': { Platform: { OS: platform }, Linking: {} }, '../../features/subscription/purchase-flow': purchaseFlow,
       './runtime': { subscriptionSnapshot: () => state, subscriptionCurrentTime: () => Date.now(), acceptSubscription: async () => { state.phase = 'active'; }, subscriptionRequest: async (path, value) => {
         if (path === 'status') return {};
-        verified.push(value.proof); if (value.proof === 'foreign-proof') throw Object.assign(new Error('owned by another account'), { code: 'PURCHASE_ALREADY_BOUND' });
+        verified.push(value.proof);
+        if (value.proof === 'foreign-proof') throw Object.assign(new Error('owned by another account'), { code: 'PURCHASE_ALREADY_BOUND' });
         return { body: { userId: state.userId, status: 'active', checkedAt: Date.now(), validUntil: Date.now() + 60_000, expiresAt: Date.now() + 60_000 } };
       } },
       'expo-iap': { initConnection: async () => true, purchaseUpdatedListener: () => ({ remove() {} }), purchaseErrorListener: () => ({ remove() {} }),
@@ -232,6 +267,9 @@ for (const platform of ['ios', 'android']) test(`${platform} immediate notices s
     'expo-notifications': { AndroidImportance: { DEFAULT: 3 }, setNotificationChannelAsync: async () => {}, scheduleNotificationAsync: async value => sent.push(value) },
   });
   const present = module.createV2ImmediateNoticePresenter({ userId: 'person-a', groupId: 'group-a' }, { prefix: 'notice:', kind: 'v2-housework-completed', channelId: 'completion', channelName: '完了' });
-  await present({ key: `notice:${'a'.repeat(64)}`, title: '完了', body: '完了', count: 1 }, async () => {}, async () => { deadline = Date.now() - 1; return true; });
+  await present({ key: `notice:${'a'.repeat(64)}`, title: '完了', body: '完了', count: 1 }, async () => {}, async () => {
+    deadline = Date.now() - 1;
+    return true;
+  });
   assert.equal(sent.length, 0);
 });

@@ -70,9 +70,14 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     const checkedKeys = new Set();
     let failure;
     let submittedKey;
-    const writeVerified = record => {
+    let confirmedTarget = false;
+    const writeVerified = (record, expectedKey) => {
       const saved = { ...check(record), verifiedAt: now() };
-      verified.push(saved); checkedKeys.add(saved.key);
+      if (expectedKey && saved.key !== expectedKey) {
+        throw new SubscriptionError(502, 'STORE_RESPONSE_INVALID', 'ストアの契約状態を確認できませんでした。');
+      }
+      verified.push(saved);
+      checkedKeys.add(saved.key);
       return saved.key;
     };
     if (evidence) {
@@ -82,14 +87,17 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       if (verified.some(record => record.key === current.key)) continue;
       // A previously authoritative terminal Google purchase is not queryable
       // after 60 days. Retire its refresh pointer, never its ownership binding.
-      if (current.store === 'google' && ['expired', 'revoked'].includes(current.status)
+      if (current.key !== onlyKey && current.store === 'google' && ['expired', 'revoked'].includes(current.status)
         && current.expiresAt < now() - 60 * 86400_000) {
-        writeVerified({ ...current, retired: true, autoRenew: false }); continue;
+        writeVerified({ ...current, retired: true, autoRenew: false });
+        continue;
       }
       if (!onlyKey || onlyKey === current.key) {
         try {
           if (!providers[current.store]) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', '契約の確認先が設定されていません。');
-          writeVerified(await providers[current.store].refresh(current, attempt.account)); continue;
+          const checkedKey = writeVerified(await providers[current.store].refresh(current, attempt.account), onlyKey);
+          if (checkedKey === onlyKey) confirmedTarget = true;
+          continue;
         } catch (error) { failure ??= error; }
       }
       if (current.verifiedAt !== undefined) verified.push(current);
@@ -99,6 +107,9 @@ export function createSubscriptionService({ store, providers, signer, now = Date
         verified.push({ ...current, verifiedAt: cached?.store === current.store && Number.isSafeInteger(cached.validUntil)
           ? Math.min(cached.validUntil - WINDOW_MS, now()) : now() - WINDOW_MS });
       }
+    }
+    if (onlyKey && !confirmedTarget) {
+      throw failure ?? new SubscriptionError(503, 'STORE_REFRESH_PENDING', 'ストアの契約状態を確認できませんでした。');
     }
     if (failure && !checkedKeys.size) throw failure;
     const committed = await store.commit(userId, attempt.generation, verified, (at, current = verified) =>
@@ -133,7 +144,8 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     ready: () => store.ready?.(),
     async status(userId, force = false) {
       subscriptionUserId(userId);
-      const cached = await store.entitlement(userId); const account = cached ? await store.account(userId) : null;
+      const cached = await store.entitlement(userId);
+      const account = cached ? await store.account(userId) : null;
       // Reading a recent authoritative record never extends its offline deadline or hides a newer stored revocation.
       if (!force && cached && account && cached.userId === userId && cached.checkedAt <= now()
         && now() - cached.checkedAt < 5 * 60_000 && (!['active', 'grace'].includes(cached.status) || cached.validUntil > now())) {

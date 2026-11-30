@@ -9,7 +9,8 @@ export function toolchainSecurityInventory(root = resolve(import.meta.dirname, '
     const lock = JSON.parse(readFileSync(resolve(root, prefix, 'package-lock.json'), 'utf8'));
     for (const [path, installed] of Object.entries(lock.packages)) {
       if (!/\/(glob|minimatch)$/u.test(path)) continue;
-      const directory = resolve(root, prefix, path); const packagePath = resolve(directory, 'package.json');
+      const directory = resolve(root, prefix, path);
+      const packagePath = resolve(directory, 'package.json');
       if (!existsSync(packagePath)) throw new Error('Missing audited dependency: ' + relative(root, directory));
       const pkg = JSON.parse(readFileSync(packagePath, 'utf8'));
       if (pkg.version !== installed.version) throw new Error('Audited dependency differs from its lockfile');

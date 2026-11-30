@@ -25,13 +25,19 @@ export async function createPrivateCalendarSourcePreview(platform: string, host:
     const runtime = createPrivateCalendarRuntime({ userId, assertOwner, secrets, source, cache, cloud, devices, crypto: context.crypto,
       sourceController: createPrivateCalendarSourceController({ userId, secrets, source, intents, authoritySync }), timeZone: () => 'Asia/Tokyo',
       currentGoogleAccount: async () => ({ subject, label: '検査用Googleアカウント（合成）' }),
-      authorizeGoogleSource: async expectedSubject => { assertOwner(); if (expectedSubject !== subject) throw new Error('検査用取得元が異なります。'); },
+      authorizeGoogleSource: async expectedSubject => {
+        assertOwner();
+        if (expectedSubject !== subject) throw new Error('検査用取得元が異なります。');
+      },
       queryGoogle: async (expectedSubject, range) => {
         assertOwner(); if (expectedSubject !== subject) throw new Error('検査用取得元が異なります。'); queries++;
         const start = Date.parse(range.timeMin) + 9 * 3600000;
         return [{ start: new Date(start).toISOString(), end: new Date(start + 3600000).toISOString() }];
       } });
-    return { runtime, async initialize() { const view = await devices.read(); return view.phase === 'unconfigured' ? devices.initializeFirstDevice() : view; },
+    return { runtime, async initialize() {
+      const view = await devices.read();
+      return view.phase === 'unconfigured' ? devices.initializeFirstDevice() : view;
+    },
       async verifyAutomatic() {
         if ((await runtime.refreshData()).kind !== 'published') throw new Error('検査用取得元の接続を先に確認してください。');
         const before = queries;

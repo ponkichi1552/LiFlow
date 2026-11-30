@@ -59,10 +59,17 @@ test('native Apple proof keeps the lower account-device quota after an account s
   const now = () => at;
   const fixture = publicStoreFixture({ now });
   const device = { bit0: false, bit1: false, month: null };
+  let marks = 0;
   const queryToken = asBase64('vendor-query-token'); const updateToken = asBase64('vendor-update-token');
   const ios = createAppleApplianceDevice({ firestore: fixture.firestore, now, teamIdentifier: 'DEMO123456', deviceCheck: {
     read: async token => { assert.equal(token, queryToken); return { ...device }; },
-    mark: async (token, previous) => { assert.equal(token, updateToken); device.bit0 = !previous.bit0; device.bit1 = true; device.month = usagePeriods(now()).month; },
+    mark: async (token, previous) => {
+      assert.equal(token, updateToken);
+      device.bit0 = !previous.bit0;
+      device.bit1 = true;
+      device.month = usagePeriods(now()).month;
+      if (++marks === 1) throw Object.assign(new Error('synthetic lost provider reply'), { code: 'synthetic-lost-reply' });
+    },
   }, attest: ({ keyId, allowDevelopmentEnvironment, challenge, bundleIdentifier }) => {
     assert.equal(bundleIdentifier, 'b166a1b2cdc2f.v1ed948b4df18');
     assert.equal(allowDevelopmentEnvironment, false);
@@ -81,7 +88,10 @@ test('native Apple proof keeps the lower account-device quota after an account s
     return auth.grant(identity, { challenge, proof: asBase64(assertion), queryToken, updateToken });
   }
   const proof = (identity, grant) => ({ ...auth.verifyDevice({ headers: { 'x-liflow-device-grant': grant } }, identity), uid: identity.uid, anonymous: false });
+  await assert.rejects(issue(a, originalKey));
+  at += 31_000;
   const first = proof(a, (await issue(a, originalKey)).grant);
+  assert.equal(marks, 1, 'the same attested installation recovers the persisted marker');
   for (let index = 0; index < 3; index++) {
     const job = await fixture.store.admit({ principal: first, requestKey: `manual-${index}`, idempotencyKey: `synthetic-app-proof-request-${index}` });
     await fixture.store.finish(job, { status: 'not_found', message: '検査用の結果' });
@@ -98,6 +108,28 @@ test('native Apple proof keeps the lower account-device quota after an account s
     { code: 'DEVICE_VERIFICATION_TEMPORARY' });
   assert.throws(() => proof(b, bGrant.grant), { code: 'DEVICE_VERIFICATION_REQUIRED' });
   assert.equal((await fixture.store.usage(proof(b, (await issue(b, replacementKey)).grant))).remaining, 5);
+});
+
+test('an interrupted Apple registration releases the enrollment lease for another device', async () => {
+  let at = Date.UTC(2026, 10, 21);
+  const now = () => at;
+  const records = new Map();
+  const { firestore } = publicStoreFixture({ now });
+  const device = createAppleApplianceDevice({ firestore, now, teamIdentifier: 'DEMO123456', deviceCheck: {
+    read: async token => records.get(token) ?? { bit0: false, bit1: false, month: null },
+    mark: async (token, previous) => {
+      const name = Buffer.from(token, 'base64').toString().split(':')[0];
+      records.set(asBase64(`${name}:read`), { bit0: !previous.bit0, bit1: true, month: usagePeriods(now()).month });
+      if (name === 'first') throw new Error('synthetic lost provider reply');
+    },
+  }, attest: ({ keyId }) => ({ keyId, publicKey: 'synthetic key', environment: 'production' }) });
+  const enroll = (keyId, name) => device.verify({ keyId, mode: 'attest', expiresAt: now() + 60_000 }, {
+    challenge: 'synthetic challenge', proof: asBase64('synthetic proof'),
+    queryToken: asBase64(`${name}:read`), updateToken: asBase64(`${name}:write`),
+  });
+  await assert.rejects(enroll(originalKey, 'first'), /synthetic lost provider reply/u);
+  at += 31_000;
+  assert.equal((await enroll(replacementKey, 'second')).installationId, replacementKey);
 });
 
 test('public app proof binds the vendor challenge to its account and gives an upload grant only to the exact admission', async t => {
@@ -140,7 +172,10 @@ test('Android requires Play-signed app, evaluated Device Recall and a fresh excl
   const certDigest = cert.toString('hex');
   const proofs = new Map(); const attestations = new Map(); let written = 0; let marks = 0;
   const android = createAndroidApplianceDevice({ firestore: fixture.firestore, now, secret: syntheticSecret, signingDigests: new Set([cert.toString('hex')]),
-    playIntegrity: { decode: async token => proofs.get(token), mark: async () => { written = Number(usagePeriods(now()).month.replace('-', '')); marks++; } },
+    playIntegrity: { decode: async token => proofs.get(token), mark: async () => {
+      written = Number(usagePeriods(now()).month.replace('-', ''));
+      if (++marks === 1) throw new Error('synthetic lost provider reply');
+    } },
     keyAttestation: {
       async verify(chain, challenge) {
         const key = attestations.get(challenge);
@@ -196,7 +231,8 @@ test('Android requires Play-signed app, evaluated Device Recall and a fresh excl
   const lease = await submit(await get(key));
   assert.equal(lease.mode, 'enroll');
   await assert.rejects(submit(await get(secondDevice)), { code: 'DEVICE_VERIFICATION_TEMPORARY' });
-  const first = await submit(lease);
+  await assert.rejects(submit(lease));
+  const first = await submit(await get(key));
   assert.ok(first.grant);
   assert.equal(marks, 1);
   assert.equal((await get(key)).mode, 'prove');

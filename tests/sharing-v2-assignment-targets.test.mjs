@@ -87,6 +87,8 @@ test('v2 a one-off next assignment affects that actual occurrence without rewrit
       expectedAssignmentIds: target.assignmentIds, expectedConflictIds: target.conflictIds });
     const plan = await f.a.actions.readPlan({ from: ref.anchorDate, through: '2026-11-10', asOfDate: ref.anchorDate });
     const members = (date) => plan.occurrences.find((round) => round.choreId === 'floor' && round.anchorDate === date).assigneeIds;
-    assert.deepEqual(members(ref.anchorDate), ['member']); assert.deepEqual(members('2026-11-03'), ['owner']); assert.deepEqual(members('2026-11-10'), ['member']);
+    assert.deepEqual(members(ref.anchorDate), ['member']);
+    assert.deepEqual(members('2026-11-03'), ['owner']);
+    assert.deepEqual(members('2026-11-10'), ['member']);
   } finally { f.close(); }
 });

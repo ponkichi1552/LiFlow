@@ -23,7 +23,8 @@ async function fixture() {
     async read() { return structuredClone(records); },
     async request(input) { requests++; const old = records.find(row => row.slot === input.slot);
       if (old && old.request.body.requestId !== input.replaceRequestId) throw new Error('receipt CAS');
-      records = records.filter(row => row.slot !== input.slot); records.push({ slot: input.slot, status: 'requested', request: input.request, receivedAt: clock }); },
+      records = records.filter(row => row.slot !== input.slot);
+        records.push({ slot: input.slot, status: 'requested', request: input.request, receivedAt: clock }); },
     async accept(input) { accepts++; const row = records.find(row => row.slot === input.slot); assert.equal(row.request.body.requestId, input.requestId);
       const next = input.grant.body.roster; if (next.body.revision > archive.at(-1).body.revision) archive.push(next);
       row.status = 'accepted'; row.grant = input.grant; row.acceptedAt = clock; },
@@ -33,12 +34,21 @@ async function fixture() {
   function device(identity, saved = new Map()) {
     let pending = null, active = false, current = true, failSave = false, failAck = false, issued = 0;
     const returnedKeys = [];
-    const deps = { userId: 'member', identity, crypto, api: { ...api, acknowledge: async input => { if (failAck) throw new Error('lost ACK'); await api.acknowledge(input); } },
+    const deps = { userId: 'member', identity, crypto, api: { ...api, acknowledge: async input => {
+      if (failAck) throw new Error('lost ACK');
+      await api.acknowledge(input);
+    } },
       assertCurrent: () => { if (!current) throw new Error('account changed'); }, now: () => clock, newRequestId: () => `request-${++issued}`,
-      loadPending: async () => pending && structuredClone(pending), savePending: async value => { pending = structuredClone(value); }, clearPending: async () => { pending = null; cleanups.push('pending'); },
+      loadPending: async () => pending && structuredClone(pending), savePending: async value => { pending = structuredClone(value); }, clearPending: async () => {
+        pending = null;
+        cleanups.push('pending');
+      },
       discover: async () => metadata(), minimum: async () => 2,
       readKey: async version => { const bytes = saved.get(version)?.slice() ?? null; if (bytes) returnedKeys.push(bytes); return bytes; },
-      saveKey: async (_group, version, bytes) => { if (failSave) throw new Error('protected storage unavailable'); saved.set(version, bytes.slice()); },
+      saveKey: async (_group, version, bytes) => {
+        if (failSave) throw new Error('protected storage unavailable');
+        saved.set(version, bytes.slice());
+      },
       activate: async () => { active = true; } };
     return { deps, saved, returnedKeys, run: () => createAccountDeviceController(deps).run(), pending: () => pending, active: () => active,
       switch: () => { current = false; }, failSave: v => { failSave = v; }, failAck: v => { failAck = v; } };
@@ -66,7 +76,10 @@ test('a lost submission response reuses its durable nonce and a restarted recipi
   assert.equal(await tablet.run(), 'waiting'); assert.equal(tablet.pending().request.body.requestId, id); assert.equal(h.counts().requests, 1);
   await phone.run(); tablet.failAck(true); await assert.rejects(tablet.run(), /lost ACK/);
   assert.equal(tablet.active(), true); assert.equal(h.records()[0].status, 'accepted'); assert.ok(tablet.pending());
-  tablet.failAck(false); assert.equal(await tablet.run(), 'restored'); assert.equal(h.metadata().archive.length, 3); assert.equal(h.counts().accepts, 1);
+  tablet.failAck(false);
+  assert.equal(await tablet.run(), 'restored');
+  assert.equal(h.metadata().archive.length, 3);
+  assert.equal(h.counts().accepts, 1);
 });
 
 test('failed secure saves and account switches never acknowledge or activate a new same-account workspace', async () => {
@@ -81,7 +94,9 @@ test('failed secure saves and account switches never acknowledge or activate a n
 test('restoration coalesces simultaneous starts and detects request pins, account changes and removed device grants', async () => {
   const h = await fixture(), tablet = h.device(h.second), controller = createAccountDeviceController(tablet.deps);
   assert.equal(controller.run(), controller.run()); await controller.run();
-  const wrong = structuredClone(tablet.pending()); wrong.request.body.userId = 'owner'; assert.throws(() => validateAccountDeviceRestorePending(wrong, 'member'));
+  const wrong = structuredClone(tablet.pending());
+  wrong.request.body.userId = 'owner';
+  assert.throws(() => validateAccountDeviceRestorePending(wrong, 'member'));
   await h.device(h.first, h.keys).run();
   const removed = removeSharedDevice(h.metadata().archive.at(-1), h.owner, h.second.deviceId);
   h.setArchive([...h.metadata().archive, removed]); await assert.rejects(tablet.run(), /removed or group changed/);
@@ -105,7 +120,10 @@ test('continuous account-device keys open earlier owner snapshots but never brid
   const archive = [h.root, h.joined, next]; assert.equal(continuousAccountDeviceEpochs(archive, 2, 3), true);
   const saved = new Map();
   const input = { crypto, identity: h.second, userId: 'member', archive, epoch: h.joined, readKey: async version => saved.get(version) ?? null,
-    saveKey: async (version, key) => saved.set(version, key.slice()), readEnvelope: async version => { assert.equal(version, 3); return grant.body.keys.at(-1); } };
+    saveKey: async (version, key) => saved.set(version, key.slice()), readEnvelope: async version => {
+      assert.equal(version, 3);
+      return grant.body.keys.at(-1);
+    } };
   const earlier = await resolveSharedGroupKey(input); assert.deepEqual(earlier, h.keys.get(2)); earlier.fill(0);
   const removed = removeSharedDevice(next, h.owner, h.second.deviceId);
   assert.equal(continuousAccountDeviceEpochs([...archive, removed], 2, 4), false);

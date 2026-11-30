@@ -23,11 +23,17 @@ export function PersonalCapacitySettings({ load, today, restDays = [], limits, o
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    return readWithDisplayRetry(load, value => { setSource(value); setFailed(false); }, () => setFailed(true));
+    return readWithDisplayRetry(load, value => {
+      setSource(value);
+      setFailed(false);
+    }, () => setFailed(true));
   }, [load, attempt]);
   if (source) return <CapacityForm source={source} today={today} restDays={restDays} limits={limits} onDraftChange={onDraftChange} onBlocked={onBlocked} render={children} />;
   return children(failed ? <View><Text accessibilityRole="alert" style={styles.error}>日別設定を読み込めませんでした。</Text>
-    <SettingsAction title="再読込" placement="page" onPress={() => { setFailed(false); setAttempt(value => value + 1); }} /></View> : <Text style={typography.caption}>日別設定を読み込み中…</Text>);
+    <SettingsAction title="再読込" placement="page" onPress={() => {
+      setFailed(false);
+      setAttempt(value => value + 1);
+    }} /></View> : <Text style={typography.caption}>日別設定を読み込み中…</Text>);
 }
 
 const kinds: readonly { id: DayType; label: string }[] = [{ id: 'workday', label: '休日以外' }, { id: 'holiday', label: '休日' }];
@@ -39,7 +45,10 @@ function CapacityForm({ source, today, restDays, limits, onDraftChange, onBlocke
   const { snapshot } = useV2DraftLifecycle(editor);
   const [selectedDate, selectDate] = useState<LocalDate | null>(null);
   const unsettled = snapshot.hasDraft || ['pending', 'saving', 'error'].includes(snapshot.status.phase);
-  useEffect(() => { onDraftChange(unsettled); return () => onDraftChange(false); }, [onDraftChange, unsettled]);
+  useEffect(() => {
+    onDraftChange(unsettled);
+    return () => onDraftChange(false);
+  }, [onDraftChange, unsettled]);
   useEffect(() => { if (snapshot.navigationBlocked) onBlocked?.(); }, [snapshot.navigationBlocked, onBlocked]);
   const raw = snapshot.raw; const selectedDay = raw.days.find(day => day.date === selectedDate);
   const colors = plannerColorsForScheme(useColorScheme());

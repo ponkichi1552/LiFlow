@@ -11,7 +11,12 @@ function minimumHeap<T>(compare: (left: T, right: T) => number) {
     peek: () => values[0], clear: () => { values.length = 0; },
     push(value: T) {
       let i = values.length; values.push(value);
-      while (i > 0) { const parent = (i - 1) >> 1; if (compare(values[parent], value) <= 0) break; values[i] = values[parent]; i = parent; }
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (compare(values[parent], value) <= 0) break;
+        values[i] = values[parent];
+        i = parent;
+      }
       values[i] = value;
     },
     pop(): T | undefined {

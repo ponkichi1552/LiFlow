@@ -67,7 +67,11 @@ if mode == "append" {
   }
   for (const displayTimeZone of ['Invalid/Zone', '', null, 42]) assert.equal(await call('accept', JSON.stringify({ ...valid, displayTimeZone })), 'false');
   // Per-operation and row-count limits must not produce a file the reader refuses.
-  const large = n => { const value = { id: id(n), note: '' }; value.note = 'x'.repeat(24_000 - Buffer.byteLength(JSON.stringify(value))); return value; };
+  const large = n => {
+    const value = { id: id(n), note: '' };
+    value.note = 'x'.repeat(24_000 - Buffer.byteLength(JSON.stringify(value)));
+    return value;
+  };
   const beforeFull = JSON.stringify(Array.from({ length: 999 }, (_, i) => large(i)));
   writeFileSync(join(journal, 'inputs.json'), beforeFull);
   const next = large(999);

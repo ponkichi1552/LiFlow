@@ -26,7 +26,9 @@ test('personal calendar one-off registration completes once and undo restores it
   assert.equal(snapshot.personalCadences[chore.id].label, 'この日だけ'); assert.equal(snapshot.personalCadences[chore.id].automatic, false);
   const receipt = await repository.completeChoreWithReceipt(h.database, entry); assert.ok(receipt);
   assert.equal((await repository.loadPlannerSnapshot(h.database)).scheduleEntries.filter(row => row.choreId === chore.id).length, 0);
-  const done = await readAdaptivePersonalInside(h.database, chore.id); assert.equal(done.state.validUnitCount, 0); assert.equal(done.state.model, null);
+  const done = await readAdaptivePersonalInside(h.database, chore.id);
+  assert.equal(done.state.validUnitCount, 0);
+  assert.equal(done.state.model, null);
   assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
   const restored = (await repository.loadPlannerSnapshot(h.database)).scheduleEntries.find(row => row.choreId === chore.id);
   assert.equal(restored.id, entry.id); assert.equal(restored.suggestedDate, entry.suggestedDate);
@@ -50,15 +52,19 @@ test('personal calendar moves the actual pending round without changing its recu
   assert.equal((await readAdaptivePersonalInside(h.database, chore.id)).plan.recommendedDate, command.date, 'automatic input changes keep an explicitly chosen day');
   await assert.rejects(repository.registerPersonalCalendarChore(h.database, { ...command, operationId: 'calendar-intent.stale', date: '2026-12-02' }), /更新/);
   assert.equal((await readAdaptivePersonalInside(h.database, chore.id)).plan.recommendedDate, command.date);
-  const snapshot = await repository.loadPlannerSnapshot(h.database); assert.equal(snapshot.scheduleEntries.filter(row => row.choreId === chore.id).length, 1);
+  const snapshot = await repository.loadPlannerSnapshot(h.database);
+  assert.equal(snapshot.scheduleEntries.filter(row => row.choreId === chore.id).length, 1);
 });
 test('personal calendar recurring registration uses one existing definition and a real monthly date while invalid input leaves no partial chore', async t => {
-  const h = await setup(t); const snapshot = await repository.loadPlannerSnapshot(h.database); const existing = snapshot.chores.find(row => row.personalRecipeId && row.personalSchedulingKind !== 'seasonal');
+  const h = await setup(t);
+  const snapshot = await repository.loadPlannerSnapshot(h.database);
+  const existing = snapshot.chores.find(row => row.personalRecipeId && row.personalSchedulingKind !== 'seasonal');
   const observed = await repository.readPersonalCalendarChore(h.database, existing.id);
   const before = h.connection.prepare('SELECT COUNT(*) n FROM chore_definitions').get().n;
   await repository.registerPersonalCalendarChore(h.database, { operationId: 'calendar-intent.monthly', choreId: existing.id, expectedDefinition: observed.signature,
     expectedRoundId: observed.roundId, expectedPlanRevision: observed.planRevision, name: existing.name, date: '2026-11-21', repeat: true, monthly: true });
-  const selected = await repository.readPersonalCalendarChore(h.database, existing.id); assert.equal(selected.definition.personalSchedule.monthlyDay, 21);
+  const selected = await repository.readPersonalCalendarChore(h.database, existing.id);
+  assert.equal(selected.definition.personalSchedule.monthlyDay, 21);
   assert.equal((await readAdaptivePersonalInside(h.database, existing.id)).plan.recommendedDate, '2026-11-21');
   assert.equal(h.connection.prepare('SELECT COUNT(*) n FROM chore_definitions').get().n, before);
   await assert.rejects(repository.registerPersonalCalendarChore(h.database, { operationId: 'calendar-intent.invalid', name: '無効', date: '2026-11-12', repeat: true, intervalDays: 0 }), /周期/);
@@ -152,7 +158,9 @@ for (const platform of ['ios', 'android']) {
     assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '未指定'); assert.equal(ui.button('終了を選択').props.accessibilityValue.text, '未指定');
     await ui.press('予定を保存'); await flush(ui); assert.deepEqual(saved, ['2026-11-12']);
     const row = h.connection.prepare("SELECT id FROM chore_definitions WHERE name='時刻を決めない家事'").get(); assert.ok(row);
-    const plan = await readAdaptivePersonalInside(h.database, row.id); assert.equal(plan.plan.slot, null); assert.equal(plan.plan.manualTime, undefined);
+    const plan = await readAdaptivePersonalInside(h.database, row.id);
+    assert.equal(plan.plan.slot, null);
+    assert.equal(plan.plan.manualTime, undefined);
     assert.equal((await repository.loadPlannerSnapshot(h.database)).scheduleEntries.find(entry => entry.choreId === row.id).calendarTime, undefined);
     assert.equal((await readLocalCalendar(h.database)).events.length, 0);
   });
@@ -164,7 +172,11 @@ for (const platform of ['ios', 'android']) {
     } }); t.after(() => ui.unmount()); await ui.press('新しい家事を作る'); await ui.change('家事名', '時刻を決める家事');
     const pick = async (label, clock) => {
       await ui.press(`${label}を選択`); const date = new Date(`2026-11-12T${clock}:00Z`);
-      if (platform === 'ios') { ui.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({ type: 'set' }, date); await ui.flush(); await ui.press(`${label}の選択を完了`); }
+      if (platform === 'ios') {
+        ui.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({ type: 'set' }, date);
+        await ui.flush();
+        await ui.press(`${label}の選択を完了`);
+      }
       else { picker.onValueChange({ type: 'set' }, date); await ui.flush(); }
     };
     await pick('開始', '19:00'); await ui.press('予定を保存'); await flush(ui);

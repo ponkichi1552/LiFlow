@@ -8,7 +8,15 @@ import { openCalendarDay } from './helpers/calendar-ui.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const today = localDateFromDate(new Date());
-const deferred = () => { let resolve; let reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { resolve, reject, promise }; };
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => {
+  resolve = yes;
+  reject = no;
+});
+  return { resolve, reject, promise };
+};
 const entry = (id, patch = {}) => ({ id, choreId: id, householdId: 'local-household', cycleBaseDate: today,
   suggestedDate: today, windowStart: today, windowEnd: addDays(today, 2), assignedMemberIds: [], status: 'inWindow', ...patch });
 const task = id => ({ id, choreId: id, completed: false, suggestedDate: today, entry: entry(id) });
@@ -46,7 +54,10 @@ test('calendar pending markers follow an in-flight completion and undo without c
 
 test('a late failed write cannot hide another saved completion and one hundred recovery taps share one read', async () => {
   const firstRead = deferred(); const secondWrite = deferred(); const recovery = deferred(); let reads = 0; let writes = 0;
-  const controller = createTaskMutations({ isCurrent: () => true, write: async row => { writes++; if (row.choreId === 'second') await secondWrite.promise; },
+  const controller = createTaskMutations({ isCurrent: () => true, write: async row => {
+    writes++;
+    if (row.choreId === 'second') await secondWrite.promise;
+  },
     refresh: async () => { reads++; if (reads === 1) await firstRead.promise; else await recovery.promise; } });
   const first = controller.toggle(task('first')); const second = controller.toggle(task('second'));
   firstRead.reject(new Error('read unavailable')); await first;
@@ -77,7 +88,8 @@ test('calendar feedback keeps deduplicated chore counts and restores a recorded 
   assert.equal(undoOne.project([checked], differentRound)[0].completed, false, 'a different occurrence must not keep this occurrence checked');
   undoOneHeld.resolve(); await undoingOne;
   const record = completed(row); delete record.scheduleEntryId;
-  const undoHeld = deferred(); const undo = createTaskMutations({ isCurrent: () => true, write: async () => undoHeld.promise, refresh: async () => {} });
+  const undoHeld = deferred();
+  const undo = createTaskMutations({ isCurrent: () => true, write: async () => undoHeld.promise, refresh: async () => {} });
   const undoing = undo.toggle({ id: `completed:${record.id}`, choreId: row.choreId, suggestedDate: today, completed: true, completion: record });
   assert.equal(undo.calendarCounts([], [record]).get(today), 1, 'undo feedback does not require an obsolete SQL schedule row');
   undoHeld.resolve(); await undoing;

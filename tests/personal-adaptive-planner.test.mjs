@@ -24,7 +24,10 @@ async function fixture(select) {
     return { householdId: 'household', ownerId: 'owner', today, now: `${today}T08:00:00Z`, mode, chores, states, fixedLoads: [],
       assignedMemberIds: () => ['self'], fingerprint,
       sourceRevision: runtime.personalAdaptiveSourceRevision({ mode, timeZone: 'UTC', preferences, calendarTiming: events, sharedLoads: [] }, fingerprint),
-      prepareGeometry() { geometryCalls++; return prepareAdaptivePlacementInput({ from: today, through: addDays(today, 180), timeZone: 'UTC', preferences, events, exceptions: [], fingerprint }); },
+      prepareGeometry() {
+        geometryCalls++;
+        return prepareAdaptivePlacementInput({ from: today, through: addDays(today, 180), timeZone: 'UTC', preferences, events, exceptions: [], fingerprint });
+      },
       assertInputsCurrent() { if (currentVersion !== expectedVersion) throw new Error('input changed'); }, ...patch };
   }
   async function inside(work) { let value; await h.database.withTransactionAsync(async () => { value = await work(); }); return value; }
@@ -59,7 +62,8 @@ test('personal adaptive planner jointly generates the actual new-catalog rounds 
 test('setup previous-date input anchors a first real plan without inventing completion observations', async () => {
   const h = await fixture(all => [{ ...all.find(chore => chore.frequencyDaysByMode.balanced === 7), enabled: true, userWindowRadiusDays: 0 }]);
   try {
-    const chore = h.context().chores[0]; h.states([{ choreId: chore.id, lastCompletedDate: '2026-10-20', lastCompletedEstimated: true, initialPending: false }]);
+    const chore = h.context().chores[0];
+    h.states([{ choreId: chore.id, lastCompletedDate: '2026-10-20', lastCompletedEstimated: true, initialPending: false }]);
     const views = await h.synchronize(); const view = views.get(chore.id);
     assert.equal(view.plan.originalBaseDate, '2026-10-27'); assert.equal(view.state.validUnitCount, 0);
     assert.equal(view.state.lastCompletedDate, null); assert.equal(view.state.lastPlanCompletion, null);
@@ -126,7 +130,8 @@ test('a stale input version rolls back a whole personal planner batch and leaves
 test('audit100 disabled personal rounds do not reserve the only remaining slot for another active chore', async () => {
   const h = await fixture(all => [{ ...all[0], enabled: true, userIntervalDays: 7, userWindowRadiusDays: 0, estimatedMinutes: 60, load: 'heavy' }]);
   try {
-    const first = h.context().chores[0]; const second = { ...first, id: createPersonalChoreDefinitions('household')[1].id, personalRecipeId: createPersonalChoreDefinitions('household')[1].id };
+    const first = h.context().chores[0];
+    const second = { ...first, id: createPersonalChoreDefinitions('household')[1].id, personalRecipeId: createPersonalChoreDefinitions('household')[1].id };
     h.states([{ choreId: first.id, lastCompletedDate: '2026-10-29' }, { choreId: second.id, lastCompletedDate: '2026-10-29' }]);
     const prepareGeometry = () => prepareAdaptivePlacementInput({ from: '2026-11-01', through: '2026-11-10', timeZone: 'UTC',
       preferences: { restDays: [], heavyLimit: 1, normalLimit: 1, allowedBands: [], dayOverrides: [{ date: '2026-11-05', allowedBands: [{ startMinute: 540, endMinute: 600 }] }] },

@@ -59,7 +59,10 @@ test('PDF-only product extraction does not invent missing identity or choose one
   for (const invalid of [undefined, { ...product, manufacturer: undefined }, { ...product, productName: '' },
     { ...product, modelNumbers: ['x\nforged'] }, { ...product, modelNumbers: ['x'.repeat(121)] }, { ...product, category: 'invented_category' }]) {
     const input = automatic(); let calls = 0;
-    const result = await analyzeUploadedManual(input, { analyzeUploaded: async () => { calls++; return { value: { product: invalid, tasks: [task(input.manual)], providerNoResult: true } }; } });
+    const result = await analyzeUploadedManual(input, { analyzeUploaded: async () => {
+      calls++;
+      return { value: { product: invalid, tasks: [task(input.manual)], providerNoResult: true } };
+    } });
     assert.equal(calls, 1); assert.equal(result.code, 'ANALYSIS_FAILED'); assert.equal(result.product, undefined);
     assert.doesNotMatch(result.message, /入力/);
   }
@@ -159,12 +162,18 @@ test('PDF-only HTTP admission cold worker retries and received product form one 
   const principal = { uid: 'synthetic-pdf-owner', anonymous: false, deviceId: publicKey('pdf-device'), installationId: 'synthetic-installation-0001' };
   const access = createPublicApiAccess({ store: f.store, verifyDevice: async () => ({ ...principal, reinstallProtection: 'verified' }),
     verifyIdToken: async () => ({ uid: principal.uid, firebase: { sign_in_provider: 'google.com' } }) });
-  const server = createApplianceCareHttpServer({ publicAccess: access, dependencies: {} }); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const server = createApplianceCareHttpServer({ publicAccess: access, dependencies: {} });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const url = `http://127.0.0.1:${server.address().port}`; const body = JSON.stringify({ identifyFromManual: true, manual: syntheticManual() });
   const headers = { authorization: 'Bearer synthetic-pdf-test', 'content-type': 'application/json', 'x-idempotency-key': 'synthetic-pdf-only-admission' };
   await f.store.heartbeatAnalysisWorker();
-  const start = async () => { const response = await fetch(url + '/api/appliance-care/jobs', { method: 'POST', headers, body }); assert.equal(response.status, 202); return response.json(); };
+  const start = async () => {
+    const response = await fetch(url + '/api/appliance-care/jobs', { method: 'POST', headers, body });
+    assert.equal(response.status, 202);
+    return response.json();
+  };
   const admission = await start(); assert.equal((await start()).jobId, admission.jobId); assert.equal(paidCalls, 0);
   const outcome = await runAnalysisQueueBatch({ store: createFirestoreUsageStore({ firestore: f.firestore, analysisQueueKeys: f.analysisQueueKeys }), authorize: async () => {},
     createDependencies: () => ({ analyzeUploaded: async sent => {

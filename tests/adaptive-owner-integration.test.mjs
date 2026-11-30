@@ -105,12 +105,17 @@ test('shared interval load uses real instants while date-only work keeps its civ
   const projected = sharedAdaptiveLoad(common, 'owner', '2026-11-04', 'Pacific/Honolulu', personal);
   assert.equal(projected.loads.find(row => row.roundId.endsWith(':fixed')).date, '2026-11-04');
   assert.equal(projected.loads.find(row => row.roundId.endsWith(':date')).date, '2026-11-06');
-  assert.equal(projected.loads[1].minutes, 45); assert.deepEqual([...projected.suppressedPersonalChoreIds], ['private-copy']); assert.equal(JSON.stringify(personal), original);
+  assert.equal(projected.loads[1].minutes, 45);
+  assert.deepEqual([...projected.suppressedPersonalChoreIds], ['private-copy']);
+  assert.equal(JSON.stringify(personal), original);
 });
 
 test('one repository operation captures owner inputs once across transaction aliases and a later operation refreshes them', async () => {
   const h = createDatabase(); const child = createDatabase(); let calls = 0;
-  const unbind = bindAdaptiveOwnerReader(h.database, async () => { calls++; return { ownerUserId: null, preferences: null, common: null, assertCurrent() {} }; });
+  const unbind = bindAdaptiveOwnerReader(h.database, async () => {
+    calls++;
+    return { ownerUserId: null, preferences: null, common: null, assertCurrent() {} };
+  });
   try {
     await withAdaptiveOwnerInputScope(h.database, async () => {
       const first = await readAdaptiveOwnerInputs(h.database, new Date());
@@ -123,10 +128,16 @@ test('one repository operation captures owner inputs once across transaction ali
 });
 
 test('actual repository uses protected owner timezone allowed hours and limits without writing them into public household settings', async t => {
-  const h = await personal(t, '2026-11-05T00:30:00Z'); const own = preferences('Pacific/Honolulu'); own.loadLimits = { heavyDailyLimit: 1, normalDailyLimit: 3 };
+  const h = await personal(t, '2026-11-05T00:30:00Z');
+  const own = preferences('Pacific/Honolulu');
+  own.loadLimits = { heavyDailyLimit: 1, normalDailyLimit: 3 };
   await repository.loadPlannerSnapshot(h.database);
   let capture = 0; let valid = true;
-  const stop = bindAdaptiveOwnerReader(h.database, async () => { capture++; return { ownerUserId: 'owner', preferences: own, common: null, assertCurrent() { if (!valid) throw new AdaptiveOwnerInputsChangedError(); } }; }); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => {
+    capture++;
+    return { ownerUserId: 'owner', preferences: own, common: null, assertCurrent() { if (!valid) throw new AdaptiveOwnerInputsChangedError(); } };
+  });
+  t.after(stop);
   const before = h.connection.prepare('SELECT * FROM household_settings').all(); capture = 0;
   const snapshot = await repository.readPersonalPlannerOverlaySnapshot(h.database, new Date());
   assert.equal(capture, 1); assert.equal(snapshot.today, '2026-11-04'); assert.equal(snapshot.timeZone, 'Pacific/Honolulu');
@@ -143,10 +154,12 @@ test('actual repository shared load is independent of the displayed range and do
   const common = plan([occurrence('fixed-load', { subjects: [subject('fixed-load', { suggestedDate: entry.suggestedDate })] })]);
   common.chores[0].name = h.chore.name;
   const saved = JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(h.chore.id).definition_json);
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} })); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} }));
+  t.after(stop);
   const context = await readPersonalAdaptiveContextInside(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID, memberId: repository.LOCAL_MEMBER_ID,
     now: new Date(), timeZone: 'Asia/Tokyo' });
-  assert.deepEqual(context.fixedLoads.map(row => row.roundId), ['shared:group:fixed-load']); assert.equal(context.suppressedChoreIds.has(h.chore.id), true);
+  assert.deepEqual(context.fixedLoads.map(row => row.roundId), ['shared:group:fixed-load']);
+  assert.equal(context.suppressedChoreIds.has(h.chore.id), true);
   await repository.loadPlannerSnapshot(h.database);
   assert.deepEqual(JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(h.chore.id).definition_json), saved);
   assert.equal((await readAdaptivePersonalInside(h.database, h.chore.id)).plan.id, entry.id);
@@ -161,9 +174,12 @@ test('real signed shared one-person and per-member completion policies determine
     const range = { from: '2026-10-27', through: '2026-11-26', asOfDate: '2026-10-27' };
     const before = await controller.readModel(range);
     const prior = sharedAdaptiveLoad(before.plan, 'owner', range.asOfDate, 'Asia/Tokyo', []); assert.ok(prior.loads.length > 0);
-    const hash = before.plan.planHash; sharedAdaptiveLoad(before.plan, 'member', range.asOfDate, 'Asia/Tokyo', []); assert.equal(before.plan.planHash, hash);
+    const hash = before.plan.planHash;
+    sharedAdaptiveLoad(before.plan, 'member', range.asOfDate, 'Asia/Tokyo', []);
+    assert.equal(before.plan.planHash, hash);
     await controller.actions.complete({ choreId: 'floor', anchorDate: '2026-10-27', subjectUserId: null });
-    const after = await controller.readModel(range); const completedId = after.plan.occurrences.find(row => row.anchorDate === range.asOfDate).subjects[0].id;
+    const after = await controller.readModel(range);
+    const completedId = after.plan.occurrences.find(row => row.anchorDate === range.asOfDate).subjects[0].id;
     assert.equal(sharedAdaptiveLoad(after.plan, 'member', range.asOfDate, 'Asia/Tokyo', []).loads.some(row => row.roundId.endsWith(`:${completedId}`)), false);
     assert.equal(sharedAdaptiveLoad(after.plan, 'owner', range.asOfDate, 'Asia/Tokyo', []).loads.filter(row => row.date === range.asOfDate).length, 1);
   } finally { d.connection.close(); }
@@ -207,7 +223,9 @@ test('a historical Google completion keeps its original owner day without captur
 
 test('a newly assigned shared load replans only connected future private work and a no-op refresh does no further writes', async t => {
   const h = await personal(t, '2026-11-05T01:00:00Z', '2026-10-31');
-  const common = plan([]); const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} })); t.after(stop);
+  const common = plan([]);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} }));
+  t.after(stop);
   const before = (await repository.loadPlannerSnapshot(h.database)).scheduleEntries[0]; assert.ok(before.suggestedDate > '2026-11-06');
   const original = await readAdaptivePersonalInside(h.database, h.chore.id);
   common.occurrences.push(occurrence('new-load', { subjects: [subject('new-load', { suggestedDate: before.suggestedDate })] }));
@@ -219,7 +237,8 @@ test('a newly assigned shared load replans only connected future private work an
 
 test('a private fixed-period edit is journaled while its shared copy supplies the visible load and returns intact after leaving', async t => {
   const h = await personal(t); let common = plan([]); common.chores[0].name = h.chore.name;
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} })); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} }));
+  t.after(stop);
   await repository.updateChoreSettings(h.database, h.chore.id, { cycleDays: 31 });
   assert.equal((await readAdaptivePersonalInside(h.database, h.chore.id)).state.policy.fixedDays, 31);
   common = null; const restored = await repository.loadPlannerSnapshot(h.database);
@@ -230,7 +249,8 @@ test('a private fixed-period edit is journaled while its shared copy supplies th
 test('real signed per-member completion keeps the other required subject reserved without charging someone elses work', async () => {
   const f = await sharedFixture(); const d = await f.device();
   try {
-    const input = seeds(); input.find(row => row.entityType === 'chorePolicy').payload.configuration.policy = { completion: 'perMember', assignment: { mode: 'all', memberIds: [] } };
+    const input = seeds();
+    input.find(row => row.entityType === 'chorePolicy').payload.configuration.policy = { completion: 'perMember', assignment: { mode: 'all', memberIds: [] } };
     await d.repository.commit(input); let n = 0;
     const controller = createV2GroupController(d.repository, { now: sharedNow, makeId: () => `per-member-load-${++n}`, sync: async () => {} });
     const range = { from: '2026-10-27', through: '2026-11-26', asOfDate: '2026-10-27' };
@@ -248,7 +268,9 @@ test('captured shared-first recommendations stay identical across visible ranges
   const common = { ...plan(), sourceHash: 'source', planHash: 'visible' };
   const fallback = { groupId: 'group', viewerUserId: 'owner', commonPlanHash: 'visible', localHash: 'fallback', recommendations: [{ subjectOccurrenceId: 'one', date: '2026-11-06' }] };
   const captured = { ownerUserId: 'owner', groupId: 'group', sourceHash: 'source', plan: { ...fallback, commonPlanHash: 'wide', recommendations: [{ subjectOccurrenceId: 'one', date: '2026-11-08' }] } };
-  const read = capturedSharedRecommendations(common, fallback, captured); assert.equal(read.recommendations[0].date, '2026-11-08'); assert.equal(read.commonPlanHash, 'visible');
+  const read = capturedSharedRecommendations(common, fallback, captured);
+  assert.equal(read.recommendations[0].date, '2026-11-08');
+  assert.equal(read.commonPlanHash, 'visible');
   for (const patch of [{ ownerUserId: 'other' }, { groupId: 'other' }, { sourceHash: 'newer' }]) assert.equal(capturedSharedRecommendations(common, fallback, { ...captured, ...patch }), fallback);
   assert.equal(fallback.recommendations[0].date, '2026-11-06');
 });
@@ -271,7 +293,8 @@ test('actual private planning unions protected calendar intervals with local eve
     coverage: { start: '2026-11-04T15:00:00Z', end: '2026-11-05T15:00:00Z' },
     intervals: [{ start: '2026-11-05T00:10:00Z', end: '2026-11-05T00:30:00Z' }] };
   const privateCalendar = { ownerUserId: 'owner', connected: true, binding, cache };
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences(timeZone), common: null, privateCalendar, assertCurrent() {} })); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences(timeZone), common: null, privateCalendar, assertCurrent() {} }));
+  t.after(stop);
   const context = () => readPersonalAdaptiveContextInside(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID,
     memberId: repository.LOCAL_MEMBER_ID, now: new Date(), timeZone });
   const first = await context(); const geometry = first.prepareGeometry();
@@ -290,7 +313,8 @@ test('actual private planning unions protected calendar intervals with local eve
 
 test('composing an unchanged owner home and calendar reuses the personal plan without recapturing the shared scheduler', async t => {
   const h = await personal(t); let captures = 0; let guards = 0;
-  const stop = bindAdaptiveOwnerReader(h.database, async () => { captures++; return { ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common: null,
+  const stop = bindAdaptiveOwnerReader(h.database, async () => { captures++;
+      return { ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common: null,
     assertCurrent() {}, async assertCommitCurrent() { guards++; } }; }); t.after(stop);
   const initial = await repository.loadPlannerSnapshot(h.database); const before = h.connection.prepare('SELECT total_changes() n').get().n;
   captures = 0; guards = 0;

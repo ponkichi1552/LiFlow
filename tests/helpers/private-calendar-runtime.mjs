@@ -20,13 +20,19 @@ export function privateCalendarRuntimeFixture(t, transport = privateCalendarMemo
   const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets: f.secrets, intents: f.changes, cloud });
   const sourceController = createPrivateCalendarSourceController({ userId, secrets: f.secrets, intents: f.changes, source, authoritySync });
   const devices = createPrivateCalendarDeviceSession({ userId, assertOwner, secrets: f.secrets, roots: f.roots, intents: f.changes, candidates: f.pairing, outbox: f.keyOutbox, cache: f.cache, cloud });
-  const port = { userId, assertOwner, secrets: f.secrets, source, cache: { ...f.cache, async read(...args) { state.decrypts++; return f.cache.read(...args); } },
+  const port = { userId, assertOwner, secrets: f.secrets, source, cache: { ...f.cache, async read(...args) {
+    state.decrypts++;
+    return f.cache.read(...args);
+  } },
     cloud, devices, sourceController, crypto: f.gateway, timeZone: () => 'Asia/Tokyo', now: () => state.now, randomFraction: () => 0.5,
     async currentGoogleAccount() { state.checks++; return state.account; },
     async restoreGoogleAccount() { state.restores++; return state.account; },
     async authorizeGoogleSource(subject) { assert.equal(subject, state.account?.subject, 'Google account changed'); state.consents.push(subject); },
     async queryGoogle(subject) { assert.equal(subject, state.account?.subject, 'Google account changed'); state.googleReads++; return state.busy; } };
   const open = () => createPrivateCalendarRuntime(port);
-  async function connect(runtime = open()) { const before = await devices.read(); return runtime.connectCurrentSource(googleSubject, before.authorityDigest); }
+  async function connect(runtime = open()) {
+    const before = await devices.read();
+    return runtime.connectCurrentSource(googleSubject, before.authorityDigest);
+  }
   return { f, state, userId, googleSubject, source, cloud, devices, sourceController, port, open, connect, transport };
 }

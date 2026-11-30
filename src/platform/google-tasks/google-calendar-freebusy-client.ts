@@ -29,7 +29,10 @@ export function createCalendarFreeBusyClient(fetcher: typeof fetch = fetch, onRe
     const controller = new AbortController();
     let rejectInterrupted!: (error: Error) => void;
     const interrupted = new Promise<never>((_resolve, reject) => { rejectInterrupted = reject; });
-    const abort = () => { controller.abort(); rejectInterrupted(new CalendarFreeBusyError(503, 'calendar_timeout')); };
+    const abort = () => {
+      controller.abort();
+      rejectInterrupted(new CalendarFreeBusyError(503, 'calendar_timeout'));
+    };
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, Math.min(20_000, deadline === undefined ? 20_000 : Math.max(1, deadline - Date.now())));
     try {
@@ -87,7 +90,8 @@ export function createCalendarFreeBusyClient(fetcher: typeof fetch = fetch, onRe
       });
       })()]);
     } catch (error) {
-      if (controller.signal.aborted) throw new CalendarFreeBusyError(503, 'calendar_timeout'); throw error;
+      if (controller.signal.aborted) throw new CalendarFreeBusyError(503, 'calendar_timeout');
+      throw error;
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   };
   return {
@@ -101,7 +105,8 @@ export function createCalendarFreeBusyClient(fetcher: typeof fetch = fetch, onRe
       if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) throw new CalendarFreeBusyError(400, 'calendar_time_range_empty');
       if (options.signal?.aborted) throw new CalendarFreeBusyError(503, 'calendar_timeout');
       const controller = timeoutMs === undefined && !options.signal ? undefined : new AbortController();
-      const abort = () => controller?.abort(); options.signal?.addEventListener('abort', abort, { once: true });
+      const abort = () => controller?.abort();
+      options.signal?.addEventListener('abort', abort, { once: true });
       const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller!.abort(), timeoutMs);
       try {
         const intervals: { start: string; end: string }[] = [];

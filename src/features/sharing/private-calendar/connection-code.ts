@@ -102,7 +102,8 @@ export function snapshotConnectionState(state: PrivateCalendarConnectionState, u
     if (state.issued.acceptedRequestDigest !== null) hexBytes(state.issued.acceptedRequestDigest, 32);
   }
   if (state.joining) {
-    exactRecord(state.joining, ['code', 'request']); const code = decodeConnectionCode(state.joining.code);
+    exactRecord(state.joining, ['code', 'request']);
+    const code = decodeConnectionCode(state.joining.code);
     if (code.grant.body.reference.anchor.ownerUserId !== userId) throw new Error('接続コードの保存アカウントが異なります。');
     connectionClaim(code, state.joining.request);
   }

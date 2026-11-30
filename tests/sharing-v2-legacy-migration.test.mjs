@@ -18,13 +18,15 @@ import { legacyMigrationFixture as fixture } from './helpers/sharing-v2-legacy-f
 
 test('v2 legacy preview preserves original performer recorder and targeted undo without inventing prior assignment or recording time', async () => {
   const h = await fixture(); const before = canonicalJson(h.input.encrypted); const key = [...h.key];
-  const checkpoint = await verifyLegacyMigrationSource(h.input); const preview = previewLegacyMigration(checkpoint, { userId: 'owner', kind: 'roommates' });
+  const checkpoint = await verifyLegacyMigrationSource(h.input);
+  const preview = previewLegacyMigration(checkpoint, { userId: 'owner', kind: 'roommates' });
   assert.equal(preview.mode, 'previewOnly'); assert.equal(preview.mayActivate, false); assert.equal(preview.selectedPolicy.kind, 'roommates');
   const undone = preview.legacyCompletions.find(row => row.operationId === 'member-completion');
   assert.equal(undone.performedByUserId, 'owner'); assert.equal(undone.recordedByUserId, 'member'); assert.equal(undone.recordedAt, null);
   assert.equal(undone.originalAssigneeIds, null); assert.equal(undone.active, false); assert.deepEqual(undone.undoOperationIds, ['member-undo']);
   const independent = preview.legacyCompletions.find(row => row.operationId === 'owner-completion');
-  assert.equal(independent.active, true); assert.equal(independent.performedByUserId, null, 'the author does not prove who actually performed old work');
+  assert.equal(independent.active, true);
+  assert.equal(independent.performedByUserId, null, 'the author does not prove who actually performed old work');
   assert.ok(preview.requiredReview.includes('privateGoogleMappingAliases')); assert.equal(preview.devices.length, 2);
   assert.ok(preview.devices.every(device => device.protocolSupport === 'unconfirmed'));
   assert.equal(canonicalJson(h.input.encrypted), before); assert.deepEqual([...h.key], key);
@@ -34,7 +36,9 @@ test('v2 legacy preview preserves original performer recorder and targeted undo 
 });
 
 test('v2 migration rejects a structural or deserialized checkpoint before legacy authority can be admitted', async () => {
-  const h = await fixture(); const checkpoint = await verifyLegacyMigrationSource(h.input); const replica = readVerifiedLegacyMigrationSource(checkpoint).replica;
+  const h = await fixture();
+  const checkpoint = await verifyLegacyMigrationSource(h.input);
+  const replica = readVerifiedLegacyMigrationSource(checkpoint).replica;
   for (const forged of [{ sourceSnapshotDigest: h.input.expectedSnapshotDigest, frontier: replica.frontier }, { ...checkpoint }, JSON.parse(JSON.stringify(checkpoint)), null]) {
     assert.throws(() => assessV2BusinessHistory(replica, [...h.archive, h.next], forged), { code: 'sharing/v2-migration-unverified' });
     assert.throws(() => previewLegacyMigration(forged, { userId: 'owner', kind: 'family' }), { code: 'sharing/v2-migration-unverified' });
@@ -55,12 +59,16 @@ test('v2 legacy verification rejects changed protected positions pending edits b
 });
 
 test('v2 verified migration binds every compacted receipt and retained source fact to the exact protocol transition', async () => {
-  const h = await fixture(); const checkpoint = await verifyLegacyMigrationSource(h.input); const { replica } = readVerifiedLegacyMigrationSource(checkpoint);
+  const h = await fixture();
+  const checkpoint = await verifyLegacyMigrationSource(h.input);
+  const { replica } = readVerifiedLegacyMigrationSource(checkpoint);
   const archive = [...h.archive, h.next]; const clone = () => structuredClone(replica);
   for (const change of [value => { value.operationIndex.pop(); }, value => { value.operations.pop(); },
     value => { value.operationIndex[0].digest = '0'.repeat(64); }, value => { value.groupId = 'different-group'; },
     value => { value.operations.find(op => op.entityType === 'chore').payload.name = '書換え'; }]) {
-    const bad = clone(); change(bad); assert.throws(() => assertVerifiedLegacyMigration(checkpoint, bad, archive), { code: 'sharing/v2-migration-unverified' });
+    const bad = clone();
+    change(bad);
+    assert.throws(() => assertVerifiedLegacyMigration(checkpoint, bad, archive), { code: 'sharing/v2-migration-unverified' });
   }
   assert.throws(() => assertVerifiedLegacyMigration(checkpoint, replica, h.archive));
   const another = approveSharedDevice(h.roster, h.owner, 'later', await createDeviceIdentity(crypto));
@@ -71,11 +79,18 @@ test('v2 verified migration binds every compacted receipt and retained source fa
 test('v2 legacy verification captures encrypted source roster and key before asynchronous decryption', async () => {
   const h = await fixture(); const sourceName = h.input.encrypted.manifest.body.snapshotId;
   let changed = false; const delayed = { ...crypto, async decrypt(...args) {
-    if (!changed) { changed = true; h.input.encrypted.manifest.body.snapshotId = 'changed-after-await'; h.archive.at(-1).body.ownerUserId = 'attacker'; h.key.fill(0); }
+    if (!changed) {
+      changed = true;
+      h.input.encrypted.manifest.body.snapshotId = 'changed-after-await';
+      h.archive.at(-1).body.ownerUserId = 'attacker';
+      h.key.fill(0);
+    }
     return crypto.decrypt(...args);
   } };
   const checkpoint = await verifyLegacyMigrationSource({ ...h.input, crypto: delayed });
-  const detached = readVerifiedLegacyMigrationSource(checkpoint); assert.equal(detached.snapshotId, sourceName); assert.equal(detached.roster.body.ownerUserId, 'owner');
+  const detached = readVerifiedLegacyMigrationSource(checkpoint);
+  assert.equal(detached.snapshotId, sourceName);
+  assert.equal(detached.roster.body.ownerUserId, 'owner');
   detached.replica.operations[0].payload.name = '変更'; detached.roster.body.ownerUserId = '別人';
   assert.equal(readVerifiedLegacyMigrationSource(checkpoint).roster.body.ownerUserId, 'owner');
   assert.notEqual(readVerifiedLegacyMigrationSource(checkpoint).replica.operations[0].payload.name, '変更');
@@ -87,7 +102,8 @@ test('v2 legacy preview exposes concurrent settings instead of picking a winner 
   const values = [...h.operations.slice(0, 4), independent]; const encrypted = await h.make(values, 'conflicted-source');
   const checkpoint = await verifyLegacyMigrationSource({ ...h.input, encrypted, expectedSnapshotDigest: sharedDocumentDigest(encrypted.manifest), expectedThroughSequence: values.length });
   const preview = previewLegacyMigration(checkpoint, { userId: 'owner', kind: 'family' });
-  assert.ok(preview.unresolvedFields.some(item => item.entityId === 'floor' && item.fields.includes('name'))); assert.equal(preview.mayActivate, false);
+  assert.ok(preview.unresolvedFields.some(item => item.entityId === 'floor' && item.fields.includes('name')));
+  assert.equal(preview.mayActivate, false);
   assert.throws(() => previewLegacyMigration(checkpoint, { userId: 'member', kind: 'family' }));
   assert.throws(() => previewLegacyMigration(checkpoint, { userId: 'owner', kind: 'unknown' }));
 });
@@ -152,7 +168,9 @@ test('v2 SQLite staging rolls back a forged migration checkpoint and retains eve
 });
 
 test('v2 compaction after a new edit retains the verified legacy source facts and their original signatures', async () => {
-  const h = await fixture(); const checkpoint = await verifyLegacyMigrationSource(h.input); const source = readVerifiedLegacyMigrationSource(checkpoint);
+  const h = await fixture();
+  const checkpoint = await verifyLegacyMigrationSource(h.input);
+  const source = readVerifiedLegacyMigrationSource(checkpoint);
   const archive = [...h.archive, h.next]; const operation = { schemaVersion: 2, operationId: 'new-v2-name', groupId: h.groupId,
     recordedAt: '2026-10-29T00:00:00Z', receiptContext: source.replica.frontier, context: source.replica.frontier,
     authorUserId: 'owner', authorDeviceId: h.owner.deviceId, deviceSequence: 6, logicalClock: 8, keyVersion: 3,

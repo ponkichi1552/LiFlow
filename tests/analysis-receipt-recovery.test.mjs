@@ -67,12 +67,26 @@ test('receipt recovery honors a stored retry deadline and coalesces local notifi
 
 test('the mounted receipt bridge waits for personal startup and does not initialize account services for an empty outbox', async () => {
   let effect, appChanged, ready; let checks = 0, accounts = 0, sends = 0;
-  const first = new Promise(resolve => { ready = resolve; }); const db = {}; const state = { currentState: 'active', addEventListener: (_event, callback) => { appChanged = callback; return { remove() {} }; } };
+  const first = new Promise(resolve => { ready = resolve; });
+  const db = {};
+  const state = { currentState: 'active', addEventListener: (_event, callback) => {
+    appChanged = callback;
+    return { remove() {} };
+  } };
   const module = loadNativeModule('src/features/appliance-care/analysis-receipt-bridge.tsx', {
     react: { useEffect: callback => { effect = callback; } }, 'react-native': { AppState: state }, 'expo-sqlite': { useSQLiteContext: () => db },
-    '../../hooks/use-planner-data': { usePlannerData: options => { assert.deepEqual(options, { personal: true }); return { waitForInitialRead: () => first }; } },
+    '../../hooks/use-planner-data': { usePlannerData: options => {
+      assert.deepEqual(options, { personal: true });
+      return { waitForInitialRead: () => first };
+    } },
     '../planner/initial-display-gate': { waitForInitialFrame: async () => {} },
-    '../../platform/storage/analysis-deliveries': { deviceAnalysisDeliveries: value => { assert.equal(value, db); return { hasPending: async () => { checks++; return false; }, subscribe: () => () => {} }; } },
+    '../../platform/storage/analysis-deliveries': { deviceAnalysisDeliveries: value => {
+      assert.equal(value, db);
+      return { hasPending: async () => {
+      checks++;
+      return false;
+    }, subscribe: () => () => {} };
+    } },
     '../../platform/appliance-care/receipt-recovery': { recoverNativeAnalysisReceipts: async () => { sends++; return false; } },
     '../../platform/sharing/auth': { observeSharingUser: () => { accounts++; return () => {}; } },
     '../../platform/sharing/firebase-services': { isSharingConfigured: () => { accounts++; return true; } },
@@ -80,7 +94,12 @@ test('the mounted receipt bridge waits for personal startup and does not initial
   });
   assert.equal(module.AnalysisReceiptBridge(), null); const stop = effect();
   try { await flush(); assert.equal(checks, 0); ready(); await flush(); assert.equal(checks, 1); assert.equal(accounts, 0); assert.equal(sends, 0);
-    state.currentState = 'background'; appChanged('background'); state.currentState = 'active'; appChanged('active'); await flush(); assert.equal(sends, 0); }
+    state.currentState = 'background';
+      appChanged('background');
+      state.currentState = 'active';
+      appChanged('active');
+      await flush();
+      assert.equal(sends, 0); }
   finally { stop(); }
   assert.match(readFileSync(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8'), /<AnalysisReceiptBridge\s*\/>/u);
 });

@@ -17,7 +17,8 @@ export function createCalendarDisplayStore(now: () => number = Date.now) {
       if (!views.includes(view)) return;
       const detail = details.includes(view as CalendarDetailView) ? view as CalendarDetailView : state.detail;
       if (state.view === view && state.detail === detail && !state.error) return;
-      state = { view, detail, error: null }; for (const listener of listeners) try { listener(); } catch { /* A closed screen cannot block other observers. */ }
+      state = { view, detail, error: null };
+      for (const listener of listeners) try { listener(); } catch { /* A closed screen cannot block other observers. */ }
     },
     openDetail(view: CalendarDetailView) {
       if (!details.includes(view)) return;

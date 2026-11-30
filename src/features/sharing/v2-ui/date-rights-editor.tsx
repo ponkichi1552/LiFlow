@@ -56,7 +56,10 @@ function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPo
     bindPolicy();
     autosave.changeWith(userId, raw => patch(raw as unknown as V2DateRightsValue) as unknown as JsonValue);
   };
-  const resolve = (userId: string, value: JsonValue) => { bindPolicy(); autosave.resolve(userId, value); };
+  const resolve = (userId: string, value: JsonValue) => {
+    bindPolicy();
+    autosave.resolve(userId, value);
+  };
   const chore = model.plan.chores.find(value => value.id === choreId);
   const Container = embedded ? View : V2FormScrollView;
   return <Container {...(embedded ? { style: { gap: 14 } } : { contentContainerStyle: { padding: 16, gap: 16, paddingBottom: 40 }, header: <BackButton disabled={autosave.leaving} onPress={() => void autosave.navigateAfterSave(onBack)} /> })}>{header}

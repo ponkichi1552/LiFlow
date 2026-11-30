@@ -9,7 +9,9 @@ export interface NotificationReconciliationResult {
 export class NotificationReconciliationError extends Error {
   readonly result: NotificationReconciliationResult;
   constructor(result: NotificationReconciliationResult, cause: unknown) {
-    super('一部の通知を更新できませんでした。次の更新時に再試行します。', { cause }); this.name = 'NotificationReconciliationError'; this.result = result;
+    super('一部の通知を更新できませんでした。次の更新時に再試行します。', { cause });
+    this.name = 'NotificationReconciliationError';
+    this.result = result;
   }
 }
 
@@ -30,7 +32,9 @@ export function reconcileLocalNotifications(gateway: LocalNotificationGateway, i
   if (typeof input.prefix !== 'string' || !input.prefix || input.desired.some(request => typeof request.key !== 'string' || !request.key.startsWith(input.prefix))
     || new Set(input.desired.map(request => request.key)).size !== input.desired.length
     || input.desired.some(request => !Number.isFinite(Date.parse(request.fireAt)))) return Promise.reject(new Error('通知の保存先・日時を確認してください。'));
-  const prefix = input.prefix; const enabled = input.enabled; const assertCurrent = input.assertCurrent;
+  const prefix = input.prefix;
+  const enabled = input.enabled;
+  const assertCurrent = input.assertCurrent;
   const desired = input.desired.map(request => ({ ...request, ...(request.data ? { data: { ...request.data } } : {}) }));
   const execute = async () => {
     await assertCurrent?.();
@@ -71,7 +75,10 @@ export function reconcileLocalNotifications(gateway: LocalNotificationGateway, i
       await assertCurrent?.();
       const previous = byKey.get(request.key);
       if (previous && signature(previous) === signature(request)) { result.unchanged++; continue; }
-      if (!previous && capacity !== undefined && count >= capacity) { result.capacityExcluded++; continue; }
+      if (!previous && capacity !== undefined && count >= capacity) {
+        result.capacityExcluded++;
+        continue;
+      }
       try { await gateway.schedule(request); result.scheduled++; if (!previous) count++; }
       catch (error) {
         if (error instanceof ExpiredNotificationRequestError) {

@@ -15,7 +15,10 @@ for (const phase of ['guard', 'credential', 'fetch', 'body']) test(`Calendar can
     fetch: async () => { requests++; return phase === 'fetch' ? hold() : response; },
   });
   let status = 'waiting'; let error;
-  const pending = api.get('synthetic-calendar', 'synthetic-event').then(() => { status = 'fulfilled'; }, cause => { status = 'rejected'; error = cause; });
+  const pending = api.get('synthetic-calendar', 'synthetic-event').then(() => { status = 'fulfilled'; }, cause => {
+    status = 'rejected';
+    error = cause;
+  });
   const flush = async () => { await new Promise(setImmediate); await new Promise(setImmediate); };
   try {
     await flush(); assert.equal(entered, true); controller.abort(); await flush();
@@ -51,7 +54,10 @@ test('one bounded Calendar API pass shares its token acquisition but checks acco
   let tokens = 0, guards = 0, calls = 0, forbidden = false;
   const api = createGoogleCalendarApi({ token: async () => { tokens++; return 'synthetic-token'; },
     assertCurrent: async () => { guards++; if (forbidden) throw new Error('account changed'); },
-    fetch: async url => { calls++; return new Response(JSON.stringify({ id: decodeURIComponent(new URL(url).pathname.split('/').at(-1)), etag: 'etag' }), { status: 200 }); } });
+    fetch: async url => {
+      calls++;
+      return new Response(JSON.stringify({ id: decodeURIComponent(new URL(url).pathname.split('/').at(-1)), etag: 'etag' }), { status: 200 });
+    } });
   await Promise.all(Array.from({ length: 100 }, () => api.get('test', 'event')));
   assert.equal(tokens, 1); assert.equal(calls, 100); assert.equal(guards, 400);
   forbidden = true; await assert.rejects(api.get('test', 'event'), /account changed/); assert.equal(calls, 100);
@@ -89,9 +95,21 @@ test('Google DTSTART is the first real custom occurrence including interval phas
 
 test('audit100 Calendar reads and write acknowledgements request only used event fields while keeping cursor privacy and conflict evidence',async()=>{
  const {createGoogleCalendarApi}=await import('../src/platform/google-calendar/calendar-api.ts');const urls=[];
- const api=createGoogleCalendarApi({assertCurrent:async()=>{},token:async()=> 'synthetic-token',fetch:async(url,init)=>{urls.push(new URL(url));return Response.json(init?.method==='POST'?{id:'event'}:{id:'event',items:[],nextSyncToken:'next'});}});
- await api.events('calendar',{});await api.instances('calendar','parent',{});await api.get('calendar','event');await api.insert('calendar',{id:'event',summary:'予定'});await api.patch('calendar','event',{summary:'変更'},'"etag"');
- for(const url of urls){const fields=url.searchParams.get('fields');assert.ok(fields,`full Calendar response requested: ${url.pathname}`);for(const field of ['etag','status','recurrence','originalStartTime','updated','visibility','locked','htmlLink','extendedProperties'])assert.ok(fields.includes(field),`missing ${field}`);for(const unused of ['attendees','attachments','conferenceData','reminders'])assert.equal(fields.includes(unused),false);}
+ const api=createGoogleCalendarApi({assertCurrent:async()=>{},token:async()=> 'synthetic-token',fetch:async(url,init)=>{
+   urls.push(new URL(url));
+   return Response.json(init?.method==='POST'?{id:'event'}:{id:'event',items:[],nextSyncToken:'next'});
+ }});
+ await api.events('calendar',{});
+ await api.instances('calendar','parent',{});
+ await api.get('calendar','event');
+ await api.insert('calendar',{id:'event',summary:'予定'});
+ await api.patch('calendar','event',{summary:'変更'},'"etag"');
+ for(const url of urls){
+   const fields=url.searchParams.get('fields');
+   assert.ok(fields,`full Calendar response requested: ${url.pathname}`);
+   for(const field of ['etag','status','recurrence','originalStartTime','updated','visibility','locked','htmlLink','extendedProperties'])assert.ok(fields.includes(field),`missing ${field}`);
+   for(const unused of ['attendees','attachments','conferenceData','reminders'])assert.equal(fields.includes(unused),false);
+ }
  assert.match(urls[0].searchParams.get('fields'),/nextSyncToken/);assert.match(urls[1].searchParams.get('fields'),/nextPageToken/);
 });
 
@@ -126,7 +144,10 @@ test('Calendar PATCH switches between timed and all-day events while preserving 
 
 test('Calendar PATCH leaves omitted clocks omitted and POST keeps its original clock shape', async () => {
   const sent = []; const api = createGoogleCalendarApi({ token: async () => 'synthetic', assertCurrent: async () => {},
-    fetch: async (_url, init) => { sent.push({ method: init.method, body: JSON.parse(init.body) }); return Response.json({ id: 'synthetic-event', etag: '"after"' }); } });
+    fetch: async (_url, init) => {
+      sent.push({ method: init.method, body: JSON.parse(init.body) });
+      return Response.json({ id: 'synthetic-event', etag: '"after"' });
+    } });
   await api.patch('synthetic-calendar', 'synthetic-event', { location: 'Synthetic room' }, '"before"');
   const allDay = googleEventBody({ ...newEventDraft('2026-11-15', 'Asia/Tokyo'), title: 'Synthetic insert', allDay: true });
   await api.insert('synthetic-calendar', { ...allDay, id: 'synthetic-event' });

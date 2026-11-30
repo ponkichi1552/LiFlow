@@ -51,7 +51,8 @@ export function planPersonalAdaptiveRounds(input: {
     explicit.set(request.roundId, previous && (request.trigger === 'replan' || request.trigger === 'undo') ? previous : calendarChorePlacement(request.roundId, tasks[i].baseDate, timing, true));
   }
   const fixedLoads = [...input.fixedLoads, ...tasks.flatMap(task => {
-    const plan = explicit.get(task.id); return plan ? [{ roundId: task.id, date: plan.recommendedDate, minutes: task.minutes, load: task.load, slot: plan.slot }] : [];
+    const plan = explicit.get(task.id);
+    return plan ? [{ roundId: task.id, date: plan.recommendedDate, minutes: task.minutes, load: task.load, slot: plan.slot }] : [];
   })];
   const plans = placeAdaptiveRounds({ ...input.geometry, tasks: tasks.filter(task => !explicit.has(task.id)), today: input.today, now: input.now, fixedLoads });
   return new Map([...explicit, ...plans.map(plan => [plan.id, plan] as const)]);

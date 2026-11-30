@@ -54,7 +54,9 @@ test('v2 an approval that later observes a competing direct date cannot retroact
 });
 test('v2 a derived date retains the explicit mode, recurring selector and authoring timezone instead of inventing a signed event', async () => {
   const f = await fixture(); const vote = f.decide('owner', 'approve'); const rule = derived(f);
-  assert.equal(rule.rule.mode, 'day'); assert.equal(rule.rule.timeZoneAtCreation, 'Asia/Tokyo'); assert.deepEqual(rule.rule.selector, f.request.operation.payload.selector);
+  assert.equal(rule.rule.mode, 'day');
+  assert.equal(rule.rule.timeZoneAtCreation, 'Asia/Tokyo');
+  assert.deepEqual(rule.rule.selector, f.request.operation.payload.selector);
   assert.equal(rule.rule.issuerUserId, f.request.operation.authorUserId); assert.equal(rule.rule.referenceAnchorDate, frame.anchorDate);
   assert.ok(!Object.hasOwn(rule, 'authorSignature')); assert.notEqual(rule.operationId, vote.operation.operationId);
   assert.deepEqual(f.request.operation.payload.original, date('2026-10-30'));

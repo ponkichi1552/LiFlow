@@ -11,7 +11,8 @@ export function moveCalendarStart(value: EventDraft, next: { startDate?: LocalDa
   if (value.allDay) return { ...moved, endDate: addDays(moved.startDate, span) };
   const instant = (date: LocalDate, minute: number) => v2WallTimeCandidates({ date,
     hour: Math.floor(minute / 60), minute: minute % 60, timeZone: value.timeZone });
-  const start = instant(value.startDate, value.startMinute); const end = instant(value.endDate, value.endMinute);
+  const start = instant(value.startDate, value.startMinute);
+  const end = instant(value.endDate, value.endMinute);
   const target = instant(moved.startDate, moved.startMinute);
   if (start.length === 1 && end.length === 1 && target.length === 1 && end[0] > start[0]) {
     const finish = pinnedClockAt(target[0] + end[0] - start[0], value.timeZone);

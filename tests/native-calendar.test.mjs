@@ -114,7 +114,11 @@ for (const platform of ['ios', 'android']) {
     screen.render(); weeks = screen.nodes().find(node => node.props.testID === 'calendar-weeks');
     assert.equal(typeof weeks.props.onViewableItemsChanged, 'function');
     const changed = weeks.props.onViewableItemsChanged;
-    const visible = days => changed({ viewableItems: days.map(day => { const index = weeks.props.data.findIndex(row => row.days.includes(day)); const item = weeks.props.data[index]; return { item, key: item.id, index, isViewable: true }; }), changed: [] });
+    const visible = days => changed({ viewableItems: days.map(day => {
+      const index = weeks.props.data.findIndex(row => row.days.includes(day));
+      const item = weeks.props.data[index];
+      return { item, key: item.id, index, isViewable: true };
+    }), changed: [] });
     visible(['2026-10-11', '2026-10-18', '2026-10-25', '2026-11-01', '2026-11-08']); screen.render();
     assert.ok(screen.text().includes('2026年10月')); assert.equal(screen.text().includes('2026年8月'), false);
     weeks = screen.nodes().find(node => node.props.testID === 'calendar-weeks');
@@ -165,21 +169,34 @@ for (const platform of ['ios', 'android']) {
     const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform,
       props: { initial: { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: newEventDraft(today, 'Asia/Tokyo') }, local: h.local, onClose: () => closed++, onSaved() {} } });
     await screen.change('予定名', '通院'); await screen.press('繰り返しを選択');
-    if (platform === 'ios') { screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('biweekly'); screen.render(); await screen.press('繰り返しの選択を完了'); }
+    if (platform === 'ios') {
+      screen.nodes().find(node => node.type === 'NativePicker').props.onValueChange('biweekly');
+      screen.render();
+      await screen.press('繰り返しの選択を完了');
+    }
     else await screen.press('隔週');
     assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '学校の分類を選択'), false, 'category choices stay collapsed until requested');
     await screen.press('分類を選択'); await screen.press('分類を追加'); await screen.change('分類名', '病院'); await screen.press('カスタムカラー');
     await screen.change('カラーR', '32'); await screen.change('カラーG', '64'); await screen.change('カラーB', '128'); await screen.press('分類を保存');
     const category = (await store.readLocalCalendar(h.database)).categories.find(row => row.name === '病院'); assert.equal(category.color, '#204080');
     await screen.press('予定の編集を閉じる'); await screen.press('下書き保存'); for (let n = 0; n < 15 && !closed; n++) await screen.flush();
-    const draft = (await store.readLocalCalendar(h.database)).draft; assert.equal(draft.value.title, '通院'); assert.equal(draft.value.recurrence, 'biweekly'); assert.equal(draft.value.categoryId, category.id);
+    const draft = (await store.readLocalCalendar(h.database)).draft;
+    assert.equal(draft.value.title, '通院');
+    assert.equal(draft.value.recurrence, 'biweekly');
+    assert.equal(draft.value.categoryId, category.id);
     assert.equal((await store.readLocalCalendar(h.database)).events.length, 0, 'closing a draft never creates an event');
   });
   test(`${platform} dates use OS pickers and detail calendar gestures move by day at the edges too`, async t => {
-    let params; let date; const field = screenHarness('src/features/calendar/calendar-field.tsx', { exportName: 'CalendarField', platform, datePicker: value => { params = value; },
+    let params;
+    let date;
+    const field = screenHarness('src/features/calendar/calendar-field.tsx', { exportName: 'CalendarField', platform, datePicker: value => { params = value; },
       props: { label: '開始日', date: today, minute: 540, mode: 'date', onDate: value => { date = value; } } });
     await field.press('開始日を選択');
-    if (platform === 'android') { assert.equal(params.mode, 'date'); params.onValueChange({}, new Date(2026, 10, 2, 12)); assert.equal(date, '2026-11-02'); }
+    if (platform === 'android') {
+      assert.equal(params.mode, 'date');
+      params.onValueChange({}, new Date(2026, 10, 2, 12));
+      assert.equal(date, '2026-11-02');
+    }
     else {
       assert.ok(field.nodes().some(node => node.type === 'DateTimePicker'));
       assert.ok(field.nodes().some(node => node.type === 'Modal'), 'the native wheel uses the screen width instead of overlapping its adjacent end-date field');
@@ -200,16 +217,22 @@ for (const platform of ['ios', 'android']) {
     const h = await fixture(t); let picker;
     const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, datePicker: value => { picker = value; }, props: { today, timeZone: 'Asia/Tokyo', local: h.local, dayInfo: () => ({ loaded: true, pending: 0 }), renderChores: () => null } });
     await screen.press('予定を追加'); await screen.change('予定名', '将来の表示確認'); await screen.press('開始日を選択');
-    if (platform === 'ios') { screen.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({}, new Date(2028, 9, 31, 12)); screen.render(); await screen.press('開始日の選択を完了'); }
+    if (platform === 'ios') {
+      screen.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({}, new Date(2028, 9, 31, 12));
+      screen.render();
+      await screen.press('開始日の選択を完了');
+    }
     else { picker.onValueChange({}, new Date(2028, 9, 31, 12)); screen.render(); }
-    await screen.press('予定を保存'); for (let n = 0; n < 20 && screen.nodes().some(node => node.props.accessibilityLabel === '予定を保存'); n++) await screen.flush();
+    await screen.press('予定を保存');
+    for (let n = 0; n < 20 && screen.nodes().some(node => node.props.accessibilityLabel === '予定を保存'); n++) await screen.flush();
     assert.ok(screen.text().includes('2028年10月'));
     assert.ok(screen.nodes().some(node => node.props.accessibilityLabel?.startsWith('2028年10月31日、')));
     await selectCalendarView(screen, '1日表示'); selectedStripDate(screen, '2028-10-31');
     screen.button('将来の表示確認を編集');
   });
   test(`${platform} native month callbacks during editor dismissal cannot move the saved event to another month`, async t => {
-    const h = await fixture(t); const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: {
+    const h = await fixture(t);
+    const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: {
       today: '2026-11-01', timeZone: 'Asia/Tokyo', local: h.local, dayInfo: () => ({ loaded: true, pending: 0 }), renderChores: () => null,
     } });
     await screen.press('予定を追加'); await screen.change('予定名', '月初の予定'); await screen.press('予定を保存');
@@ -238,7 +261,9 @@ test('iOS interactive editor dismissal keeps the latest draft visible when SQLit
   await screen.change('予定名', '保存前の予定');
   const modalKey = screen.nodes().find(node => node.type === 'Modal').key;
   screen.nodes().find(node => node.type === 'Modal').props.onRequestClose();
-  await screen.flush(); assert.equal(screen.nodes().find(node => node.type === 'Modal').key, modalKey, 'an attempted native dismissal does not remount a blocked sheet'); await screen.press('下書き保存');
+  await screen.flush();
+  assert.equal(screen.nodes().find(node => node.type === 'Modal').key, modalKey, 'an attempted native dismissal does not remount a blocked sheet');
+  await screen.press('下書き保存');
   for (let n = 0; n < 15; n++) await screen.flush();
   assert.equal(closed, 0);
   assert.ok(screen.text().includes('下書きを保存できませんでした'));

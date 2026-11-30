@@ -68,7 +68,10 @@ async function audit() {
     try {
       let rejected = false;
       try { await b.runAsync('INSERT INTO rows VALUES(4,4)'); }
-      catch (cause) { require(cause instanceof Error && /SQLITE_READONLY|readonly database|read-only database|Error code:?\s*8\b/i.test(cause.message), 'wrong-readonly-rejection'); rejected = true; }
+      catch (cause) {
+        require(cause instanceof Error && /SQLITE_READONLY|readonly database|read-only database|Error code:?\s*8\b/i.test(cause.message), 'wrong-readonly-rejection');
+        rejected = true;
+      }
       require(rejected, 'readonly-write-accepted');
       await a.runAsync('UPDATE rows SET value=5 WHERE id=1');
       require((await b.getFirstAsync<{ value: number }>('SELECT value FROM rows WHERE id=1'))?.value === 5, 'readonly-peer-blocked-writer');

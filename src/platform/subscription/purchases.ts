@@ -10,8 +10,14 @@ export interface PurchaseState { product: SubscriptionProduct | null; busy: bool
 let state: PurchaseState = { product: null, busy: false, pending: false, message: null };
 const listeners = new Set<() => void>();
 export const subscriptionPurchaseSnapshot = () => state;
-export function observeSubscriptionPurchases(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
-function publish(next: Partial<PurchaseState>) { state = { ...state, ...next }; for (const listener of listeners) { try { listener(); } catch { /* Store recovery must survive a failed view subscription. */ } } }
+export function observeSubscriptionPurchases(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function publish(next: Partial<PurchaseState>) {
+  state = { ...state, ...next };
+  for (const listener of listeners) { try { listener(); } catch { /* Store recovery must survive a failed view subscription. */ } }
+}
 const productId = () => Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID : process.env.EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID;
 const CHECKOUT_HANDOFF_MS = 30_000;
 let current: { userId: string; ready: Promise<void>; flow: ReturnType<typeof createSubscriptionPurchaseFlow>;
@@ -31,7 +37,11 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
   const originals = new Map<string, IAP.Purchase>();
   const flow = createSubscriptionPurchaseFlow({ userId, productId: sku, currentUserId: () => isCurrent() ? userId : null, now: subscriptionCurrentTime,
     verify: value => subscriptionRequest('verify', { store: value.store, proof: value.proof }), accept: acceptSubscription,
-    finish: async value => { const purchase = originals.get(value.id); if (!purchase) throw new Error('復元して購入情報を再確認してください。'); await IAP.finishTransaction({ purchase, isConsumable: false }); },
+    finish: async value => {
+      const purchase = originals.get(value.id);
+      if (!purchase) throw new Error('復元して購入情報を再確認してください。');
+      await IAP.finishTransaction({ purchase, isConsumable: false });
+    },
   });
   const receive = async (purchase: IAP.Purchase) => {
     if (!isCurrent() || purchase.productId !== sku) return;
@@ -74,7 +84,10 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
     void work.finally(() => { if (cataloguePending === work) cataloguePending = undefined; });
     return work;
   };
-  const session = { userId, identity, catalogue, flow, receive, ready: Promise.resolve(), stop: () => { updated.remove(); errors.remove(); } };
+  const session = { userId, identity, catalogue, flow, receive, ready: Promise.resolve(), stop: () => {
+    updated.remove();
+    errors.remove();
+  } };
   current = session;
   session.ready = (async () => {
     if (!await IAP.initConnection()) throw new Error('ストアに接続できませんでした。');
@@ -88,7 +101,11 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
       }
     })().catch(() => { if (current === session) publish({ message: '購入情報を確認できませんでした。' }); })]);
   })().catch(error => {
-    if (current === session) { session.stop(); current = undefined; publish({ busy: false, message: 'ストアでの購入・復元はまだ確認できません。' }); }
+    if (current === session) {
+      session.stop();
+      current = undefined;
+      publish({ busy: false, message: 'ストアでの購入・復元はまだ確認できません。' });
+    }
     throw error;
   });
   return session.ready;
@@ -118,7 +135,11 @@ export async function purchaseSubscription() {
   try {
     await ready; if (!isCurrent()) return;
     await subscriptionRequest('status'); if (!isCurrent()) return;
-    const latest = subscriptionSnapshot(); if (latest.phase === 'active') { publish({ busy: false }); return; }
+    const latest = subscriptionSnapshot();
+    if (latest.phase === 'active') {
+      publish({ busy: false });
+      return;
+    }
     if (latest.entitlement && ['pending', 'onHold'].includes(latest.entitlement.body.status)) {
       publish({ busy: false, message: '購入元のストアで支払いを確認してください。' }); return;
     }

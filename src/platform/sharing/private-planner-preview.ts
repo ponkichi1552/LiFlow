@@ -32,7 +32,16 @@ export async function createPrivatePlannerPreview(platform: string, host: unknow
     const store = developmentPrivatePlannerPreferences(userId);
     const engine = createPrivatePreferenceSync({ ownerUserId: userId, assertOwner, secrets, crypto, cloud, store });
     const connection = db;
-    return { store, engine, async pauseTransport() { assertOwner(); await disableNetwork(connection); assertOwner(); },
-      async synchronize() { assertOwner(); await enableNetwork(connection); assertOwner(); return engine.synchronize(true); }, close };
+    return { store, engine, async pauseTransport() {
+      assertOwner();
+      await disableNetwork(connection);
+      assertOwner();
+    },
+      async synchronize() {
+        assertOwner();
+        await enableNetwork(connection);
+        assertOwner();
+        return engine.synchronize(true);
+      }, close };
   } catch (error) { await close(); throw error; }
 }

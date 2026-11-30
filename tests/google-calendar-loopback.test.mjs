@@ -17,7 +17,10 @@ async function fixture(t, count) {
     requests++; assert.equal(req.headers.authorization, 'Bearer synthetic-token');
     const text = []; for await (const chunk of req) text.push(chunk); const body = text.length ? JSON.parse(Buffer.concat(text).toString()) : null;
     const id = decodeURIComponent(new URL(req.url, 'http://local').pathname.split('/')[6] ?? '');
-    const finish = (status, payload) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(payload === undefined ? undefined : JSON.stringify(payload)); };
+    const finish = (status, payload) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(payload === undefined ? undefined : JSON.stringify(payload));
+    };
     if (req.method === 'POST') {
       if (remote.has(body.id)) return finish(409, {});
       const row = { ...normalize(body), etag: '"one"' }; remote.set(body.id, row);

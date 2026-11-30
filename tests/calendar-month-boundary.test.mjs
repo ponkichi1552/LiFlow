@@ -45,5 +45,7 @@ test('history groups months and days after visibility filtering and keeps cancel
   const records = [{ id: 'a', date: '2026-10-31', timestamp: '2026-10-31T10:00Z', active: false }, { id: 'b', date: '2026-09-30', timestamp: '2026-09-30T10:00Z' }, { id: 'c', date: '2026-10-31', timestamp: '2026-10-31T10:00Z' }, { id: 'd', date: '2026-10-30', timestamp: '2026-10-30T10:00Z' }];
   const before = JSON.stringify(records); const groups = groupHistoryByDay(records, row => row);
   assert.deepEqual(groups.map(row => [row.date, row.showMonth]), [['2026-10-31', true], ['2026-10-30', false], ['2026-09-30', true]]);
-  assert.deepEqual(groups[0].records.map(row => row.id), ['a', 'c']); assert.equal(groups[0].records[0].active, false); assert.equal(JSON.stringify(records), before);
+  assert.deepEqual(groups[0].records.map(row => row.id), ['a', 'c']);
+  assert.equal(groups[0].records[0].active, false);
+  assert.equal(JSON.stringify(records), before);
 });

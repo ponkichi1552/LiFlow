@@ -33,5 +33,8 @@ test('native shared Google export reads the same live title preference and keeps
   });
   module.createNativeV2GoogleCalendar({ repository, userId: 'owner', groupId: 'same-home', assertAccess });
   assert.equal(options.store, store); assert.equal(options.assertAccess, assertAccess); assert.equal(options.currentSubject, currentSubject);
-  assert.equal(options.readTitleShortening(), false); shorten = true; assert.equal(options.readTitleShortening(), true); assert.equal(authorizations, 0);
+  assert.equal(options.readTitleShortening(), false);
+  shorten = true;
+  assert.equal(options.readTitleShortening(), true);
+  assert.equal(authorizations, 0);
 });

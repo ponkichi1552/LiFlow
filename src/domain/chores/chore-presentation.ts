@@ -59,7 +59,11 @@ export function choreFamilies<T extends PresentedChore>(chores: readonly T[]): {
   for (const chore of chores) {
     const parentId = presentedChoreRecipe(chore)?.splitParentId;
     const parent = parentId ? parents.get(parentId) : undefined;
-    if (parent && parent !== chore) { const rows = children.get(parent) ?? []; rows.push(chore); children.set(parent, rows); }
+    if (parent && parent !== chore) {
+      const rows = children.get(parent) ?? [];
+      rows.push(chore);
+      children.set(parent, rows);
+    }
     else roots.push(chore);
   }
   return roots.map(chore => ({ chore, children: children.get(chore) ?? [] }));

@@ -101,7 +101,8 @@ export function createRegionalWeatherStore({ read, readControl, atomic, due, now
             global.halted = true;
             global.haltReason = 'met_forbidden';
           } else {
-            const delays = [5 * 60_000, 30 * 60_000, 2 * HOUR]; const delay = delays[region.retryCount - 1];
+            const delays = [5 * 60_000, 30 * 60_000, 2 * HOUR];
+            const delay = delays[region.retryCount - 1];
             const jitter = (parseInt(hash([claim.key, region.retryCount]).slice(0, 8), 16) % 120_001) - 60_000;
             const retryAt = outcome.retryAt ?? (delay ? stamp + delay + Math.max(-delay / 10, jitter) : nextNormalWeatherCheck(claim.key, stamp));
             region.status = 'retry';
@@ -115,7 +116,8 @@ export function createRegionalWeatherStore({ read, readControl, atomic, due, now
     async releaseTransport(claim) {
       await atomic(claim.key, (_region, savedGlobal) => {
         if (savedGlobal?.leases?.[claim.key]?.token !== claim.leaseToken) return { result: false };
-        const global = { ...savedGlobal, leases: { ...savedGlobal.leases } }; delete global.leases[claim.key];
+        const global = { ...savedGlobal, leases: { ...savedGlobal.leases } };
+        delete global.leases[claim.key];
         return { global, result: true };
       }, true);
     },

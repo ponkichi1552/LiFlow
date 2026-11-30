@@ -7,7 +7,14 @@ const { initializeLocalDatabase } = await import('../src/platform/storage/reposi
 const { initializePersonalGoogleCalendar } = await import('../src/platform/storage/personal-google-calendar.ts');
 const { readLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
 const { listPersonalGoogleItems, receivePersonalGoogleEvent } = await import('../src/platform/storage/personal-google-store.ts');
-async function context(t) { const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database); await initializePersonalGoogleCalendar(h.database); return h; }
+async function context(t) {
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await initializeLocalDatabase(h.database);
+  await readLocalCalendar(h.database);
+  await initializePersonalGoogleCalendar(h.database);
+  return h;
+}
 const calendar = { id: 'owned', summary: 'Google', accessRole: 'owner', timeZone: 'UTC' };
 const control = { subject: 'owner', calendars: [calendar], targetCalendarId: 'owned' };
 const event = n => ({ id: `event-${n}`, etag: '"v1"', summary: 'appointment', start: { date: '2026-11-07' }, end: { date: '2026-11-08' } });

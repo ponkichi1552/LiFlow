@@ -7,7 +7,12 @@ export function connectedReplanIds(rows: readonly ReplanRange[]): Set<string> {
   let component: ReplanRange[] = []; let through = ''; let changed = false;
   const finish = () => { if (changed) for (const row of component) ids.add(row.id); };
   for (const row of sorted) {
-    if (component.length && row.from > through) { finish(); component = []; through = ''; changed = false; }
+    if (component.length && row.from > through) {
+      finish();
+      component = [];
+      through = '';
+      changed = false;
+    }
     component.push(row); if (row.through > through) through = row.through; changed ||= row.changed;
   }
   finish(); return ids;

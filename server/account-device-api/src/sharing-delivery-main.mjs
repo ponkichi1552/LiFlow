@@ -25,7 +25,10 @@ try {
     } finally { await firestore.terminate(); }
   } else {
     const stop = startSharedDeliveryWorker(firestore, report, projectId);
-    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { stop(); await firestore.terminate(); });
+    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
+      stop();
+      await firestore.terminate();
+    });
   }
 } catch {
   process.stderr.write(JSON.stringify({ event: 'delivery_worker_command_refused' }) + '\n');

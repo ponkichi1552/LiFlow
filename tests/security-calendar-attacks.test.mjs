@@ -14,7 +14,8 @@ function enumerated(event, from, through) {
   const start = new Date(event.startDate + 'T00:00Z'); const result = [];
   for (let at = Date.parse(from + 'T00:00Z'); at <= Date.parse(through + 'T00:00Z'); at += dayMs) {
     const d = new Date(at); const date = iso(at); if (date < event.startDate || event.untilDate && date > event.untilDate) continue;
-    const elapsed = (at - start.getTime()) / dayMs; const months = (d.getUTCFullYear() - start.getUTCFullYear()) * 12 + d.getUTCMonth() - start.getUTCMonth();
+    const elapsed = (at - start.getTime()) / dayMs;
+    const months = (d.getUTCFullYear() - start.getUTCFullYear()) * 12 + d.getUTCMonth() - start.getUTCMonth();
     const r = event.customRecurrence; let keep = false;
     switch (event.recurrence) {
       case 'daily': keep = true; break;
@@ -57,12 +58,16 @@ test('calendar security independent civil-date oracle validates 2000 seeded recu
 });
 
 test('calendar security hostile JSON SQL-like text and stale concurrent writes cannot alter protected data or prototype state', async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database); await storage.readLocalCalendar(h.database);
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await repository.initializeLocalDatabase(h.database);
+  await storage.readLocalCalendar(h.database);
   const before = await repository.loadPlannerSnapshot(h.database, '2026-10-31');
   const hostile = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}');
   const value = { ...newEventDraft('2026-10-31', 'Asia/Tokyo'), title: "'); DROP TABLE chores; -- <script>alert(1)</script>", allDay: true, ...hostile };
   const id = await storage.saveCalendarEvent(h.database, { expectedRevision: 0, value });
-  assert.equal(Object.prototype.polluted, undefined); assert.equal(Object.hasOwn((await storage.readLocalCalendar(h.database)).events[0], '__proto__'), false);
+  assert.equal(Object.prototype.polluted, undefined);
+  assert.equal(Object.hasOwn((await storage.readLocalCalendar(h.database)).events[0], '__proto__'), false);
   assert.equal((await storage.readLocalCalendar(h.database)).events[0].title, value.title);
   for (const key of ['__proto__', 'constructor', 'toString', 'prototype']) {
     await assert.rejects(storage.saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...value, recurrence: key } }));

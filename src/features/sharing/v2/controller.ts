@@ -72,11 +72,15 @@ export function createV2GroupController(repository: ReturnType<typeof createV2Ev
         if (recentPlans.size > 3) recentPlans.delete(recentPlans.keys().next().value!);
       }
       const configurations = plan.chores.map((chore) => {
-        const facts = state.assessment.view.topic('chorePolicy', chore.id); const candidates = maximalCausalFacts(facts);
+        const facts = state.assessment.view.topic('chorePolicy', chore.id);
+        const candidates = maximalCausalFacts(facts);
         let configuration: SharedChoreConfiguration | null = null;
         try { configuration = state.assessment.view.field('chorePolicy', chore.id, 'configuration', at)?.value as unknown as SharedChoreConfiguration ?? null; } catch { /* Expose explicit candidates to the administrator. */ }
         return { choreId: chore.id, configuration, revision: facts.reduce((maximum, op) => Math.max(maximum, (op.payload.configuration as unknown as SharedChoreConfiguration).ruleVersion), 0),
-          earliestEffectiveFrom: facts.map((op) => { const cfg = op.payload.configuration as unknown as SharedChoreConfiguration; return cfg.effectiveFrom ?? cfg.anchorDate; }).sort().at(-1) ?? range.asOfDate,
+          earliestEffectiveFrom: facts.map((op) => {
+            const cfg = op.payload.configuration as unknown as SharedChoreConfiguration;
+            return cfg.effectiveFrom ?? cfg.anchorDate;
+          }).sort().at(-1) ?? range.asOfDate,
           candidates: candidates.map((op) => ({ operationId: op.operationId, authorUserId: op.authorUserId, recordedAt: op.recordedAt!, configuration: normalizeV2Configuration(op.payload.configuration as unknown as SharedChoreConfiguration) })) };
       });
       const reviews = v2DecisionReviews(state, repository.scope.userId);
@@ -89,7 +93,8 @@ export function createV2GroupController(repository: ReturnType<typeof createV2Ev
       const permissionMembers = permissionChores.length ? plan.members.filter(member => member.active && member.userId !== state.archive.at(-1)!.body.ownerUserId)
         .map(member => {
           const start = v2MembershipStart(state.archive, member.userId, at.keyVersion);
-          if (start === null) throw new Error('メンバーの参加状態を確認してください。'); return { userId: member.userId, start };
+          if (start === null) throw new Error('メンバーの参加状態を確認してください。');
+          return { userId: member.userId, start };
         }) : [];
       const choreDateRights = permissionChores.map(chore => ({ choreId: chore.id, alive: readV2EditableField(state.assessment.view, at, 'chore', chore.id, '$alive'),
         membershipStarts: Object.fromEntries(permissionMembers.map(member => [member.userId, member.start])),

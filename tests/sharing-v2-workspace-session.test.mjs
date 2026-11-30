@@ -43,7 +43,11 @@ test('a workspace factory refuses v1, unresolved protocol and unsigned format su
   for (const mode of ['v1', 'waiting', 'forged']) {
     const f = await fixture(mode === 'v1' ? 1 : 2);
     try {
-      if (mode === 'waiting') { const first = f.record.anchor; f.record.anchor = { groupId: 'v2-session', digest: 'a'.repeat(64), revision: 1, ownerUserId: 'owner', ownerIdentity: first.signer }; f.record.status = 'joining'; }
+      if (mode === 'waiting') {
+        const first = f.record.anchor;
+        f.record.anchor = { groupId: 'v2-session', digest: 'a'.repeat(64), revision: 1, ownerUserId: 'owner', ownerIdentity: first.signer };
+        f.record.status = 'joining';
+      }
       if (mode === 'forged') f.record.anchor = { ...f.record.anchor, body: { ...f.record.anchor.body, schemaVersion: 1 } };
       await assert.rejects(createV2WorkspaceSession({ ...f.options, readRecord: async () => ({ ...f.record, rosterArchive: mode === 'waiting' ? [] : [f.record.anchor] }) }));
       assert.equal(f.connection.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table'").get().n, 0);
@@ -110,7 +114,8 @@ test('a retained permission failure defers catalog writes without blocking authe
   } finally { f.connection.close(); }
 });
 test('a mistakenly supplied personal database is rejected without changing any existing table or row', async () => {
-  const f = await fixture(); const dump = () => JSON.stringify(f.connection.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").all());
+  const f = await fixture();
+  const dump = () => JSON.stringify(f.connection.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").all());
   try {
     await migrateLocalDatabase(f.database); const before = dump(); const userVersion = f.connection.prepare('PRAGMA user_version').get().user_version;
     await assert.rejects(createV2WorkspaceSession(f.options));

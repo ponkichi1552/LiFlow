@@ -164,7 +164,7 @@ async function analysisResumeFixture(t, analyze) {
   const deliveries = loadNativeModule('src/platform/storage/analysis-deliveries.ts', { ...workStoragePorts, './analysis-work.ts': storage });
   const storedManuals = loadNativeModule('src/platform/storage/appliance-manuals.ts', {
     ...workStoragePorts, '../../features/appliance-care/manual-document.ts': manualDocument,
-    '../../features/appliance-care/official-url.ts': {}, '../../features/sharing/crypto.ts': {},
+    './appliance-access.ts': await import('../src/platform/storage/appliance-access.ts'), '../../features/sharing/crypto.ts': {},
   });
   const transport = t.mock.fn(analyze);
   const { resumeAnalysisWork } = loadNativeModule('src/platform/appliance-care/analysis-work.ts', {
@@ -322,7 +322,10 @@ test('AI deletion receipts remain usable without paid access or native attestati
   const { delivery } = await f.store.read(principal('a'), accepted.jobId); let paidChecks = 0;
   const access = createPublicApiAccess({ store: f.store,
     subscriptions: { handle: async () => false, service: { assertActive() { paidChecks++; throw new Error('synthetic expired subscription'); } } },
-    verifyIdToken: async token => { if (!['a', 'b'].includes(token)) throw new Error('synthetic invalid'); return { uid: token, firebase: { sign_in_provider: 'google.com' } }; } });
+    verifyIdToken: async token => {
+      if (!['a', 'b'].includes(token)) throw new Error('synthetic invalid');
+      return { uid: token, firebase: { sign_in_provider: 'google.com' } };
+    } });
   const server = createApplianceCareHttpServer({ publicAccess: access, subscriptionAccess: undefined });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const url = `http://127.0.0.1:${server.address().port}/api/appliance-care/jobs/${accepted.jobId}/receipt`;
@@ -356,7 +359,11 @@ test('device analysis inbox commits the PDF and result atomically before acknowl
   });
   const { deviceAnalysisDeliveries } = loadNativeModule('src/platform/storage/analysis-deliveries.ts', {
     './repository.ts': { withPlannerDatabaseOperation: (_database, work) => work() },
-    './isolated-transaction.ts': { withIsolatedSqliteTransaction: async (database, work) => { let value; await database.withTransactionAsync(async () => { value = await work(database); }); return value; } },
+    './isolated-transaction.ts': { withIsolatedSqliteTransaction: async (database, work) => {
+      let value;
+      await database.withTransactionAsync(async () => { value = await work(database); });
+      return value;
+    } },
     './appliance-manual-storage.ts': manualStorage, '../../features/appliance-care/manual-document.ts': manualVerifier,
     './analysis-work.ts': { notifyAnalysisWork() {} },
   });
@@ -392,7 +399,9 @@ test('device analysis inbox commits the PDF and result atomically before acknowl
   assert.equal(await store.hasPending('b', saved.baseUrl), false);
   assert.deepEqual(await store.read('a', 'request'), output); assert.equal(await store.read('b', 'request'), null);
   await store.acknowledged('b', saved.jobId); assert.equal((await store.pending('a', saved.baseUrl)).length, 1);
-  await store.acknowledged('a', saved.jobId); assert.deepEqual(await store.pending('a', saved.baseUrl), []); assert.deepEqual(await store.read('a', 'request'), output);
+  await store.acknowledged('a', saved.jobId);
+  assert.deepEqual(await store.pending('a', saved.baseUrl), []);
+  assert.deepEqual(await store.read('a', 'request'), output);
   await store.completeAdmission('a', 'request', 'wrong-attempt');
   assert.deepEqual(await store.admission('a', 'request', 'new'), { id: 'first-attempt', jobId: saved.jobId });
   await store.completeAdmission('a', 'request', 'first-attempt');

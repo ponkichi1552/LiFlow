@@ -26,7 +26,8 @@ test('compact and original invitation links retain identical signed data and an 
   assert.ok(compact.length < original.length * 0.8);
   assert.deepEqual(parseSharedInvitation(original, now), parseSharedInvitation(compact, now));
   const output = sharingInvitationQr(compact, now); const matrix = createQr(0, 'M'); matrix.addData(compact, 'Byte'); matrix.make();
-  assert.equal(output.modules, matrix.getModuleCount()); assert.ok(output.uri.startsWith('data:image/gif;base64,'), 'native data URI decoding requires the base64 image format');
+  assert.equal(output.modules, matrix.getModuleCount());
+  assert.ok(output.uri.startsWith('data:image/gif;base64,'), 'native data URI decoding requires the base64 image format');
   const gif = Buffer.from(output.uri.split(',')[1], 'base64'); assert.match(gif.subarray(0, 6).toString('ascii'), /^GIF8[79]a$/);
   assert.equal(gif.readUInt16LE(6), (output.modules + 8) * 4); assert.equal(gif.readUInt16LE(8), (output.modules + 8) * 4);
   const scale = 4; const quiet = 4; const size = (output.modules + quiet * 2) * scale;
@@ -128,7 +129,12 @@ test('Google planner notifications are scoped so a shared import cannot refresh 
   const calls = [];
   const off = [subscribeToGooglePlannerChanges(() => { calls.push('personal'); }), subscribeToGooglePlannerChanges(() => { calls.push('a'); }, 'group-a'),
     subscribeToGooglePlannerChanges(() => { calls.push('b'); }, 'group-b')];
-  try { notifyGooglePlannerChanges('group-a'); assert.deepEqual(calls, ['a']); notifyGooglePlannerChanges(); assert.deepEqual(calls, ['a', 'personal']); }
+  try {
+    notifyGooglePlannerChanges('group-a');
+    assert.deepEqual(calls, ['a']);
+    notifyGooglePlannerChanges();
+    assert.deepEqual(calls, ['a', 'personal']);
+  }
   finally { off.forEach((unsubscribe) => unsubscribe()); }
 });
 
@@ -142,8 +148,17 @@ test('shared Google Tasks adopt only an exact workspace/occurrence marker and ke
   const entry = { id: 'occurrence', choreId: 'floor', householdId: 'home', windowStart: '2026-10-27', windowEnd: '2026-10-29', suggestedDate: '2026-10-27', status: 'inWindow', assignedMemberIds: [] };
   const api = { listTaskLists: async () => lists, listTasks: async (_token, list) => { assert.equal(list, 'shared'); return [...remote.values()]; },
     createTaskList: async () => { throw new Error('wrong list'); }, getTask: async (_token, _list, id) => remote.get(id),
-    createTask: async (_token, _list, draft) => { events.push('create'); const task = { id: `created-${++generated}`, ...draft, status: 'needsAction' }; remote.set(task.id, task); return task; },
-    patchTask: async (_token, _list, id, patch) => { events.push('patch'); Object.assign(remote.get(id), patch); return remote.get(id); }, deleteTask: async () => { throw new Error('unexpected deletion'); } };
+    createTask: async (_token, _list, draft) => {
+      events.push('create');
+      const task = { id: `created-${++generated}`, ...draft, status: 'needsAction' };
+      remote.set(task.id, task);
+      return task;
+    },
+    patchTask: async (_token, _list, id, patch) => {
+      events.push('patch');
+      Object.assign(remote.get(id), patch);
+      return remote.get(id);
+    }, deleteTask: async () => { throw new Error('unexpected deletion'); } };
   const port = { taskNamespace: namespace, listEntriesForGoogleSync: async () => [{ entry, choreName: '床掃除' }], listGoogleTaskLinks: async () => [...links.values()],
     upsertGoogleTaskLink: async (link) => { links.set(link.scheduleEntryId, link); }, deleteGoogleTaskLink: async (id) => { links.delete(id); },
     importGoogleTaskChanges: async () => 0, acknowledgeGoogleTaskStatus: async () => {} };
@@ -162,10 +177,15 @@ test('v19 disconnect metadata preserves personal Google account binding, remote 
     await repository.initializeLocalDatabase(h.database);
     const state = { householdId: repository.LOCAL_HOUSEHOLD_ID, enabled: true, taskListId: 'owned-list', accountSubject: 'google-subject', status: 'idle', retryCount: 0, updatedAt: new Date().toISOString() };
     await repository.saveGoogleSyncState(h.database, state);
-    await repository.saveGoogleSyncState(h.database, { ...state, enabled: false }); assert.equal((await repository.loadGoogleSyncState(h.database)).disconnected, undefined);
+    await repository.saveGoogleSyncState(h.database, { ...state, enabled: false });
+    assert.equal((await repository.loadGoogleSyncState(h.database)).disconnected, undefined);
     await repository.saveGoogleSyncState(h.database, { ...state, enabled: false, disconnected: true });
-    const disconnected = await repository.loadGoogleSyncState(h.database); assert.equal(disconnected.disconnected, true); assert.equal(disconnected.accountSubject, 'google-subject'); assert.equal(disconnected.taskListId, 'owned-list');
+    const disconnected = await repository.loadGoogleSyncState(h.database);
+    assert.equal(disconnected.disconnected, true);
+    assert.equal(disconnected.accountSubject, 'google-subject');
+    assert.equal(disconnected.taskListId, 'owned-list');
     await assert.rejects(repository.saveGoogleSyncState(h.database, { ...disconnected, enabled: true }), /再接続/);
-    await repository.saveGoogleSyncState(h.database, { ...disconnected, enabled: true, disconnected: false }); assert.equal((await repository.loadGoogleSyncState(h.database)).disconnected, undefined);
+    await repository.saveGoogleSyncState(h.database, { ...disconnected, enabled: true, disconnected: false });
+    assert.equal((await repository.loadGoogleSyncState(h.database)).disconnected, undefined);
   } finally { h.connection.close(); }
 });

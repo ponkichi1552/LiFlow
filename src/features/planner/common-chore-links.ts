@@ -12,7 +12,10 @@ export function commonChoreLinks(personal: readonly LinkableChore[], shared: rea
   const personalCounts = new Map<string, number>();
   for (const key of personalKeys.values()) personalCounts.set(key, (personalCounts.get(key) ?? 0) + 1);
   for (const chore of shared.filter(chore => chore.enabled && !chore.archived)) {
-    const key = nameKey(chore.name); const rows = candidates.get(key) ?? []; rows.push(chore); candidates.set(key, rows);
+    const key = nameKey(chore.name);
+    const rows = candidates.get(key) ?? [];
+    rows.push(chore);
+    candidates.set(key, rows);
   }
   return personal.flatMap(chore => {
     // A generic shared title does not identify winter versus summer storage. Never close both by name alone.

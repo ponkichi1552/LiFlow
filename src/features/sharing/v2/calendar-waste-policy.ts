@@ -43,7 +43,10 @@ export function buildV2WasteCalendarPolicy(view: V2HistoryView, at: SharedOperat
       const scheduleField = readV2EditableField(view, at, 'wasteVisibility', entityId, 'scheduleId');
       const dateField = readV2EditableField(view, at, 'wasteVisibility', entityId, 'date');
       if (scheduleField.kind !== 'value' || scheduleField.value !== candidate.scheduleId
-        || dateField.kind !== 'value' || dateField.value !== candidate.date) { complete = false; continue; }
+        || dateField.kind !== 'value' || dateField.value !== candidate.date) {
+          complete = false;
+          continue;
+        }
       const state = readV2WasteVisibility(view, at, candidate.scheduleId, candidate.date);
       exceptions.set(`${candidate.scheduleId}:${candidate.date}`, { key: `${candidate.scheduleId}:${candidate.date}`, hidden: state.hidden, revision: state.revision });
     }

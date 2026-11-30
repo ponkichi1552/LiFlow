@@ -13,12 +13,17 @@ export const useGoogleConnection = () => useContext(GoogleConnectionContext);
 
 /** The settings page owns consent once. Individual features only change their own saved ON flags. */
 export function GoogleConnectionProvider({ database, children }: PropsWithChildren<{ database: SQLiteDatabase }>) {
-  const operation = useAccountOperation(); const alive = useRef(true), running = useRef(false), version = useRef(0);
+  const operation = useAccountOperation();
+  const alive = useRef(true), running = useRef(false), version = useRef(0);
   const scope = useRef({ database, active: true });
   const [account, setAccount] = useState<GoogleSyncConnection | null>(null);
   const [savedCalendar, setSavedCalendar] = useState<{ database: SQLiteDatabase; enabled: boolean } | null>(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  useLayoutEffect(() => { const current = { database, active: true }; scope.current = current; return () => { current.active = false; }; }, [database]);
+  useLayoutEffect(() => {
+    const current = { database, active: true };
+    scope.current = current;
+    return () => { current.active = false; };
+  }, [database]);
   useEffect(() => {
     alive.current = true; let current = true; const reads = version;
     const read = async () => {
@@ -47,20 +52,32 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
       finally { if (current && id === version.current) setLoading(false); }
     };
     void read();
-    const stop = subscribeToGoogleAccountChanges(database, () => { setAccount(null); setLoading(true); void read(); });
+    const stop = subscribeToGoogleAccountChanges(database, () => {
+      setAccount(null);
+      setLoading(true);
+      void read();
+    });
     const foreground = AppState.addEventListener('change', state => { if (state === 'active') void read(); });
-    return () => { current = false; alive.current = false; reads.current++; stop(); foreground.remove(); };
+    return () => {
+      current = false;
+      alive.current = false;
+      reads.current++;
+      stop();
+      foreground.remove();
+    };
   }, [database]);
   const reconnect = async () => {
     if (running.current || operation && !operation.acquire()) return null;
-    const current = scope.current; const isCurrent = () => alive.current && current.active && current === scope.current;
+    const current = scope.current;
+    const isCurrent = () => alive.current && current.active && current === scope.current;
     running.current = true; ++version.current; setBusy(true); setError(null);
     try {
       const { authorizeGoogleSyncConnection } = await import('../../platform/google-tasks/google-sign-in-gateway');
       const connected = await authorizeGoogleSyncConnection(); if (!isCurrent()) return null;
       const { activateCurrentGoogleTaskAccount } = await import('../google-sync/account-switch');
       if (!isCurrent()) return null;
-      await activateCurrentGoogleTaskAccount(database, connected.subject); if (!isCurrent()) return null;
+      await activateCurrentGoogleTaskAccount(database, connected.subject);
+      if (!isCurrent()) return null;
       notifyGoogleAccountChanged(database); setAccount(connected);
       return connected;
     } catch (cause) {
@@ -72,7 +89,14 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
         }
       }
       return null;
-    } finally { running.current = false; operation?.release(); if (isCurrent()) { setLoading(false); setBusy(false); } }
+    } finally {
+      running.current = false;
+      operation?.release();
+      if (isCurrent()) {
+      setLoading(false);
+      setBusy(false);
+    }
+    }
   };
   const ready = account?.authorized === true;
   const previouslyConnected = savedCalendar?.database === database && savedCalendar.enabled;

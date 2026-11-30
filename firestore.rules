@@ -1,16 +1,18 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Prelaunch QA remains available until the administrator enables paid distribution.
-    // Store-release startup refuses to run unless this switch is enabled; clients cannot change it.
+    // Only an explicitly configured preview permits access without a subscription.
     function subscriptionAccess() {
       let configuration = /databases/$(database)/documents/serviceConfiguration/billing;
       let entitlement = /databases/$(database)/documents/billingEntitlements/$(request.auth.uid);
-      return !exists(configuration) || get(configuration).data.enforced != true
-        || exists(entitlement) && get(entitlement).data.userId == request.auth.uid
+      let policy = get(configuration).data;
+      return exists(configuration) && (
+        policy.get('enforced', null) == false && policy.get('allowPreview', false) == true
+        || policy.get('enforced', null) == true && exists(entitlement)
+          && get(entitlement).data.schemaVersion == 1 && get(entitlement).data.userId == request.auth.uid
           && get(entitlement).data.status in ['active', 'grace']
           && get(entitlement).data.validUntil > request.time.toMillis()
-          && get(entitlement).data.expiresAt > request.time.toMillis();
+          && get(entitlement).data.expiresAt > request.time.toMillis());
     }
     function signedIn() { return request.auth != null && subscriptionAccess(); }
     function groupPath(groupId) { return /databases/$(database)/documents/sharingGroups/$(groupId); }
@@ -549,7 +551,10 @@ service cloud.firestore {
         && (request.auth.uid == userId || ownerOf(group(resource.data.groupId)));
     }
     match /sharingInvites/{inviteId} {
-      allow get: if signedIn();
+      allow get: if signedIn() && (resource == null
+        || resource.data.status in ['open', 'revoked']
+        || resource.data.status == 'used'
+          && (resource.data.usedBy == request.auth.uid || ownerOf(group(resource.data.groupId))));
       allow list: if signedIn() && ownerOf(group(resource.data.groupId));
       allow create: if signedIn() && safeId(inviteId) && ownerOf(group(request.resource.data.groupId))
         && !group(request.resource.data.groupId).rotationRequired
@@ -600,10 +605,6 @@ service cloud.firestore {
         && g.deviceIds is list && g.deviceIds.size() > 0 && g.deviceIds.size() <= 16 && g.deviceIds.toSet().size() == g.deviceIds.size()
         && g.mainDeviceId in g.deviceIds && g.authorityJson is string && g.authorityJson.size() <= 16000
         && validPrivateCalendarCacheHead(g.cacheHead) && g.createdAt is timestamp && g.updatedAt == request.time;
-    }
-    function privateCalendarAuthorityWritten(userId, g) {
-      let authority = getAfter(/databases/$(database)/documents/privateCalendars/$(userId)/authorities/$(string(g.authorityRevision))).data;
-      return authority.authorityDigest == g.authorityDigest && authority.authorityJson == g.authorityJson;
     }
     function privateCalendarCacheWritten(userId, c) {
       let manifest = getAfter(/databases/$(database)/documents/privateCalendars/$(userId)/caches/$(c.cacheId)).data;
@@ -708,24 +709,14 @@ service cloud.firestore {
       }
       allow get: if privateCalendarOwner(userId);
       allow list, delete: if false;
-      allow create: if privateCalendarOwner(userId) && validPrivateCalendarHead(request.resource.data, userId)
-        && request.resource.data.authorityRevision == 1 && request.resource.data.keyVersion == 1
-        && request.resource.data.rootDigest == request.resource.data.authorityDigest
-        && request.resource.data.deviceIds.size() == 1 && request.resource.data.cacheHead == null
-        && request.resource.data.createdAt == request.time && privateCalendarAuthorityWritten(userId, request.resource.data);
+      allow create: if false;
       allow update: if privateCalendarOwner(userId) && validPrivateCalendarHead(request.resource.data, userId)
-        && request.resource.data.ownerUserId == resource.data.ownerUserId && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.accountGeneration == resource.data.accountGeneration && request.resource.data.rootDigest == resource.data.rootDigest
-        && ((request.resource.data.authorityRevision == resource.data.authorityRevision + 1
-        && request.resource.data.keyVersion in [resource.data.keyVersion, resource.data.keyVersion + 1]
-        && (request.resource.data.deviceIds.toSet().hasAll(resource.data.deviceIds) || request.resource.data.keyVersion == resource.data.keyVersion + 1)
-        && request.resource.data.cacheHead == resource.data.cacheHead && privateCalendarAuthorityWritten(userId, request.resource.data))
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cacheHead', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cacheHead', 'updatedAt'])
           && request.resource.data.cacheHead != null && request.resource.data.cacheHead.authorityDigest == resource.data.authorityDigest
           && (resource.data.cacheHead == null || request.resource.data.cacheHead.cacheId != resource.data.cacheHead.cacheId)
           && (resource.data.cacheHead == null || resource.data.cacheHead.authorityDigest != resource.data.authorityDigest
             || request.resource.data.cacheHead.sequence > resource.data.cacheHead.sequence)
-          && privateCalendarCacheWritten(userId, request.resource.data.cacheHead)));
+          && privateCalendarCacheWritten(userId, request.resource.data.cacheHead);
       match /connectionCodes/{codeId} {
         function validCode(c) {
           return validProofDigest(codeId) && c.keys().hasOnly(['schemaVersion', 'issuerDeviceId', 'authorityDigest', 'grantJson', 'expiresAt',
@@ -755,13 +746,7 @@ service cloud.firestore {
       }
       match /authorities/{revision} {
         allow read: if privateCalendarOwner(userId);
-        allow create: if privateCalendarOwner(userId)
-          && request.resource.data.keys().hasOnly(['schemaVersion', 'revision', 'authorityDigest', 'authorityJson', 'createdAt'])
-          && request.resource.data.schemaVersion == 1 && request.resource.data.revision is int && revision == string(request.resource.data.revision)
-          && request.resource.data.revision == privateCalendarAfter(userId).authorityRevision
-          && request.resource.data.authorityDigest == privateCalendarAfter(userId).authorityDigest
-          && request.resource.data.authorityJson == privateCalendarAfter(userId).authorityJson && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow create, update, delete: if false;
       }
       match /keyEnvelopes/{keyId} {
         allow get: if privateCalendarOwner(userId) && (resource == null || resource.data.authorityDigest == privateCalendar(userId).authorityDigest);

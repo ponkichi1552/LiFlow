@@ -34,7 +34,8 @@ function firstAnchor(value: EventDraft): LocalDate | null {
 }
 /** null means a finite rule has no occurrences; it must not create a phantom start. */
 export function googleEventBody(input: EventDraft, instance = false, shortenTitle = false): Record<string, unknown> | null {
-  const original = validateEventDraft(input); const first = instance ? original.startDate : firstAnchor(original);
+  const original = validateEventDraft(input);
+  const first = instance ? original.startDate : firstAnchor(original);
   if (!first) return null;
   const value = { ...original, startDate: first, endDate: addDays(first, daysBetween(original.startDate, original.endDate)) };
   const body: Record<string, unknown> = { summary: calendarTitleLabel(value.title, original.startDate, shortenTitle), location: value.location, description: value.notes,

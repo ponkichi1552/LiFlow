@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState, type ComponentProps } fr
 import { useNavigation } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NavigationHeader, SectionHeading, palette, typography } from '../../../components/planner-ui';
-import { HomeHeaderContent, HomeHeaderFrame, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, homeChoreListCorners,
+import { HomeHeaderContent, HomeHeaderFrame, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, homeChoreListCorners, sharedHomeListRowStyle,
   HomeUpcomingDate, HomeExpiredHeading, HomeWasteLabels, LoadSortButton, CompletionToast } from '../../../components/home-ui';
 import { HomeMotionList } from '../../../components/home-row-motion';
 import { SettingsHeader } from '../../../components/settings-header';
@@ -114,7 +114,10 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
   const previewTime = scenario === 'weather-clear-night' ? Date.parse(`${homeReviewToday}T21:15:00+09:00`) : sampleForecastNow;
   const forecast = useHomeForecastPresentation(scenario === 'weather' ? sampleForecast : previewsBackdrop ? sampleBackdropForecast : null,
     previewTime, weatherMode, '横浜市', previewsBackdrop);
-  const weeklyForecast = forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => { setPreviewRegion(null); setPanel('天気予報'); }} /> : null;
+  const weeklyForecast = forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => {
+    setPreviewRegion(null);
+    setPanel('天気予報');
+  }} /> : null;
   const [recovered, setRecovered] = useState(false);
   useEffect(() => scenario === 'private-unavailable' ? retryPlannerDisplayRead(async () => true, setRecovered) : undefined, [scenario]);
   const fixture = useMemo(() => homeReviewData(scenario, edits, recovered), [scenario, edits, recovered]);
@@ -198,15 +201,22 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
       backAccessibilityLabel="UI確認用データ一覧へ戻る" onBack={onExit} /></NavigationHeader> : null}
     <HomeHeaderFrame workspaceName={groupName} forecastBackdrop={forecast.backdrop}>
       <HomeHeaderContent today={homeReviewToday} workspaceName={groupName} birthday={fixture.birthday}
-      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={homeReviewToday} onOpen={() => { setPreviewRegion(null); setPanel('天気予報'); }} /> : null}
+      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={homeReviewToday} onOpen={() => {
+        setPreviewRegion(null);
+        setPanel('天気予報');
+      }} /> : null}
       onHelp={() => setPanel('ヘルプ')} onGroup={() => setPanel('グループ')} onSettings={() => setPanel('設定')} /></HomeHeaderFrame>
-    <HomeMotionList animateLayout={scenario !== 'private-unavailable'} data={listRows} keyExtractor={row => row.key} renderItem={({ item, index }) => renderRow(item, index)}
+    <HomeMotionList animateLayout={scenario !== 'private-unavailable'} data={listRows} keyExtractor={row => row.key}
+      renderItem={({ item, index }) => shared
+        ? <View style={sharedHomeListRowStyle(item.kind, listRows[index - 1]?.kind, listRows[index + 1]?.kind)}>{renderRow(item, index)}</View>
+        : renderRow(item, index)}
       initialNumToRender={8} contentContainerStyle={shared ? styles.groupList : styles.personalList}
       ListHeaderComponent={<View style={shared ? undefined : styles.personalHeader}>
         <HomeProgress total={total} done={done} summary={summary} />
         <HomeWasteLabels entries={snapshot.upcomingWasteDates.map(occurrence => ({ key: occurrence.scheduleId, label: occurrence.label }))} />
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
       </View>}
+      ListFooterComponentStyle={shared ? styles.groupFooter : undefined}
       ListFooterComponent={<>{!listRows.some(row => row.kind === 'weeks') ? weeklyForecast : null}{personalSetup && !listRows.some(row => row.kind === 'emptyToday') ? <HomeEmptyChores action={personalSetup} /> : null}
         <HomeLinks onHistory={() => setPanel('実施履歴')} onWaste={() => setPanel('ゴミ収集日')} /></>} />
     {undo ? <View pointerEvents="box-none" style={styles.toast}><CompletionToast onUndo={() => complete(undo, false)} /></View> : null}
@@ -272,7 +282,8 @@ function ReviewPanel({ panel, fixture, order, onSort, forecastDisplay, onBack }:
 }
 const styles = StyleSheet.create({
   frame: { flex: 1, minHeight: 0, backgroundColor: palette.background },
-  groupList: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40, gap: 10 },
+  groupList: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 },
+  groupFooter: { marginTop: 10 },
   personalList: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 4, paddingBottom: 80 },
   personalHeader: { gap: 12 }, panel: { gap: 12, padding: 18, paddingBottom: 40 },
   body: { ...typography.body, color: palette.ink }, muted: { ...typography.body, color: palette.muted, paddingVertical: 6 },

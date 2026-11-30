@@ -11,7 +11,9 @@ export function V2PreviewRoute({ view }: { view: V2PreviewView }) {
   const params = useLocalSearchParams<{ choreId?: string; occurrenceId?: string; subjectId?: string; anchorDate?: string; targetDate?: string; returnTo?: string; personal?: string; applianceId?: string }>();
   const router = useRouter();
   const text = (value: unknown) => typeof value === 'string' ? value : undefined;
-  const focus = text(params.anchorDate); const personal = text(params.personal) === '1'; const privateContext = personal ? { personal: '1' } : {};
+  const focus = text(params.anchorDate);
+  const personal = text(params.personal) === '1';
+  const privateContext = personal ? { personal: '1' } : {};
   const context = { ...privateContext, ...(focus ? { anchorDate: focus } : {}) };
   const loadSession = useCallback(() => developmentV2Preview(personal), [personal]);
   return <V2DevelopmentPreviewScreen key={personal ? 'private-fixture' : 'shared-fixture'} development={__DEV__} loadSession={loadSession} view={view}

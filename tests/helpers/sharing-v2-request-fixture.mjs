@@ -36,7 +36,10 @@ export async function fixture({ mode = 'day', original = date('2026-10-30'), pro
       for (const [id, value] of Object.entries(op.context)) context[id] = Math.max(context[id] ?? 0, value);
     }
     const receiptContext = {};
-    for (const fact of observed) { const op = fact.operation; if (receipts.has(op.operationId)) receiptContext[op.authorDeviceId] = Math.max(receiptContext[op.authorDeviceId] ?? 0, op.deviceSequence); }
+    for (const fact of observed) {
+      const op = fact.operation;
+      if (receipts.has(op.operationId)) receiptContext[op.authorDeviceId] = Math.max(receiptContext[op.authorDeviceId] ?? 0, op.deviceSequence);
+    }
     const operationId = `decision-${String(++generated).padStart(4, '0')}`;
     const fact = signSharedOperation({ schemaVersion: 2, operationId, groupId: 'request-group', authorUserId: uid(device), authorDeviceId: identities[device].deviceId,
       keyVersion: archive.at(-1).body.keyVersion, deviceSequence: (context[identities[device].deviceId] ?? 0) + 1,

@@ -107,7 +107,11 @@ test('expired forecasts are evaluated against the base plan and failure restores
   try {
     const noon = new Date(now); noon.setHours(12, 0, 0, 0);
     let clock = noon.getTime(); let calls = 0; const received = [];
-    const optimize = async (input) => { calls++; received.push(input.schedule); return calls === 1 ? shiftFirst(input) : { schedule: [...input.schedule], outcome: 'unavailable', adjustmentCount: 0 }; };
+    const optimize = async (input) => {
+      calls++;
+      received.push(input.schedule);
+      return calls === 1 ? shiftFirst(input) : { schedule: [...input.schedule], outcome: 'unavailable', adjustmentCount: 0 };
+    };
     const first = await repository.applyWeatherToPlannerSnapshot(h.database, h.snapshot, () => true, optimize, () => new Date(clock));
     clock += 16 * 60_000;
     const after = await repository.applyWeatherToPlannerSnapshot(h.database, first, () => true, optimize, () => new Date(clock));

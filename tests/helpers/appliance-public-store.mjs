@@ -26,30 +26,38 @@ export function publicStoreFixture(options = {}) {
     } };
   }
   function ref(path) { return { path, id: path.split('/').at(-1), collection: collection => query(`${path}/${collection}`), get: async () => snapshot(path) }; }
-  function query(collection, filters = [], sorting = [], maximum = Infinity, selected) {
+  function query(collection, filters = [], sorting = [], maximum = Infinity, selected, after) {
     return { doc: name => ref(`${collection}/${name}`),
-      where: (field, operator, value) => query(collection, [...filters, [field, operator, value]], sorting, maximum, selected),
-      orderBy: field => query(collection, filters, [...sorting, field], maximum, selected),
-      limit: value => query(collection, filters, sorting, value, selected),
-      select: (...fields) => query(collection, filters, sorting, maximum, fields),
+      where: (field, operator, value) => query(collection, [...filters, [field, operator, value]], sorting, maximum, selected, after),
+      orderBy: field => query(collection, filters, [...sorting, field], maximum, selected, after),
+      limit: value => query(collection, filters, sorting, value, selected, after),
+      select: (...fields) => query(collection, filters, sorting, maximum, fields, after),
+      startAfter: id => query(collection, filters, sorting, maximum, selected, id),
       async get() {
         let rows = [...records.entries()].filter(([path]) => path.startsWith(`${collection}/`) && path.split('/').length === collection.split('/').length + 1);
+        if (after !== undefined) rows = rows.filter(([path]) => path.split('/').at(-1) > after);
         rows = rows.filter(([, record]) => filters.every(([field, operator, value]) => {
           if (operator === '<=') return record[field] <= value;
           if (operator === '==') return record[field] === value;
           if (operator === 'in') return value.includes(record[field]);
           throw new Error('Unsupported fixture query');
         }));
-        rows.sort((a, b) => { for (const field of sorting) { const diff = a[1][field] - b[1][field]; if (diff) return diff; } return a[0].localeCompare(b[0]); });
+        rows.sort((a, b) => {
+          for (const field of sorting) {
+          const diff = a[1][field] - b[1][field];
+          if (diff) return diff;
+        }
+          return a[0].localeCompare(b[0]);
+        });
         return { docs: rows.slice(0, maximum).map(([path]) => snapshot(path, selected)) };
       } };
   }
-  const firestore = { collection: name => query(name),
-    getAll: async (...targets) => {
-      const fields = targets.at(-1)?.fieldMask;
-      if (fields) targets.pop();
-      return targets.map(target => snapshot(target.path, fields));
-    },
+  async function getAll(...targets) {
+    const fields = targets.at(-1)?.fieldMask;
+    if (fields) targets.pop();
+    return targets.map(target => snapshot(target.path, fields));
+  }
+  const firestore = { collection: name => query(name), getAll,
     batch() {
       const deletes = [];
       return { delete: (target, conditions) => deletes.push([target.path, conditions]), async commit() {
@@ -61,7 +69,7 @@ export function publicStoreFixture(options = {}) {
       const pending = queued.then(async () => {
         if (fail) throw new Error('synthetic storage unavailable');
         const writes = [];
-        const result = await callback({ get: async target => snapshot(target.path), getAll: async (...targets) => targets.map(target => snapshot(target.path)),
+        const result = await callback({ get: async target => snapshot(target.path), getAll,
           set: (target, data) => writes.push([target.path, data]), create(target, data) {
             if (records.has(target.path)) throw new Error('already exists'); writes.push([target.path, data]);
           }, update: (target, data) => writes.push([target.path, { ...records.get(target.path), ...data }]),

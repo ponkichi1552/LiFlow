@@ -67,9 +67,15 @@ for (const platform of ['ios', 'android']) test(`${platform} draft keystrokes re
     effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
     props: { database: h.database, capture: value => { binding = value; } },
     mocks: { '../../platform/storage/calendar-events': native, './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} } } });
-  await screen.flush(); const events = binding.snapshot.events; const exceptions = binding.snapshot.exceptions; const categories = binding.snapshot.categories;
+  await screen.flush();
+  const events = binding.snapshot.events;
+  const exceptions = binding.snapshot.exceptions;
+  const categories = binding.snapshot.categories;
   const input = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft('2026-11-05', 'Asia/Tokyo'), title: 'input' } };
-  for (let i = 0; i < 10; i++) { await calendar.saveCalendarDraft(h.database, { ...input, value: { ...input.value, title: `input${i}` } }); await screen.flush(); }
+  for (let i = 0; i < 10; i++) {
+    await calendar.saveCalendarDraft(h.database, { ...input, value: { ...input.value, title: `input${i}` } });
+    await screen.flush();
+  }
   assert.equal(full, 1); assert.equal(partial, 10); assert.equal(binding.snapshot.events, events);
   assert.equal(binding.snapshot.exceptions, exceptions); assert.equal(binding.snapshot.categories, categories);
   let release; hold = new Promise(resolve => { release = resolve; });

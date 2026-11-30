@@ -36,9 +36,15 @@ export async function groupMaintenanceFixture(t, { schedulerVersion = 'liflow-sh
     async readGroup() { counters.readGroup++; const value = metadata(); return state.hooks.readGroup ? state.hooks.readGroup(value) : value; },
     async readRoster(_group, revision) { counters.readRoster++; return structuredClone(state.archive[revision - 1]); },
     async readGroupKey(_group, version, deviceId) {
-      const envelope = state.envelopes.get(`${version}:${deviceId}`); assert.ok(envelope, 'current committed key envelope is required'); return envelope;
+      const envelope = state.envelopes.get(`${version}:${deviceId}`);
+      assert.ok(envelope, 'current committed key envelope is required');
+      return envelope;
     },
-    async readSnapshot(_group, id) { counters.readSnapshot++; assert.equal(id, state.snapshot.manifest.body.snapshotId); return structuredClone(state.snapshot); },
+    async readSnapshot(_group, id) {
+      counters.readSnapshot++;
+      assert.equal(id, state.snapshot.manifest.body.snapshotId);
+      return structuredClone(state.snapshot);
+    },
     async readReceipts(_group, ids) { counters.readReceipts++; return ids.map(id => state.receipts.get(id)).filter(Boolean); },
     async pull(_group, after) {
       counters.pull++; if (state.snapshot && after < state.snapshot.manifest.body.throughSequence) throw new SharingSnapshotRequiredError();
@@ -87,7 +93,10 @@ export async function groupMaintenanceFixture(t, { schedulerVersion = 'liflow-sh
   };
   const session = await createV2WorkspaceSession(dependencies);
   t.after(async () => {
-    for (const gate of state.gates) gate.resolve(); await Promise.allSettled(state.pending); for (const bytes of keys.values()) bytes.fill(0); d.connection.close();
+    for (const gate of state.gates) gate.resolve();
+    await Promise.allSettled(state.pending);
+    for (const bytes of keys.values()) bytes.fill(0);
+    d.connection.close();
   });
   const normal = { ...newEventDraft('2026-11-11', 'Asia/Tokyo'), title: 'synthetic preserved calendar', allDay: true, recurrence: 'monthly' };
   const category = { id: 'personal', name: '私用', color: '#3D906A' };

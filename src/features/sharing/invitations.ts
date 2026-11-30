@@ -91,7 +91,9 @@ export function parseSharedInvitation(value: string, now: number): SharedInvitat
 }
 
 export function createSharedJoinRequest(link: SharedInvitationLink, userId: string, identity: DeviceSecretIdentity, now: number): SharedJoinRequest {
-  validateSharedInvitation(link.invitation); encodeSharedInvitation(link); assertSharedIdentifier(userId);
+  validateSharedInvitation(link.invitation);
+  encodeSharedInvitation(link);
+  assertSharedIdentifier(userId);
   if (link.invitation.body.expiresAt <= now) throw new Error('Invitation expired');
   const body: SharedJoinRequest['body'] = { schemaVersion: 1, inviteId: link.invitation.body.inviteId,
     groupId: link.invitation.body.groupId, userId, identity: validateDevicePublicIdentity(identity) };

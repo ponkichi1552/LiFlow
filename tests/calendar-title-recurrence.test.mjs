@@ -98,7 +98,10 @@ for (const [platform, saveName, manualName] of [
           assert.equal(ui.button('繰り返しを選択').props.accessibilityValue.text, recurrence === 'weekly' ? '毎週' : '毎月');
           await ui.press('予定を保存'); for (let i = 0; i < 16; i++) await ui.flush();
           const state = await calendars.readLocalCalendar(h.database); assert.equal(state.events.length, 1);
-          const event = state.events[0]; assert.equal(event.title, title); assert.equal(event.recurrence, recurrence); assert.equal(event.startDate, startDate);
+          const event = state.events[0];
+          assert.equal(event.title, title);
+          assert.equal(event.recurrence, recurrence);
+          assert.equal(event.startDate, startDate);
           assert.deepEqual(projectCalendarEvents(state.events, state.exceptions, '2026-11-15', recurrence === 'weekly' ? '2026-12-01' : '2026-12-31').map(row => row.startDate), starts);
           assert.deepEqual(saved, [startDate]);
         } finally { ui.unmount(); }
@@ -110,10 +113,15 @@ for (const [platform, saveName, manualName] of [
     const local = { database: {}, snapshot: { events: [], exceptions: [], categories: [], drafts: [] }, refresh: async () => {},
       shared: { enabled: true, groupId: 'qa-group', name: 'QA' }, saveEvent: async value => writes.push(value) };
     const initial = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: newEventDraft(selected, 'Asia/Tokyo') };
-    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial, local, onClose() {}, onSaved() {} } }); t.after(() => ui.unmount());
+    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial, local, onClose() {}, onSaved() {} } });
+    t.after(() => ui.unmount());
     const choose = async recurrence => {
       await ui.press('繰り返しを選択');
-      if (platform === 'ios') { ui.nodes().find(row => row.props.testID === 'calendar-option-wheel').props.onValueChange(recurrence); await ui.flush(); await ui.press('繰り返しの選択を完了'); }
+      if (platform === 'ios') {
+        ui.nodes().find(row => row.props.testID === 'calendar-option-wheel').props.onValueChange(recurrence);
+        await ui.flush();
+        await ui.press('繰り返しの選択を完了');
+      }
       else await ui.press(recurrence === 'none' ? '繰り返さない' : '毎月');
     };
     await ui.change('予定名', '毎週火曜日18時');

@@ -8,7 +8,9 @@ const { alignMaterialSymbol } = require('../scripts/patch-expo-symbols-android-a
 test('Android Material icons ignore text scaling and font padding so their complete glyph stays centered in a fixed square', () => {
   const source = `return <View><Text aria-hidden style={{fontFamily: font.name, fontSize: size, lineHeight: size,}}>{androidSymbolToString(name)}</Text></View>`;
   const fixed = alignMaterialSymbol(source); assert.equal(alignMaterialSymbol(fixed), fixed);
-  assert.ok(fixed.includes('allowFontScaling={false}')); assert.ok(fixed.includes('includeFontPadding: false')); assert.ok(fixed.includes('textAlignVertical: "center"'));
+  assert.ok(fixed.includes('allowFontScaling={false}'));
+  assert.ok(fixed.includes('includeFontPadding: false'));
+  assert.ok(fixed.includes('textAlignVertical: "center"'));
   const build = ts.transpileModule(fixed, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX } }).outputText;
   assert.ok(build.includes('allowFontScaling: false')); assert.equal(alignMaterialSymbol(build, true), build);
   assert.throws(() => alignMaterialSymbol('unknown renderer'), /renderer changed/);

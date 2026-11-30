@@ -30,7 +30,8 @@ export interface PrivateCalendarCapturePort {
   now?: () => number; randomFraction?: () => number;
 }
 function rangeSnapshot(range: CalendarQueryRange): CalendarQueryRange {
-  exactRecord(range, ['from', 'through', 'timeMin', 'timeMax', 'timeZone']); const owned = { ...range };
+  exactRecord(range, ['from', 'through', 'timeMin', 'timeMax', 'timeZone']);
+  const owned = { ...range };
   const expected = createCalendarQueryRange(owned.from, owned.through, owned.timeZone);
   if (owned.timeMin !== expected.timeMin || owned.timeMax !== expected.timeMax
     || Date.parse(owned.timeMax) - Date.parse(owned.timeMin) > 367 * 86400000) throw new Error('本人用Calendarの取得範囲を確認してください。');
@@ -55,7 +56,11 @@ export function createPrivateCalendarCapture(port: PrivateCalendarCapturePort) {
   const { userId, secrets, source, cache, cloud, crypto, now = Date.now, randomFraction = Math.random } = port;
   assertSharedIdentifier(userId);
   async function run(range: CalendarQueryRange, force: boolean, automatic: boolean, deadline?: number, assertBudget?: () => void, signal?: AbortSignal) {
-    const withinBudget = () => { if (signal?.aborted) throw privateCalendarDeadlineError(); assertBudget?.(); assertPrivateCalendarDeadline(deadline, now()); };
+    const withinBudget = () => {
+      if (signal?.aborted) throw privateCalendarDeadlineError();
+      assertBudget?.();
+      assertPrivateCalendarDeadline(deadline, now());
+    };
     withinBudget();
     await port.assertOwner();
     const state = await secrets.publicState(userId);
@@ -81,7 +86,13 @@ export function createPrivateCalendarCapture(port: PrivateCalendarCapturePort) {
       if (current?.authority?.digest !== authority!.digest || current.identity.deviceId !== state!.identity.deviceId
         || !current.hasCurrentKey || selected?.pending || selected?.active?.googleSubject !== subject) throw new Error('本人用Calendarの取得中に端末・取得元が変わりました。');
     }
-    async function head() { await assertContext(); const current = await privateCalendarWork(() => cloud.readHead(withinBudget), { assertBudget: withinBudget, signal }); if (!current) throw new Error('本人用Calendarのサーバー設定がありません。'); assertPrivateCalendarCloudAuthority(current, authority!); return current; }
+    async function head() {
+      await assertContext();
+      const current = await privateCalendarWork(() => cloud.readHead(withinBudget), { assertBudget: withinBudget, signal });
+      if (!current) throw new Error('本人用Calendarのサーバー設定がありません。');
+      assertPrivateCalendarCloudAuthority(current, authority!);
+      return current;
+    }
     async function publish(encrypted: EncryptedPrivateCalendarCache) {
       const digest = sharedDocumentDigest(encrypted.manifest); await head();
       try { await privateCalendarWork(() => cloud.uploadCache(authority!, encrypted, withinBudget), { assertBudget: withinBudget, signal }); }

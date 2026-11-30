@@ -44,7 +44,9 @@ export function checkedSharedTaskClaim(value: unknown, key: ReturnType<typeof sh
   return { ...row };
 }
 const nextRevision = (row: SharedTaskClaim | null) => {
-  const next = (row?.revision ?? 0) + 1; if (!Number.isSafeInteger(next)) throw new Error('Google家事の作成記録を確認してください。'); return next;
+  const next = (row?.revision ?? 0) + 1;
+  if (!Number.isSafeInteger(next)) throw new Error('Google家事の作成記録を確認してください。');
+  return next;
 };
 export function reserveSharedTaskClaim(row: SharedTaskClaim | null, key: ReturnType<typeof sharedTaskClaimKey>, intent: GoogleTaskCreateIntent): SharedTaskClaim | null {
   if (!text(intent.attemptId) || intent.attemptId.length > 512 || !Number.isFinite(Date.parse(intent.startedAt))) throw new Error('Google家事の作成試行を確認してください。');

@@ -13,16 +13,41 @@ const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27
 const checkbox = (screen, label) => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label);
 const reviewLabel = 'メーカー・型番・手順・注意事項を確認した';
 async function settle(screen, predicate) { for (let n = 0; n < 40 && !predicate(); n++) await screen.flush(); assert.ok(predicate(), screen.text()); }
-function controller(device) { let id = 0; return createV2GroupController(device.repository, { makeId: () => `appliance-ui-${device.options.userId}-${++id}`, now, sync: async () => {} }); }
+function controller(device) {
+  let id = 0;
+  return createV2GroupController(device.repository, { makeId: () => `appliance-ui-${device.options.userId}-${++id}`, now, sync: async () => {} });
+}
 async function receive(device, facts) { const checkpoint = await readSharingCheckpoint(device.database, groupId);
   await applyReceivedSharedFacts(device.database, groupId, facts, String(facts.length), device.repository.project, checkpoint.cursor, now().getTime(), device.repository.evidenceForServerReceipts(receiptsFor(facts))); }
 async function setup() {
   const base = await fixture(); const device = await base.device(); await device.repository.commit(seeds()); const c = controller(device);
-  let preferences = 0; let requests = []; let implementation = async () => applianceResult(); let failRead = false; let failAfterSave = false; let retentionPending = false; const mounts = [];
+  let preferences = 0;
+  let requests = [];
+  let implementation = async () => applianceResult();
+  let failRead = false;
+  let failAfterSave = false;
+  let retentionPending = false;
+  const mounts = [];
   const job = applianceAnalysisScreenWork(async request => { requests.push(request); return implementation(request); });
-  const decorated = { ...c, actions: { ...c.actions, reviewAppliance: async input => { const value = await c.actions.reviewAppliance(input); if (failAfterSave) { failAfterSave = false; failRead = true; } return retentionPending ? { ...value, personalRetentionPending: true } : value; } } };
-  const source = createV2ScreenSession({ controller: decorated, groupId, userId: 'owner', now, readPreferences: () => { preferences++; throw new Error('No private planning in asset management'); } });
-  const session = { ...source, readModel: options => { if (failRead) { failRead = false; throw new Error('injected view failure'); } return source.readModel(options); } };
+  const decorated = { ...c, actions: { ...c.actions, reviewAppliance: async input => {
+    const value = await c.actions.reviewAppliance(input);
+    if (failAfterSave) {
+    failAfterSave = false;
+    failRead = true;
+  }
+    return retentionPending ? { ...value, personalRetentionPending: true } : value;
+  } } };
+  const source = createV2ScreenSession({ controller: decorated, groupId, userId: 'owner', now, readPreferences: () => {
+    preferences++;
+    throw new Error('No private planning in asset management');
+  } });
+  const session = { ...source, readModel: options => {
+    if (failRead) {
+    failRead = false;
+    throw new Error('injected view failure');
+  }
+    return source.readModel(options);
+  } };
   async function mount(platform, view = 'applianceReview', applianceId, bottomInset = 0, screenProps = {}, extraMocks = {}) {
     let focus; const navigation = []; const effects = [];
     const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { platform, exportName: 'V2GroupScreen',
@@ -48,7 +73,10 @@ async function setup() {
   }
   const read = id => c.readModel(range, { appliances: true, applianceId: id });
   return { base, device, c, mount, read, job, preferences: () => preferences, requests: () => requests, analyzeWith: fn => { implementation = fn; }, failAfterNextSave: () => { failAfterSave = true; }, failPersonalRetention: () => { retentionPending = true; },
-    async seed() { const result = applianceResult(); return c.actions.reviewAppliance({ reviewed: true, result, addTaskNames: result.analysis.tasks.map(task => task.name) }); },
+    async seed() {
+      const result = applianceResult();
+      return c.actions.reviewAppliance({ reviewed: true, result, addTaskNames: result.analysis.tasks.map(task => task.name) });
+    },
     close() { mounts.forEach(cleanup => cleanup()); device.connection.close(); } };
 }
 async function analyze(screen) {
@@ -67,7 +95,9 @@ for (const platform of ['ios', 'android']) {
       await checkbox(screen, reviewLabel).props.onPress(); await screen.flush();
       const save = screen.button('確認した解析結果を共有する'); save.props.onPress(); save.props.onPress();
       await settle(screen, () => screen.text().includes('共有家事1件を無効の状態で追加'));
-      const model = await f.read(); assert.equal(model.appliances.rows.length, 1); assert.equal(model.plan.chores.filter(chore => chore.name.includes('フィルター')).length, 1);
+      const model = await f.read();
+      assert.equal(model.appliances.rows.length, 1);
+      assert.equal(model.plan.chores.filter(chore => chore.name.includes('フィルター')).length, 1);
       assert.equal(f.preferences(), 0); assert.equal(screen.text().includes('予定周期：30日'), false);
       await screen.press('保存した共有家電を開く'); assert.deepEqual(navigation.at(-1), ['appliance', model.appliances.rows[0].id]);
     } finally { f.close(); }
@@ -108,7 +138,8 @@ for (const platform of ['ios', 'android']) {
       assert.doesNotMatch(screen.text(), /表示を更新/u);
       await new Promise(resolve => setTimeout(resolve, 450)); await screen.flush();
       assert.doesNotMatch(screen.text(), /表示を更新/u);
-      assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before); assert.equal(screen.nodes().some(node => node.children?.join('') === '確認した解析結果を共有する'), false);
+      assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
+      assert.equal(screen.nodes().some(node => node.children?.join('') === '確認した解析結果を共有する'), false);
     } finally { f.close(); }
   });
 
@@ -133,17 +164,25 @@ for (const platform of ['ios', 'android']) {
       await screen.press('PDFを再解析'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
       const row = (await f.read(saved.applianceId)).appliances.detail.row; const result = applianceResult(); result.product.productName = '別端末で変更';
       await f.c.actions.reviewAppliance({ reviewed: true, result, selection: row.selection, addTaskNames: [] }); await mounted.refresh();
-      const before = await listSharingOutbox(f.device.database, groupId); await checkbox(screen, reviewLabel).props.onPress(); await screen.flush(); await screen.press('確認した解析結果を共有する');
+      const before = await listSharingOutbox(f.device.database, groupId);
+      await checkbox(screen, reviewLabel).props.onPress();
+      await screen.flush();
+      await screen.press('確認した解析結果を共有する');
       await settle(screen, () => screen.text().includes('別の変更が届いています'));
-      assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before); assert.equal((await f.read(saved.applianceId)).appliances.detail.appliance.productName, '別端末で変更');
+      assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
+      assert.equal((await f.read(saved.applianceId)).appliances.detail.appliance.productName, '別端末で変更');
     } finally { f.close(); }
   });
 
   test(`${platform} shared appliance deletion is confirmed separately and keeps linked chores while an explicit reviewed restore remains available`, async () => {
     const f = await setup();
     try {
-      const saved = await f.seed(); const { screen } = await f.mount(platform, 'appliance', saved.applianceId); const before = await listSharingOutbox(f.device.database, groupId);
-      await screen.press('この共有家電を削除'); assert.match(screen.text(), /登録した家事・周期・実施履歴は残ります/u); assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
+      const saved = await f.seed();
+      const { screen } = await f.mount(platform, 'appliance', saved.applianceId);
+      const before = await listSharingOutbox(f.device.database, groupId);
+      await screen.press('この共有家電を削除');
+      assert.match(screen.text(), /登録した家事・周期・実施履歴は残ります/u);
+      assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
       await screen.press('共有家電の削除を確定'); await settle(screen, () => screen.text().includes('この家電は削除されています'));
       assert.equal((await f.read()).plan.chores.length, 3); assert.equal(screen.text().includes('予定周期：30日'), false);
       await screen.press('家電の候補1を確認'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
@@ -156,14 +195,27 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} shared appliance conflicts expose a whole candidate before an explicit choice and never mix two analyses`, async () => {
     const f = await setup(); const member = await f.base.device('member', f.base.member);
     try {
-      const saved = await f.seed(); await receive(member, await loadSharedFacts(f.device.database, groupId)); const b = controller(member); const row = (await f.read(saved.applianceId)).appliances.detail.row;
-      const aResult = applianceResult(); aResult.analysis.tasks[0].steps = ['先行候補の手順']; const bResult = applianceResult(); bResult.analysis.tasks[0].steps = ['別候補の手順'];
+      const saved = await f.seed();
+      await receive(member, await loadSharedFacts(f.device.database, groupId));
+      const b = controller(member);
+      const row = (await f.read(saved.applianceId)).appliances.detail.row;
+      const aResult = applianceResult();
+      aResult.analysis.tasks[0].steps = ['先行候補の手順'];
+      const bResult = applianceResult();
+      bResult.analysis.tasks[0].steps = ['別候補の手順'];
       await f.c.actions.reviewAppliance({ reviewed: true, result: aResult, selection: row.selection, addTaskNames: [] });
-      await b.actions.reviewAppliance({ reviewed: true, result: bResult, selection: row.selection, addTaskNames: [] }); await receive(f.device, await loadSharedFacts(member.database, groupId));
-      const { screen } = await f.mount(platform, 'appliance', saved.applianceId); assert.equal(checkbox(screen, reviewLabel), undefined); assert.equal(screen.text().includes('先行候補の手順'), false);
+      await b.actions.reviewAppliance({ reviewed: true, result: bResult, selection: row.selection, addTaskNames: [] });
+      await receive(f.device, await loadSharedFacts(member.database, groupId));
+      const { screen } = await f.mount(platform, 'appliance', saved.applianceId);
+      assert.equal(checkbox(screen, reviewLabel), undefined);
+      assert.equal(screen.text().includes('先行候補の手順'), false);
       await screen.press('家電の候補1を確認'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
-      const candidate = (await f.read(saved.applianceId)).appliances.detail.candidates[0]; assert.match(screen.text(), new RegExp(candidate.appliance.analysis.tasks[0].steps[0]));
-      await checkbox(screen, reviewLabel).props.onPress(); await screen.flush(); await screen.press('この候補で競合を解決'); await settle(screen, () => screen.text().includes('保存した共有家電を開く'));
+      const candidate = (await f.read(saved.applianceId)).appliances.detail.candidates[0];
+      assert.match(screen.text(), new RegExp(candidate.appliance.analysis.tasks[0].steps[0]));
+      await checkbox(screen, reviewLabel).props.onPress();
+      await screen.flush();
+      await screen.press('この候補で競合を解決');
+      await settle(screen, () => screen.text().includes('保存した共有家電を開く'));
       assert.equal((await f.read(saved.applianceId)).appliances.detail.source.kind, 'value');
     } finally { member.connection.close(); f.close(); }
   });
@@ -186,7 +238,9 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} deleted shared appliances remain reachable behind a collapsed section without restoring anything on open`, async () => {
     const f = await setup();
     try {
-      const saved = await f.seed(); const row = (await f.read(saved.applianceId)).appliances.detail.row; await f.c.actions.deleteAppliance(row.selection);
+      const saved = await f.seed();
+      const row = (await f.read(saved.applianceId)).appliances.detail.row;
+      await f.c.actions.deleteAppliance(row.selection);
       const before = await listSharingOutbox(f.device.database, groupId); const { screen, navigation } = await f.mount(platform, 'appliances');
       assert.equal(screen.text().includes('の復元内容を確認'), false); await screen.press('削除した共有家電を開く');
       await screen.press(`「${row.displayName}」の復元内容を確認`); assert.deepEqual(navigation.at(-1), ['appliance', saved.applianceId]);
@@ -209,7 +263,9 @@ for (const platform of ['ios', 'android']) {
       const saved = await f.seed(); const choreId = saved.createdChoreIds[0];
       const detail = (await f.c.readModel(range, { detailChoreId: choreId })).choreDetails[0];
       await f.c.actions.patchChoreDetails(choreId, [{ field: 'instructions', value: ['自分たちで変更した手順'], basisOperationIds: detail.fields.instructions.candidates.map(source => source.operationId) }]);
-      const current = (await f.read(saved.applianceId)).appliances.detail; const result = applianceResult(); result.officialSources.productUrl = 'https://www.dyson.co.jp/v12';
+      const current = (await f.read(saved.applianceId)).appliances.detail;
+      const result = applianceResult();
+      result.officialSources.productUrl = 'https://www.dyson.co.jp/v12';
       await f.c.actions.reviewAppliance({ reviewed: true, result, selection: current.row.selection, addTaskNames: [] });
       const { screen, navigation } = await f.mount(platform, 'appliance', saved.applianceId);
       assert.match(screen.text(), /登録した共有家事の手順とは異なります/u); assert.doesNotMatch(screen.text(), /公式製品情報を見る|出典を見る/u);

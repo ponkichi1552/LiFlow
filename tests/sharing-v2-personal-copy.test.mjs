@@ -129,7 +129,10 @@ test('personal copy preparation persists only a private review and confirmation 
 for (const boundary of ['private-receipt', 'signed-operation']) test(`personal copy rolls back its review receipt events and outbox after ${boundary} SQL failure`, async () => {
   const h = await stored(); const run = h.d.database.runAsync;
   try {
-    const review = await h.prepare(); const before = await h.facts(); const outbox = await listSharingOutbox(h.d.database, groupId); let injected = false;
+    const review = await h.prepare();
+    const before = await h.facts();
+    const outbox = await listSharingOutbox(h.d.database, groupId);
+    let injected = false;
     h.d.database.runAsync = async (sql, ...args) => {
       const result = await run(sql, ...args);
       const match = boundary === 'private-receipt' ? sql.includes('INSERT INTO sharing_v2_private_copy_review') && args.includes('committed')
@@ -148,7 +151,12 @@ test('personal copy recovers an accepted private review after its SQL reply is l
   const h = await stored(); const original = h.d.repository.readCurrent; let failed = false;
   try {
     h.d.repository.readCurrent = async read => {
-      const value = await original(read); if (!failed && value?.status === 'review') { failed = true; throw new Error('review reply lost'); } return value;
+      const value = await original(read);
+      if (!failed && value?.status === 'review') {
+        failed = true;
+        throw new Error('review reply lost');
+      }
+      return value;
     };
     const review = await h.prepare(); assert.equal(failed, true); assert.equal(review.revision, 1);
     h.d.repository.readCurrent = original;
@@ -162,7 +170,14 @@ test('personal copy a lost commit response and one hundred repeated confirmation
   const h = await stored(); const commit = h.d.repository.commitCurrent; let failed = false;
   try {
     const review = await h.prepare(); const before = (await h.facts()).length;
-    h.d.repository.commitCurrent = async build => { const value = await commit(build); if (!failed) { failed = true; throw new Error('copy commit reply lost'); } return value; };
+    h.d.repository.commitCurrent = async build => {
+      const value = await commit(build);
+      if (!failed) {
+      failed = true;
+      throw new Error('copy commit reply lost');
+    }
+      return value;
+    };
     const accepted = await h.store.confirm(review.review, h.source); assert.equal(accepted.status, 'committed'); assert.equal(failed, true);
     h.d.repository.commitCurrent = commit;
     const replies = await Promise.all(Array.from({ length: 100 }, () => h.store.confirm(review.review, h.source)));
@@ -198,7 +213,10 @@ test('personal copy a handover revokes prepared settings publication while the f
 test('personal copy review revisions prevent an old screen from clearing or confirming a different prepared selection', async () => {
   const h = await stored();
   try {
-    const first = await h.prepare(); const cleared = await h.store.clear(first.revision); assert.equal(cleared.revision, 2); assert.equal(cleared.review, null);
+    const first = await h.prepare();
+    const cleared = await h.store.clear(first.revision);
+    assert.equal(cleared.revision, 2);
+    assert.equal(cleared.review, null);
     await assert.rejects(h.store.prepare(0, h.source, h.selected, 'common'), /別の画面/u);
     const second = await h.store.prepare(2, h.source, h.selected, 'eachMember'); assert.equal(second.revision, 3);
     await assert.rejects(h.store.clear(first.revision), /変わりました/u);

@@ -16,7 +16,10 @@ const settings = (sequence, patch) => ({ operationId: `op-${sequence}`, sequence
 const undo = (sequence, target) => ({ operationId: `op-${sequence}`, sequence, type: 'undo', recordedAt: '2029-01-01T00:00:00.000Z',
   completionId: target.completionId, targetOperationId: target.operationId });
 const replay = (events, change = {}) => replayAdaptiveHistory({ policy: baseline, events, forecasts: [], fingerprint, ...change });
-const every = (gaps, change = {}) => { let day = '2026-01-01'; return [complete(1, day, change), ...gaps.map((gap, i) => complete(i + 2, day = addDays(day, gap), change))]; };
+const every = (gaps, change = {}) => {
+  let day = '2026-01-01';
+  return [complete(1, day, change), ...gaps.map((gap, i) => complete(i + 2, day = addDays(day, gap), change))];
+};
 
 test('adaptive ordered history learns after three actual intervals without manufacturing elapsed-time observations', () => {
   const events = every([60, 60, 60]);

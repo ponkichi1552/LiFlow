@@ -2,13 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCompletionIntents } from '../src/features/planner/completion-intents.ts';
 
-const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+  resolve = yes;
+  reject = no;
+});
+  return { promise, resolve, reject };
+};
 const tick = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); };
 function fixture(options = {}) {
   let saved = structuredClone(options.saved ?? []), ordinal = 0, current = true, reads = 0;
   const applied = [], writes = [];
   const queue = createCompletionIntents({
-    store: { load: options.load ?? (async () => structuredClone(saved)), save: options.save ?? (async rows => { saved = structuredClone(rows); writes.push(structuredClone(rows)); }) },
+    store: { load: options.load ?? (async () => structuredClone(saved)), save: options.save ?? (async rows => {
+      saved = structuredClone(rows);
+      writes.push(structuredClone(rows));
+    }) },
     capture: value => { if (!value || typeof value.chore !== 'string') throw new Error('invalid target'); return { chore: value.chore }; },
     makeId: () => `intent-${++ordinal}`, now: () => new Date('2026-11-02T04:00:00Z'), isCurrent: () => current,
     apply: options.apply ?? (async value => { applied.push(structuredClone(value)); }),

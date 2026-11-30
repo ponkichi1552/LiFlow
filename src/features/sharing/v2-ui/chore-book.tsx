@@ -56,10 +56,21 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', on
       return <View style={{ gap: 12 }}><ChoreGuide chore={display} mode={isPersonal ? personal!.snapshot.settings.frequencyMode : 'balanced'} cadenceLabel={isPersonal ? personal!.snapshot.personalCadences?.[id]?.label : configuration?.monthly || configuration?.once ? v2CadenceLabel(configuration) : undefined} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled}
           readOnly={!isPersonal && model.viewerUserId !== model.adminUserId} requiresCycleSelection={isPersonal ? chore.requiresCycleSelection : !configuration}
           onConfigure={() => { if (isPersonal) router.push({ pathname: '/chores/[id]', params: { id, source: 'personal' } }); else onConfiguration(id); }}
-          retryRead={async () => { if (isPersonal) { await personal!.refresh(); return !personal!.readError?.(); } return (await perform(async () => {})).refreshed; }} save={async enabled => {
-            if (isPersonal) { await setChoresEnabled(personal!.database, [id], enabled); await personal!.refresh(); return { refreshed: !personal!.readError?.() }; }
+          retryRead={async () => {
+            if (isPersonal) {
+            await personal!.refresh();
+            return !personal!.readError?.();
+          }
+            return (await perform(async () => {})).refreshed;
+          }} save={async enabled => {
+            if (isPersonal) {
+              await setChoresEnabled(personal!.database, [id], enabled);
+              await personal!.refresh();
+              return { refreshed: !personal!.readError?.() };
+            }
             const result = await perform(() => actions.patchChore(id, { enabled }));
-            if (!result.committed) throw result.error ?? new Error('予定の設定を保存できませんでした。'); return { refreshed: result.refreshed };
+            if (!result.committed) throw result.error ?? new Error('予定の設定を保存できませんでした。');
+            return { refreshed: result.refreshed };
           }} />} />
         {!isPersonal && hasChoreScheduleSettings(display) ? <AppButton title="この家事の設定" variant="quiet" onPress={() => onConfiguration(id)} /> : null}
       </View>;

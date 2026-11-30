@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigation } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Chevron } from '../../components/chevron';
+import { GroupIcon, PersonIcon } from '../../components/group-icon';
 import { AppButton, ScreenHeading, palette, typography } from '../../components/planner-ui';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } from './display-name';
@@ -18,6 +19,7 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
   onOpen: (source: ApplianceAudience, id: string) => void; onAdd: (source: ApplianceAudience) => void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
+  const hasBothSources = joined && items.some(item => item.source === 'shared') && items.some(item => item.source === 'personal');
   const continuing = useRef(false);
   const navigation = useNavigation();
   useEffect(() => navigation.addListener('focus', () => { continuing.current = false; }), [navigation]);
@@ -42,6 +44,7 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
         <View pointerEvents="none" style={styles.copy}>
           <Text style={styles.name}>{primary}</Text>
           {secondary ? <Text style={styles.caption}>{secondary}</Text> : null}</View>
+        {hasBothSources ? item.source === 'personal' ? <PersonIcon size={16} /> : <GroupIcon size={18} /> : null}
         <Chevron />
       </Pressable>; }}
       ListFooterComponent={footer ? <>{footer}</> : undefined} />

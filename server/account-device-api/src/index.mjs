@@ -1,8 +1,9 @@
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { createAccountDeviceService } from './service.mjs';
+import { createAccountDeviceService, sharingBillingMode } from './service.mjs';
 import { createAccountDeviceHttpServer } from './http.mjs';
+import { createPrivateCalendarAuthorityService } from './private-calendar-authority.mjs';
 
 try {
   const projectId = process.env.LIFLOW_FIREBASE_PROJECT_ID, port = Number(process.env.PORT ?? '8080');
@@ -16,10 +17,16 @@ try {
   }
   const app = initializeApp({ projectId, credential: applicationDefault() }, 'liflow-account-device-api');
   const firestore = getFirestore(app), auth = getAuth(app);
-  await firestore.doc('serviceConfiguration/billing').get();
-  const server = createAccountDeviceHttpServer({ service: createAccountDeviceService({ firestore }), verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
+  const billing = (await firestore.doc('serviceConfiguration/billing').get()).data();
+  if (sharingBillingMode(billing) === 'unconfigured') throw new Error('Sharing billing policy is required');
+  const service = {
+    ...createAccountDeviceService({ firestore }),
+    writePrivateCalendarAuthority: createPrivateCalendarAuthorityService({ firestore }),
+  };
+  const server = createAccountDeviceHttpServer({ service, verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
   server.listen(port, '0.0.0.0');
   process.once('SIGTERM', () => { server.close(() => { void firestore.terminate(); }); });
 } catch {
-  process.stderr.write(JSON.stringify({ event: 'account_device_service_startup_refused' }) + '\n'); process.exitCode = 1;
+  process.stderr.write(JSON.stringify({ event: 'account_device_service_startup_refused' }) + '\n');
+  process.exitCode = 1;
 }

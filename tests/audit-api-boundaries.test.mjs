@@ -22,7 +22,8 @@ test('an official URL query selecting another document cannot inherit the first 
 });
 
 for (const responseLost of [false, true]) test(`a transient result-write failure recovers the same paid result and quota with responseLost=${responseLost}`, async () => {
-  const f = publicStoreFixture(); const principal = { uid: 'audit', anonymous: false, deviceId: publicKey('device'), installationId: 'synthetic-installation-0001' };
+  const f = publicStoreFixture();
+  const principal = { uid: 'audit', anonymous: false, deviceId: publicKey('device'), installationId: 'synthetic-installation-0001' };
   const admission = await f.store.admit({ principal, requestKey: 'a'.repeat(64), forceReanalysis: false, idempotencyKey: 'synthetic-persistence-audit' });
   const result = { status: 'verified', synthetic: true }; let writes = 0;
   await persistAnalysisResult({ finish: async (...args) => {

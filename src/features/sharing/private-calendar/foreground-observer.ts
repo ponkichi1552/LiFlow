@@ -32,7 +32,11 @@ export function observePrivateCalendarForeground(port: {
   const delay = (attempts: number) => Math.min(300_000, 30_000 * 2 ** Math.min(attempts, 4));
   function retryListener() {
     clearTimeout(listenerRetry); if (stopped) return;
-    listenerRetry = setTimeout(() => { listenerRetry = undefined; failedAt = null; reconcile(); }, delay(listenerFailures++));
+    listenerRetry = setTimeout(() => {
+      listenerRetry = undefined;
+      failedAt = null;
+      reconcile();
+    }, delay(listenerFailures++));
   }
   function reconcile(configuration = false) {
     configurationChanged ||= configuration;
@@ -58,12 +62,33 @@ export function observePrivateCalendarForeground(port: {
           retryListener();
           synchronize();
         });
-        if (stopped || failed) unsubscribe(); else { remote = unsubscribe; failedAt = null; listenerFailures = 0; clearTimeout(listenerRetry); listenerRetry = undefined; synchronize(); }
+        if (stopped || failed) unsubscribe(); else {
+          remote = unsubscribe;
+          failedAt = null;
+          listenerFailures = 0;
+          clearTimeout(listenerRetry);
+          listenerRetry = undefined;
+          synchronize();
+        }
       } catch { failedAt = now(); retryListener(); synchronize(); }
     })(); checking = pending;
-    void pending.finally(() => { if (checking === pending) { checking = null; if (recheck && !stopped) reconcile(); } }).catch(() => { if (!stopped) { failedAt = now(); retryListener(); } });
+    void pending.finally(() => { if (checking === pending) {
+      checking = null;
+      if (recheck && !stopped) reconcile();
+    } }).catch(() => { if (!stopped) {
+      failedAt = now();
+      retryListener();
+    } });
   }
   const local = port.subscribeLocal(reconcile); reconcile();
   const configuration = port.subscribeConfiguration?.(() => reconcile(true));
-  return () => { stopped = true; sync.stop(); clearTimeout(listenerRetry); local(); configuration?.(); remote?.(); remote = null; };
+  return () => {
+    stopped = true;
+    sync.stop();
+    clearTimeout(listenerRetry);
+    local();
+    configuration?.();
+    remote?.();
+    remote = null;
+  };
 }

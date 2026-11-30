@@ -10,6 +10,7 @@ import { googleTaskRequestNotSent } from '../../features/google-sync/task-create
 import { sharedTaskCreateJournal } from '../../features/google-sync/shared-task-create-journal';
 import { resolveSharedGoogleTaskList, verifySharedTaskListForLocalChanges } from '../../features/google-sync/shared-task-list';
 import type { GoogleOperationBudget } from '../../features/google-sync/operation-budget';
+import { bindSubscriptionToOperation, captureSubscriptionAccess } from '../subscription/runtime';
 import { createSharedGoogleTaskClaims } from './google-task-claims';
 import { getSharingServices } from './firebase-services';
 
@@ -40,7 +41,12 @@ export function createNativeV2GoogleTasks(input: { repository: ReturnType<typeof
     restoreAccount: restorePrivateGoogleCalendarAccount,
     authorizeTasks: async (expectedSubject) => { await authorizeGoogleTasks(expectedSubject); },
     token: getGoogleTasksAccessToken,
-    preparePlan: async () => { const now = new Date(); local?.dispose?.(); local = await (input.readPlanning ? input.readPlanning(now) : readV2LocalPlanning(input, now)); await input.assertAccess(); },
+    preparePlan: async () => {
+      const now = new Date();
+      local?.dispose?.();
+      local = await (input.readPlanning ? input.readPlanning(now) : readV2LocalPlanning(input, now));
+      await input.assertAccess();
+    },
     assertPlanningCurrent: async () => { await local?.assertCurrent?.(); },
     finishPlan: () => { local?.dispose?.(); },
     resolveTaskList: (request, context) => resolveSharedGoogleTaskList(request, { namespace: store.port.taskNamespace!,
@@ -52,9 +58,20 @@ export function createNativeV2GoogleTasks(input: { repository: ReturnType<typeof
       rejectBatch: intents => cloud(context).rejectBatch(intents),
       linked: (identity, taskId, attemptId) => cloud(context).linked(identity, taskId, attemptId), deleted: (identity, taskId, attemptId) => cloud(context).deleted(identity, taskId, attemptId),
     }, context),
-    createApi: ({ budget, assertCurrent }) => createGoogleTasksApi(async (resource, init) => {
-      try { await assertCurrent(); await local?.assertCurrent?.(); } catch (error) { throw googleTaskRequestNotSent(error); }
-      return fetch(resource, init);
-    }, undefined, { budget }),
+    createApi: ({ budget, assertCurrent }) => {
+      const assertSubscription = captureSubscriptionAccess();
+      bindSubscriptionToOperation(budget);
+      return createGoogleTasksApi(async (resource, init) => {
+        try {
+          await assertCurrent();
+          await local?.assertCurrent?.();
+          assertSubscription();
+          budget.assert();
+        } catch (error) {
+          throw googleTaskRequestNotSent(error);
+        }
+        return fetch(resource, init);
+      }, undefined, { budget });
+    },
   });
 }

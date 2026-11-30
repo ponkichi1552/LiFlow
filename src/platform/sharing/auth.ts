@@ -10,7 +10,10 @@ import { loadOrCreateSharingDeviceIdentity, sharingSecureVault } from './secure-
 // Binding failure never blocks ordinary sharing. Paid AI still fails closed until the backend verifies the device.
 async function bindPaidAiIdentity(uid: string) {
   if (!process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL?.trim()) return;
-  try { const { bindApplianceAccount } = await import('../appliance-care/auth'); await bindApplianceAccount(uid); }
+  try {
+    const { bindApplianceAccount } = await import('../appliance-care/auth');
+    await bindApplianceAccount(uid);
+  }
   catch { /* The AI screen shows unresolved bindings; no quota or identity is fabricated locally. */ }
 }
 
@@ -109,7 +112,8 @@ export async function linkSharingWithGoogle(): Promise<User> {
     const assertOwner = () => { if (auth.currentUser?.uid !== user.uid) throw new Error('アカウントが切り替わりました。もう一度確認してください。'); };
     const { idToken } = await authorizeGoogleSharingIdentity(); assertOwner();
     try {
-      const result = await linkWithCredential(user, GoogleAuthProvider.credential(idToken)); assertOwner();
+      const result = await linkWithCredential(user, GoogleAuthProvider.credential(idToken));
+      assertOwner();
       if (result.user.uid !== user.uid) throw new Error('元のアカウントとの紐づけを確認できません。');
       return result.user;
     } catch (error) {
@@ -151,7 +155,10 @@ export function signOutSharing(options: { expectedUserId?: string | null } = {})
     return signOut(auth);
   });
   signingOut = pending; signingOutOwner = options.expectedUserId;
-  void pending.finally(() => { if (signingOut === pending) { signingOut = null; signingOutOwner = undefined; } }).catch(() => undefined);
+  void pending.finally(() => { if (signingOut === pending) {
+    signingOut = null;
+    signingOutOwner = undefined;
+  } }).catch(() => undefined);
   return pending;
 }
 

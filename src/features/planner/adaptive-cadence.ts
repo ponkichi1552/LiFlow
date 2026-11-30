@@ -8,7 +8,8 @@ import type { AdaptiveModel } from '../../domain/scheduling/adaptive/models';
 /** Derived display only. Never persist learned parameters in a user override or a shared definition. */
 export interface PersonalCadenceView { mode: FrequencyMode; days: number | null; label: string; automatic: boolean; windowRadiusDays: number; calendarModel?: AdaptiveModel }
 export function personalCadenceView(chore: ChoreDefinition, state: AdaptiveHistoryState): PersonalCadenceView {
-  const model = state.model; const anchor = state.lastPlanCompletion?.date ?? state.policy.planningAnchorDate;
+  const model = state.model;
+  const anchor = state.lastPlanCompletion?.date ?? state.policy.planningAnchorDate;
   const days = model ? roundedAdaptiveDays(anchor ? adaptiveNextIntervalDays(model, anchor, model.method === 'monthlyDate' ? state.lastPlanCompletion?.ruleDate : undefined) : adaptiveRepresentativeDays(model)) : null;
   const label = !model ? choreCadenceLabel(chore, state.policy.mode)
     : model.method === 'monthlyDate' ? `毎月${model.day}日`

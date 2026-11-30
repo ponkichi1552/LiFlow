@@ -33,11 +33,24 @@ async function setup(platform) {
     '../../features/notifications/reconcile-local-notifications': notificationQueue,
     '../../domain/scheduling/local-date': localDate,
     '../notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: gateway },
-    'expo-notifications': { AndroidImportance: { DEFAULT: 3 }, getPermissionsAsync: async () => { calls.push('permission'); return { granted: true }; },
+    'expo-notifications': { AndroidImportance: { DEFAULT: 3 }, getPermissionsAsync: async () => {
+      calls.push('permission');
+      return { granted: true };
+    },
       setNotificationChannelAsync: async (name, config) => { calls.push(['channel', name, config]); await channelHook?.(); },
-      scheduleNotificationAsync: async request => { calls.push(['present', request]); presented.push({ request: { identifier: request.identifier } }); return request.identifier; },
-      getPresentedNotificationsAsync: async () => presented, dismissNotificationAsync: async id => { calls.push(['dismiss', id]); presented.splice(presented.findIndex(row => row.request.identifier === id), 1); },
-      cancelScheduledNotificationAsync: async id => { calls.push(['cancel-pending', id]); pending.splice(pending.findIndex(row => row.key === id), 1); },
+      scheduleNotificationAsync: async request => {
+        calls.push(['present', request]);
+        presented.push({ request: { identifier: request.identifier } });
+        return request.identifier;
+      },
+      getPresentedNotificationsAsync: async () => presented, dismissNotificationAsync: async id => {
+        calls.push(['dismiss', id]);
+        presented.splice(presented.findIndex(row => row.request.identifier === id), 1);
+      },
+      cancelScheduledNotificationAsync: async id => {
+        calls.push(['cancel-pending', id]);
+        pending.splice(pending.findIndex(row => row.key === id), 1);
+      },
     },
   };
   mocks['./v2-immediate-notices'] = loadNativeModule('src/platform/sharing/v2-immediate-notices.ts', mocks);
@@ -46,7 +59,11 @@ async function setup(platform) {
   const runtime = module.createNativeV2CompletionNotices(scope);
   return { f, d, member, a, b, module, runtime, calls, presented, pending, gateway, scope, channel(work) { channelHook = work; }, stop() { active = false; },
     async enable() { await a.actions.patchGroupPolicy({ completionPushEnabled: true }); await runtime.synchronize(); calls.length = 0; },
-    async complete() { await receive(member, await loadSharedFacts(d.database, groupId)); await b.actions.complete({ choreId: 'floor', anchorDate: '2026-10-27', subjectUserId: null }); await receive(d, await loadSharedFacts(member.database, groupId)); },
+    async complete() {
+      await receive(member, await loadSharedFacts(d.database, groupId));
+      await b.actions.complete({ choreId: 'floor', anchorDate: '2026-10-27', subjectUserId: null });
+      await receive(d, await loadSharedFacts(member.database, groupId));
+    },
     close() { d.connection.close(); member.connection.close(); } };
 }
 for (const platform of ['ios', 'android']) {
@@ -64,7 +81,8 @@ for (const platform of ['ios', 'android']) {
       const request = h.calls.find(call => call[0] === 'present')[1];
       assert.deepEqual(request.trigger, platform === 'android' ? { channelId: 'housework-completions' } : null);
       assert.equal(h.calls.filter(call => call[0] === 'channel').length, platform === 'android' ? 1 : 0);
-      assert.deepEqual(Object.keys(request.content.data).sort(), ['count', 'kind', 'workspace']); assert.equal(request.content.data.kind, 'v2-housework-completed');
+      assert.deepEqual(Object.keys(request.content.data).sort(), ['count', 'kind', 'workspace']);
+      assert.equal(request.content.data.kind, 'v2-housework-completed');
       assert.deepEqual(notificationWorkspace(request.content.data, 'owner', { userId: 'owner', groupId, status: 'active' }), { userId: 'owner', groupId });
       assert.equal(notificationWorkspace(request.content.data, 'member', { userId: 'owner', groupId, status: 'active' }), undefined);
       await h.module.createNativeV2CompletionNotices(h.scope).synchronize(); assert.equal(h.calls.filter(call => call[0] === 'present').length, 1);
@@ -72,12 +90,14 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} Native completion cleanup removes only departed owner scopes and preserves personal v1 and valid notifications`, async () => {
     const h = await setup(platform); try {
-      const own = projection.v2CompletionNoticePrefix('owner', groupId) + 'old'; const stale = projection.v2CompletionNoticePrefix('previous', groupId) + 'old';
+      const own = projection.v2CompletionNoticePrefix('owner', groupId) + 'old';
+      const stale = projection.v2CompletionNoticePrefix('previous', groupId) + 'old';
       const keep = ['personal-message', 'liflow-group-digest:old', own];
       h.presented.push(...[...keep, stale].map(identifier => ({ request: { identifier } })));
       await h.module.clearInactiveV2CompletionNotices([{ userId: 'owner', groupId }], h.scope.assertAccess);
       assert.deepEqual(h.presented.map(row => row.request.identifier), keep);
-      await h.module.clearV2CompletionNoticesForScope('owner', groupId); assert.deepEqual(h.presented.map(row => row.request.identifier), keep.slice(0, 2));
+      await h.module.clearV2CompletionNoticesForScope('owner', groupId);
+      assert.deepEqual(h.presented.map(row => row.request.identifier), keep.slice(0, 2));
       h.stop(); await assert.rejects(h.module.clearInactiveV2CompletionNotices([], h.scope.assertAccess), /account changed/u);
       assert.equal(h.presented.length, 2);
     } finally { h.close(); }
@@ -85,7 +105,12 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} immediate completion presentation waits for the existing notification queue and snapshots its input`, async () => {
     const h = await setup(platform); let release; let entered; const ready = new Promise(resolve => { entered = resolve; });
     try {
-      const gate = new Promise(resolve => { release = resolve; }); const previous = notificationQueue.withLocalNotificationOperation(h.gateway, async () => { entered(); await gate; }); await ready;
+      const gate = new Promise(resolve => { release = resolve; });
+      const previous = notificationQueue.withLocalNotificationOperation(h.gateway, async () => {
+        entered();
+        await gate;
+      });
+      await ready;
       const notice = { key: projection.v2CompletionNoticePrefix('owner', groupId) + 'a'.repeat(64), title: '確認済みの題名', body: '確認済みの本文', count: 1 };
       const queued = h.module.createV2CompletionNoticePresenter(h.scope)(notice, async () => h.scope.assertAccess()); notice.body = '待機中の書換え';
       await new Promise(setImmediate); assert.deepEqual(h.calls, [], 'OS access must wait behind the existing planner operation');
@@ -96,7 +121,12 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} a revoked queued completion cannot reach native delivery after waiting for another notification operation`, async () => {
     const h = await setup(platform); let release; let entered; const ready = new Promise(resolve => { entered = resolve; });
     try {
-      const gate = new Promise(resolve => { release = resolve; }); const previous = notificationQueue.withLocalNotificationOperation(h.gateway, async () => { entered(); await gate; }); await ready;
+      const gate = new Promise(resolve => { release = resolve; });
+      const previous = notificationQueue.withLocalNotificationOperation(h.gateway, async () => {
+        entered();
+        await gate;
+      });
+      await ready;
       const work = h.module.createV2CompletionNoticePresenter(h.scope)({ key: projection.v2CompletionNoticePrefix('owner', groupId) + 'b'.repeat(64), title: '', body: '', count: 1 }, async () => h.scope.assertAccess());
       const rejected = assert.rejects(work, /account changed/u); h.stop(); release(); await previous; await rejected; assert.deepEqual(h.calls, []);
     } finally { release?.(); h.close(); }
@@ -106,7 +136,8 @@ for (const platform of ['ios', 'android']) {
       const prefix = projection.v2CompletionNoticePrefix('previous', groupId); h.pending.push({ key: prefix + 'pending' }, { key: 'personal-future' });
       h.presented.push(...[prefix + 'one', prefix + 'two', 'personal-presented'].map(identifier => ({ request: { identifier } })));
       await h.module.clearInactiveV2CompletionNotices([], h.scope.assertAccess);
-      assert.deepEqual(h.pending.map(row => row.key), ['personal-future']); assert.deepEqual(h.presented.map(row => row.request.identifier), ['personal-presented']);
+      assert.deepEqual(h.pending.map(row => row.key), ['personal-future']);
+      assert.deepEqual(h.presented.map(row => row.request.identifier), ['personal-presented']);
       assert.ok(h.calls.findIndex(call => call[0] === 'cancel-pending') < h.calls.findIndex(call => call[0] === 'dismiss'));
     } finally { h.close(); }
   });

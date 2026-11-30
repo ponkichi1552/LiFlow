@@ -26,7 +26,10 @@ export function searchCalendarWithChores(index: readonly CalendarSearchEntry[], 
     return value.startDate;
   };
   const at = Date.parse(focus);
-  const ranked = rows.map(row => { const day = date(row); return { row, day, distance: Math.abs(Date.parse(day) - at) }; });
+  const ranked = rows.map(row => {
+    const day = date(row);
+    return { row, day, distance: Math.abs(Date.parse(day) - at) };
+  });
   ranked.sort((a, b) => a.distance - b.distance || b.day.localeCompare(a.day) || a.row.key.localeCompare(b.row.key));
   return { matches: ranked.slice(0, limit).map(value => value.row), more: ranked.length > limit };
 }
@@ -51,7 +54,8 @@ export function calendarSearchIndex(events: readonly CalendarEvent[], exceptions
   const rows: CalendarSearchEntry[] = visibleSeries.map(event => ({ key: `series:${event.id}`, text: text(event),
     draft: { eventId: event.id, revision: event.revision, exceptionRevision: 0, anchorDate: null, scope: 'series', value: event } }));
   for (const exception of exceptions) {
-    const event = byId.get(exception.eventId); if (!event || !exception.override || !exception.detached && !isCalendarAnchor(event, exception.anchorDate)) continue;
+    const event = byId.get(exception.eventId);
+    if (!event || !exception.override || !exception.detached && !isCalendarAnchor(event, exception.anchorDate)) continue;
     const value = exception.override;
     rows.push({ key: `one:${event.id}:${exception.anchorDate}`, text: text(value),
       draft: { eventId: event.id, revision: event.revision, exceptionRevision: exception.revision, anchorDate: exception.anchorDate, scope: 'one', value } });

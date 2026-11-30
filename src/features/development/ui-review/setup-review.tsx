@@ -64,12 +64,18 @@ export function RhythmReview({ scenario, onExit }: { scenario: string; onExit():
       initial: { allowedBands: [], dayOverrides: [{ date: '2026-12-28', holiday: true, maximumMinutes: 15 }],
         dayTypes: { workday: { maximumMinutes: 30 }, holiday: { maximumMinutes: 60 } } },
       async save(value) {
-        if (scenario === 'rhythm-save-error' && !saveFailed) { saveFailed = true; throw new Error('日別設定を保存できませんでした。'); }
+        if (scenario === 'rhythm-save-error' && !saveFailed) {
+          saveFailed = true;
+          throw new Error('日別設定を保存できませんでした。');
+        }
         source.initial = value;
       },
     };
     return async () => {
-      if (scenario === 'rhythm-load-error' && !loadFailed) { loadFailed = true; throw new Error('日別設定を読み込めませんでした。'); }
+      if (scenario === 'rhythm-load-error' && !loadFailed) {
+        loadFailed = true;
+        throw new Error('日別設定を読み込めませんでした。');
+      }
       return source;
     };
   });

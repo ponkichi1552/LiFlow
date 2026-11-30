@@ -31,7 +31,9 @@ export function createWeatherHttpHandler({ weather, now = Date.now, cacheMs = 30
     if (request.method !== 'GET') { send(response, 405, { code: 'weather_read_only' }); return true; }
     // Do not trust client-supplied Forwarded/X-Forwarded-For to bypass limits.
     if (!allowTotal('all') || !allowAddress(request.socket.remoteAddress ?? 'unknown')) {
-      response.setHeader('retry-after', '60'); send(response, 429, { code: 'weather_rate_limited' }); return true;
+      response.setHeader('retry-after', '60');
+      send(response, 429, { code: 'weather_rate_limited' });
+      return true;
     }
     const id = url.pathname.slice('/v1/weather/regions/'.length);
     if (!weatherRegion(id)) { send(response, 404, { code: 'weather_region_unknown' }); return true; }
@@ -54,5 +56,6 @@ export function createWeatherHttpHandler({ weather, now = Date.now, cacheMs = 30
   };
 }
 function send(response, status, value) {
-  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value));
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(value));
 }

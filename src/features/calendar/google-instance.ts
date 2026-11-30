@@ -14,7 +14,8 @@ export function calendarOccurrenceAt(series: EventDraft, eventId: string, anchor
 
 export function googleOriginalDate(remote: GoogleCalendarEvent, timeZone: string): string | null {
   if (remote.originalStartTime?.date) return remote.originalStartTime.date;
-  const at = googleCalendarInstant(remote.originalStartTime, timeZone); if (!Number.isFinite(at)) return null;
+  const at = googleCalendarInstant(remote.originalStartTime, timeZone);
+  if (!Number.isFinite(at)) return null;
   const parts = Object.fromEntries(calendarImportFormatter(timeZone).formatToParts(at).map(part => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 }

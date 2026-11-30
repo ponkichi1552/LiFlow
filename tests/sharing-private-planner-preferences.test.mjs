@@ -77,10 +77,12 @@ test('private planner reading an unset profile creates no identity, key, consent
 
 test('private planner 100 duplicate saves share one protected revision and notification without changing Calendar keys', async t => {
   const f = privateCalendarSetupFixture(t, { userId }); let notifications = 0;
-  const store = service(f, { afterSave: () => notifications++ }); const results = await Promise.all(Array.from({ length: 100 }, () => store.save(0, input())));
+  const store = service(f, { afterSave: () => notifications++ });
+  const results = await Promise.all(Array.from({ length: 100 }, () => store.save(0, input())));
   assert.equal(new Set(results.map(value => value.revision)).size, 1); assert.equal(results[0].revision, 1); assert.equal(notifications, 1);
   assert.equal(await f.secrets.publicState(userId), null); assert.equal(f.state.generations, 0);
-  const sql = f.connection.prepare('SELECT name FROM sqlite_master WHERE type=?').all('table'); assert.deepEqual(sql.map(row => row.name), ['private_calendar_scope']);
+  const sql = f.connection.prepare('SELECT name FROM sqlite_master WHERE type=?').all('table');
+  assert.deepEqual(sql.map(row => row.name), ['private_calendar_scope']);
   assert.equal((await store.save(1, input())).revision, 1); assert.equal(notifications, 1);
 });
 
@@ -93,7 +95,8 @@ test('private planner conflicting edits from separate stores preserve the accept
 });
 
 test('private planner two independent SQLite writers cannot overwrite different edits from the same observed revision', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'liflow-private-preferences-writers-')); t.after(() => rmSync(directory, { force: true, recursive: true }));
+  const directory = mkdtempSync(join(tmpdir(), 'liflow-private-preferences-writers-'));
+  t.after(() => rmSync(directory, { force: true, recursive: true }));
   const path = join(directory, 'private.db'); const f = privateCalendarSetupFixture(t, { userId, path });
   const other = privateCalendarSetupFixture(t, { userId, path, values: f.values, state: f.state });
   const results = await Promise.allSettled([service(f).save(0, { ...input(), restDays: [1] }), service(other).save(0, { ...input(), restDays: [2] })]);
@@ -127,7 +130,10 @@ test('private planner keeps prior settings after failed writes and never overwri
   await assert.rejects(() => failing.save(1, { ...input(), restDays: [3] }), /write refused/u); assert.deepEqual(await service(f).read(), first);
   const key = `private-planner-preferences:${userId}`;
   for (const raw of ['{corrupt', JSON.stringify({ ...first, ownerUserId: 'foreign' }), ' '.repeat(16_385)]) {
-    await f.vault.setItem(key, raw); await assert.rejects(() => service(f).read()); await assert.rejects(() => service(f).save(1, input())); assert.equal(await f.vault.getItem(key), raw);
+    await f.vault.setItem(key, raw);
+    await assert.rejects(() => service(f).read());
+    await assert.rejects(() => service(f).save(1, input()));
+    assert.equal(await f.vault.getItem(key), raw);
   }
 });
 

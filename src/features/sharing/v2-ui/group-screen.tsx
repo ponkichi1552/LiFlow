@@ -1,3 +1,4 @@
+import { visibleLocalAppliances } from '../../../platform/storage/appliance-access';
 import { V2ChoreSettingsBook } from './chore-settings-book';
 import { ChoreLibraryPane, useChoreLibraryState } from '../../chores/chore-library';
 import { buildHomeRows } from './home-rows';
@@ -47,7 +48,7 @@ import { V2ApplianceScreen } from './appliance-screen';
 import { V2ApplianceLibrary } from './appliance-library';
 import { V2ChoreBook, type PersonalGuideSource } from './chore-book';
 import type { CompletionFeedback } from './completion-feedback';
-import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '../../../components/home-ui';
+import { HomeHeader, HomeHeaderFrame, sharedHomeListRowStyle, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '../../../components/home-ui';
 import { finishStartupDisplay } from '../../../platform/diagnostics/startup-splash';
 import { useHomeDisplay } from '../../../hooks/use-home-display';
 import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '../../weather/home-forecast-row';
@@ -129,7 +130,12 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const personalAliases = useMemo(() => {
     const aliases = new Map<string, Set<string>>(); const overlay = composition?.privateValue;
     if (hasPersonalIntents && overlay?.status === 'ready') for (const rows of [overlay.home, ...overlay.byDate.values()]) for (const row of rows) {
-      try { const key = personalCompletionKey(row.revision); const names = aliases.get(key) ?? new Set<string>(); names.add(row.key); aliases.set(key, names); } catch { /* Invalid cached rows remain non-authoritative. */ }
+      try {
+        const key = personalCompletionKey(row.revision);
+        const names = aliases.get(key) ?? new Set<string>();
+        names.add(row.key);
+        aliases.set(key, names);
+      } catch { /* Invalid cached rows remain non-authoritative. */ }
     }
     return aliases;
   }, [composition?.privateValue, hasPersonalIntents]);
@@ -155,7 +161,11 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const insets = useSafeAreaInsets();
   const [lastUndo, setLastUndo] = useState<{ undo: () => Promise<unknown>; queuedKey?: string } | null>(null);
   const undoFailed = lastUndo?.queuedKey && (sharedIntents.failed.has(lastUndo.queuedKey) || personalIntents.failed.has(lastUndo.queuedKey));
-  useEffect(() => { if (!lastUndo || busy && !lastUndo.queuedKey) return; const timer = setTimeout(() => setLastUndo(null), 6500); return () => clearTimeout(timer); }, [lastUndo, busy]);
+  useEffect(() => {
+    if (!lastUndo || busy && !lastUndo.queuedKey) return;
+    const timer = setTimeout(() => setLastUndo(null), 6500);
+    return () => clearTimeout(timer);
+  }, [lastUndo, busy]);
   const alive = useRef(false); const generation = useRef(0); const running = useRef(false);
   const notificationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const recovery = useRef<{ count: number; timer?: ReturnType<typeof setTimeout> }>({ count: 0 });
@@ -227,7 +237,10 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     return work;
   }, []);
   useEffect(() => {
-    const read = async () => { invalidateCompletionDisplay?.(); if (!await refresh()) throw new Error('表示を更新できませんでした。'); };
+    const read = async () => {
+      invalidateCompletionDisplay?.();
+      if (!await refresh()) throw new Error('表示を更新できませんでした。');
+    };
     const stops = [sharedCompletion, personalCompletion].flatMap(runtime => runtime ? [runtime.watchDisplay(read, () => alive.current)] : []);
     return () => { stops.forEach(stop => stop()); };
   }, [sharedCompletion, personalCompletion, invalidateCompletionDisplay, refresh]);
@@ -238,7 +251,16 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       readBinding.current = { anchorDate, view, choreId, applianceId };
     }
     void refresh(); sharedCompletion?.queue.retryRead(); personalCompletion?.queue.retryRead();
-    return () => { alive.current = false; setLastUndo(null); feedbackEpoch.current++; setCompletionValues(new Map()); generation.current++; clearTimeout(notificationTimer.current); clearTimeout(recovery.current.timer); refreshQueued.current = false; };
+    return () => {
+      alive.current = false;
+      setLastUndo(null);
+      feedbackEpoch.current++;
+      setCompletionValues(new Map());
+      generation.current++;
+      clearTimeout(notificationTimer.current);
+      clearTimeout(recovery.current.timer);
+      refreshQueued.current = false;
+    };
   }, [refresh, anchorDate, view, choreId, applianceId, sharedCompletion, personalCompletion]));
   // Restoring a live provider may replace its subscription while this route is
   // still focused. Rebind observation without cancelling the pending user action.
@@ -248,14 +270,20 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       if (!alive.current) return;
       if (running.current) { if (mutationRead.current) refreshQueued.current = true; return; }
       if (lifecycleManaged) { void refresh(); return; }
-      notificationTimer.current = setTimeout(() => { notificationTimer.current = undefined; if (alive.current) void refresh(); }, 80);
+      notificationTimer.current = setTimeout(() => {
+        notificationTimer.current = undefined;
+        if (alive.current) void refresh();
+      }, 80);
     });
     const foreground = lifecycleManaged ? undefined : AppState.addEventListener('change', state => {
       if (state !== 'active' || !alive.current) return;
       // Navigation focus does not change when a suspended app returns after midnight.
       if (running.current) { refreshQueued.current = true; return; }
       clearTimeout(notificationTimer.current);
-      notificationTimer.current = setTimeout(() => { notificationTimer.current = undefined; if (alive.current) void refresh(); }, 80);
+      notificationTimer.current = setTimeout(() => {
+        notificationTimer.current = undefined;
+        if (alive.current) void refresh();
+      }, 80);
     });
     return () => { unsubscribe?.(); foreground?.remove(); };
   }, [refresh, subscribe, lifecycleManaged]);
@@ -263,7 +291,10 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     if (!screenModel || lifecycleManaged) return;
     const zones = [screenModel.plan.timeZone, ...(screenModel.privateOverlay?.status === 'ready' ? [screenModel.privateOverlay.timeZone] : [])];
     const delay = Math.min(...zones.map((zone) => millisecondsUntilNextSharedDay(new Date(), zone)));
-    const timer = setTimeout(() => { if (!alive.current) return; if (running.current) refreshQueued.current = true; else void refresh(); }, delay);
+    const timer = setTimeout(() => {
+      if (!alive.current) return;
+      if (running.current) refreshQueued.current = true; else void refresh();
+    }, delay);
     return () => clearTimeout(timer);
   }, [screenModel, refresh, lifecycleManaged]);
   const perform = async (work: () => Promise<unknown>, invalidate = true): Promise<V2MutationOutcome> => {
@@ -309,7 +340,10 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     setLastUndo(null);
     let undo: (() => Promise<unknown>) | undefined;
     setCompletionValues(values => new Map(values).set(key, completed));
-    const result = await perform(async () => { const value = await work(); if (value && typeof value === 'object' && 'undo' in value && typeof value.undo === 'function') undo = value.undo as () => Promise<unknown>; });
+    const result = await perform(async () => {
+      const value = await work();
+      if (value && typeof value === 'object' && 'undo' in value && typeof value.undo === 'function') undo = value.undo as () => Promise<unknown>;
+    });
     if (alive.current && epoch === feedbackEpoch.current && result.committed && result.refreshed && undo && view === 'home') setLastUndo({ undo });
     if (alive.current && epoch === feedbackEpoch.current && (!result.committed || result.refreshed)) {
       setCompletionValues(values => { const next = new Map(values); next.delete(key); return next; });
@@ -319,9 +353,15 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const groupName = typeof screenModel?.plan.commonSettings.name === 'string' ? screenModel.plan.commonSettings.name : workspaceName ?? '共有グループ';
   const actionError = (screenModel && session ? error : null) ?? sharedIntents.error ?? personalIntents.error;
   const retryCompletion = sharedIntents.failed.size || personalIntents.failed.size ? <AppButton title="保存を再試行" variant="quiet" compact
-    onPress={() => { sharedCompletion?.queue.retryFailed(); personalCompletion?.queue.retryFailed(); }} />
+    onPress={() => {
+      sharedCompletion?.queue.retryFailed();
+      personalCompletion?.queue.retryFailed();
+    }} />
     : sharedIntents.error || personalIntents.error ? <AppButton title="表示を再読込" variant="quiet" compact
-      onPress={() => { sharedCompletion?.queue.retryRead(); personalCompletion?.queue.retryRead(); }} /> : null;
+      onPress={() => {
+        sharedCompletion?.queue.retryRead();
+        personalCompletion?.queue.retryRead();
+      }} /> : null;
   const notice = purpose === 'development' || workspaceError || actionError ? <View style={styles.notice}>
     {purpose === 'development' ? <Text style={styles.caption}>検査用の独立したデータです。既存データやログイン中のアカウントを使わず、共有操作をクラウドへ送信しません。</Text> : null}
     {workspaceError ? <Text accessibilityRole="alert" style={styles.error}>{workspaceError}</Text> : null}
@@ -352,13 +392,16 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader>{notice}<Text style={styles.error}>対象の共有家電を表示できません。一覧から開き直してください。</Text>
     <AppButton title="家電を再読込" disabled={busy} onPress={() => void refresh()} />
   </V2ScreenFrame>;
-  if (view === 'appliances') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <V2ApplianceLibrary model={model} personal={personalGuide?.snapshot.appliances} personalDatabase={analysisDatabase ?? personalGuide?.database} busy={busy}
-      header={notice}
-      onOpen={onAppliance} onReview={onApplianceReview} onPersonal={onPersonalAppliance} onPersonalReview={onPersonalApplianceReview} />
-  </V2ScreenFrame>;
+  if (view === 'appliances') {
+    const personalAppliances = personalGuide?.snapshot.appliances;
+    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
+      <V2ApplianceLibrary model={model} personal={personalAppliances && visibleLocalAppliances(personalAppliances, model.viewerUserId)}
+        personalDatabase={analysisDatabase ?? personalGuide?.database} busy={busy} header={notice}
+        onOpen={onAppliance} onReview={onApplianceReview} onPersonal={onPersonalAppliance} onPersonalReview={onPersonalApplianceReview} />
+    </V2ScreenFrame>;
+  }
   if (view === 'appliance' || view === 'applianceReview') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <V2ApplianceScreen key={JSON.stringify([view, applianceId, analysisWorkId])} model={model} mode={view} applianceId={applianceId} workId={analysisWorkId} returnsToLibrary={purpose === 'workspace'} actions={controller.actions} busy={busy} perform={perform} refreshDisplay={refresh}
+    <V2ApplianceScreen key={JSON.stringify([model.viewerUserId, model.plan.groupId, view, applianceId, analysisWorkId])} model={model} mode={view} applianceId={applianceId} workId={analysisWorkId} returnsToLibrary={purpose === 'workspace'} actions={controller.actions} busy={busy} perform={perform} refreshDisplay={refresh}
       header={notice} personalDatabase={analysisDatabase ?? personalGuide?.database} onBack={onBack} onOpen={onAppliance} onReview={onApplianceReview} onConfiguration={onConfiguration} onDetails={onDetails} />
   </V2ScreenFrame>;
   if (view === 'waste') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
@@ -395,11 +438,17 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   </V2ScreenFrame>;
   if (view === 'advancedSettings') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <V2ChoreAdvancedSettings key={`${model.viewerUserId}:${model.plan.groupId}:${choreId}`} model={model} controller={controller} choreId={choreId ?? ''} onBack={onBack}
-      development={purpose === 'development'} header={notice} onSaved={async () => { session.invalidate?.(); if (!await refresh()) throw new Error('保存済みです。表示を開き直してください。'); }} />
+      development={purpose === 'development'} header={notice} onSaved={async () => {
+        session.invalidate?.();
+        if (!await refresh()) throw new Error('保存済みです。表示を開き直してください。');
+      }} />
   </V2ScreenFrame>;
   if (view === 'details' || view === 'configuration') return <V2ChoreSettingsBook key={`${model.viewerUserId}:${model.plan.groupId}`}
     model={model} session={session} choreId={choreId} selection={settingsSelection} groupName={groupName} onBack={onBack} development={purpose === 'development'}
-    onSaved={async () => { session.invalidate?.(); if (!await refresh()) throw new Error('保存済みです。表示を更新するため再読込してください。'); }} />;
+    onSaved={async () => {
+      session.invalidate?.();
+      if (!await refresh()) throw new Error('保存済みです。表示を更新するため再読込してください。');
+    }} />;
   if (view === 'history') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <V2HistoryContent model={model} choreId={choreId} personal={personalGuide} actions={controller.actions} busy={busy} run={run} onBack={onBack} notice={notice} />
   </V2ScreenFrame>;
@@ -489,6 +538,23 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     recommendation={recommendations.get(subject.id)}
     onOpen={() => onGuide ? onGuide(round.choreId, 'shared') : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
   const weeklyForecast = forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => router.push('/weather-forecast')} /> : null;
+  const renderHomeRow = (item: typeof listRows[number]) => {
+    if (item.kind === 'expiredHeading') return onlyExpired
+      ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
+      : <HomeExpiredHeading count={expiredCount} expanded={expiredExpanded} onToggle={() => setExpiredExpanded(value => !value)} />;
+    if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /></>;
+    if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={model.plan.range.asOfDate} />;
+    if (item.kind === 'emptyToday') return <HomeEmptyChores message={sharedOnly ? '今日の共有家事はありません。' : '今日の家事はありません。'} action={personalSetup} />;
+    if (item.kind === 'emptyWeek') return <Text style={[styles.caption, styles.emptyWeek]}>{weekScope === 'current' ? '今週の残りの' : '来週の'}{sharedOnly ? '共有家事' : '家事'}はありません。</Text>;
+    if (!('item' in item)) return null;
+    const row = item.item;
+    const showSource = item.kind === 'today' && item.showSource;
+    if (row.source === 'waste') return <V2WasteOccurrence entry={row.entry} inline />;
+    if (row.source === 'personal') return <V2PrivateTaskCard row={row.row} onOpen={onGuide ? () => onGuide(row.row.chore.id, 'personal') : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
+      homeDate={item.kind === 'today' ? model.plan.range.asOfDate : undefined}
+      showHomeSource={showSource} overdue={item.kind === 'expired'} />;
+    return card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined);
+  };
   return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <HomeHeaderFrame workspaceName={groupName} atScreenTop={purpose === 'workspace'} forecastBackdrop={forecast.backdrop}><HomeHeader today={model.plan.range.asOfDate} birthdayDate={privateOverlay?.status === 'ready' ? privateOverlay.today : personalGuide?.snapshot.today} workspaceName={groupName} onGroup={onManage ?? onBack}
       forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={model.plan.range.asOfDate} onOpen={() => router.push('/weather-forecast')} /> : null} /></HomeHeaderFrame>
@@ -499,25 +565,10 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
         {privateOverlay?.status === 'unavailable' && !actionError ? <Text style={styles.caption}>個人の家事を読み込み中…</Text> : null}
         {purpose === 'workspace' ? retryCompletion : null}
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
-</>}
-      renderItem={({ item, index }) => {
-        if (item.kind === 'expiredHeading') return onlyExpired
-          ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
-          : <HomeExpiredHeading count={expiredCount} expanded={expiredExpanded} onToggle={() => setExpiredExpanded(value => !value)} />;
-        if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /></>;
-        if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={model.plan.range.asOfDate} />;
-        if (item.kind === 'emptyToday') return <HomeEmptyChores message={sharedOnly ? '今日の共有家事はありません。' : '今日の家事はありません。'} action={personalSetup} />;
-        if (item.kind === 'emptyWeek') return <Text style={[styles.caption, styles.emptyWeek]}>{weekScope === 'current' ? '今週の残りの' : '来週の'}{sharedOnly ? '共有家事' : '家事'}はありません。</Text>;
-        if (item.kind !== 'today' && item.kind !== 'upcoming' && item.kind !== 'expired') return null;
-        const row = item.item;
-        const showSource = item.kind === 'today' && item.showSource;
-        const first = listRows[index - 1]?.kind !== item.kind;
-        const last = listRows[index + 1]?.kind !== item.kind;
-        return <View style={homeChoreListCorners(first, last)}>{row.source === 'waste' ? <V2WasteOccurrence entry={row.entry} inline />
-          : row.source === 'personal' ? <V2PrivateTaskCard row={row.row} onOpen={onGuide ? () => onGuide(row.row.chore.id, 'personal') : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
-            homeDate={item.kind === 'today' ? model.plan.range.asOfDate : undefined}
-            showHomeSource={showSource} overdue={item.kind === 'expired'} /> : card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined)}</View>;
-      }}
+      </>}
+      renderItem={({ item, index }) => <View style={sharedHomeListRowStyle(item.kind, listRows[index - 1]?.kind, listRows[index + 1]?.kind)}>
+        {renderHomeRow(item)}
+      </View>}
       ListFooterComponent={<View style={styles.footer}>
         {!listRows.some(row => row.kind === 'weeks') ? weeklyForecast : null}
         {purpose === 'development' ? notice : null}
@@ -542,11 +593,11 @@ function V2ScreenFrame({ purpose, children, startupReady = true, ...props }: Com
   return <SafeAreaView {...props} onLayout={startupReady ? finishStartupDisplay : undefined}>{purpose === 'development' ? <Text style={styles.qaScope}>開発用・端末内プレビュー</Text> : null}{children}</SafeAreaView>;
 }
 const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: palette.background }, page: { padding: 16, gap: 10, paddingBottom: 40 },
-  homeContent: { paddingTop: 4 },
+  homeContent: { paddingTop: 4, gap: 0 },
   emptyWeek: { ...typography.body, color: palette.muted, paddingVertical: 10 },
   settingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   settingsHeaderTitle: { ...typography.body, color: palette.ink, fontWeight: '700', flex: 1 },
   qaScope: { ...typography.caption, color: palette.warning, paddingHorizontal: 16, paddingVertical: 4 },
   notice: { padding: 12, gap: 4, borderWidth: 1, borderRadius: 12, borderColor: palette.border }, noticeTitle: { ...typography.label, fontWeight: '600', color: palette.ink },
-  caption: { ...typography.caption, color: palette.muted }, body: { ...typography.body, color: palette.ink }, error: { ...typography.caption, color: palette.warning }, footer: { gap: 16, paddingTop: 12 },
+  caption: { ...typography.caption, color: palette.muted }, body: { ...typography.body, color: palette.ink }, error: { ...typography.caption, color: palette.warning }, footer: { gap: 16, marginTop: 10, paddingTop: 12 },
 });

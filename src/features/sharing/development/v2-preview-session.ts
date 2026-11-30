@@ -28,7 +28,10 @@ export async function createV2DevelopmentPreview(input: {
   const opened = await input.openDatabase(userId, groupId); const database = opened.database;
   let privateOpened: Awaited<ReturnType<NonNullable<typeof input.openPrivateDatabase>>> | undefined;
   let closed = false;
-  const close = async () => { closed = true; try { await privateOpened?.close(); } finally { await opened.close(); } };
+  const close = async () => {
+    closed = true;
+    try { await privateOpened?.close(); } finally { await opened.close(); }
+  };
   try {
     await initializeV2EventStore(database, { groupId, userId, householdId });
     const repository = createV2EventRepository(database, { groupId, userId, householdId, identity, anchor: roster, archive: () => [roster], now: input.now,

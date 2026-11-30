@@ -89,11 +89,17 @@ test('native entry defines background work before Router can mount any screens',
     'expo-background-task': { BackgroundTaskResult: { Success: 'success', Failed: 'failed' } },
     'expo-task-manager': { defineTask: (name, run) => { events.push(`define:${name}`); tasks.set(name, run); },
       isAvailableAsync: async () => true, isTaskRegisteredAsync: async () => true },
-    'expo-sqlite': { openDatabaseAsync: async (_name, options) => { assert.equal(options.useNewConnection, true); return { closeAsync: async () => { events.push('close'); } }; } },
+    'expo-sqlite': { openDatabaseAsync: async (_name, options) => {
+      assert.equal(options.useNewConnection, true);
+      return { closeAsync: async () => { events.push('close'); } };
+    } },
     '@/platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => ({ sync: async () => ({ kind: 'skipped' }) }) },
     './background-work': { personalCalendarHasPendingWork: async () => true },
       './coordinator': { syncGoogleTasks: async () => { events.push('sync'); return { kind: 'success' }; } },
-    '@/platform/sharing/private-calendar-sync': { syncKnownPrivateCalendar: async budget => { assert.equal(budget, 15000); events.push('private-calendar'); } },
+    '@/platform/sharing/private-calendar-sync': { syncKnownPrivateCalendar: async budget => {
+      assert.equal(budget, 15000);
+      events.push('private-calendar');
+    } },
     '@/platform/sharing/workspaces': { syncSharingWorkspace: async (budget) => { assert.equal(budget, 30000); events.push('sharing'); } },
     '@/platform/storage/repository': { LOCAL_HOUSEHOLD_ID: 'home', initializeLocalDatabase: async () => { events.push('initialize'); },
       loadGoogleSyncState: async () => ({ enabled: true }) },
@@ -125,14 +131,25 @@ test('native entry defines background work before Router can mount any screens',
 });
 
 test('background keeps receipt recovery registered after a paid subscription expires and across a stale account callback', async () => {
-  let callback; let owner = 'a'; let waiting = true; let fail = false; let changeAccount = false; let close = 0; let receipts = 0; let unregistered = 0;
+  let callback;
+  let owner = 'a';
+  let waiting = true;
+  let fail = false;
+  let changeAccount = false;
+  let close = 0;
+  let receipts = 0;
+  let unregistered = 0;
   load('src/features/appliance-care/analysis-background-task.ts', {
     'expo-task-manager': { defineTask: (_name, run) => { callback = run; }, isAvailableAsync: async () => true, isTaskRegisteredAsync: async () => true },
     'expo-background-task': { BackgroundTaskResult: { Success: 'success', Failed: 'failed' }, unregisterTaskAsync: async () => { unregistered++; } },
     'expo-sqlite': { openDatabaseAsync: async () => ({ closeAsync: async () => { close++; } }) },
     '../../platform/subscription/runtime': { subscriptionRequired: true, subscriptionAccessDeadline: async () => 0 },
     '../../platform/appliance-care/analysis-work': { currentAnalysisOwner: async () => owner,
-      hasNativeAnalysisBackgroundWork: async (_db, selected, mayAnalyze) => { assert.equal(selected, owner); assert.equal(mayAnalyze, false); return waiting; },
+      hasNativeAnalysisBackgroundWork: async (_db, selected, mayAnalyze) => {
+        assert.equal(selected, owner);
+        assert.equal(mayAnalyze, false);
+        return waiting;
+      },
       resumeAnalysisWork: async () => { assert.fail('No paid analysis after expiry'); } },
     '../../platform/storage/analysis-deliveries': { deviceAnalysisDeliveries: database => database },
     '../../platform/appliance-care/receipt-recovery': { recoverNativeAnalysisReceipts: async (_store, scope) => {

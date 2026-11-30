@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -18,7 +19,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run against the local
 let env;
 before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing',
   firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await env.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(env));
 after(async () => { await env?.cleanup(); });
 function client(uid) {
   const firestore = env.authenticatedContext(uid).firestore(); let current = uid;
@@ -56,7 +57,7 @@ test('paid access denial cannot be mistaken for removal and renewal recovers the
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
     assert.equal((await getDocFromServer(doc(db, 'sharingUsers', 'owner', 'memberships', 'current'))).data().groupId, 'group-test');
-    await setDoc(doc(db, 'billingEntitlements', 'owner'), { userId: 'owner', status: 'active', validUntil: Date.now() + 60_000, expiresAt: Date.now() + 60_000 });
+    await setDoc(doc(db, 'billingEntitlements', 'owner'), { schemaVersion: 1, userId: 'owner', status: 'active', validUntil: Date.now() + 60_000, expiresAt: Date.now() + 60_000 });
   });
   assert.equal(await h.store.cloud.hasMembership('group-test'), true);
   assert.equal(await h.store.cloud.readMembership(), 'group-test');
@@ -89,7 +90,8 @@ test('invitation management finds a current invitation after more than one page 
     }
     await batch.commit();
   });
-  const current = await createSharedInvitation(crypto, h.roster, h.owner, 'z-current', Date.now()); await h.store.cloud.createInvitation(current.invitation);
+  const current = await createSharedInvitation(crypto, h.roster, h.owner, 'z-current', Date.now());
+  await h.store.cloud.createInvitation(current.invitation);
   const listed = await h.store.cloud.listInvitations('group-test');
   assert.equal(listed.length, 106); assert.equal(listed.find(item => item.id === 'z-current').status, 'open');
   const active = await h.store.cloud.listInvitations('group-test', { activeAtMs: Date.now() });
@@ -105,7 +107,9 @@ test('cloud transport bounds 250 encrypted edits into 100/100/50 pages and retri
     const first = await h.store.cloud.upload(envelope); assert.equal(first.uploadSequence, index);
     if (index % 25 === 0) assert.equal((await h.store.cloud.upload(envelope)).uploadSequence, index);
   }
-  const first = await h.store.cloud.pull('group-test', 0); const second = await h.store.cloud.pull('group-test', 100); const third = await h.store.cloud.pull('group-test', 200);
+  const first = await h.store.cloud.pull('group-test', 0);
+  const second = await h.store.cloud.pull('group-test', 100);
+  const third = await h.store.cloud.pull('group-test', 200);
   assert.deepEqual([first.events.length, second.events.length, third.events.length], [100, 100, 50]);
   assert.equal(third.throughSequence, 250); assert.equal((await h.store.cloud.pull('group-test', 250)).events.length, 0);
   const fact = await decryptAuthenticatedSharedOperation(crypto, third.events.at(-1).envelope, h.key, h.owner, 'group-test', 1);
@@ -166,6 +170,8 @@ test('a new device is explicitly approved with a fresh key and restores existing
   const restored = await openEncryptedSharedSnapshot(crypto, received, key, h.next, h.author);
   assert.equal(buildSharedReplica('group-test', [], restored.base).entities[0].fields.name, '秘密の掃除 1');
   assert.equal((await h.store.cloud.readInvitation('invite-test')).status, 'used');
+  assert.equal((await h.memberStore.cloud.readInvitation('invite-test')).status, 'used');
+  await assert.rejects(client('unrelated-reader').cloud.readInvitation('invite-test'), { code: 'permission-denied' });
   assert.equal((await h.store.cloud.listJoinRequests(h.link.invitation)).requests.length, 0);
   await h.memberStore.cloud.acknowledge('group-test', h.member.deviceId, 1);
   await h.memberStore.cloud.acknowledge('group-test', h.member.deviceId, 1);
@@ -277,7 +283,10 @@ test('an existing displayed group adopts the singleton index without changing it
 
 
 test('rejecting a stale invitation request never reads or changes the applicants unrelated current group', async () => {
-  const h = await fixture(); const applicant = client('former-applicant'); const identity = await createDeviceIdentity(crypto); const key = await crypto.randomBytes(32);
+  const h = await fixture();
+  const applicant = client('former-applicant');
+  const identity = await createDeviceIdentity(crypto);
+  const key = await crypto.randomBytes(32);
   const elsewhere = createSharedRoster('another-house', 'former-applicant', identity);
   await applicant.cloud.createGroup(elsewhere, await wrapGroupKey(crypto, 'another-house', 1, key, identity, identity, 'former-applicant'));
   // Administrative setup represents a legitimately expired retained invitation; no production data is touched.

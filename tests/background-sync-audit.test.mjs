@@ -31,9 +31,18 @@ test('an idle OS wake performs local demand checks without refreshing settled Ta
         hasPendingGoogleTaskChanges: async () => { checks.push('tasks'); return false; } },
       './background-work': { personalCalendarHasPendingWork: async () => { checks.push('calendar'); return false; } },
       './coordinator': { syncGoogleTasks: async () => { networkDomains++; return { kind: 'success' }; } },
-      '@/platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => ({ sync: async () => { networkDomains++; return { kind: 'success' }; } }) },
-      '@/platform/sharing/private-calendar-sync': { syncKnownPrivateCalendar: async (_budget, options) => { assert.equal(options.pendingOnly, true); return { kind: 'skipped' }; } },
-      '@/platform/sharing/workspaces': { syncSharingWorkspace: async (_budget, options) => { assert.equal(options.pendingOnly, true); return { kind: 'skipped' }; } },
+      '@/platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => ({ sync: async () => {
+        networkDomains++;
+        return { kind: 'success' };
+      } }) },
+      '@/platform/sharing/private-calendar-sync': { syncKnownPrivateCalendar: async (_budget, options) => {
+        assert.equal(options.pendingOnly, true);
+        return { kind: 'skipped' };
+      } },
+      '@/platform/sharing/workspaces': { syncSharingWorkspace: async (_budget, options) => {
+        assert.equal(options.pendingOnly, true);
+        return { kind: 'skipped' };
+      } },
     });
     for (let i = 0; i < 3; i++) assert.equal(await worker({}), 'success');
     assert.equal(networkDomains, 0); assert.deepEqual(checks, ['tasks', 'calendar', 'tasks', 'calendar', 'tasks', 'calendar']);
@@ -75,8 +84,14 @@ for (const enabled of [true, false]) test(`registering the OS worker defers all 
       'expo-task-manager': { defineTask: (_name, callback) => { worker = callback; } },
       'expo-sqlite': { openDatabaseAsync: async () => ({ closeAsync: async () => {} }) },
       get '@/platform/subscription/runtime'() { loaded.push('billing'); return { subscriptionRequired: false }; },
-      get './background-audit'() { loaded.push('audit'); return { createBackgroundAudit: () => ({ begin: async () => 1, domain: async () => {}, finish: async () => {} }) }; },
-      get '@/platform/storage/repository'() { loaded.push('repository'); return { initializeLocalDatabase: async () => {}, loadGoogleSyncState: async () => ({ enabled }), LOCAL_HOUSEHOLD_ID: 'local' }; },
+      get './background-audit'() {
+        loaded.push('audit');
+        return { createBackgroundAudit: () => ({ begin: async () => 1, domain: async () => {}, finish: async () => {} }) };
+      },
+      get '@/platform/storage/repository'() {
+        loaded.push('repository');
+        return { initializeLocalDatabase: async () => {}, loadGoogleSyncState: async () => ({ enabled }), LOCAL_HOUSEHOLD_ID: 'local' };
+      },
       get './coordinator'() { loaded.push('tasks'); return { syncGoogleTasks: async (_database, options) => {
         assert.equal(options.budgetMs, 15000); assert.equal(options.deltaOnly, true); ran.push('tasks'); return { kind: 'success' };
       } }; },
@@ -172,12 +187,17 @@ for (const kind of ['skipped', 'pending', 'error', 'success']) test(`personal Ca
       'expo-sqlite': { openDatabaseAsync: async name => name === 'background-sync-audit.db' ? { ...h.database, closeAsync: async () => {} } : { closeAsync: async () => {} } },
       '@/platform/storage/repository': { initializeLocalDatabase: async () => {}, loadGoogleSyncState: async () => ({ enabled: false }), LOCAL_HOUSEHOLD_ID: 'local' },
       './coordinator': { syncGoogleTasks: async () => { throw new Error('Tasks are disabled'); } },
-      '@/platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => ({ sync: async options => { assert.equal(options.budgetMs, 15000); calls.push('calendar'); return { kind }; } }) },
+      '@/platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => ({ sync: async options => {
+        assert.equal(options.budgetMs, 15000);
+        calls.push('calendar');
+        return { kind };
+      } }) },
       '@/platform/sharing/private-calendar-sync': { syncKnownPrivateCalendar: async () => { calls.push('private'); return { kind: 'received' }; } },
       '@/platform/sharing/workspaces': { syncSharingWorkspace: async () => { calls.push('sharing'); return { kind: 'success' }; } },
     });
     assert.equal(await callback({}), kind === 'error' ? 'failed' : 'success'); assert.deepEqual(calls, ['calendar', 'private', 'sharing']);
-    const row = h.connection.prepare('SELECT * FROM background_sync_runs').get(); assert.equal(row.personal_google_calendar, kind === 'error' ? 'failed' : kind);
+    const row = h.connection.prepare('SELECT * FROM background_sync_runs').get();
+    assert.equal(row.personal_google_calendar, kind === 'error' ? 'failed' : kind);
   } finally { if (previous === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = previous; h.connection.close(); }
 });
 
@@ -189,7 +209,13 @@ test('turning Tasks off preserves the single OS worker while personal Calendar s
     '@/platform/storage/repository': {},
     'expo-task-manager': { defineTask() {}, isAvailableAsync: async () => true, getRegisteredTasksAsync: async () => registered ? [{ taskName: 'housework-planner-google-tasks-sync' }] : [] },
     'expo-background-task': { BackgroundTaskStatus: { Available: 'available' }, getStatusAsync: async () => 'available',
-      registerTaskAsync: async () => { calls.push('register'); registered = true; }, unregisterTaskAsync: async () => { calls.push('unregister'); registered = false; } },
+      registerTaskAsync: async () => {
+        calls.push('register');
+        registered = true;
+      }, unregisterTaskAsync: async () => {
+        calls.push('unregister');
+        registered = false;
+      } },
     'expo-sqlite': { openDatabaseAsync: async () => ({ closeAsync: async () => { calls.push('close'); } }) },
     '@/platform/sharing/workspaces': { isSharedWorkerNeeded: async () => false },
     '@/platform/storage/personal-google-calendar': { readPersonalGoogleCalendarControl: async () => ({ enabled }) },

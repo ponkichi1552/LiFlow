@@ -34,7 +34,13 @@ for (const [platform, cancelled, name] of [
     'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
     '../../platform/storage/calendar-events': { subscribeLocalCalendar: () => () => {} },
     '../planner/initial-display-gate': { waitForInitialFrame: async () => { calls.push('frame'); } },
-    '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => { calls.push('runtime'); return { sync: async () => { calls.push('sync'); return { kind: 'success' }; } }; } },
+    '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => {
+      calls.push('runtime');
+      return { sync: async () => {
+      calls.push('sync');
+      return { kind: 'success' };
+    } };
+    } },
   }, { setTimeout: work => { timers.push(work); return timers.length; }, clearTimeout() {} });
   module.usePersonalGoogleSync({}, () => local); const cleanup = effects[0](); timers.shift()();
   await new Promise(setImmediate); assert.deepEqual(calls, []);
@@ -66,9 +72,15 @@ for (const [platform, name] of [
       './use-home-display': { homeWeatherDisplayEnabled: () => false },
       react: { createContext: () => ({}), useContext: () => cachedHome ? { startupDisplay: {} } : null,
         useState: initialize => [initialize()], useMemo: work => work(), useEffect: work => effects.push(work), createElement: () => null },
-      'react-native': { AppState: { currentState: 'active', addEventListener: (_event, listener) => { changed = listener; return { remove() {} }; } } },
+      'react-native': { AppState: { currentState: 'active', addEventListener: (_event, listener) => {
+        changed = listener;
+        return { remove() {} };
+      } } },
       '@/domain/scheduling/local-date': { millisecondsUntilNextLocalDay: () => 1000000 },
-      '@/platform/storage/repository': { LOCAL_HOUSEHOLD_ID: 'local-household', loadGoogleSyncState: async () => { calls.push('state'); return { enabled: true }; } },
+      '@/platform/storage/repository': { LOCAL_HOUSEHOLD_ID: 'local-household', loadGoogleSyncState: async () => {
+        calls.push('state');
+        return { enabled: true };
+      } },
       '@/features/appliance-care/library-changes': { subscribeApplianceLibraryChanges: () => () => {} },
       '@/platform/widgets/refresh-planner-from-widget': {}, '@/features/widgets/publish-today-widget-snapshot': {},
       '@/features/notifications/daily-housework-digest': {}, '@/platform/notifications/expo-local-notification-gateway': {},

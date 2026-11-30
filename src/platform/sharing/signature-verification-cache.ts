@@ -19,7 +19,8 @@ export function initializeNativeSignatureCache(database: SQLiteDatabase): Promis
           const saved = await sharingSecureVault.getItem(name);
           if (saved !== null) return /^[a-f0-9]{64}$/u.test(saved) ? hexToBytes(saved) : null;
           if (!create) return null;
-          const generated = await nativeSharingCrypto.randomBytes(32); if (generated.length !== 32) return null;
+          const generated = await nativeSharingCrypto.randomBytes(32);
+          if (generated.length !== 32) return null;
           await sharingSecureVault.setItem(name, bytesToHex(generated)); return generated;
         })(); keyPromise = task;
         void task.finally(() => { if (keyPromise === task) keyPromise = undefined; }).catch(() => undefined);
@@ -34,7 +35,10 @@ export function initializeNativeSignatureCache(database: SQLiteDatabase): Promis
       let timer: ReturnType<typeof setTimeout> | undefined;
       signatureVerificationCache.subscribe(() => {
         if (timer) return;
-        timer = setTimeout(() => { timer = undefined; void signatureVerificationCache.flush(); }, 1000);
+        timer = setTimeout(() => {
+          timer = undefined;
+          void signatureVerificationCache.flush();
+        }, 1000);
       });
       // Verifications may have completed before the protected storage was ready.
       void signatureVerificationCache.flush();

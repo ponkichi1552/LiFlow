@@ -10,7 +10,10 @@ import { applyReceivedSharedFacts, listSharingOutbox, loadSharedFacts, readShari
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
 async function receive(d, facts) { const checkpoint = await readSharingCheckpoint(d.database, groupId);
   await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); }
-function makeController(d) { let id = 0; return createV2GroupController(d.repository, { now, makeId: () => `${d.options.userId}-detail-ui-${++id}`, sync: async () => {} }); }
+function makeController(d) {
+  let id = 0;
+  return createV2GroupController(d.repository, { now, makeId: () => `${d.options.userId}-detail-ui-${++id}`, sync: async () => {} });
+}
 async function setup(userId = 'owner') {
   const f = await fixture(); const owner = await f.device(); const d = userId === 'owner' ? owner : await f.device('member', f.member);
   const initial = seeds(); Object.assign(initial[2].payload, { description: '床掃除の説明', instructions: ['共通の手順'],
@@ -25,15 +28,29 @@ async function editor(f, platform) {
     onSaved: async () => { props.model = await f.controller.readModel(range, { detailChoreId: 'floor' }); } };
   const screen = screenHarness('src/features/sharing/v2-ui/chore-details-editor.tsx', { exportName: 'V2ChoreDetailsEditor', platform, props,
     effect: (callback) => pendingEffects.push(callback), focusEffect: (callback) => { focus = callback; } });
-  const commit = () => { for (const effect of pendingEffects.splice(0)) { const cleanup = effect(); if (typeof cleanup === 'function') cleanups.push(cleanup); } };
-  const settle = async (predicate = () => true) => { for (let i = 0; i < 30; i++) { commit(); await screen.flush(); if (predicate()) return; } assert.fail(screen.text()); };
+  const commit = () => { for (const effect of pendingEffects.splice(0)) {
+    const cleanup = effect();
+    if (typeof cleanup === 'function') cleanups.push(cleanup);
+  } };
+  const settle = async (predicate = () => true) => {
+    for (let i = 0; i < 30; i++) {
+    commit();
+    await screen.flush();
+    if (predicate()) return;
+  }
+    assert.fail(screen.text());
+  };
   const leave = focus?.(); commit(); await settle();
   return { screen, props, commit, settle, left: () => left, close: async () => {
     if (screen.text().includes('入力を最新の内容に戻す')) await screen.press('入力を最新の内容に戻す');
     leave?.(); for (const cleanup of cleanups) cleanup(); await screen.flush();
   } };
 }
-const input = (screen, label) => { const node = screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === label); assert.ok(node, label); return node; };
+const input = (screen, label) => {
+  const node = screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === label);
+  assert.ok(node, label);
+  return node;
+};
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} shared detail forms autosave member edits and preserve grouped procedures during multiple inputs before a repaint`, async () => {
@@ -83,7 +100,8 @@ for (const platform of ['ios', 'android']) {
       const conflict = ui.props.model.choreDetails[0].fields.name; assert.equal(conflict.kind, 'conflict');
       assert.equal(ui.screen.nodes().some((node) => node.type === 'TextInput' && node.props.accessibilityLabel === '共有家事の名前'), false);
       assert.equal(ui.screen.nodes().some((node) => node.props.accessibilityRole === 'button' && node.children?.join('') === '候補1で解決する'), false);
-      const button = ui.screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith('候補1 · ')); assert.ok(button);
+      const button = ui.screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith('候補1 · '));
+      assert.ok(button);
       await button.props.onPress(); await ui.screen.flush(); assert.ok(ui.screen.text().includes(conflict.candidates[0].value));
       await ui.screen.press('候補1で解決する'); await ui.settle(() => ui.props.model.choreDetails[0].fields.name.kind === 'value');
       assert.equal(input(ui.screen, '共有家事の名前').props.value, conflict.candidates[0].value);
@@ -92,7 +110,9 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} shared chore creation discloses its audience and saves the latest input once without activating a schedule`, async () => {
-    const f = await setup('member'); let created; const props = { actions: f.controller.actions, busy: false, run: async (work) => { await work(); }, onCreated: (id) => { created = id; }, onBack: () => {} };
+    const f = await setup('member');
+    let created;
+    const props = { actions: f.controller.actions, busy: false, run: async (work) => { await work(); }, onCreated: (id) => { created = id; }, onBack: () => {} };
     try {
       const screen = screenHarness('src/features/sharing/v2-ui/add-chore.tsx', { exportName: 'V2AddChore', platform, props });
       const before = await listSharingOutbox(f.d.database, groupId); assert.match(screen.text(), /グループ全員に公開/u);
@@ -111,11 +131,15 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} shared chore catalogs virtualize a thousand rows and keep ordinary members out of cadence controls`, async () => {
     const f = await setup('member');
     try {
-      const model = await f.controller.readModel(range); model.plan.chores = Array.from({ length: 1000 }, (_, index) => ({ ...model.plan.chores[0], id: `ui-only-${index}`, name: `共有家事${index}` }));
-      const opened = []; const props = { model, busy: false, onDetails: (id) => opened.push(id), onConfiguration: () => { throw new Error('member cadence entry'); }, onAdd: () => {} };
+      const model = await f.controller.readModel(range);
+      model.plan.chores = Array.from({ length: 1000 }, (_, index) => ({ ...model.plan.chores[0], id: `ui-only-${index}`, name: `共有家事${index}` }));
+      const opened = [];
+      const props = { model, busy: false, onDetails: (id) => opened.push(id), onConfiguration: () => { throw new Error('member cadence entry'); }, onAdd: () => {} };
       const screen = screenHarness('src/features/sharing/v2-ui/chore-list.tsx', { exportName: 'V2ChoreList', platform, props });
       await screen.press(`${model.plan.chores[0].category}、1000件`);
-      const list = screen.nodes().find((node) => node.type === 'FlatList'); assert.equal(list.props.data.filter(row => row.kind === 'chore').length, 1000); assert.ok(list.props.initialNumToRender < 1000);
+      const list = screen.nodes().find((node) => node.type === 'FlatList');
+      assert.equal(list.props.data.filter(row => row.kind === 'chore').length, 1000);
+      assert.ok(list.props.initialNumToRender < 1000);
       assert.equal(list.props.keyboardShouldPersistTaps, 'handled', 'a filtered edit action receives the first tap while the keyboard is open');
       assert.equal(list.props.keyboardDismissMode, 'on-drag', 'dragging the catalog can reveal a keyboard-covered result');
       assert.equal(list.props.automaticallyAdjustKeyboardInsets, platform === 'ios', 'Android adjustResize must not receive a second inset correction');
@@ -171,7 +195,13 @@ test('v2 management reads do not depend on personal preferences, private chores 
   const f = await setup(); let preferences = 0; let privateReads = 0;
   try {
     const session = createV2ScreenSession({ controller: f.controller, groupId, userId: 'owner', now,
-      readPreferences: () => { preferences++; throw new Error('private unavailable'); }, privateTasks: { read: async () => { privateReads++; throw new Error('private unavailable'); } } });
+      readPreferences: () => {
+        preferences++;
+        throw new Error('private unavailable');
+      }, privateTasks: { read: async () => {
+        privateReads++;
+        throw new Error('private unavailable');
+      } } });
     const model = await session.readModel({ management: true, detailChoreId: 'floor' });
     assert.equal(model.choreDetails.length, 1); assert.equal(model.personal, undefined); assert.equal(model.privateOverlay, undefined);
     assert.equal(preferences, 0); assert.equal(privateReads, 0); assert.equal(model.plan.range.from, model.plan.range.through);

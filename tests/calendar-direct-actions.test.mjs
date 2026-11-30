@@ -18,7 +18,10 @@ test('calendar duplication creates an independent single occurrence without sour
   const before = structuredClone(original); const copy = duplicateCalendarDraft(original);
   assert.equal(copy.eventId, null); assert.equal(copy.anchorDate, null); assert.equal(copy.revision, 0); assert.equal(copy.exceptionRevision, 0);
   assert.equal(copy.scope, 'series'); assert.equal(copy.audience, 'group'); assert.equal(copy.groupId, 'group');
-  assert.equal(copy.value.recurrence, 'none'); assert.equal(copy.value.title, original.value.title); assert.equal(copy.value.location, '会議室'); assert.equal(copy.value.notes, '確認内容');
+  assert.equal(copy.value.recurrence, 'none');
+  assert.equal(copy.value.title, original.value.title);
+  assert.equal(copy.value.location, '会議室');
+  assert.equal(copy.value.notes, '確認内容');
   for (const key of ['id', 'revision', 'externalUrl', 'readOnly']) assert.ok(!(key in copy.value));
   for (const key of ['basisRevision', 'submission']) assert.ok(!(key in copy));
   copy.editorCategory.name = '別分類'; assert.deepEqual(original, before);
@@ -61,8 +64,15 @@ test('calendar moves retain occurrence revisions and real duration while transla
   const shown = { ...source, startMinute: 1380, endMinute: 0, endDate: '2026-11-15', timeZone: 'Asia/Tokyo', original: source };
   const draft = { ...calendarOccurrenceDraft(shown, true), audience: 'group', groupId: 'group', basisRevision: 'captured-at-hold' };
   const moved = calendarMovedDraft(draft, { day: '2026-11-15', minute: 30 }, 'Asia/Tokyo');
-  assert.equal(moved.value.timeZone, 'America/New_York'); assert.equal(moved.value.startDate, day); assert.equal(moved.value.startMinute, 630); assert.equal(moved.value.endMinute, 690);
-  assert.equal(moved.scope, 'one'); assert.equal(moved.anchorDate, day); assert.equal(moved.revision, 4); assert.equal(moved.exceptionRevision, 2); assert.equal(moved.basisRevision, 'captured-at-hold');
+  assert.equal(moved.value.timeZone, 'America/New_York');
+  assert.equal(moved.value.startDate, day);
+  assert.equal(moved.value.startMinute, 630);
+  assert.equal(moved.value.endMinute, 690);
+  assert.equal(moved.scope, 'one');
+  assert.equal(moved.anchorDate, day);
+  assert.equal(moved.revision, 4);
+  assert.equal(moved.exceptionRevision, 2);
+  assert.equal(moved.basisRevision, 'captured-at-hold');
   assert.throws(() => calendarMovedDraft(draft, { day: '2026-03-08', minute: 150 }, 'America/New_York'), /夏時間/u);
   assert.throws(() => calendarMovedDraft(draft, { day: '2026-11-01', minute: 90 }, 'America/New_York'), /夏時間/u);
 });
@@ -177,7 +187,10 @@ for (const [platform, timedDragTest] of [
     assert.equal(screen.nodes().find(node => node.props.testID === 'calendar-weeks').props.scrollEnabled, true);
   });
   const moveMonth = (control, point) => control.onUpdate({ handlerTag: 1, absoluteX: point.moveX, absoluteY: point.moveY, numberOfPointers: point.numberActiveTouches ?? 1 });
-  const releaseMonth = (control, point) => { control.onDeactivate({ handlerTag: 1, absoluteX: point.moveX, absoluteY: point.moveY, canceled: false }); control.onFinalize(); };
+  const releaseMonth = (control, point) => {
+    control.onDeactivate({ handlerTag: 1, absoluteX: point.moveX, absoluteY: point.moveY, canceled: false });
+    control.onFinalize();
+  };
   const holdMonth = async screen => {
     const button = screen.button(`会議、${day}の予定`);
     button.props.ref.current = { measureInWindow: cb => cb(310, 130, 50, 40) };
@@ -189,7 +202,11 @@ for (const [platform, timedDragTest] of [
   test(`${platform} month edge dragging continues when its source week is virtualized away and commits only on release`, async () => {
     const previousRequest = globalThis.requestAnimationFrame; const previousCancel = globalThis.cancelAnimationFrame;
     let id = 0; let at = 0; let offset = 0; const frames = new Map(); const writes = [];
-    globalThis.requestAnimationFrame = callback => { frames.set(++id, callback); return id; }; globalThis.cancelAnimationFrame = key => frames.delete(key);
+    globalThis.requestAnimationFrame = callback => {
+      frames.set(++id, callback);
+      return id;
+    };
+    globalThis.cancelAnimationFrame = key => frames.delete(key);
     const screen = make(binding({ saveEvent: async draft => writes.push(draft) }));
     try {
       await monthSetup(screen); const list = screen.nodes().find(node => node.props.testID === 'calendar-weeks');
@@ -217,9 +234,13 @@ for (const [platform, timedDragTest] of [
       releaseMonth(card, point('2026-11-15')); await screen.flush();
       assert.deepEqual(writes, []); screen.button('この予定だけ'); screen.button('今後の予定すべて'); screen.button('繰り返し全体');
       await screen.press('繰り返し全体'); await screen.flush(); await screen.flush();
-      assert.equal(writes[0].scope, 'series'); assert.equal(writes[0].value.recurrence, 'weekly'); assert.equal(writes[0].value.startDate, '2026-11-15');
+      assert.equal(writes[0].scope, 'series');
+      assert.equal(writes[0].value.recurrence, 'weekly');
+      assert.equal(writes[0].value.startDate, '2026-11-15');
       await screen.press('移動を元に戻す'); await screen.flush();
-      assert.equal(writes.length, 2); assert.equal(local.snapshot.events[0].startDate, day); assert.equal(local.snapshot.events[0].recurrence, 'weekly');
+      assert.equal(writes.length, 2);
+      assert.equal(local.snapshot.events[0].startDate, day);
+      assert.equal(local.snapshot.events[0].recurrence, 'weekly');
       const again = await holdMonth(screen); releaseMonth(again, point('2026-11-15')); await screen.flush();
       await screen.press('繰り返し全体'); await screen.flush(); await screen.flush();
       local.snapshot = { ...local.snapshot, events: [{ ...local.snapshot.events[0], title: '別の端末の編集', revision: 99 }] }; screen.render();
@@ -236,9 +257,17 @@ for (const [platform, timedDragTest] of [
     local.snapshot.events = [event({ recurrence: 'weekly' })];
     const screen = make(local);
     try {
-      const point = await monthSetup(screen); let card = await holdMonth(screen); releaseMonth(card, point('2026-11-15')); await screen.flush(); await screen.press('変更範囲の選択をキャンセル');
+      const point = await monthSetup(screen);
+      let card = await holdMonth(screen);
+      releaseMonth(card, point('2026-11-15'));
+      await screen.flush();
+      await screen.press('変更範囲の選択をキャンセル');
       assert.deepEqual(writes, []);
-      card = await holdMonth(screen); releaseMonth(card, point('2026-11-15')); await screen.flush(); await screen.press('この予定だけ'); await screen.flush();
+      card = await holdMonth(screen);
+      releaseMonth(card, point('2026-11-15'));
+      await screen.flush();
+      await screen.press('この予定だけ');
+      await screen.flush();
       assert.equal(writes.length, 1); assert.equal(writes[0].scope, 'one');
       await screen.press('移動を元に戻す'); await screen.flush(); assert.equal(restored, 1); assert.equal(writes.length, 1);
       assert.deepEqual(local.snapshot.exceptions, []); assert.equal(local.snapshot.events[0].recurrence, 'weekly');
@@ -276,9 +305,19 @@ for (const [platform, timedDragTest] of [
       const hold = () => holdMonth(screen);
       let card = await hold(); releaseMonth(card, { ...point(day), moveX: -1 }); await screen.flush();
       assert.deepEqual(writes, []); assert.equal(screen.nodes().find(node => node.props.testID === 'calendar-weeks').props.scrollEnabled, true);
-      card = await hold(); allowed = false; screen.render(); releaseMonth(card, point('2026-11-15')); await screen.flush(); await screen.press('この予定だけ');
+      card = await hold();
+      allowed = false;
+      screen.render();
+      releaseMonth(card, point('2026-11-15'));
+      await screen.flush();
+      await screen.press('この予定だけ');
       assert.deepEqual(writes, []); assert.match(screen.text(), /権限がありません/u);
-      allowed = true; screen.render(); card = await hold(); releaseMonth(card, point('2026-11-15')); await screen.flush(); await screen.press('この予定だけ');
+      allowed = true;
+      screen.render();
+      card = await hold();
+      releaseMonth(card, point('2026-11-15'));
+      await screen.flush();
+      await screen.press('この予定だけ');
       assert.equal(writes.length, 1); assert.equal(writes[0].scope, 'one'); assert.equal(writes[0].anchorDate, day);
       assert.equal(writes[0].basisRevision, 'hold-proof'); assert.equal(local.snapshot.events[0].startDate, day);
     } finally { screen.unmount(); }
@@ -309,7 +348,10 @@ for (const [platform, timedDragTest] of [
     const writes = []; let allowed = true; let proof = 'old-proof'; let fail = false;
     const local = binding({ shared: { groupId: 'group', enabled: true, name: '共有' }, canEditEvent: () => allowed,
       prepareDraft: draft => ({ ...draft, audience: 'group', groupId: 'group', basisRevision: proof }),
-      saveEvent: async draft => { writes.push(draft); if (fail) throw Object.assign(new Error('stale revision'), { name: 'CalendarEventConflictError' }); } });
+      saveEvent: async draft => {
+        writes.push(draft);
+        if (fail) throw Object.assign(new Error('stale revision'), { name: 'CalendarEventConflictError' });
+      } });
     const screen = make(local);
     const card = () => screen.nodes().find(node => node.props.testID?.startsWith('calendar-movable-'));
     const hold = async () => { screen.button('会議を編集').props.onLongPress(); await screen.flush(); card().props.onPanResponderGrant(); };
@@ -328,7 +370,10 @@ for (const [platform, timedDragTest] of [
     } finally { screen.unmount(); }
   });
   test(`${platform} a pending calendar move stays visible without duplicating the event or blocking scrolling and accepts the observed saved position`, async () => {
-    let release; let entered; const gate = new Promise(resolve => { release = resolve; }); const started = new Promise(resolve => { entered = resolve; });
+    let release;
+    let entered;
+    const gate = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { entered = resolve; });
     let written;
     const local = binding({ saveEvent: async draft => { written = draft; entered(); await gate;
       local.snapshot = { ...local.snapshot, events: [{ ...local.snapshot.events[0], ...draft.value, revision: 5 }] }; } });

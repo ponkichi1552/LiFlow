@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { before, beforeEach, after, test } from 'node:test';
@@ -34,7 +35,7 @@ before(async () => {
   env = await initializeTestEnvironment({ projectId, firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
   app = initializeApp({ projectId }, 'account-device-integration'); db = getFirestore(app); auth = getAuth(app);
 });
-beforeEach(async () => env.clearFirestore());
+beforeEach(() => resetSharingCloudFixture(env));
 after(async () => { await db?.terminate(); if (app) await deleteApp(app); await env?.cleanup(); });
 async function google(sub = randomUUID()) {
   const token = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url') + '.'
@@ -67,7 +68,9 @@ async function fixture({ accountDailyLimit = 120 } = {}) {
 test('same-account service admits one device transactionally across independent servers and physically clears an acknowledged encrypted grant', async () => {
   const h = await fixture(); await h.submit(); const other = createAccountDeviceService({ firestore: db });
   await Promise.all(Array.from({ length: 8 }, (_, i) => (i % 2 ? other : h.service).accept(h.actor, { groupId, slot: 0, requestId: 'account-request', grant: h.grant })));
-  const metadata = (await db.doc(`sharingGroups/${groupId}`).get()).data(); assert.equal(metadata.rosterRevision, 3); assert.equal(metadata.ownerDeviceId, h.owner.deviceId);
+  const metadata = (await db.doc(`sharingGroups/${groupId}`).get()).data();
+  assert.equal(metadata.rosterRevision, 3);
+  assert.equal(metadata.ownerDeviceId, h.owner.deviceId);
   assert.equal((await db.collection(`sharingGroups/${groupId}/rosters`).get()).size, 3);
   const record = (await h.service.read(h.actor, { groupId })).records[0]; assert.equal(record.status, 'accepted');
   const pending = { slot: 0, request: h.request };
@@ -75,15 +78,22 @@ test('same-account service admits one device transactionally across independent 
   await h.service.acknowledge(h.actor, ack); await h.service.acknowledge(h.actor, ack); await h.accept();
   const stored = (await db.doc(`sharingGroups/${groupId}/accountDeviceRestores/${h.who.uid}/accountDeviceRequests/0`).get()).data();
   assert.equal(stored.status, 'acknowledged'); assert.equal(stored.grantJson, undefined); assert.equal(stored.minimumKeyVersion, undefined);
-  const usage = await db.collection('accountDeviceServiceUsage').get(); assert.equal(usage.docs.find(row => row.id.startsWith('global-')).data().count, 2);
+  const usage = await db.collection('accountDeviceServiceUsage').get();
+  assert.equal(usage.docs.find(row => row.id.startsWith('global-')).data().count, 2);
 });
 
 test('Rules expose only a same-account restoration signal and never permit direct request grant or root forgery', async () => {
-  const h = await fixture(); await h.submit(); const own = env.authenticatedContext(h.who.uid).firestore(), stranger = env.authenticatedContext('stranger').firestore();
+  const h = await fixture();
+  await h.submit();
+  const own = env.authenticatedContext(h.who.uid).firestore(), stranger = env.authenticatedContext('stranger').firestore();
   const signal = `sharingUsers/${h.who.uid}/deviceRestoreSignals/current`, slot = `sharingGroups/${groupId}/accountDeviceRestores/${h.who.uid}/accountDeviceRequests/0`;
   await assertSucceeds(getDocFromServer(doc(own, signal))); await assertFails(getDocFromServer(doc(stranger, signal)));
-  await assertFails(setDoc(doc(own, signal), { groupId: 'fake' })); await assertFails(getDocsFromServer(collection(own, `sharingUsers/${h.who.uid}/deviceRestoreSignals`)));
-  for (const database of [own, stranger]) { await assertFails(getDocFromServer(doc(database, slot))); await assertFails(setDoc(doc(database, slot), { status: 'accepted' })); }
+  await assertFails(setDoc(doc(own, signal), { groupId: 'fake' }));
+  await assertFails(getDocsFromServer(collection(own, `sharingUsers/${h.who.uid}/deviceRestoreSignals`)));
+  for (const database of [own, stranger]) {
+    await assertFails(getDocFromServer(doc(database, slot)));
+    await assertFails(setDoc(doc(database, slot), { status: 'accepted' }));
+  }
   await assertFails(updateDoc(doc(own, 'sharingGroups', groupId), { ...rosterCloudFields(h.grant.body.roster) }));
   await db.doc('serviceConfiguration/billing').set({ enforced: true }); await assertFails(getDocFromServer(doc(own, signal)));
   await assert.rejects(h.service.read(h.actor, { groupId }), error => error.code === 'subscription_required');
@@ -105,18 +115,25 @@ test('device requests and grants reject cross-account identity privilege tamperi
 
 test('expired requests revoked members snapshot tampering and active recovery never disclose or accept restoration keys', async () => {
   const h = await fixture(); await h.submit(); h.advance(16 * 60_000);
-  await assert.rejects(h.accept(), error => error.code === 'request_expired'); assert.deepEqual(await h.service.read(h.actor, { groupId }), { records: [] });
+  await assert.rejects(h.accept(), error => error.code === 'request_expired');
+  assert.deepEqual(await h.service.read(h.actor, { groupId }), { records: [] });
   const next = await fixture(); await next.submit();
-  await db.doc(`sharingGroups/${groupId}/recoveryLocks/current`).set({ keyVersion: 2 }); await assert.rejects(next.accept(), error => error.code === 'recovery_active');
+  await db.doc(`sharingGroups/${groupId}/recoveryLocks/current`).set({ keyVersion: 2 });
+  await assert.rejects(next.accept(), error => error.code === 'recovery_active');
   await db.doc(`sharingGroups/${groupId}/recoveryLocks/current`).delete();
-  await db.doc(`sharingGroups/${groupId}/snapshots/owner-snapshot`).update({ keyVersion: 1 }); await assert.rejects(next.accept(), error => error.code === 'snapshot_changed');
+  await db.doc(`sharingGroups/${groupId}/snapshots/owner-snapshot`).update({ keyVersion: 1 });
+  await assert.rejects(next.accept(), error => error.code === 'snapshot_changed');
   await db.doc(`sharingGroups/${groupId}`).update({ revokedUserIds: [next.who.uid], rotationRequired: true });
   await assert.rejects(next.service.read(next.actor, { groupId }), error => error.code === 'membership_required');
 });
 
 test('removed device identities cannot reapprove themselves and current device admission limits remain bounded', async () => {
-  const h = await fixture(); await h.submit(); await h.accept(); const joined = h.grant.body.roster, removed = removeSharedDevice(joined, h.owner, h.tablet.deviceId);
-  await db.doc(`sharingGroups/${groupId}`).update(rosterCloudFields(removed)); await db.doc(`sharingGroups/${groupId}/rosters/4`).set({ rosterJson: canonicalJson(removed) });
+  const h = await fixture();
+  await h.submit();
+  await h.accept();
+  const joined = h.grant.body.roster, removed = removeSharedDevice(joined, h.owner, h.tablet.deviceId);
+  await db.doc(`sharingGroups/${groupId}`).update(rosterCloudFields(removed));
+  await db.doc(`sharingGroups/${groupId}/rosters/4`).set({ rosterJson: canonicalJson(removed) });
   const request = createAccountDeviceRestoreRequest(removed, h.who.uid, h.tablet, 'removed-device-request');
   await h.service.request(h.actor, { groupId, slot: 0, request, replaceRequestId: 'account-request' });
   // A forged grant signed by another approved device cannot bypass the immutable removed-device archive.
@@ -156,20 +173,25 @@ test('valid refreshed Firebase sessions need no repeated 24-hour login but malfo
   const h = await fixture();
   await h.service.request({ ...h.actor, authTime: Date.now() - 7 * 24 * 60 * 60_000 }, { groupId, slot: 0, request: h.request, replaceRequestId: null });
   await db.doc('serviceConfiguration/billing').set({ enforced: true });
-  await db.doc(`billingEntitlements/${h.who.uid}`).set({ userId: h.who.uid, status: 'active' });
+  await db.doc(`billingEntitlements/${h.who.uid}`).set({ schemaVersion: 1, userId: h.who.uid, status: 'active' });
   await assert.rejects(h.service.read(h.actor, { groupId }), error => error.code === 'subscription_required');
-  await db.doc(`billingEntitlements/${h.who.uid}`).set({ userId: h.who.uid, status: 'grace', validUntil: Date.now() + 60000, expiresAt: Date.now() + 60000 });
+  await db.doc(`billingEntitlements/${h.who.uid}`).set({ schemaVersion: 1, userId: h.who.uid, status: 'grace', validUntil: Date.now() + 60000, expiresAt: Date.now() + 60000 });
   assert.equal((await h.service.read(h.actor, { groupId })).records.length, 1);
 });
 
 test('the metadata HTTP service verifies real Firebase Google tokens with revocation checks without returning credentials', async () => {
   const h = await fixture(); let verified = 0;
-  const server = createAccountDeviceHttpServer({ service: h.service, verifyIdToken: async (token, revoked) => { assert.equal(revoked, true); verified++; return auth.verifyIdToken(token, revoked); } });
+  const server = createAccountDeviceHttpServer({ service: h.service, verifyIdToken: async (token, revoked) => {
+    assert.equal(revoked, true);
+    verified++;
+    return auth.verifyIdToken(token, revoked);
+  } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const url = `http://127.0.0.1:${server.address().port}`;
   try {
     const again = await google(h.who.sub); assert.equal(again.uid, h.who.uid);
     const api = createAccountDeviceApi({ url, testLoopback: true, userId: h.who.uid, assertCurrent() {}, getToken: async () => again.token });
-    await api.request({ groupId, slot: 0, request: h.request, replaceRequestId: null }); assert.equal((await api.read(groupId))[0].status, 'requested');
+    await api.request({ groupId, slot: 0, request: h.request, replaceRequestId: null });
+    assert.equal((await api.read(groupId))[0].status, 'requested');
     await api.accept({ groupId, slot: 0, requestId: 'account-request', grant: h.grant });
     assert.equal((await api.read(groupId))[0].status, 'accepted');
     await api.acknowledge(accountDeviceRestoreAcknowledgment({ slot: 0, request: h.request }, h.grant, h.tablet)); assert.ok(verified >= 5);
@@ -222,10 +244,14 @@ test('independent same-account SQLite devices restore an older owner snapshot an
       },
       saveKey: async (_group, version, key) => keys[i].set(version, key.slice()),
       activate: async metadata => { archives[i] = metadata.archive;
-        if (i === 2 && !restoredRecord) { restoredRecord = record(h.who.uid, archives[2]); await saveSharingWorkspace(index.database, restoredRecord); } },
+        if (i === 2 && !restoredRecord) {
+          restoredRecord = record(h.who.uid, archives[2]);
+          await saveSharingWorkspace(index.database, restoredRecord);
+        } },
     });
     assert.equal(await makeRestore(2).run(), 'waiting'); assert.equal(await makeRestore(1).run(), 'sent');
-    assert.equal(await makeRestore(2).run(), 'restored'); assert.equal((await readCurrentSharingWorkspace(index.database, h.who.uid)).groupId, groupId);
+    assert.equal(await makeRestore(2).run(), 'restored');
+    assert.equal((await readCurrentSharingWorkspace(index.database, h.who.uid)).groupId, groupId);
     const second = await createV2WorkspaceSession(dependencies(2, secondDb.database, h.who.uid, h.tablet));
     await second.synchronizer.sync({ force: true }); await first.synchronizer.sync({ force: true }); await second.synchronizer.sync({ force: true });
     assert.equal((await second.controller.readModel(range)).plan.chores.find(row => row.id === chore.id).name, '同じアカウントの変更');

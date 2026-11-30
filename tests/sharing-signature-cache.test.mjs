@@ -37,7 +37,8 @@ test('modified ciphertext wrong keys policies nonces and malformed verified rows
   const raw = saved.raw(), envelope = JSON.parse(raw);
   for (const override of [{ policy: 'obsolete-verifier' }, { nonce: '00'.repeat(11) }, { ciphertext: envelope.ciphertext.slice(2) },
     { ciphertext: (envelope.ciphertext[0] === '0' ? '1' : '0') + envelope.ciphertext.slice(1) }, { unexpected: true }]) {
-    const next = createSignatureVerificationCache(); await next.initialize({ ...saved.port, read: async () => JSON.stringify({ ...envelope, ...override }) });
+    const next = createSignatureVerificationCache();
+    await next.initialize({ ...saved.port, read: async () => JSON.stringify({ ...envelope, ...override }) });
     assert.equal(next.has(publicKey, signature, text), false);
   }
   const wrong = createSignatureVerificationCache(); await wrong.initialize({ ...saved.port, key: () => crypto.randomBytes(32) });
@@ -46,7 +47,8 @@ test('modified ciphertext wrong keys policies nonces and malformed verified rows
     [[publicKey, signature, 'f0'.repeat(32)], [publicKey, signature, 'f0'.repeat(32)]], new Array(1025).fill([publicKey, signature, 'f0'.repeat(32)])]) {
     const nonce = await crypto.randomBytes(12);
     const ciphertext = await crypto.encrypt(await saved.port.key(), nonce, new TextEncoder().encode(JSON.stringify(rows)), new TextEncoder().encode(SIGNATURE_CACHE_POLICY));
-    const next = createSignatureVerificationCache(); await next.initialize({ ...saved.port, read: async () => JSON.stringify({ policy: SIGNATURE_CACHE_POLICY, nonce: Buffer.from(nonce).toString('hex'), ciphertext: Buffer.from(ciphertext).toString('hex') }) });
+    const next = createSignatureVerificationCache();
+    await next.initialize({ ...saved.port, read: async () => JSON.stringify({ policy: SIGNATURE_CACHE_POLICY, nonce: Buffer.from(nonce).toString('hex'), ciphertext: Buffer.from(ciphertext).toString('hex') }) });
     assert.equal(next.has(publicKey, signature, text), false);
   }
 });
@@ -71,7 +73,10 @@ test('previous verified Noble entries survive the native upgrade only with their
 test('signature memo coalesces writes retains concurrent verified changes and bounds its restored entries', async () => {
   const saved = await storage(); const cache = createSignatureVerificationCache(); let finish;
   let block = false;
-  await Promise.all([cache.initialize({ ...saved.port, write: async raw => { if (block) await new Promise(resolve => { finish = resolve; }); await saved.port.write(raw); } }), cache.initialize(saved.port)]);
+  await Promise.all([cache.initialize({ ...saved.port, write: async raw => {
+    if (block) await new Promise(resolve => { finish = resolve; });
+    await saved.port.write(raw);
+  } }), cache.initialize(saved.port)]);
   cache.rememberVerified(publicKey, signature, text); block = true; const pending = cache.flush();
   while (!finish) await new Promise(resolve => setImmediate(resolve));
   const other = 'e5'.repeat(64); cache.rememberVerified(publicKey, other, 'changed'); block = false; finish(); await pending;
@@ -137,7 +142,10 @@ test('native signature memo persists through protected SQLite and vault without 
     '@noble/hashes/utils.js': utils,
     '../../features/sharing/signature-verification-cache.ts': { signatureVerificationCache: memo },
     './native-crypto.ts': { nativeSharingCrypto: crypto },
-    './secure-store.ts': { sharingSecureVault: { getItem: async key => vault.get(key) ?? null, setItem: async (key, value) => { createdKeys++; vault.set(key, value); } } },
+    './secure-store.ts': { sharingSecureVault: { getItem: async key => vault.get(key) ?? null, setItem: async (key, value) => {
+      createdKeys++;
+      vault.set(key, value);
+    } } },
     '../storage/isolated-transaction.ts': isolated,
   }, { setTimeout: callback => { timers.push(callback); return timers.length; } });
   const first = createSignatureVerificationCache(), adapter = native(first);

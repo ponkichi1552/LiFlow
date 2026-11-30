@@ -43,6 +43,6 @@ export function applianceAnalysisScreenWork(run = async () => null) {
     '../../appliance-care/use-analysis-work': hooks,
     '@/platform/storage/analysis-work': storage,
     '../../../platform/storage/analysis-work': storage,
-    '../../../platform/storage/appliance-manuals': { readApplianceManual: async (_database, digest) => manuals.get(digest) ?? null },
+    '../../../platform/storage/appliance-manuals': { readScopedApplianceManual: async (_database, digest) => manuals.get(digest) ?? null },
   } };
 }

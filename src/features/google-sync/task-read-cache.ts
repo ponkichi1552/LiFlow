@@ -22,7 +22,10 @@ export interface GoogleTaskReadCache {
 export const TASK_CACHE_FULL_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 const retryRead = () => new GoogleTasksApiError(503, 'task_read_restart', null);
 export class GoogleTaskFullSyncRequiredError extends Error {
-  constructor() { super('Google Tasksの初回・再取得はアプリ表示中に続けます。'); this.name = 'GoogleTaskFullSyncRequiredError'; }
+  constructor() {
+    super('Google Tasksの初回・再取得はアプリ表示中に続けます。');
+    this.name = 'GoogleTaskFullSyncRequiredError';
+  }
 }
 export function canReadGoogleTaskDelta(state: GoogleTaskReadState, now: Date): boolean {
   const lastFull = Date.parse(state.lastFullAt ?? '');

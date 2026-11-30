@@ -63,8 +63,13 @@ export function createPrivateCalendarCacheStorage(port: PrivateCalendarCacheStor
     ownerAuthority(authority);
     await port.assertOwner(userId);
     const result = await port.exclusive(userId, async (db) => {
-      await port.assertOwner(userId); await port.assertAuthority(authority, main); await port.assertOwner(userId);
-      await db.execAsync(TABLE); const value = await work(db); await port.assertOwner(userId); return value;
+      await port.assertOwner(userId);
+      await port.assertAuthority(authority, main);
+      await port.assertOwner(userId);
+      await db.execAsync(TABLE);
+      const value = await work(db);
+      await port.assertOwner(userId);
+      return value;
     });
     await port.assertOwner(userId); return result;
   }
@@ -108,7 +113,8 @@ export function createPrivateCalendarCacheStorage(port: PrivateCalendarCacheStor
           if (changed.kind === 'duplicate') {
             // Never requeue an already acknowledged snapshot, reset backoff, or overwrite a newer pending state.
             if (before) {
-              const savedRow = await record(db); if (!savedRow) throw new Error('本人用Calendarの保存内容を確認できません。');
+              const savedRow = await record(db);
+              if (!savedRow) throw new Error('本人用Calendarの保存内容を確認できません。');
               const saved = envelope(savedRow, input.authority);
               if (saved.chunks.some((part) => {
                 const matching = owned.chunks.find((candidate) => candidate.index === part.index)!;

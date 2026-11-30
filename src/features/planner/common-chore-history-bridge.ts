@@ -23,7 +23,10 @@ export function createCommonChoreHistoryBridge(input: {
           for (let attempt = 0; attempt < 4; attempt++) {
             await authorize(); const snapshot = input.read(); if (!snapshot) return;
             if (snapshot.sharing?.groupId !== input.groupId) throw new Error('共通の家事の保存先を確認できません。');
-            const guard = async () => { await authorize(); if (input.read() !== snapshot) throw new ChangedSource(); };
+            const guard = async () => {
+              await authorize();
+              if (input.read() !== snapshot) throw new ChangedSource();
+            };
             try {
               changed = Boolean(await input.apply({ groupId: input.groupId, chores: snapshot.chores, completions: snapshot.completions }, guard)) || changed;
               if (input.read() === snapshot) return;

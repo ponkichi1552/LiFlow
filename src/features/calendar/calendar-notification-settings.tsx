@@ -25,7 +25,10 @@ export function CalendarNotificationSettings({ database }: { database: SQLiteDat
   const current = useRef<SQLiteDatabase | null>(database);
   const [openDeviceSettings, setOpenDeviceSettings] = useState<SQLiteDatabase | null>(null);
   const devicePermission = useDeviceNotificationPermission(database, settings.enabled && !loading && !readError, readCalendarPermission);
-  useEffect(() => { current.current = database; return () => { current.current = null; }; }, [database]);
+  useEffect(() => {
+    current.current = database;
+    return () => { current.current = null; };
+  }, [database]);
   const save = async (setting: { enabled: boolean } | { defaultMinutes: number | null }) => {
     if (pending.current) return; pending.current = true; setBusy(true); setError(null);
     try {
@@ -52,7 +55,10 @@ export function CalendarNotificationSettings({ database }: { database: SQLiteDat
   };
   return <View style={{ gap: 10 }}>
     <SettingsCheckbox label="カレンダー通知" accessibilityLabel="カレンダー通知を受け取る"
-      value={settings.enabled} disabled={disabled} onValueChange={enabled => { setCustomOpen(false); void save({ enabled }); }} />
+      value={settings.enabled} disabled={disabled} onValueChange={enabled => {
+        setCustomOpen(false);
+        void save({ enabled });
+      }} />
     {settings.enabled ? <View style={{ gap: 6 }}>
       <SettingsLabel>新しい予定の通知</SettingsLabel>
       <View>{presets.map(minutes => {

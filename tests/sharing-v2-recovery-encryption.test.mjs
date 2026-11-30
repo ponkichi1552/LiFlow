@@ -10,7 +10,9 @@ import { openV2RecoveryHeader, sealV2RecoveryHeader, v2RecoveryReviewDigest } fr
 import { validateV2RecoveryCloudRecord } from '../src/features/sharing/v2/recovery-cloud-contract.ts';
 
 async function setup() {
-  const f = await fixture(); const previous = f.archive.at(-1); const next = recoverSharedRoster(previous, f.identities.owner, [f.identities.a.deviceId]);
+  const f = await fixture();
+  const previous = f.archive.at(-1);
+  const next = recoverSharedRoster(previous, f.identities.owner, [f.identities.a.deviceId]);
   const body = { schemaVersion: 1, groupId, snapshotId: 'private-recovery-proof', ownerUserId: 'owner', ownerDeviceId: f.identities.owner.deviceId,
     previousRosterDigest: sharedRosterDigest(previous), nextRosterDigest: sharedRosterDigest(next), previousKeyVersion: previous.body.keyVersion, keyVersion: next.body.keyVersion,
     baselineSequence: 4, throughSequence: 5, baselineIndexDigest: 'b'.repeat(64), retainedIndexDigest: 'c'.repeat(64), reviewDigest: 'd'.repeat(64),

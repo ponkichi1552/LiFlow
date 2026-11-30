@@ -33,7 +33,10 @@ function serviceModule(mocks) {
   const { outputText } = ts.transpileModule(source, { fileName: 'account-device-service.ts',
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const module = { exports: {} };
-  Function('require', 'module', 'exports', outputText)(name => { assert.ok(name in mocks, `Unexpected service import ${name}`); return mocks[name]; }, module, module.exports);
+  Function('require', 'module', 'exports', outputText)(name => {
+    assert.ok(name in mocks, `Unexpected service import ${name}`);
+    return mocks[name];
+  }, module, module.exports);
   return module.exports;
 }
 
@@ -91,7 +94,8 @@ function transactionStore() {
 async function fixture({ oldAuthor = false } = {}) {
   const owner = await encryption.createDeviceIdentity(crypto), phone = await encryption.createDeviceIdentity(crypto), tablet = await encryption.createDeviceIdentity(crypto);
   const root = rosters.createSharedRoster(groupId, 'owner', owner, { schemaVersion: 2 });
-  root.body.schedulerVersion = oldVersion; root.signature = encryption.signSharedDocument({ domain: 'liflow-shared-roster-v1', body: root.body }, owner);
+  root.body.schedulerVersion = oldVersion;
+  root.signature = encryption.signSharedDocument({ domain: 'liflow-shared-roster-v1', body: root.body }, owner);
   const joined = rosters.approveSharedDevice(root, owner, 'member', phone), current = rosters.upgradeSharedScheduler(joined, owner);
   const archive = [root, joined, current]; const key = await crypto.randomBytes(32);
   const make = (id, sequence, keyVersion, value) => encryption.signSharedOperation({ schemaVersion: 2, operationId: id, groupId, authorUserId: 'owner', authorDeviceId: owner.deviceId,
@@ -105,6 +109,7 @@ async function fixture({ oldAuthor = false } = {}) {
   const encrypted = await snapshots.createEncryptedSharedSnapshot(crypto, buildSharedReplica(groupId, facts.map(fact => fact.operation)), facts, current, owner, key,
     'account-month-snapshot', 2, author, archive);
   const memory = transactionStore(), path = `sharingGroups/${groupId}`;
+  memory.records.set('serviceConfiguration/billing', { enforced: false, allowPreview: true });
   memory.records.set(path, { ...cloud.rosterCloudFields(current), headSequence: 2, lastOperationId: 'new-month-dates', snapshotId: encrypted.manifest.body.snapshotId, snapshotThroughSequence: 2 });
   for (const roster of archive) memory.records.set(`${path}/rosters/${roster.body.revision}`, { rosterJson: operations.canonicalJson(roster) });
   memory.records.set(`${path}/snapshots/${encrypted.manifest.body.snapshotId}`, { keyVersion: current.body.keyVersion, throughSequence: 2, manifestJson: operations.canonicalJson(encrypted.manifest) });
@@ -161,18 +166,22 @@ test('draft58 account-device service read request accept and acknowledgment rest
   assert.equal(h.records.get(h.slotPath).grantJson, undefined); assert.equal(h.records.get(h.slotPath).minimumKeyVersion, undefined);
   assert.equal((await h.service.read(h.actor, { groupId })).records[0].status, 'acknowledged');
   await h.service.accept(h.actor, h.acceptInput); assert.equal(h.records.get(h.path).rosterRevision, metadata.rosterRevision);
-  const stored = JSON.stringify([...h.records.values()]); assert.equal(stored.includes(monthly.title), false); assert.equal(stored.includes('"on":"dates"'), false);
+  const stored = JSON.stringify([...h.records.values()]);
+  assert.equal(stored.includes(monthly.title), false);
+  assert.equal(stored.includes('"on":"dates"'), false);
 });
 
 test('draft58 service and encrypted month snapshot bind grants acknowledgments and restored keys to the exact requesting account device and epoch', async () => {
   const h = await fixture(); const before = h.writes();
   await assert.rejects(h.service.request({ ...h.actor, uid: 'another-account' }, h.requestInput)); assert.equal(h.writes(), before);
   const staleRequest = restoration.createAccountDeviceRestoreRequest(h.joined, h.actor.uid, h.tablet, 'old-epoch-request');
-  await assert.rejects(h.service.request(h.actor, { ...h.requestInput, request: staleRequest }), error => error.code === 'group_changed'); assert.equal(h.writes(), before);
+  await assert.rejects(h.service.request(h.actor, { ...h.requestInput, request: staleRequest }), error => error.code === 'group_changed');
+  assert.equal(h.writes(), before);
   await h.service.request(h.actor, h.requestInput); const submitted = h.writes();
   const body = structuredClone(h.grant.body); body.keys[0].recipientDeviceId = h.phone.deviceId;
   const wrongGrant = { body, signature: encryption.signSharedDocument({ domain: 'liflow-account-device-grant-v1', body }, h.phone) };
-  await assert.rejects(h.service.accept(h.actor, { ...h.acceptInput, grant: wrongGrant }), error => error.code === 'invalid_request'); assert.equal(h.writes(), submitted);
+  await assert.rejects(h.service.accept(h.actor, { ...h.acceptInput, grant: wrongGrant }), error => error.code === 'invalid_request');
+  assert.equal(h.writes(), submitted);
   assert.equal(h.records.get(h.slotPath).status, 'requested');
   await h.service.accept(h.actor, h.acceptInput); const acceptedWrites = h.writes();
   await assert.rejects(restoration.openAccountDeviceRestoreGrant({ crypto, grant: h.grant, request: h.request, previous: h.current, identity: h.phone,

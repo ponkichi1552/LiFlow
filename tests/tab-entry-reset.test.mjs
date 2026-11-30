@@ -15,7 +15,11 @@ for (const platform of ['ios', 'android']) {
           '../contexts/workspace-context': { WorkspaceContext: context },
           '../hooks/use-calendar-display': { resetCalendarOverview: () => { resets++; } },
           'expo-router': { Tabs: { Screen: 'TabsScreen' }, useLocalSearchParams: () => params,
-            useNavigation: () => ({ getState: () => state, addListener: (name, callback) => { assert.equal(name, 'state'); listener = callback; return () => { unsubscribed = true; }; },
+            useNavigation: () => ({ getState: () => state, addListener: (name, callback) => {
+              assert.equal(name, 'state');
+              listener = callback;
+              return () => { unsubscribed = true; };
+            },
               setParams: patch => { changed.push(patch); Object.assign(params, patch); } }) },
         } });
       listener({ data: { state: { type: 'stack', index: 1, routes: [{ name: '(tabs)' }, { name: 'settings' }] } } });

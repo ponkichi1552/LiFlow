@@ -39,16 +39,19 @@ export function createSharedPlannerRepository(database: SQLiteDatabase, options:
       const meta = await database.getFirstAsync<{ projection_token: string }>('SELECT projection_token FROM sharing_workspace_metadata WHERE singleton=1');
       const privateSettings = await readSharedPrivateSettings(database, options.householdId);
       await options.authorize?.();
-      const privateSignature = JSON.stringify(privateSettings); const rosterDigest = sharedRosterDigest(options.roster());
+      const privateSignature = JSON.stringify(privateSettings);
+      const rosterDigest = sharedRosterDigest(options.roster());
       if (cached && cached.token === meta?.projection_token && cached.privateSettings === privateSignature && cached.rosterDigest === rosterDigest
         && cached.snapshot.today === sharedLocalDate(now, cached.snapshot.timeZone!)) return cached.snapshot;
       for (let attempt = 0; attempt < 4; attempt++) {
         const replica = await loadSharedReplica(database, options.groupId);
         await options.authorize?.();
-        const snapshot = build(replica, now, privateSettings); const token = sharedProjectionToken(replica, snapshot);
+        const snapshot = build(replica, now, privateSettings);
+        const token = sharedProjectionToken(replica, snapshot);
         if (await cacheSharedScheduleIfCurrent(database, token, snapshot)) {
           await options.authorize?.();
-          cached = { token, privateSettings: privateSignature, rosterDigest, snapshot }; return snapshot;
+          cached = { token, privateSettings: privateSignature, rosterDigest, snapshot };
+          return snapshot;
         }
       }
       throw new Error('共有データが更新されています。もう一度開いてください。');
@@ -66,7 +69,9 @@ export function createSharedPlannerRepository(database: SQLiteDatabase, options:
         const now = clock(); const snapshot = build(replica, now);
         const context: SharedMutationContext = { replica, snapshot, userId: options.userId, now, makeId: options.makeId };
         if (kind !== 'importGoogleTaskChanges' && kind !== 'importGoogleTaskCompletions') {
-          const plan = planSharedMutation(context, kind, args); result = plan.result; return plan.drafts;
+          const plan = planSharedMutation(context, kind, args);
+          result = plan.result;
+          return plan.drafts;
         }
         const changes = (args[0] as GoogleTaskStatusChange[]).map((item) => kind === 'importGoogleTaskCompletions' ? { ...item, status: 'completed' as const } : item);
         const links = await transaction.getAllAsync<{ schedule_entry_id: string; chore_id: string; google_task_list_id: string;
@@ -81,7 +86,8 @@ export function createSharedPlannerRepository(database: SQLiteDatabase, options:
           const current = snapshot.completions.find((item) => item.scheduleEntryId === link.schedule_entry_id);
           const action = googleTaskImportAction({ pendingStatus: link.pending_status, lastSyncedStatus: link.last_synced_status }, current?.outcome, change.status);
           if (action === 'complete' && change.status === 'completed') {
-            const timestamp = parseGoogleCompletedAt('completedAt' in change ? change.completedAt : undefined); if (!timestamp) continue;
+            const timestamp = parseGoogleCompletedAt('completedAt' in change ? change.completedAt : undefined);
+            if (!timestamp) continue;
             const saved = snapshot.scheduleEntries.find((item) => item.id === link.schedule_entry_id);
             drafts.push(sharedCompletionDraft(context, saved ?? { id: link.schedule_entry_id, choreId: link.chore_id,
               ...(link.last_synced_due_date ? { suggestedDate: link.last_synced_due_date as NonNullable<typeof saved>['suggestedDate'] } : {}) }, 'completed', timestamp));

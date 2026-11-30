@@ -19,7 +19,10 @@ export function useMonthDrag<Capture>(options: {
 }) {
   const driver = useMemo(() => createMonthDragDriver<Capture, ReactNode>(), []);
   const pending = useRef<MonthDragStart<Capture, ReactNode> | null>(null);
-  const [position] = useState(() => { const value = new Animated.ValueXY(); return { value, transform: value.getTranslateTransform() }; });
+  const [position] = useState(() => {
+    const value = new Animated.ValueXY();
+    return { value, transform: value.getTranslateTransform() };
+  });
   const [preview, setPreview] = useState<{ start: MonthDragStart<Capture, ReactNode>; viewport: CalendarMonthViewport; target: CalendarDropTarget | null } | null>(null);
   // The native recognizer survives the source week's virtualization.
   const gesture = usePanGesture({ enabled: options.enabled, activateAfterLongPress: CALENDAR_DRAG_HOLD_MS,
@@ -35,11 +38,14 @@ export function useMonthDrag<Capture>(options: {
   useLayoutEffect(() => {
     driver.update({ ...options,
       begin: start => { const viewport = options.viewport(); if (!viewport) return;
-        position.value.setValue({ x: 0, y: 0 }); setPreview({ start, viewport, target: { day: start.event.startDate, minute: start.event.startMinute } }); options.begin(start.day); },
+        position.value.setValue({ x: 0, y: 0 });
+          setPreview({ start, viewport, target: { day: start.event.startDate, minute: start.event.startMinute } });
+          options.begin(start.day); },
       end: () => { setPreview(null); options.end(); },
       preview: (start, point, target) => {
         const viewport = options.viewport();
-        const left = start.frame.x - (viewport?.x ?? 0); const top = start.frame.y - (viewport?.y ?? 0);
+        const left = start.frame.x - (viewport?.x ?? 0);
+        const top = start.frame.y - (viewport?.y ?? 0);
         position.value.setValue(viewport ? {
           x: Math.max(2, Math.min(viewport.width - start.frame.width - 2, left + point.x - start.point.x)) - left,
           y: Math.max(24, Math.min(viewport.height - start.frame.height - 2, top + point.y - start.point.y)) - top,
@@ -49,7 +55,10 @@ export function useMonthDrag<Capture>(options: {
     });
   });
   useLayoutEffect(() => () => driver.cancel(), [driver]);
-  useEffect(() => { const listener = AppState.addEventListener('change', state => { if (state !== 'active') { pending.current = null; driver.cancel(); } });
+  useEffect(() => { const listener = AppState.addEventListener('change', state => { if (state !== 'active') {
+    pending.current = null;
+    driver.cancel();
+  } });
     return () => listener.remove(); }, [driver]);
   const overlay = preview ? <View testID="calendar-month-drag-preview" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
     <Animated.View style={{ position: 'absolute', zIndex: 30,

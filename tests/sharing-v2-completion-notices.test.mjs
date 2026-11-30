@@ -28,24 +28,35 @@ async function setup({ push = false, selectedOwner = false, show = true } = {}) 
   const assertAccess = () => { if (!access) throw new Error('account changed'); };
   const options = { repository: owner.repository, userId: 'owner', groupId, assertAccess };
   const store = createV2CompletionNoticeStore(options); const notices = []; const permissionReads = []; let permitted = true;
-  const runtimeInput = { userId: 'owner', groupId, store, now, assertAccess, hasPermission: async () => { permissionReads.push(true); return permitted; },
+  const runtimeInput = { userId: 'owner', groupId, store, now, assertAccess, hasPermission: async () => {
+    permissionReads.push(true);
+    return permitted;
+  },
     present: async (notice, guard, issue) => { await guard(); if (await issue()) notices.push(structuredClone(notice)); } };
   return { f, owner, member, a, b, store, options, notices, permissionReads, runtimeInput,
-    runtime: createV2CompletionNoticeRuntime(runtimeInput), async receivedCompletion(target = ref) { const done = await b.actions.complete(target); await receive(owner, await loadSharedFacts(member.database, groupId)); return done; },
+    runtime: createV2CompletionNoticeRuntime(runtimeInput), async receivedCompletion(target = ref) {
+      const done = await b.actions.complete(target);
+      await receive(owner, await loadSharedFacts(member.database, groupId));
+      return done;
+    },
     permission(value) { permitted = value; }, stop() { access = false; }, close() { owner.connection.close(); member.connection.close(); } };
 }
 test('v2 completion notices default off and never request permission or read a personal planner', async () => {
   const h = await setup(); try {
     await h.runtime.synchronize(); await h.receivedCompletion(); const before = await listSharingOutbox(h.owner.database, groupId);
     await h.runtime.synchronize(); assert.deepEqual(h.permissionReads, []); assert.deepEqual(h.notices, []);
-    assert.deepEqual(await listSharingOutbox(h.owner.database, groupId), before); assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM households').get().n, 0);
+    assert.deepEqual(await listSharingOutbox(h.owner.database, groupId), before);
+    assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM households').get().n, 0);
   } finally { h.close(); }
 });
 test('v2 completion notification baseline skips old history then presents one received round only once across restart', async () => {
   const h = await setup({ push: true }); try {
     await h.runtime.synchronize(); await h.receivedCompletion(); const before = await listSharingOutbox(h.owner.database, groupId);
     const running = Array.from({ length: 100 }, () => h.runtime.synchronize()); assert.equal(new Set(running).size, 1); await running[0];
-    assert.equal(h.notices.length, 1); assert.equal(h.notices[0].count, 1); assert.equal(h.notices[0].body, '床を掃除する'); assert.ok(h.notices[0].key.startsWith(v2CompletionNoticePrefix('owner', groupId)));
+    assert.equal(h.notices.length, 1);
+    assert.equal(h.notices[0].count, 1);
+    assert.equal(h.notices[0].body, '床を掃除する');
+    assert.ok(h.notices[0].key.startsWith(v2CompletionNoticePrefix('owner', groupId)));
     const restored = createV2CompletionNoticeRuntime({ ...h.runtimeInput, store: createV2CompletionNoticeStore(h.options) });
     await restored.synchronize(); await restored.synchronize(); assert.equal(h.notices.length, 1);
     assert.deepEqual(await listSharingOutbox(h.owner.database, groupId), before);
@@ -64,7 +75,9 @@ test('v2 completion notices do not replay old work after enabling the group sett
 test('v2 own completion, pending approval, unconfirmed performed time and undone work cannot become another-member notices', async () => {
   const h = await setup({ push: true }); try {
     await h.runtime.synchronize(); await h.a.actions.complete(ref); await h.runtime.synchronize(); assert.equal(h.notices.length, 0);
-    await h.receivedCompletion({ ...ref, anchorDate: '2026-11-03' }); const model = await h.a.readModel(range); const record = model.plan.history.find(row => row.recorderUserId === 'member');
+    await h.receivedCompletion({ ...ref, anchorDate: '2026-11-03' });
+    const model = await h.a.readModel(range);
+    const record = model.plan.history.find(row => row.recorderUserId === 'member');
     for (const changed of [{ active: false }, { acceptance: 'pending' }, { performedTimeConfirmed: false }, { outcome: 'incomplete' }]) {
       assert.deepEqual(v2CompletionNoticeCandidates({ ...model.plan, history: [{ ...record, ...changed }] }, 'owner', 'owner'), []);
     }
@@ -72,7 +85,9 @@ test('v2 own completion, pending approval, unconfirmed performed time and undone
 });
 test('v2 completion notices normalize concurrent history and preserve the completion display preference', async () => {
   const h = await setup({ push: true, selectedOwner: true, show: false }); try {
-    await h.a.actions.complete(ref); await receive(h.member, await loadSharedFacts(h.owner.database, groupId)); const model = await h.b.readModel(range);
+    await h.a.actions.complete(ref);
+    await receive(h.member, await loadSharedFacts(h.owner.database, groupId));
+    const model = await h.b.readModel(range);
     const history = model.plan.history[0]; const duplicate = { ...history, operationId: 'concurrent-completion', recorderUserId: 'member' };
     const rows = v2CompletionNoticeCandidates({ ...model.plan, history: [history, duplicate] }, 'member', 'owner');
     assert.equal(rows.length, 1); assert.equal(rows[0].notify, false);
@@ -86,7 +101,11 @@ test('v2 completion notice SQLite failure rolls back claims and retry has no sha
   try {
     await h.runtime.synchronize(); await h.receivedCompletion(); let injected = false;
     h.owner.database.runAsync = async (sql, ...args) => { const value = await run(sql, ...args);
-      if (!injected && sql.startsWith('INSERT INTO sharing_v2_private_notice_seen')) { injected = true; throw new Error('notice SQL failure'); } return value; };
+      if (!injected && sql.startsWith('INSERT INTO sharing_v2_private_notice_seen')) {
+        injected = true;
+        throw new Error('notice SQL failure');
+      }
+        return value; };
     await assert.rejects(h.runtime.synchronize(), /notice SQL failure/u); assert.equal(h.notices.length, 0);
     assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_private_notice_seen').get().n, 0);
     h.owner.database.runAsync = run; await h.runtime.synchronize(); assert.equal(h.notices.length, 1);
@@ -96,9 +115,16 @@ test('v2 notification delivery uncertainty keeps a durable claim instead of repe
   const h = await setup({ push: true }); let attempts = 0;
   try {
     await h.runtime.synchronize(); await h.receivedCompletion();
-    const failing = createV2CompletionNoticeRuntime({ ...h.runtimeInput, present: async (_notice, guard, issue) => { await guard(); if (await issue()) { attempts++; throw new Error('OS reply lost'); } } });
+    const failing = createV2CompletionNoticeRuntime({ ...h.runtimeInput, present: async (_notice, guard, issue) => {
+      await guard();
+      if (await issue()) {
+      attempts++;
+      throw new Error('OS reply lost');
+    }
+    } });
     await assert.rejects(failing.synchronize(), /OS reply lost/u);
-    const restarted = createV2CompletionNoticeRuntime({ ...h.runtimeInput, store: createV2CompletionNoticeStore(h.options) }); await restarted.synchronize();
+    const restarted = createV2CompletionNoticeRuntime({ ...h.runtimeInput, store: createV2CompletionNoticeStore(h.options) });
+    await restarted.synchronize();
     assert.equal(attempts, 1); assert.equal(h.notices.length, 0, 'delivery is best effort, not falsely recorded as delivered');
   } finally { h.close(); }
 });
@@ -183,7 +209,8 @@ test('v2 completion notice projection handles thousands of received subjects wit
     await h.receivedCompletion(); const model = await h.a.readModel(range); const base = model.plan.history[0];
     const history = Array.from({ length: 5000 }, (_, index) => ({ ...base, subjectOccurrenceId: `subject-${index}`, operationId: `complete-${index}` }));
     const rows = v2CompletionNoticeCandidates({ ...model.plan, history }, 'owner', 'owner'); assert.equal(rows.length, 5000);
-    let consumed = false; const store = { scope: { userId: 'owner', groupId }, enabled: async () => true, current: async () => true, issue: async () => true,
+    let consumed = false;
+    const store = { scope: { userId: 'owner', groupId }, enabled: async () => true, current: async () => true, issue: async () => true,
       collect: async () => consumed ? null : (consumed = true, { revision: 'a'.repeat(64), keys: rows.map(row => row.key), names: rows.map(row => row.name) }) };
     const runtime = createV2CompletionNoticeRuntime({ ...h.runtimeInput, store }); await runtime.synchronize(); await runtime.synchronize();
     assert.equal(h.notices.length, 1); assert.equal(h.notices[0].count, 5000); assert.match(h.notices[0].body, /ほか4996件/u);
@@ -200,11 +227,16 @@ test('v2 notice baseline batches five thousand private claims by100 and a budget
       '../../features/sharing/v2/completion-notices.ts': { v2CompletionNoticeCandidates }, '../../features/sharing/crypto.ts': {sharedDocumentDigest},
     });
     const store = module.createV2CompletionNoticeStore(h.options); const batches = [];
-    h.owner.database.runAsync = async (sql, ...args) => { if (sql.startsWith('INSERT INTO sharing_v2_private_notice_seen')) batches.push(args.length / 2); return run(sql, ...args); };
-    let checked = 0; await assert.rejects(store.collect(true, now(), () => { if (++checked === 3) throw new Error('notice budget expired'); }), /budget expired/u);
+    h.owner.database.runAsync = async (sql, ...args) => {
+      if (sql.startsWith('INSERT INTO sharing_v2_private_notice_seen')) batches.push(args.length / 2);
+      return run(sql, ...args);
+    };
+    let checked = 0;
+    await assert.rejects(store.collect(true, now(), () => { if (++checked === 3) throw new Error('notice budget expired'); }), /budget expired/u);
     assert.equal(h.owner.connection.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='sharing_v2_private_notice_seen'").get().n, 0, 'even first-use schema creation rolls back');
     batches.length = 0; assert.equal(await store.collect(true, now()), null);
-    assert.deepEqual(batches, Array(50).fill(100)); assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_private_notice_seen').get().n, 5000);
+    assert.deepEqual(batches, Array(50).fill(100));
+    assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_private_notice_seen').get().n, 5000);
     assert.equal(h.notices.length, 0, 'an initial baseline never floods the OS with historical work');
   } finally { h.owner.database.runAsync = run; h.close(); }
 });
@@ -213,7 +245,15 @@ test('audit100 a completion notice refresh removes obsolete pending subjects in 
  const h=await setup({push:true});try{
   await h.store.collect(true,now());await h.receivedCompletion();const current=await h.store.collect(true,now());assert.equal(current.keys.length,1);
   for(let i=0;i<200;i++)h.owner.connection.prepare('INSERT INTO sharing_v2_private_notice_pending VALUES(?,?)').run(sharedDocumentDigest(['obsolete',i]),'old completion');
-  const run=h.owner.database.runAsync;let deletes=0;h.owner.database.runAsync=async(sql,...args)=>{if(sql.startsWith('DELETE FROM sharing_v2_private_notice_pending'))deletes++;return run(sql,...args);};
-  const next=await h.store.collect(true,now());assert.deepEqual(next.keys,current.keys);assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_private_notice_pending').get().n,1);assert.ok(deletes<=2,`obsolete notice deletes ${deletes}`);
+  const run=h.owner.database.runAsync;
+  let deletes=0;
+  h.owner.database.runAsync=async(sql,...args)=>{
+    if(sql.startsWith('DELETE FROM sharing_v2_private_notice_pending'))deletes++;
+    return run(sql,...args);
+  };
+  const next=await h.store.collect(true,now());
+  assert.deepEqual(next.keys,current.keys);
+  assert.equal(h.owner.connection.prepare('SELECT COUNT(*) AS n FROM sharing_v2_private_notice_pending').get().n,1);
+  assert.ok(deletes<=2,`obsolete notice deletes ${deletes}`);
  }finally{h.close();}
 });

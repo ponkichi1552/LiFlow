@@ -12,7 +12,9 @@ const draft = (audience, title, owner = ownerScope) => ({ eventId: null, revisio
   audience, ...(audience === 'group' ? { groupId: 'group', ownerScope: owner } : {}), value: { ...newEventDraft('2026-11-14', 'Asia/Tokyo'), title } });
 test('one editor cleans its saved destination snapshots without clearing newer or unrelated input', async t => {
   const db = createDatabase(); t.after(() => db.connection.close()); await initializeLocalDatabase(db.database);
-  const session = createEditorDraftSession(undefined, access(ownerScope)); const personal = draft('personal', '個人の入力'); const shared = draft('group', '共有の入力');
+  const session = createEditorDraftSession(undefined, access(ownerScope));
+  const personal = draft('personal', '個人の入力');
+  const shared = draft('group', '共有の入力');
   const unrelated = draft('group', '別の利用者の入力', otherOwner);
   await saveCalendarDraft(db.database, personal); session.remember(personal);
   await saveCalendarDraft(db.database, shared, false, access(ownerScope)); session.remember(shared);
@@ -24,7 +26,9 @@ test('one editor cleans its saved destination snapshots without clearing newer o
 });
 test('saving the current destination leaves one draft and clearing a chore removes both owned snapshots', async t => {
   const db = createDatabase(); t.after(() => db.connection.close()); await initializeLocalDatabase(db.database);
-  const session = createEditorDraftSession(undefined, access(ownerScope)); const personal = draft('personal', '入力'); const shared = draft('group', '入力');
+  const session = createEditorDraftSession(undefined, access(ownerScope));
+  const personal = draft('personal', '入力');
+  const shared = draft('group', '入力');
   for (const item of [personal, shared]) { await saveCalendarDraft(db.database, item, false, access(ownerScope)); session.remember(item); }
   await session.clear(db.database, shared);
   assert.deepEqual((await readLocalCalendar(db.database, ownerScope)).drafts.map(row => row.audience), ['group']);

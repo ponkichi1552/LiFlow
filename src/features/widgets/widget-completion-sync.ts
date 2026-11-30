@@ -33,7 +33,11 @@ export function createWidgetCompletionSync<Snapshot extends WidgetPlannerData>(d
         for (const entry of snapshot.scheduleEntries) if (!byId.has(entry.id)) byId.set(entry.id, entry);
         for (const fact of snapshot.completions) if (fact.outcome === 'completed') {
           if (fact.scheduleEntryId) completed.add(JSON.stringify([fact.choreId, fact.scheduleEntryId]));
-          else { const rows = legacy.get(fact.choreId) ?? []; rows.push(fact); legacy.set(fact.choreId, rows); }
+          else {
+            const rows = legacy.get(fact.choreId) ?? [];
+            rows.push(fact);
+            legacy.set(fact.choreId, rows);
+          }
         }
       }
       for (const id of ids) {

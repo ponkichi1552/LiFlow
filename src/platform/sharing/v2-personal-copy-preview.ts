@@ -23,7 +23,12 @@ export async function createV2PersonalCopyPreview() {
   const database = await openSharingV2Database(userId, groupId, 'development-v2-copy-20261029');
   let closed = false;
   const guard = () => { if (!__DEV__ || closed) throw new Error('検査用のコピー画面を閉じています。'); };
-  const close = async () => { if (closed) return; closed = true; await drainSharingLedger(database); await database.closeAsync(); };
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await drainSharingLedger(database);
+    await database.closeAsync();
+  };
   try {
     const roster = createSharedRoster(groupId, userId, identity, { schemaVersion: 2 });
     await initializeV2EventStore(database, { userId, groupId, householdId: 'qa-v2-copy' });
@@ -42,7 +47,8 @@ export async function createV2PersonalCopyPreview() {
     const sourceHash = sharedDocumentDigest(source);
     const store = createV2PersonalCopyStore({ repository, userId, groupId, assertAccess: guard, makeId: randomUUID, now: () => new Date() });
     const runtime = createV2PersonalCopyRuntime({ userId, groupId, store, assertAccess: guard, readSource: async ids => {
-      guard(); return { ...source, chores: source.chores.filter(chore => !ids || ids.includes(chore.id)) };
+      guard();
+      return { ...source, chores: source.chores.filter(chore => !ids || ids.includes(chore.id)) };
     } });
     return { runtime, close, async inspect() {
       guard();

@@ -24,12 +24,18 @@ export const CalendarEventPreviewTitle = memo(function CalendarEventPreviewTitle
   const wrappingText = calendarMonthTitleText(title, true);
   const fadeWidth = fontScale === undefined ? 12 : Math.min(12, fontSize);
   return <View style={[styles.clip, { height: lines * lineHeight }]}>
-    {/* Let native text measure the extra line independently of the clipping height. */}
+    {/* Measure overflow separately so ascenders from the extra line are never painted. */}
     <Text numberOfLines={lines + 1} ellipsizeMode="clip" textBreakStrategy="simple"
-      accessibilityLabel={fontScale === undefined ? title : undefined} aria-hidden={fontScale !== undefined}
+      aria-hidden importantForAccessibility="no-hide-descendants"
       onTextLayout={event => {
-        setMeasuredLines(event.nativeEvent.lines.length); onOverflow?.(event.nativeEvent.lines.length > 1);
-      }} style={[styles.text, textLayout, styles.visible, centerSingleLine && lines === 1 && measuredLines <= 1 && styles.center,
+        setMeasuredLines(event.nativeEvent.lines.length);
+        onOverflow?.(event.nativeEvent.lines.length > 1);
+      }} style={[styles.text, textLayout, styles.visible, styles.measurement]}>
+      {wrappingText}
+    </Text>
+    <Text numberOfLines={lines} ellipsizeMode="clip" textBreakStrategy="simple"
+      accessibilityLabel={fontScale === undefined ? title : undefined} aria-hidden={fontScale !== undefined}
+      style={[styles.text, textLayout, styles.visible, centerSingleLine && lines === 1 && measuredLines <= 1 && styles.center,
         centerVertically && measuredLines === 1 && { marginTop: (lines - 1) * lineHeight / 2 },
         crossedOut && styles.crossedOut, { color }]}>
       {wrappingText}
@@ -50,6 +56,7 @@ const styles = StyleSheet.create({
   clip: { flexShrink: 1, minWidth: 0, flexDirection: 'row', overflow: 'hidden', alignItems: 'flex-start' },
   text: { fontWeight: '600' },
   visible: { position: 'absolute', top: 0, left: 0, right: 0 },
+  measurement: { opacity: 0 },
   crossedOut: { textDecorationLine: 'line-through' },
   center: { textAlign: 'center' },
   fade: { position: 'absolute', right: 0 },

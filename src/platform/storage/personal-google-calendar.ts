@@ -6,8 +6,10 @@ import { withPlannerDatabaseOperation } from './repository.ts';
 import { withIsolatedSqliteTransaction } from './isolated-transaction.ts';
 import { notifyCalendarSyncChanged, notifyCalendarSyncStatusChanged } from './calendar-events.ts';
 import { changePlanningInputRevisionInside } from './planning-input-revision.ts';
+import { canReadGoogleCalendarConnection, googleCalendarOwner } from './google-calendar-owner.ts';
 
 export interface PersonalGoogleCalendarControl {
+  ownerUid?: string | null;
   subject: string; generation: number; enabled: boolean; calendars: GoogleCalendarListEntry[];
   targetCalendarId: string | null; lastSyncAt: string | null; error: string | null; retryAt: number; retryCount: number;
   authRequired?: true;
@@ -110,7 +112,8 @@ export function initializePersonalGoogleCalendar(database: SQLiteDatabase): Prom
 function parseControl(json?: string): PersonalGoogleCalendarControl {
   if (!json) return { ...EMPTY_PERSONAL_GOOGLE_CALENDAR, calendars: [] };
   const value = JSON.parse(json) as PersonalGoogleCalendarControl;
-  if (typeof value.subject !== 'string' || !Number.isSafeInteger(value.generation) || value.generation < 0 || typeof value.enabled !== 'boolean'
+  if ((value.ownerUid !== undefined && value.ownerUid !== null && (typeof value.ownerUid !== 'string' || !value.ownerUid || value.ownerUid.length > 200))
+    || typeof value.subject !== 'string' || !Number.isSafeInteger(value.generation) || value.generation < 0 || typeof value.enabled !== 'boolean'
     || value.subject.length > 256 || !Array.isArray(value.calendars) || value.calendars.length > 1000
     || !Number.isFinite(value.retryAt) || value.retryAt < 0 || !Number.isSafeInteger(value.retryCount) || value.retryCount < 0
     || !(value.lastSyncAt === null || typeof value.lastSyncAt === 'string' && Number.isFinite(Date.parse(value.lastSyncAt)))
@@ -152,7 +155,13 @@ export async function activatePersonalGoogleCalendarAccountInside(tx: SQLiteData
 }
 export async function readPersonalGoogleCalendarControl(database: SQLiteDatabase) {
   await initializePersonalGoogleCalendar(database);
-  return withPlannerDatabaseOperation(database, async () => { await assertPersonal(database); return readInside(database); });
+  return withPlannerDatabaseOperation(database, async () => {
+    await assertPersonal(database);
+    const control = await readInside(database);
+    return await canReadGoogleCalendarConnection(control)
+      ? control
+      : { ...EMPTY_PERSONAL_GOOGLE_CALENDAR, generation: control.generation };
+  });
 }
 /** All network responses enter through a fresh SQLite generation check; no transaction spans HTTP. */
 export async function withPersonalGoogleCalendar<T>(database: SQLiteDatabase, expected: Pick<PersonalGoogleCalendarControl, 'subject' | 'generation'>,
@@ -162,8 +171,14 @@ export async function withPersonalGoogleCalendar<T>(database: SQLiteDatabase, ex
     await assertPersonal(database);
     return withIsolatedSqliteTransaction(database, async tx => {
       const control = await readInside(tx);
+      const assertOwner = async () => {
+        if (!await canReadGoogleCalendarConnection(control)) throw new Error('Googleカレンダーのアカウントが変わりました。');
+      };
       if (control.subject !== expected.subject || control.generation !== expected.generation || !allowDisabled && !control.enabled) throw new Error('Googleカレンダーの接続先が変わりました。変更は保持しています。');
-      return work(tx, control);
+      await assertOwner();
+      const result = await work(tx, control);
+      await assertOwner();
+      return result;
     });
   });
 }
@@ -177,17 +192,29 @@ async function queueCalendarPermissionChanges(tx: SQLiteDatabase, subject: strin
 export async function connectPersonalGoogleCalendar(database: SQLiteDatabase, expectedGeneration: number, subject: string,
   calendars: readonly GoogleCalendarListEntry[], targetCalendarId: string | null) {
   if (!subject || subject.length > 256 || new Set(calendars.map(row => row.id)).size !== calendars.length || !calendars.length) throw new Error('Googleアカウントと同期先を確認してください。');
+  const { uid: ownerUid } = await googleCalendarOwner();
   await initializePersonalGoogleCalendar(database);
   const connected = await withPlannerDatabaseOperation(database, async () => {
     await assertPersonal(database);
     return withIsolatedSqliteTransaction(database, async tx => {
-      const previous = await readInside(tx); if (previous.generation !== expectedGeneration) throw new Error('接続設定が変更されています。選び直してください。');
-      if (previous.subject !== subject) await archiveControlInside(tx, previous);
+      const previous = await readInside(tx);
+      if (previous.generation !== expectedGeneration) throw new Error('接続設定が変更されています。選び直してください。');
+      const sameSubject = previous.subject === subject;
+      const archived = !sameSubject && await tx.getFirstAsync("SELECT 1 FROM sqlite_master WHERE name='calendar_google_account_controls'")
+        ? await tx.getFirstAsync<{ control_json: string }>('SELECT control_json FROM calendar_google_account_controls WHERE subject=?', subject)
+        : null;
+      const saved = sameSubject ? previous : archived ? parseControl(archived.control_json) : null;
+      if (saved?.ownerUid !== undefined && saved.ownerUid !== ownerUid) {
+        throw new Error('このGoogleカレンダーを保存したLiFlowアカウントで接続してください。');
+      }
+      if (!sameSubject) await archiveControlInside(tx, previous);
       else await queueCalendarPermissionChanges(tx, subject, previous.calendars, calendars);
-      const value: PersonalGoogleCalendarControl = { ...EMPTY_PERSONAL_GOOGLE_CALENDAR, subject, generation: previous.generation + 1, enabled: true,
+      const value: PersonalGoogleCalendarControl = { ...EMPTY_PERSONAL_GOOGLE_CALENDAR, ownerUid, subject, generation: previous.generation + 1, enabled: true,
         calendars: normalizeGoogleCalendars(calendars), targetCalendarId };
       await writeInside(tx, value);
-      if (previous.subject !== subject || JSON.stringify(previous.calendars.map(row => row.id).sort()) !== JSON.stringify(value.calendars.map(row => row.id).sort())) await changePlanningInputRevisionInside(tx);
+      if (previous.ownerUid !== ownerUid || previous.subject !== subject
+        || JSON.stringify(previous.calendars.map(row => row.id).sort()) !== JSON.stringify(value.calendars.map(row => row.id).sort())) await changePlanningInputRevisionInside(tx);
+      if ((await googleCalendarOwner()).uid !== ownerUid) throw new Error('Googleカレンダーのアカウントが変わりました。');
       return value;
     });
   });

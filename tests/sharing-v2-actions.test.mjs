@@ -20,7 +20,10 @@ test('v2 actions record completion and targeted undo atomically and make repeate
     let plan = await a.readPlan(range); assert.equal(plan.occurrences[0].completed, true); assert.equal(plan.history[0].instruction.kind, 'automatic');
     assert.equal(plan.history[0].recordedAt, now().toISOString());
     const [undo, twice] = await Promise.all([a.undo(one[0].operationId), a.undo(one[0].operationId)]); assert.equal(undo.length + twice.length, 1);
-    plan = await a.readPlan(range); assert.equal(plan.history.length, 1); assert.equal(plan.history[0].active, false); assert.equal(plan.occurrences[0].completed, false);
+    plan = await a.readPlan(range);
+    assert.equal(plan.history.length, 1);
+    assert.equal(plan.history[0].active, false);
+    assert.equal(plan.occurrences[0].completed, false);
     assert.equal((await listSharingOutbox(d.database, groupId)).length, 6);
   } finally { d.connection.close(); }
 });
@@ -49,7 +52,9 @@ test('v2 actions keep bootstrap separate, require explicit activation and protec
   try {
     const operations = v2GroupBootstrap({ groupId, ownerUserId: 'owner', ownerDisplayName: '所有者', name: '検査', timeZone: 'Asia/Tokyo', anchorDate: '2026-10-27', kind: 'roommates' });
     await owner.repository.commit(operations); const a = actions(owner); let plan = await a.readPlan(range);
-    assert.equal(plan.chores.length, createPersonalChoreDefinitions('catalog').length); assert.equal(plan.chores.some((chore) => chore.enabled), false); assert.equal(plan.occurrences.length, 0);
+    assert.equal(plan.chores.length, createPersonalChoreDefinitions('catalog').length);
+    assert.equal(plan.chores.some((chore) => chore.enabled), false);
+    assert.equal(plan.occurrences.length, 0);
     assert.equal(plan.policy.kind, 'roommates'); const choreId = plan.chores[0].id;
     await a.configureChore(choreId, { policy: chorePolicyFromPreset('eachMember'), anchorDate: '2026-10-29', intervalDays: 3, windowBeforeDays: 0, windowAfterDays: 1, effectiveFrom: '2026-10-29', active: true });
     plan = await a.readPlan(range); assert.equal(plan.occurrences[0].anchorDate, '2026-10-29');
@@ -81,7 +86,9 @@ test('v2 actions retain original group options when changing family and roommate
   try {
     await d.repository.commit(seeds()); const a = actions(d); await a.patchGroupPolicy({ allowSubstitution: false, completionPushEnabled: true });
     await a.changeGroupKind('roommates'); const plan = await a.readPlan(range);
-    assert.equal(plan.policy.kind, 'roommates'); assert.equal(plan.policy.allowSubstitution, false); assert.equal(plan.policy.completionPushEnabled, true);
+    assert.equal(plan.policy.kind, 'roommates');
+    assert.equal(plan.policy.allowSubstitution, false);
+    assert.equal(plan.policy.completionPushEnabled, true);
   } finally { d.connection.close(); }
 });
 test('v2 actions claim, release and explicit assignment affect only their intended common rounds', async () => {
@@ -104,7 +111,8 @@ test('v2 actions require recent-work confirmation before an administrator repeat
     await assert.rejects(a.changeDate(next, { mode: 'day', target }), (error) => error.reason === 'recentWork');
     await a.changeDate(next, { mode: 'day', target, confirmRecentWork: true });
     const plan = await a.readPlan(range); assert.deepEqual(plan.history, before); assert.equal(plan.occurrences[0].completed, true);
-    assert.equal(plan.occurrences[1].subjects[0].formalDate.allowDuringCooldown, true); assert.equal(plan.occurrences[1].subjects[0].cooldownSuppressed, false);
+    assert.equal(plan.occurrences[1].subjects[0].formalDate.allowDuringCooldown, true);
+    assert.equal(plan.occurrences[1].subjects[0].cooldownSuppressed, false);
   } finally { d.connection.close(); }
 });
 test('v2 actions require an explicit high-load confirmation and roll back a cancelled designation', async () => {
@@ -128,7 +136,9 @@ test('v2 configuration autosave merges different fields but refuses stale full s
     await d.repository.commit(seeds()); const a = actions(d);
     await a.patchChoreConfiguration('floor', 1, { windowAfterDays: 4 }, '2026-10-27');
     await a.patchChoreConfiguration('floor', 1, { intervalDays: 3 }, '2026-10-27');
-    let plan = await a.readPlan(range); assert.equal(plan.occurrences[0].configuration.windowAfterDays, 4); assert.equal(plan.occurrences[0].configuration.intervalDays, 3);
+    let plan = await a.readPlan(range);
+    assert.equal(plan.occurrences[0].configuration.windowAfterDays, 4);
+    assert.equal(plan.occurrences[0].configuration.intervalDays, 3);
     const before = (await listSharingOutbox(d.database, groupId)).length;
     await assert.rejects(a.patchChoreConfiguration('floor', 1, { windowAfterDays: 5 }, '2026-10-27'), { code: 'sharing/v2-stale-settings' });
     await assert.rejects(a.configureChore('floor', { ...seeds()[3].payload.configuration, effectiveFrom: ref.anchorDate }, { expectedRuleVersion: 1 }), { code: 'sharing/v2-stale-settings' });
@@ -145,7 +155,9 @@ test('v2 cadence edits preserve original fixed assignment facts without copying 
     await a.patchChoreConfiguration('floor', 1, { windowAfterDays: 3 }, '2026-10-27');
     const state = await d.repository.readState(); assert.deepEqual(state.assessment.view.ofType('assignmentRule').map((op) => op.operationId), before);
     const plan = await a.readPlan(range); assert.equal(plan.occurrences[0].configuration.assignmentSourceVersion, 1);
-    assert.deepEqual(plan.occurrences[0].assigneeIds, []); assert.deepEqual(plan.occurrences[1].assigneeIds, ['member']); assert.equal(plan.occurrences[1].assignmentFixed, true);
+    assert.deepEqual(plan.occurrences[0].assigneeIds, []);
+    assert.deepEqual(plan.occurrences[1].assigneeIds, ['member']);
+    assert.equal(plan.occurrences[1].assignmentFixed, true);
     await assert.rejects(a.patchChoreConfiguration('floor', 2, { intervalDays: 3 }, '2026-10-27'), { code: 'sharing/v2-assignment-remap-required' });
     assert.deepEqual((await d.repository.readState()).assessment.view.ofType('assignmentRule').map((op) => op.operationId), before);
   } finally { d.connection.close(); }
@@ -159,9 +171,13 @@ test('v2 unrelated configuration edits do not add a newly joined member until an
     const initial = seeds(); initial[3].payload.configuration.policy = chorePolicyFromPreset('eachMember'); await d.repository.commit(initial);
     const late = await createDeviceIdentity(sharingTestCrypto); f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'late', late));
     const a = actions(d); await a.patchChoreConfiguration('floor', 1, { windowAfterDays: 3 }, '2026-10-27');
-    let plan = await a.readPlan(range); assert.deepEqual(plan.occurrences[0].subjectUserIds, ['member', 'owner']); assert.deepEqual(plan.occurrences[1].subjectUserIds, ['member', 'owner']);
+    let plan = await a.readPlan(range);
+    assert.deepEqual(plan.occurrences[0].subjectUserIds, ['member', 'owner']);
+    assert.deepEqual(plan.occurrences[1].subjectUserIds, ['member', 'owner']);
     await a.assign({ ...ref, ruleVersion: 2 }, ['member', 'owner', 'late'], 'next', false);
-    plan = await a.readPlan(range); assert.deepEqual(plan.occurrences[0].subjectUserIds, ['member', 'owner']); assert.deepEqual(plan.occurrences[1].subjectUserIds, ['late', 'member', 'owner']);
+    plan = await a.readPlan(range);
+    assert.deepEqual(plan.occurrences[0].subjectUserIds, ['member', 'owner']);
+    assert.deepEqual(plan.occurrences[1].subjectUserIds, ['late', 'member', 'owner']);
   } finally { d.connection.close(); }
 });
 test('v2 members may add disabled chores and procedures without gaining activation or cadence rights', async () => {
@@ -252,11 +268,16 @@ test('v2 assignment requests atomically synchronize original assignees and recei
     assert.ok(req.receiptContext[f.owner.deviceId] >= 5);
     assert.deepEqual((await b.readPlan(range)).occurrences[0].assigneeIds, ['member']);
     await assert.rejects(b.answerAssignment(req.operationId, 'approve'), { code: 'sharing/v2-authority-denied' });
-    const requestFact = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === req.operationId); await send([requestFact], 6);
-    const [answer] = await a.answerAssignment(req.operationId, 'approve'); assert.equal((await a.answerAssignment(req.operationId, 'approve')).length, 0);
+    const requestFact = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.operationId === req.operationId);
+    await send([requestFact], 6);
+    const [answer] = await a.answerAssignment(req.operationId, 'approve');
+    assert.equal((await a.answerAssignment(req.operationId, 'approve')).length, 0);
     assert.deepEqual((await a.readPlan(range)).occurrences[0].assigneeIds, ['member']);
-    const answerFact = (await loadSharedFacts(owner.database, groupId)).find((fact) => fact.operation.operationId === answer.operationId); await send([answerFact], 7);
-    const plan = await a.readPlan(range); assert.deepEqual(plan.occurrences[0].assigneeIds, []); assert.equal(plan.planHash, (await b.readPlan(range)).planHash);
+    const answerFact = (await loadSharedFacts(owner.database, groupId)).find((fact) => fact.operation.operationId === answer.operationId);
+    await send([answerFact], 7);
+    const plan = await a.readPlan(range);
+    assert.deepEqual(plan.occurrences[0].assigneeIds, []);
+    assert.equal(plan.planHash, (await b.readPlan(range)).planHash);
     assert.equal((await owner.repository.readState()).assessment.assignmentRequests[0].kind, 'approved');
     assert.equal((await member.repository.readState()).assessment.assignmentRequests[0].kind, 'approved');
     await b.claim(ref); assert.deepEqual((await b.readPlan(range)).occurrences[0].assigneeIds, ['member']);
@@ -274,17 +295,22 @@ test('v2 repository persists an explicit confirmed-receipt context so a pending 
     const facts = await loadSharedFacts(d.database, groupId);
     await applyReceivedSharedFacts(d.database, groupId, facts, '6', d.repository.project, null, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts)));
     assert.deepEqual(d.state().rejected, []); const plan = await a.readPlan(range); assert.equal(plan.history[0].instruction.kind, 'automatic');
-    assert.equal(plan.history[0].schedule.commonWindow.end, '2026-10-29'); assert.equal(plan.occurrences[0].windowEnd, '2026-10-31'); assert.equal(plan.occurrences[0].completed, true);
+    assert.equal(plan.history[0].schedule.commonWindow.end, '2026-10-29');
+    assert.equal(plan.occurrences[0].windowEnd, '2026-10-31');
+    assert.equal(plan.occurrences[0].completed, true);
   } finally { d.connection.close(); }
 });
 
 test('v2 pending assignment requests survive unrelated configuration edits and ambiguous future mapping cannot be silently discarded', async () => {
   const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);
   try {
-    const initial = seeds(); initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']); await owner.repository.commit(initial);
+    const initial = seeds();
+    initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']);
+    await owner.repository.commit(initial);
     const a = actions(owner); const b = actions(member);
     const send = async (facts, cursor) => { for (const d of [owner, member]) {
-      const old = await readSharingCheckpoint(d.database, groupId); await applyReceivedSharedFacts(d.database, groupId, facts, String(cursor), d.repository.project, old.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts)));
+      const old = await readSharingCheckpoint(d.database, groupId);
+      await applyReceivedSharedFacts(d.database, groupId, facts, String(cursor), d.repository.project, old.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts)));
     } };
     await send(await loadSharedFacts(owner.database, groupId), 4);
     const [req] = await b.requestAssignment(ref, { memberIds: [], start: 'next', scope: 'once', fixed: false });
@@ -296,7 +322,8 @@ test('v2 pending assignment requests survive unrelated configuration edits and a
     let plan = await a.readPlan(range); assert.deepEqual(plan.occurrences.find((round) => round.anchorDate === '2026-11-03').assigneeIds, []);
     assert.equal(plan.occurrences[0].configuration.assignmentSourceVersion, 1);
     await a.patchChoreConfiguration('floor', 2, { intervalDays: 1 }, '2026-10-27'); plan = await a.readPlan(range);
-    assert.deepEqual(plan.occurrences.find((round) => round.anchorDate === '2026-11-03').assigneeIds, []); assert.equal(plan.occurrences[0].configuration.assignmentSourceVersion, 2);
+    assert.deepEqual(plan.occurrences.find((round) => round.anchorDate === '2026-11-03').assigneeIds, []);
+    assert.equal(plan.occurrences[0].configuration.assignmentSourceVersion, 2);
   } finally { owner.connection.close(); member.connection.close(); }
 });
 
@@ -311,7 +338,8 @@ test('v2 assignment remapping atomically cancels its original source and assigns
     assert.ok(plan.issues.some((issue) => issue.kind === 'oneOffAssignmentMappingNeedsReview'));
     const count = (await listSharingOutbox(d.database, groupId)).length;
     await assert.rejects(a.remapAssignments([source.operationId], target, ['unknown'], 'once', false), { code: 'sharing/v2-authority-denied' });
-    assert.equal((await listSharingOutbox(d.database, groupId)).length, count); assert.equal((await d.repository.readState()).assessment.view.ofType('assignmentCancel').length, 0);
+    assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
+    assert.equal((await d.repository.readState()).assessment.view.ofType('assignmentCancel').length, 0);
     const changes = await a.remapAssignments([source.operationId], target, ['owner'], 'once', false);
     assert.deepEqual(changes.map((op) => op.entityType), ['assignmentCancel', 'assignmentRule']);
     plan = await a.readPlan(range); assert.equal(plan.issues.some((issue) => issue.kind === 'oneOffAssignmentMappingNeedsReview'), false);
@@ -325,7 +353,8 @@ test('v2 assignment forms retain displayed assignment bases and refuse stale ass
   const f = await fixture(); const d = await f.device();
   try {
     await d.repository.commit(seeds()); const a = actions(d); await a.assign(ref, ['owner'], 'this', true);
-    const displayed = (await a.readPlan(range)).occurrences[0]; const edit = { expectedAssignmentIds: displayed.assignmentOperationIds, expectedConflictIds: displayed.assignmentConflictIds };
+    const displayed = (await a.readPlan(range)).occurrences[0];
+    const edit = { expectedAssignmentIds: displayed.assignmentOperationIds, expectedConflictIds: displayed.assignmentConflictIds };
     await a.assign(ref, ['member'], 'this', true, edit); const count = (await listSharingOutbox(d.database, groupId)).length;
     for (const change of [() => a.assign(ref, ['owner'], 'this', false, edit), () => a.resolveAssignment(ref, ['owner'], 'once', false, edit),
       () => a.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false, ...edit }), () => a.complete(ref, { expectedAssigneeIds: ['owner'] })]) {
@@ -364,7 +393,11 @@ test('v2 displayed round guards check the configuration frontier after waiting f
   try {
     await d.repository.commit(seeds()); const a = actions(d); const displayed = { ...ref, expectedConfigurationIds: ['configuration'] };
     let release; let entered; const ready = new Promise((resolve) => { entered = resolve; });
-    const held = withSharingLedgerTransaction(d.database, async () => { entered(); await new Promise((resolve) => { release = resolve; }); }); await ready;
+    const held = withSharingLedgerTransaction(d.database, async () => {
+      entered();
+      await new Promise((resolve) => { release = resolve; });
+    });
+    await ready;
     const update = a.patchChoreConfiguration('floor', 1, { intervalDays: 17 }, '2026-10-27');
     const rejected = assert.rejects(a.complete(displayed), { code: 'sharing/v2-stale-settings' });
     release(); await held; await update; await rejected;
@@ -387,7 +420,11 @@ test('v2 displayed timezone guards reject queued work and schedule changes after
   try {
     await d.repository.commit(seeds()); const a = actions(d); const displayed = { ...ref, expectedTimeZone: 'Asia/Tokyo' };
     let release; let entered; const ready = new Promise((resolve) => { entered = resolve; });
-    const held = withSharingLedgerTransaction(d.database, async () => { entered(); await new Promise((resolve) => { release = resolve; }); }); await ready;
+    const held = withSharingLedgerTransaction(d.database, async () => {
+      entered();
+      await new Promise((resolve) => { release = resolve; });
+    });
+    await ready;
     const update = d.repository.commit([{ operationId: 'new-zone', entityType: 'settings', entityId: 'settings', operationType: 'patch', payload: { timeZone: 'America/New_York' } }]);
     const rejected = assert.rejects(a.complete(displayed), { code: 'sharing/v2-stale-settings' }); release(); await held; await update; await rejected;
     const count = (await listSharingOutbox(d.database, groupId)).length;
@@ -395,6 +432,7 @@ test('v2 displayed timezone guards reject queued work and schedule changes after
       () => a.claim(displayed), () => a.assign(displayed, ['owner'], 'this', false)]) await assert.rejects(change(), { code: 'sharing/v2-stale-settings' });
     assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
     const [work] = await a.complete({ ...ref, expectedTimeZone: 'America/New_York' });
-    assert.equal(work.payload.recordedInstruction.timeZone, 'America/New_York'); assert.equal(JSON.stringify(work).includes('expectedTimeZone'), false);
+    assert.equal(work.payload.recordedInstruction.timeZone, 'America/New_York');
+    assert.equal(JSON.stringify(work).includes('expectedTimeZone'), false);
   } finally { d.connection.close(); }
 });

@@ -61,7 +61,7 @@ export function createSupabaseAnalysisInputStore(env = process.env, fetchImpl = 
     remove: name => remove([name]),
     async prune(now) {
       const response = await request('list/' + bucket, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sortBy: { column: 'created_at', order: 'asc' }, limit: 100 }) });
+        body: JSON.stringify({ prefix: '', sortBy: { column: 'created_at', order: 'asc' }, limit: 100 }) });
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw unavailable(); }
       const rows = await response.json();
       if (!Array.isArray(rows)) throw unavailable();

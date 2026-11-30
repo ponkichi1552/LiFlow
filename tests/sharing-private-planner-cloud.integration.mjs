@@ -1,3 +1,5 @@
+import { privateCalendarAuthorityFixture } from './helpers/private-calendar-authority-cloud.mjs';
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { before, beforeEach, after, test } from 'node:test';
@@ -17,12 +19,15 @@ import { privatePlannerSyncFixture, privatePreferenceInput as input } from './he
 import { canonicalJson } from '../src/features/sharing/operations.ts';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Use the local Firestore emulator only.');
-let env; const ownerUserId = 'private-planner-cloud-owner';
-before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await env.clearFirestore(); }); after(async () => { await env?.cleanup(); });
+let env; let authorityService; const ownerUserId = 'private-planner-cloud-owner';
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+  authorityService = privateCalendarAuthorityFixture();
+});
+beforeEach(() => resetSharingCloudFixture(env)); after(async () => { await authorityService?.close(); await env?.cleanup(); });
 function client(uid = ownerUserId, changeAt = Infinity) {
   let count = 0; const db = env.authenticatedContext(uid).firestore();
-  return { db, cloud: createPrivatePlannerCloud(db, uid, () => ++count >= changeAt ? 'another-user' : uid), controls: createPrivateCalendarCloud(db, uid, () => uid, crypto) };
+  return { db, cloud: createPrivatePlannerCloud(db, uid, () => ++count >= changeAt ? 'another-user' : uid), controls: createPrivateCalendarCloud(db, uid, () => uid, crypto, undefined, authorityService.writer(uid)) };
 }
 async function fixture() {
   const left = client(); const right = client(); const author = await createDeviceIdentity(crypto); const other = await createDeviceIdentity(crypto);
@@ -35,7 +40,8 @@ async function fixture() {
 test('private planner Cloud transfers encrypted settings both ways without exposing plaintext metadata', async t => {
   const h = await fixture(); t.after(() => h.key.fill(0)); const first = await h.seal(); await h.left.cloud.publish(h.authority, first);
   assert.deepEqual(await openPrivatePreferences(crypto, await h.right.cloud.read(h.authority), h.authority, h.key), input());
-  const second = await h.seal(privatePreferenceCursor(first), { ...input(), restDays: [4] }, h.other); await h.right.cloud.publish(h.authority, second);
+  const second = await h.seal(privatePreferenceCursor(first), { ...input(), restDays: [4] }, h.other);
+  await h.right.cloud.publish(h.authority, second);
   assert.deepEqual((await openPrivatePreferences(crypto, await h.left.cloud.read(h.authority), h.authority, h.key)).restDays, [4]);
   const raw = (await getDocFromServer(h.ref)).data();
   for (const value of ['Asia/Tokyo', 'allowedBands', 'restDays', h.author.signingSecretKey, Buffer.from(h.key).toString('hex')]) assert.equal(JSON.stringify(raw).includes(value), false);
@@ -44,7 +50,8 @@ test('private planner Cloud transfers encrypted settings both ways without expos
 test('private planner Rules enforce the private boundary and reject deletion secret fields forged metadata oversized bodies and skipped revisions', async t => {
   const h = await fixture(); t.after(() => h.key.fill(0)); const first = await h.seal(); await h.left.cloud.publish(h.authority, first);
   for (const who of ['another-member', 'group-owner']) {
-    const outsider = client(who); await assert.rejects(getDocFromServer(doc(outsider.db, 'privateCalendars', ownerUserId, 'plannerPreferences', 'current')), { code: 'permission-denied' });
+    const outsider = client(who);
+    await assert.rejects(getDocFromServer(doc(outsider.db, 'privateCalendars', ownerUserId, 'plannerPreferences', 'current')), { code: 'permission-denied' });
   }
   await assert.rejects(getDocFromServer(doc(env.unauthenticatedContext().firestore(), 'privateCalendars', ownerUserId, 'plannerPreferences', 'current')), { code: 'permission-denied' });
   await assert.rejects(getDocsFromServer(collection(h.left.db, 'privateCalendars', ownerUserId, 'plannerPreferences')), { code: 'permission-denied' });
@@ -61,7 +68,8 @@ test('private planner Cloud compare and set permits one initial author and keeps
   await left.controls.createRoot(h.root); await left.controls.commitAuthority(h.root, h.authority);
   const a = h.service(h.left.f, { cloud: left.cloud }); const b = h.service(h.right.f, { cloud: right.cloud });
   await a.store.save(0, { ...input(), restDays: [1] }); await b.store.save(0, { ...input(), restDays: [2] });
-  const results = await Promise.all([a.sync.synchronize(), b.sync.synchronize()]); assert.equal(results.filter(result => result.kind === 'sent').length, 1);
+  const results = await Promise.all([a.sync.synchronize(), b.sync.synchronize()]);
+  assert.equal(results.filter(result => result.kind === 'sent').length, 1);
   await a.sync.synchronize(); await b.sync.synchronize(); const views = [await a.sync.readStatus(), await b.sync.readStatus()];
   assert.equal(views.filter(view => view.kind === 'conflict').length, 1); assert.deepEqual(views.map(view => view.local.restDays), [[1], [2]]);
 });
@@ -76,8 +84,12 @@ test('private planner Cloud rotation rejects old authority and removed authors w
   const oldNext = await h.seal(privatePreferenceCursor(first), input(), h.other);
   const next = advancePrivateCalendarAuthority(h.authority, { mainDeviceId: h.author.deviceId, devices: [h.author], keyVersion: 2 }, h.author);
   await h.left.controls.commitAuthority(h.authority, next); await assert.rejects(() => h.right.cloud.publish(h.authority, oldNext));
-  const key = await crypto.randomBytes(32); t.after(() => key.fill(0)); const current = await h.seal(privatePreferenceCursor(first), input(), h.author, next, key);
-  const body = { ...current.body }; const forged = { body, signature: signSharedDocument(body, h.other) }; const raw = (await getDocFromServer(h.ref)).data();
+  const key = await crypto.randomBytes(32);
+  t.after(() => key.fill(0));
+  const current = await h.seal(privatePreferenceCursor(first), input(), h.author, next, key);
+  const body = { ...current.body };
+  const forged = { body, signature: signSharedDocument(body, h.other) };
+  const raw = (await getDocFromServer(h.ref)).data();
   const packet = { ...raw, authorityDigest: next.digest, keyVersion: 2, authorDeviceId: h.author.deviceId, revision: 2, parentDigest: raw.digest,
     digest: privatePreferenceCursor(forged).digest, encryptedJson: canonicalJson(forged), updatedAt: serverTimestamp() };
   // Rules inspect only the encrypted envelope's metadata. The client must independently verify the pinned author.
@@ -93,12 +105,20 @@ test('private planner Cloud keeps one snapshot through one hundred edits and rej
   }
   await assert.rejects(() => h.right.cloud.publish(h.authority, sibling), PrivatePreferenceCloudConflict);
   assert.equal((await getDocFromServer(h.ref)).data().revision, 100);
-  await env.withSecurityRulesDisabled(async context => { const documents = await getDocsFromServer(collection(context.firestore(), 'privateCalendars', ownerUserId, 'plannerPreferences')); assert.equal(documents.size, 1); });
+  await env.withSecurityRulesDisabled(async context => {
+    const documents = await getDocsFromServer(collection(context.firestore(), 'privateCalendars', ownerUserId, 'plannerPreferences'));
+    assert.equal(documents.size, 1);
+  });
 });
 test('private planner Cloud watch observes confirmed snapshots without repeating equal heads and detaches on cleanup', async t => {
   const h = await fixture(); t.after(() => h.key.fill(0)); let changes = 0; let failed = false;
   const stop = h.right.cloud.watch(() => changes++, () => { failed = true; });
-  async function observed(count) { const end = Date.now() + 5000; while (changes < count && !failed && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10)); assert.equal(failed, false); assert.equal(changes, count); }
+  async function observed(count) {
+    const end = Date.now() + 5000;
+    while (changes < count && !failed && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(failed, false);
+    assert.equal(changes, count);
+  }
   await observed(1); const first = await h.seal(); await h.left.cloud.publish(h.authority, first); await observed(2);
   await h.left.cloud.publish(h.authority, first); assert.equal(changes, 2); stop();
   await h.left.cloud.publish(h.authority, await h.seal(privatePreferenceCursor(first), { ...input(), restDays: [4] }));
@@ -112,19 +132,36 @@ test('private planner actual SDK offline edits keep protected local values and r
   const proxy = createServer(socket => {
     if (offline) { socket.destroy(); return; }
     const upstream = connect(Number(targetPort), targetHost); sockets.add(socket); sockets.add(upstream);
-    for (const [a, b] of [[socket, upstream], [upstream, socket]]) { a.on('error', () => { a.destroy(); b.destroy(); }); a.on('close', () => { sockets.delete(a); b.destroy(); }); }
+    for (const [a, b] of [[socket, upstream], [upstream, socket]]) {
+      a.on('error', () => {
+      a.destroy();
+      b.destroy();
+    });
+      a.on('close', () => {
+      sockets.delete(a);
+      b.destroy();
+    });
+    }
     socket.pipe(upstream); upstream.pipe(socket);
   });
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
   const app = initializeApp({ projectId: 'demo-liflow-sharing', apiKey: 'development-only-emulator', appId: 'development-private-planner-offline' }, `private-offline-${randomUUID()}`);
   const db = initializeFirestore(app, {}); connectFirestoreEmulator(db, '127.0.0.1', proxy.address().port, { mockUserToken: { sub: ownerUserId } });
-  t.after(async () => { for (const socket of sockets) socket.destroy(); await terminate(db); await deleteApp(app); await new Promise(resolve => proxy.close(resolve)); });
-  const a = h.service(h.left.f, { cloud: createPrivatePlannerCloud(db, ownerUserId, () => ownerUserId) }); const b = h.service(h.right.f, { cloud: right.cloud });
+  t.after(async () => {
+    for (const socket of sockets) socket.destroy();
+    await terminate(db);
+    await deleteApp(app);
+    await new Promise(resolve => proxy.close(resolve));
+  });
+  const a = h.service(h.left.f, { cloud: createPrivatePlannerCloud(db, ownerUserId, () => ownerUserId) });
+  const b = h.service(h.right.f, { cloud: right.cloud });
   await a.store.save(0, input()); await a.sync.synchronize(); await b.sync.synchronize();
   offline = true; for (const socket of sockets) socket.destroy();
   await a.store.save(1, { ...input(), restDays: [3] }); await b.store.save(1, { ...input(), restDays: [4] });
   await assert.rejects(() => a.sync.synchronize(), { code: 'unavailable' });
-  assert.deepEqual((await a.store.read()).restDays, [3]); assert.deepEqual((await b.store.read()).restDays, [4]); assert.ok((await a.store.readSyncState()).retry);
+  assert.deepEqual((await a.store.read()).restDays, [3]);
+  assert.deepEqual((await b.store.read()).restDays, [4]);
+  assert.ok((await a.store.readSyncState()).retry);
   offline = false; await a.sync.synchronize(true);
   assert.equal((await b.sync.synchronize(true)).kind, 'conflict'); const view = await b.sync.readStatus();
   assert.deepEqual(view.local.restDays, [4]); assert.deepEqual(view.review.preferences.restDays, [3]);

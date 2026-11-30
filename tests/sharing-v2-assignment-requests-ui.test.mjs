@@ -9,7 +9,8 @@ import { listSharingOutbox, loadSharedFacts, applyReceivedSharedFacts } from '..
 async function fixture(secondOwner = false) {
   const f = await decisionFixture({ fixed: true, secondOwner }); const devices = [f.owner, f.member, ...(f.owner2 ? [f.owner2] : [])];
   await f.a.actions.assign(ref, ['member'], 'this', true); await f.deliver(f.owner, devices);
-  const [request] = await f.b.actions.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false }); await f.deliver(f.member, devices);
+  const [request] = await f.b.actions.requestAssignment(ref, { memberIds: [], start: 'this', scope: 'once', fixed: false });
+  await f.deliver(f.member, devices);
   return { ...f, devices, assignmentRequest: request };
 }
 async function ui(f, platform, extra = {}) {
@@ -43,13 +44,18 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 assignment answer conflicts route into an explicit formal resolution without discarding the old answers`, async () => {
     const f = await fixture(true); const navigation = [];
     try {
-      await f.a.actions.answerAssignment(f.assignmentRequest.operationId, 'approve'); await f.c.actions.answerAssignment(f.assignmentRequest.operationId, 'reject');
+      await f.a.actions.answerAssignment(f.assignmentRequest.operationId, 'approve');
+      await f.c.actions.answerAssignment(f.assignmentRequest.operationId, 'reject');
       await f.deliver(f.owner, f.devices); await f.deliver(f.owner2, f.devices);
       const requests = await ui(f, platform, { onResolve: (id) => navigation.push(id) });
       assert.ok(requests.screen.text().includes('回答が競合')); await requests.screen.press('家事回で担当の競合を解決');
       assert.deepEqual(navigation, [f.assignmentRequest.payload.occurrenceId]);
       const props = { model: await f.a.readModel(range), round: null, actions: f.a.actions, busy: false,
-        run: async (work) => { await work(); props.model = await f.a.readModel(range); props.round = props.model.plan.occurrences.find((round) => round.id === f.assignmentRequest.payload.occurrenceId); } };
+        run: async (work) => {
+          await work();
+          props.model = await f.a.readModel(range);
+          props.round = props.model.plan.occurrences.find((round) => round.id === f.assignmentRequest.payload.occurrenceId);
+        } };
       props.round = props.model.plan.occurrences.find((round) => round.id === f.assignmentRequest.payload.occurrenceId);
       const form = screenHarness('src/features/sharing/v2-ui/assignment-form.tsx', { exportName: 'V2AssignmentForm', props, platform });
       const check = form.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '元の担当・競合と履歴への影響を確認した');

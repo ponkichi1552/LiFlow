@@ -29,13 +29,22 @@ import { addDays } from '../../src/domain/scheduling/local-date.ts';
 
 /** Real signatures, event repository and SQLite; only native handles/account storage/cloud I/O are injected. */
 export async function workspaceHarness({ pending = false, version = 2, cloud: overrides = {}, deferWorkspaceTimers = false, workspaceTimers, privateCalendarNeeded = false, initiallyEmpty = false, v2Database, historyRuntime = retentionRuntime, initializeSignatureCache = async () => {}, restoreAccountDevice } = {}) {
-  const handles = []; const calls = []; const cloudOptions = []; const reminderCalls = []; const taskCalls = []; const taskControl = { revision: 0, label: null, state: null }; let ordinal = 0;
+  const handles = [];
+  const calls = [];
+  const cloudOptions = [];
+  const reminderCalls = [];
+  const taskCalls = [];
+  const taskControl = { revision: 0, label: null, state: null };
+  let ordinal = 0;
   const create = () => { const h = createDatabase(); let closed = false;
     h.database.closeAsync = async () => { if (!closed) { closed = true; h.connection.close(); } }; handles.push(h); return h; };
   const index = create(); await registry.initializeSharingRegistry(index.database);
   const owner = await keys.createDeviceIdentity(crypto); const identity = pending ? await keys.createDeviceIdentity(crypto) : owner;
   const initial = rosters.createSharedRoster('native-v2-workspace', 'owner', owner, { schemaVersion: version });
-  const userId = pending ? 'member' : 'owner'; const auth = { uid: userId, ready: async () => {} }; const vault = new Map(); const groupKeys = new Map();
+  const userId = pending ? 'member' : 'owner';
+  const auth = { uid: userId, ready: async () => {} };
+  const vault = new Map();
+  const groupKeys = new Map();
   const link = pending ? await invitations.createSharedInvitation(crypto, initial, owner, 'join-native', Date.now()) : null;
   const request = link ? invitations.createSharedJoinRequest(link, userId, identity, Date.now()) : null;
   const record = { userId, groupId: initial.body.groupId, displayName: '登録した共有グループ', status: pending ? 'joining' : 'creating',
@@ -61,7 +70,11 @@ export async function workspaceHarness({ pending = false, version = 2, cloud: ov
     './database-location.ts': { sharingDatabaseDirectory: async () => '/protected', sharingDatabaseFilename: () => 'group-legacy.db', sharingDatabaseFileExists: async () => false,
       openSharingDatabase: async () => { calls.push('legacy-open'); throw new Error('v2 must not open a legacy database'); },
       openSharingV2Database: async (...scope) => { calls.push(['v2-open', ...scope]); return v2Database?.(scope) ?? create().database; } },
-    './firestore-cloud.ts': { createSharingCloud: (_store, _uid, _guard, options) => { cloudOptions.push(options); cloud.ownerRecoveryEnabled = options?.ownerRecoveryEnabled ?? false; return cloud; } }, '../../features/sharing/roster.ts': rosters,
+    './firestore-cloud.ts': { createSharingCloud: (_store, _uid, _guard, options) => {
+      cloudOptions.push(options);
+      cloud.ownerRecoveryEnabled = options?.ownerRecoveryEnabled ?? false;
+      return cloud;
+    } }, '../../features/sharing/roster.ts': rosters,
     '../../features/sharing/rollout.ts': rollout,
     '../../features/sharing/v2/live-legacy-migration.ts': liveMigration,
     '../../features/sharing/v2/history-retention-runtime.ts': historyRuntime,
@@ -91,8 +104,16 @@ export async function workspaceHarness({ pending = false, version = 2, cloud: ov
         const runtime = createV2ReminderRuntime({ ...input, store: createV2ReminderStore(input.database, input),
           gateway: { async requestPermission() { reminderCalls.push('permission'); return true; }, async hasPermission() { return true; },
             async getScheduledRequests() { return []; }, async schedule() { throw new Error('unexpected reminder creation'); }, async cancel() {} },
-          readModel: async now => input.controller.readModel(({ timeZone }) => { const today = groupClock.sharedLocalDate(now, timeZone); return { from: addDays(today, -5), through: addDays(today, 30), asOfDate: today }; }) });
-        const synchronize = runtime.synchronize; runtime.synchronize = (...args) => { reminderCalls.push('sync'); return synchronize(...args); }; return runtime;
+          readModel: async now => input.controller.readModel(({ timeZone }) => {
+            const today = groupClock.sharedLocalDate(now, timeZone);
+            return { from: addDays(today, -5), through: addDays(today, 30), asOfDate: today };
+          }) });
+        const synchronize = runtime.synchronize;
+        runtime.synchronize = (...args) => {
+          reminderCalls.push('sync');
+          return synchronize(...args);
+        };
+        return runtime;
       },
       async clearInactiveV2Reminders(_allowed, guard = () => {}) { await guard(); reminderCalls.push('clear-inactive'); },
       async clearV2RemindersForScope() { reminderCalls.push('clear-scope'); },

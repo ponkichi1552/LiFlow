@@ -11,7 +11,8 @@ export function createSubscriptionPurchaseFlow(options: {
   accept: (value: SignedSubscriptionEntitlement) => Promise<void>;
   finish: (purchase: StorePurchase) => Promise<void>;
 }) {
-  const pending = new Map<string, Promise<'pending' | 'granted'>>(); const finished = new Map<string, { proof: string; validUntil: number }>();
+  const pending = new Map<string, Promise<'pending' | 'granted'>>();
+  const finished = new Map<string, { proof: string; validUntil: number }>();
   const current = () => { if (options.currentUserId() !== options.userId) throw new Error('購入中にアカウントが変わりました。購入時のアカウントで復元してください。'); };
   return {
     process(purchase: StorePurchase): Promise<'pending' | 'granted'> {
@@ -33,7 +34,8 @@ export function createSubscriptionPurchaseFlow(options: {
         if (finished.size > 200) finished.delete(finished.keys().next().value!);
         return 'granted' as const;
       })();
-      pending.set(key, work); void work.finally(() => { if (pending.get(key) === work) pending.delete(key); }).catch(() => undefined);
+      pending.set(key, work);
+      void work.finally(() => { if (pending.get(key) === work) pending.delete(key); }).catch(() => undefined);
       return work;
     },
   };

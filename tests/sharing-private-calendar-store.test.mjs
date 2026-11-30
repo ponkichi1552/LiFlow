@@ -10,7 +10,13 @@ import { wrapPrivateCalendarKey } from '../src/features/sharing/private-calendar
 
 const userId = 'private-key-owner';
 function deviceFixture() {
-  const values = new Map(); let currentUser = userId; let writes = 0; let generations = 0; let afterWrite = () => {}; let afterExclusive = () => {}; let tail = Promise.resolve();
+  const values = new Map();
+  let currentUser = userId;
+  let writes = 0;
+  let generations = 0;
+  let afterWrite = () => {};
+  let afterExclusive = () => {};
+  let tail = Promise.resolve();
   const vault = createSecureVault({ get: async key => values.get(key) ?? null,
     set: async (key, value) => { values.set(key, value); writes++; }, remove: async key => { values.delete(key); } }, crypto.randomBytes);
   const port = { crypto: { ...crypto, randomBytes: async length => { generations++; return crypto.randomBytes(length); } },
@@ -73,7 +79,8 @@ test('private Calendar protected authority resumes after the old signer revokes 
   const revoked = advancePrivateCalendarAuthority(f.joined, { mainDeviceId: f.second.deviceId, devices: [f.second], keyVersion: 2 }, f.identity);
   await f.a.store.acceptAuthorityUpdate(userId, revoked.signed); await f.b.store.acceptAuthorityUpdate(userId, revoked.signed);
   const restored = await f.b.reopen().authority(userId); assert.equal(restored.digest, revoked.digest);
-  assert.equal(restored.signer.deviceId, f.identity.deviceId); assert.equal(restored.signed.body.devices.some(device => device.deviceId === f.identity.deviceId), false);
+  assert.equal(restored.signer.deviceId, f.identity.deviceId);
+  assert.equal(restored.signed.body.devices.some(device => device.deviceId === f.identity.deviceId), false);
   await assert.rejects(() => f.a.store.currentKey(userId, revoked), /解除/u);
   await assert.rejects(() => f.a.store.createCurrentKey(userId, revoked), /解除/u);
   const future = await f.b.store.createCurrentKey(userId, restored); assert.ok(future.some((byte, index) => byte !== f.key[index]));
@@ -235,13 +242,18 @@ test('private Calendar protected issuer metadata rejects impossible fields rathe
   for (const keyIssuer of [false, 0, '', { deviceId: 'not-approved', revision: 1 }, { deviceId: f.identity.deviceId, revision: 0 },
     { deviceId: f.identity.deviceId, revision: 9 }, { deviceId: f.identity.deviceId, revision: 1, untrusted: true }]) {
     await f.a.vault.setItem(name, JSON.stringify({ ...saved, checkpoint: { ...saved.checkpoint, keyIssuer } })); const before = f.a.writes();
-    await assert.rejects(() => f.a.reopen().authority(userId)); await assert.rejects(() => f.a.reopen().createCurrentKey(userId, f.joined)); assert.equal(f.a.writes(), before);
+    await assert.rejects(() => f.a.reopen().authority(userId));
+    await assert.rejects(() => f.a.reopen().createCurrentKey(userId, f.joined));
+    assert.equal(f.a.writes(), before);
   }
   await f.a.vault.setItem(name, JSON.stringify(saved)); assert.deepEqual(await f.a.reopen().currentKey(userId, f.joined), f.key);
 });
 
 test('private Calendar issuer-history recovery owns every signed input before its first asynchronous account check', async () => {
-  const f = await pair(); const name = `private-calendar-state:${userId}`; const saved = JSON.parse(await f.a.vault.getItem(name)); delete saved.checkpoint.keyIssuer;
+  const f = await pair();
+  const name = `private-calendar-state:${userId}`;
+  const saved = JSON.parse(await f.a.vault.getItem(name));
+  delete saved.checkpoint.keyIssuer;
   await f.a.vault.setItem(name, JSON.stringify(saved)); const history = JSON.parse(JSON.stringify([f.root.signed, f.joined.signed]));
   let release; let entered; const gate = new Promise(resolve => { release = resolve; }); const ready = new Promise(resolve => { entered = resolve; });
   let once = true; const assertOwner = f.a.port.assertOwner;

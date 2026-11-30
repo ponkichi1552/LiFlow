@@ -8,9 +8,15 @@ export function weatherChangeDays(days: readonly AdaptivePlacementDay[], before:
     for (const row of forecast?.intervals ?? []) {
       const start = row.start; const end = row.end;
       let low = 0; let high = sorted.length;
-      while (low < high) { const mid = (low + high) >>> 1; if (sorted[mid].bounds.end <= start) low = mid + 1; else high = mid; }
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (sorted[mid].bounds.end <= start) low = mid + 1; else high = mid;
+      }
       for (let i = low; i < sorted.length && sorted[i].bounds.start < end; i++) {
-        const day = sorted[i]; const list = result.get(day.date) ?? []; list.push(row); result.set(day.date, list);
+        const day = sorted[i];
+        const list = result.get(day.date) ?? [];
+        list.push(row);
+        result.set(day.date, list);
       }
     }
     return result;

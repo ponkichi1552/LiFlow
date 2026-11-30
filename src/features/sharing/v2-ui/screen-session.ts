@@ -67,10 +67,12 @@ export function createV2ScreenSession(input: { controller: V2GroupController; gr
         const { from, through } = options.calendarRange; parseLocalDate(from); parseLocalDate(through);
         if (!options.calendarMonth || from > through || through > addDays(from, 366)) throw new Error('表示するカレンダーの期間を確認してください。');
       }
-      const instant = input.now(); const preferences = options?.management ? null : await traceStartup('display.preferences', input.readPreferences);
+      const instant = input.now();
+      const preferences = options?.management ? null : await traceStartup('display.preferences', input.readPreferences);
       if (preferences && preferences.ownerUserId !== input.userId) throw new Error('本人の予定設定を確認してください。');
       const model = await traceStartup('display.sharedPlan', () => input.controller.readModel(({ timeZone }) => {
-        const date = sharedLocalDate(instant, timeZone); const focus = options?.focusDate as LocalDate | undefined;
+        const date = sharedLocalDate(instant, timeZone);
+        const focus = options?.focusDate as LocalDate | undefined;
         if (options?.reminders) return { from: addDays(date, -5), through: addDays(date, 30), asOfDate: date };
         if (options?.management) return { from: date, through: date, asOfDate: date };
         if (focus) parseLocalDate(focus);

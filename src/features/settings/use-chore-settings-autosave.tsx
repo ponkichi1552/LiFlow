@@ -13,11 +13,15 @@ export function useChoreSettingsAutosave(chore: ChoreDefinition, mode: Frequency
   const editor = provided ?? own;
   const state = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot);
   useFocusEffect(useCallback(() => {
-    editor.resumeNavigation(); return () => { if (provided) void editor.flush(); else void editor.navigateAfterSave(() => {}); };
+    editor.resumeNavigation();
+    return () => { if (provided) void editor.flush(); else void editor.navigateAfterSave(() => {}); };
   }, [editor, provided]));
   useEffect(() => {
     const subscription = AppState.addEventListener('change', value => { if (value !== 'active') void editor.flush(); });
-    return () => { subscription.remove(); if (provided) void editor.flush(); else void editor.navigateAfterSave(() => {}); };
+    return () => {
+      subscription.remove();
+      if (provided) void editor.flush(); else void editor.navigateAfterSave(() => {});
+    };
   }, [editor, provided]);
   return {
     ...editor, ...state,

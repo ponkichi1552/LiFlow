@@ -82,7 +82,10 @@ function checkedEvents(events: readonly AdaptiveHistoryEvent[], fingerprint: (va
     if (!event.operationId || !Number.isSafeInteger(event.sequence) || event.sequence < 1 || !Number.isFinite(Date.parse(event.recordedAt))
       || !['settings', 'complete', 'undo'].includes(event.type)) throw new Error('家事の操作記録を確認してください。');
     const serialized = fingerprint(event); const previous = operations.get(event.operationId);
-    if (previous !== undefined) { if (previous !== serialized) throw new Error('同じ操作の内容が異なります。'); continue; }
+    if (previous !== undefined) {
+      if (previous !== serialized) throw new Error('同じ操作の内容が異なります。');
+      continue;
+    }
     if (sequences.has(event.sequence)) throw new Error('家事の操作順序が重複しています。');
     operations.set(event.operationId, serialized); sequences.add(event.sequence); ordered.push(event);
   }
@@ -115,7 +118,10 @@ export function replayAdaptiveHistory(input: {
       parseLocalDate(event.localDate);
       if (!event.completionId || !event.roundId || !event.timeZone || !['personal', 'shared'].includes(event.origin)
         || !modes.includes(event.mode) || !finiteDays(event.initialDays)) throw new Error('家事の実施記録を確認してください。');
-      if (!validatedZones.has(event.timeZone)) { pinnedClockAt(0, event.timeZone); validatedZones.add(event.timeZone); }
+      if (!validatedZones.has(event.timeZone)) {
+        pinnedClockAt(0, event.timeZone);
+        validatedZones.add(event.timeZone);
+      }
       if (event.ruleDate !== undefined) parseLocalDate(event.ruleDate);
       if (event.displayedWindow && event.displayedWindow !== 'missing') {
         parseLocalDate(event.displayedWindow.from); parseLocalDate(event.displayedWindow.through);
@@ -137,12 +143,16 @@ export function replayAdaptiveHistory(input: {
   const seenRounds = new Set<string>(); const seenDays = new Set<LocalDate>();
   const units: Unit[] = [];
   const generationUnits = new Map<string, Unit[]>(); const segmentUnits = new Map<string, Unit[]>();
-  const intervalByEnd = new Map<string, NormalizedInterval>(); const edgeCounts = new Map<string, number>();
+  const intervalByEnd = new Map<string, NormalizedInterval>();
+  const edgeCounts = new Map<string, number>();
   const appliedOperations = new Set<string>();
   function insertUnit(unit: Unit) {
     const insert = (rows: Unit[]) => {
       let low = 0; let high = rows.length;
-      while (low < high) { const mid = (low + high) >>> 1; if (rows[mid].date < unit.date) low = mid + 1; else high = mid; }
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (rows[mid].date < unit.date) low = mid + 1; else high = mid;
+      }
       rows.splice(low, 0, unit); return low;
     };
     const all = generationUnits.get(unit.generation) ?? [];
@@ -187,7 +197,8 @@ export function replayAdaptiveHistory(input: {
       const edge = intervalByEnd.get(all[i].operationId); if (edge) tail.push(edge);
     }
     const normalized = tail.reverse().map((row, ordinal) => ({ days: row.ratio * base, ordinal }));
-    const allCurrent = segmentUnits.get(segment) ?? []; const start = Math.max(0, allCurrent.length - limit - 1);
+    const allCurrent = segmentUnits.get(segment) ?? [];
+    const start = Math.max(0, allCurrent.length - limit - 1);
     const current = allCurrent.slice(start);
     const currentIntervals: AdaptiveInterval[] = [];
     for (let i = 1; i < current.length; i++) if (current[i].date > current[i - 1].date) currentIntervals.push({ days: daysBetween(current[i - 1].date, current[i].date), ordinal: start + i - 1 });
@@ -256,7 +267,10 @@ export function replayAdaptiveHistory(input: {
         }
       }
       if (modeChanged || fixedChanged || enabledChanged || basisChanged || scheduleChanged) {
-        segment = `settings:${event.operationId}`; epoch = segment; latestCandidates = []; applied = true;
+        segment = `settings:${event.operationId}`;
+        epoch = segment;
+        latestCandidates = [];
+        applied = true;
       }
     } else if (event.type === 'complete' && activeOperations.has(event.operationId)) {
       if (seenRounds.has(event.roundId)) continue;
@@ -309,9 +323,17 @@ export function replayAdaptiveHistory(input: {
           model = { ...model, anchor: event.ruleDate };
         }
         lastUnitOperationId = event.operationId;
-      } else { segment = `unobserved:${event.operationId}`; epoch = segment; latestCandidates = []; lastUnitOperationId = null; }
+      } else {
+        segment = `unobserved:${event.operationId}`;
+        epoch = segment;
+        latestCandidates = [];
+        lastUnitOperationId = null;
+      }
     } else if (event.type === 'undo') applied = true;
-    if (applied) { appliedOperations.add(event.operationId); revision = input.fingerprint([revision, event.operationId, policy, model]); }
+    if (applied) {
+      appliedOperations.add(event.operationId);
+      revision = input.fingerprint([revision, event.operationId, policy, model]);
+    }
     for (const forecast of forecastBySource.get(event.operationId) ?? []) {
       if (applied && forecast.sourceSequence === event.sequence && forecast.sourceRevision === revision && forecast.epoch === epoch
         && forecast.sourceUnitOperationId === lastUnitOperationId

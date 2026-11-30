@@ -9,7 +9,7 @@ import { retainJmaForecastDay, selectJmaForecast } from '../server/appliance-car
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
 const { MetServerForecastProvider, weatherPlanningIntervals } = await import('../src/features/weather/met-server-provider.ts');
 const { dailyWeatherAt, homeForecastAt, homeForecastDetailsAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
-const { forecastMetricAxes, forecastRainSummary, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
+const { forecastMetricAxes, forecastRainSummary, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, weatherLineRuns, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
 const { personalChoreUsesWeather } = await import('../src/features/weather/chore-weather.ts');
 const { searchJapaneseMunicipalities, municipalityWeatherLocation } = await import('../src/features/weather/municipality-search.ts');
 const { placeAdaptiveRounds } = await import('../src/domain/scheduling/adaptive/placement.ts');
@@ -184,7 +184,9 @@ test('mobile MET server provider coalesces conditional reads keeps cache through
   const provider = new MetServerForecastProvider({ baseUrl: 'https://weather.liflow.invalid', now: () => stamp,
     fetcher: async (_url, init) => { requests++; inits.push(init); return new Response(null, { status: 304 }); } });
   const values = await Promise.all(Array.from({ length: 50 }, () => provider.refresh(location, old)));
-  assert.equal(requests, 1); for (const value of values) assert.deepEqual(value, old); assert.equal(inits[0].headers['If-None-Match'], `"${old.revision}"`);
+  assert.equal(requests, 1);
+  for (const value of values) assert.deepEqual(value, old);
+  assert.equal(inits[0].headers['If-None-Match'], `"${old.revision}"`);
   stamp += 60_000; await provider.refresh(location, old); assert.equal(requests, 1);
   const foreign = new MetServerForecastProvider({ baseUrl: 'https://weather.liflow.invalid', fetcher: async () => new Response(JSON.stringify({ ...old, regionId: 'foreign' })) });
   assert.deepEqual(await foreign.refresh(location, old), old);
@@ -331,14 +333,20 @@ for (const failure of ['empty', 'missing-range', 'all-null']) test(`an HTTP-succ
   const h = await fixture(t); const before = await h.snapshot(); const original = h.plans(); let calls = 0;
   const valid = cache(); const broken = failure === 'empty' ? {} : structuredClone(valid);
   if (failure === 'missing-range') delete broken.forecast.from;
-  if (failure === 'all-null') for (const row of broken.forecast.intervals) { row.precipitationMm = null; row.precipitationProbability = null; row.symbol = null; }
+  if (failure === 'all-null') for (const row of broken.forecast.intervals) {
+    row.precipitationMm = null;
+    row.precipitationProbability = null;
+    row.symbol = null;
+  }
   if (failure === 'all-null') broken.revision = weatherCacheRevision(broken);
   const provider = new MetServerForecastProvider({ baseUrl: 'https://weather.liflow.invalid', fetcher: async () => {
     calls++; return new Response(JSON.stringify(calls === 1 ? broken : cache(valid.forecast, Date.now())));
   } });
   const first = await repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, provider);
   assert.equal(first.weatherOutcome, 'unavailable'); assert.equal(calls, 1); assert.deepEqual(h.plans(), original);
-  t.mock.timers.setTime(start + 59_999); await repository.applyRegionalWeatherToPlannerSnapshot(h.database, first, () => true, provider); assert.equal(calls, 1);
+  t.mock.timers.setTime(start + 59_999);
+  await repository.applyRegionalWeatherToPlannerSnapshot(h.database, first, () => true, provider);
+  assert.equal(calls, 1);
   t.mock.timers.setTime(start + 60_000);
   const resumed = await repository.applyRegionalWeatherToPlannerSnapshot(h.database, first, () => true, provider);
   assert.equal(calls, 2); assert.notEqual(resumed.weatherOutcome, 'unavailable'); assert.equal(resumed.completions.length, 0);
@@ -349,14 +357,17 @@ test('real repository atomically stores regional cache with adaptive plans and i
   const result = await repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, { refresh: async () => value });
   assert.ok(result); assert.equal((await readRegionalWeatherInside(h.database, location.municipalityId)).revision, value.revision);
   assert.equal(result.completions.length, 0); const saved = h.plans(); const context = await h.context(); const source = context.sourceRevision;
-  assert.ok(context.prepareGeometry().weatherForecast); assert.ok(result.scheduleEntries.every(row => before.scheduleEntries.some(prior => prior.id === row.id)));
+  assert.ok(context.prepareGeometry().weatherForecast);
+  assert.ok(result.scheduleEntries.every(row => before.scheduleEntries.some(prior => prior.id === row.id)));
   const checked = cache(value.forecast, start + 1); t.mock.timers.setTime(start + 1);
   await repository.applyRegionalWeatherToPlannerSnapshot(h.database, result, () => true, { refresh: async () => checked });
   assert.deepEqual(h.plans(), saved); assert.equal((await h.context()).sourceRevision, source);
   // Passage of time and lost freshness alone do not rewrite a pending plan.
   t.mock.timers.setTime(start + 80 * HOUR); const staleBefore = await h.snapshot(); const stalePlans = h.plans();
   const stale = await repository.applyRegionalWeatherToPlannerSnapshot(h.database, staleBefore, () => true, { refresh: async () => checked });
-  assert.equal(stale.weatherOutcome, 'unavailable'); assert.deepEqual(h.plans(), stalePlans); assert.equal((await h.context()).prepareGeometry().weatherForecast, undefined);
+  assert.equal(stale.weatherOutcome, 'unavailable');
+  assert.deepEqual(h.plans(), stalePlans);
+  assert.equal((await h.context()).prepareGeometry().weatherForecast, undefined);
 });
 test('late regional cache result cannot overwrite a new completion or write forecasts for an obsolete displayed snapshot', async t => {
   const h = await fixture(t); const before = await h.snapshot(); let finish;
@@ -370,12 +381,20 @@ test('late regional cache result cannot overwrite a new completion or write fore
 test('a regional-cache plus plan write failure rolls back the cache and retained plans together and ordinary reads never contact a weather server', async t => {
   const h = await fixture(t); const before = await h.snapshot(); const plans = h.plans();
   const run = h.database.runAsync;
-  h.database.runAsync = async (sql, ...args) => { if (sql.startsWith('INSERT INTO personal_adaptive_inputs')) throw new Error('disk full'); return run(sql, ...args); };
+  h.database.runAsync = async (sql, ...args) => {
+    if (sql.startsWith('INSERT INTO personal_adaptive_inputs')) throw new Error('disk full');
+    return run(sql, ...args);
+  };
   await assert.rejects(repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, { refresh: async () => cache() }), /disk full/u);
-  h.database.runAsync = run; assert.equal(await readRegionalWeatherInside(h.database, location.municipalityId), null); assert.deepEqual(h.plans(), plans);
+  h.database.runAsync = run;
+  assert.equal(await readRegionalWeatherInside(h.database, location.municipalityId), null);
+  assert.deepEqual(h.plans(), plans);
   let calls = 0; const fetcher = globalThis.fetch; globalThis.fetch = async () => { calls++; throw new Error('display must stay offline'); };
   try { await h.snapshot(); await h.context(); assert.equal(calls, 0); } finally { globalThis.fetch = fetcher; }
-  await h.database.withTransactionAsync(async () => { assert.equal(await saveRegionalWeatherInside(h.database, cache()), true); assert.equal(await saveRegionalWeatherInside(h.database, cache()), false); });
+  await h.database.withTransactionAsync(async () => {
+    assert.equal(await saveRegionalWeatherInside(h.database, cache()), true);
+    assert.equal(await saveRegionalWeatherInside(h.database, cache()), false);
+  });
 });
 
 test('a late weather response crosses the configured owners midnight without relying on the devices unchanged civil day', async t => {
@@ -383,9 +402,11 @@ test('a late weather response crosses the configured owners midnight without rel
   const h = await fixture(t);
   const own = { schemaVersion: 1, ownerUserId: 'owner', revision: 1, timeZone: 'Pacific/Honolulu', restDays: [1, 2, 3, 4, 5, 6, 7],
     loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 2 }, allowedBands: [] };
-  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: own, common: null, assertCurrent() {} })); t.after(stop);
+  const stop = bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: own, common: null, assertCurrent() {} }));
+  t.after(stop);
   const before = await h.snapshot(); assert.equal(before.today, '2026-11-04'); assert.equal(before.timeZone, 'Pacific/Honolulu');
-  let finish; const pending = repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, { refresh: () => new Promise(resolve => { finish = resolve; }) });
+  let finish;
+  const pending = repository.applyRegionalWeatherToPlannerSnapshot(h.database, before, () => true, { refresh: () => new Promise(resolve => { finish = resolve; }) });
   while (!finish) await new Promise(resolve => setImmediate(resolve));
   t.mock.timers.setTime(start + 10 * HOUR); finish(cache());
   assert.equal(await pending, null); assert.equal(await readRegionalWeatherInside(h.database, location.municipalityId), null);
@@ -676,4 +697,75 @@ test('the Supabase transport only reads the additional source when the primary p
   assert.equal(gap.usedSupplement, true);
   assert.deepEqual(gap.value.openMeteo.values, [15]);
   assert.deepEqual(gap.value.forecast.intervals, fixture.forecast.intervals);
+});
+
+test('long-range weather fills missing hourly fields and closes the temperature line with next midnight', () => {
+  const now = start;
+  const date = '2026-11-09';
+  const midnight = Date.parse(`${date}T00:00:00+09:00`);
+  const base = Date.parse('2026-11-05T00:00:00+09:00');
+  const time = midnight + 14 * HOUR;
+  const metTime = midnight + 15 * HOUR;
+  const weather = cache(forecast('2026-11-05', () => false, 3), now);
+  weather.forecast.points = [{ time: metTime, details: { air_temperature: 19, relative_humidity: 50 } }];
+  weather.forecast.through = new Date(metTime).toISOString();
+  weather.openMeteo = { regionId: weather.regionId, issued: now, checked: now, from: now, values: [],
+    details: { issued: now, checked: now, from: base, length: 193, series: {
+      air_temperature: Array(193).fill(15), relative_humidity: Array(193).fill(60),
+      apparent_air_temperature: Array(193).fill(11), wind_from_direction: Array(193).fill(90),
+      precipitationMm: Array(193).fill(0),
+    } } };
+  const chart = weatherDetailsAt(weather, date, now, { includeClosingPoint: true });
+  const closing = chart.at(-1);
+  assert.equal(closing.time, midnight + 24 * HOUR);
+  assert.deepEqual(closing.intervals, []);
+  const series = metricSeries(chart.slice(0, -1), closing);
+  assert.equal(series.get('air_temperature').at(-1).time, midnight + 24 * HOUR);
+  const temperatureRuns = weatherLineRuns(series.get('air_temperature'), chart.map(row => row.time));
+  assert.ok(temperatureRuns.some(run => run[0].time === midnight && run.at(-1).time === midnight + 24 * HOUR
+    && run.every(point => point.supplemental && point.time !== metTime)));
+  assert.ok(temperatureRuns.every(run => run.every(point => point.supplemental === run[0].supplemental)));
+  assert.equal(metricSampleAt(series.get('air_temperature'), time).value, 15);
+  assert.equal(metricSampleAt(series.get('relative_humidity'), time).value, 60);
+  assert.equal(metricSampleAt(series.get('apparent_air_temperature'), time).value, 11);
+  assert.equal(metricSampleAt(series.get('wind_from_direction'), time).value, 90);
+  assert.equal(metricSampleAt(series.get('air_temperature'), metTime).value, 19);
+  assert.equal(metricSampleAt(series.get('relative_humidity'), metTime).value, 50);
+  assert.equal(metricSampleAt(series.get('apparent_air_temperature'), metTime).value, 11);
+  assert.equal(metricSampleAt(series.get('precipitationAmount'), time).value, 0);
+  assert.equal(series.get('precipitationAmount').length, 24);
+  assert.equal(dailyWeatherAt(weather, date, now).high, 15);
+  assert.equal(weatherDetailsAt(weather, date, now + 6 * HOUR).some(row => row.time === time), false);
+});
+
+test('the detailed forecast requests the supplemental measurements independently of official rain', async () => {
+  const now = start;
+  const midnight = Date.parse('2026-11-05T00:00:00+09:00');
+  const yokohama = municipalityWeatherLocation(searchJapaneseMunicipalities('横浜市')[0], '横浜市');
+  const met = { ...cache(), regionId: yokohama.municipalityId };
+  const rain = { issued: now, weather: [], temperature: [],
+    rain: Array.from({ length: 7 }, (_, i) => ({ code: '140000', name: '神奈川県', start: midnight + i * 24 * HOUR,
+      end: midnight + (i + 1) * 24 * HOUR, probability: 0 })) };
+  const detail = { regionId: met.regionId, issued: now, checked: now, from: now, values: [],
+    details: { issued: now, checked: now, from: midnight, length: 193, series: { air_temperature: Array(193).fill(7) } } };
+  const attempted = [];
+  const provider = new MetServerForecastProvider({ supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', now: () => now,
+    fetcher: async url => {
+      const path = new URL(url);
+      if (path.pathname.includes('/met/')) return Response.json(met);
+      if (path.pathname.endsWith('140000-weekly.json')) return Response.json(rain);
+      if (path.searchParams.get('source') === 'open-meteo') {
+        attempted.push(path.search);
+        return Response.json(detail);
+      }
+      return new Response(null, { status: 404 });
+    } });
+  assert.equal((await provider.refresh(yokohama, null)).openMeteo, undefined);
+  const result = await provider.refresh(yokohama, null, true);
+  assert.deepEqual(attempted, [`?region=${met.regionId}&source=open-meteo&details=1&rain=0`]);
+  assert.deepEqual(result.openMeteo, detail);
+  result.openMeteo.details.series.air_temperature[0] = -90;
+  const repeated = await provider.refresh(yokohama, null, true);
+  assert.equal(repeated.openMeteo.details.series.air_temperature[0], 7);
+  assert.deepEqual(weatherPlanningIntervals(repeated.forecast), weatherPlanningIntervals(met.forecast));
 });

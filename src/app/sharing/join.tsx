@@ -24,9 +24,14 @@ export default function SharingJoinScreen() {
   if (isInvitationURL(url) && url !== invitationURL) setInvitationURL(url);
   const [failure, setFailure] = useState<{ url: string; message: string; retry: boolean } | null>(null);
   const [busy, setBusy] = useState(false); const inFlight = useRef<{ url: string } | null>(null);
-  const attempted = useRef<string | null>(null); const context = useRef(workspace); const target = useRef(invitationURL);
+  const attempted = useRef<string | null>(null);
+  const context = useRef(workspace);
+  const target = useRef(invitationURL);
   const alive = useRef(true);
-  useLayoutEffect(() => { context.current = workspace; target.current = invitationURL; }, [workspace, invitationURL]);
+  useLayoutEffect(() => {
+    context.current = workspace;
+    target.current = invitationURL;
+  }, [workspace, invitationURL]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   // Display validation is stable; the async operation checks the actual clock before login and submission.
   const groupId = useMemo(() => { try { return invitationURL ? parseSharedInvitation(invitationURL, openedAt).invitation.body.groupId : null; } catch { return null; } }, [invitationURL, openedAt]);
@@ -73,7 +78,10 @@ export default function SharingJoinScreen() {
       if (!await current(owner)) return;
       const existing = context.current.group;
       if (existing && existing.userId === owner && ['active', 'creating', 'joining'].includes(existing.status)) {
-        if (existing.groupId === destination) { router.replace({ pathname: '/sharing/group/[groupId]', params: { groupId: existing.groupId } }); return; }
+        if (existing.groupId === destination) {
+          router.replace({ pathname: '/sharing/group/[groupId]', params: { groupId: existing.groupId } });
+          return;
+        }
         if (!confirmCopy || existing.status !== 'active') throw new Error('現在のグループから退出するか、参加申請を取り消してから参加してください。');
       }
       const group = await requestSharingWorkspace(link, owner);
@@ -89,7 +97,10 @@ export default function SharingJoinScreen() {
       setFailure({ url: link, message: invalid ? '新しい招待リンクが必要です。'
         : code ? sharingFailureMessage(cause) : '参加を申請できませんでした。', retry: !invalid });
     }
-    finally { if (inFlight.current === operation) inFlight.current = null; if (alive.current) setBusy(false); }
+    finally {
+      if (inFlight.current === operation) inFlight.current = null;
+      if (alive.current) setBusy(false);
+    }
   }, []);
   useEffect(() => {
     if (!workspace.ready || !workspace.userId || !invitationURL || !groupId || blocked || busy || attempted.current === invitationURL) return;

@@ -51,21 +51,27 @@ test('real Firestore acknowledgement queue survives a failed reply and server re
 });
 
 test('real paid Firestore access refuses unpaid expired held and forged grants while paid members still cannot read another group', async () => {
-  await firestore.doc('serviceConfiguration/billing').set({ enforced: true });
+  const policy = firestore.doc('serviceConfiguration/billing');
   await firestore.doc('sharingGroups/own-house').set({ memberIds: ['person-a'], revokedUserIds: [], closed: false });
   await firestore.doc('sharingGroups/another-house').set({ memberIds: ['person-b'], revokedUserIds: [], closed: false });
   const client = env.authenticatedContext('person-a').firestore();
   await assertFails(getDocFromServer(doc(client, 'sharingGroups/own-house')));
+  await policy.set({ enforced: false });
+  await assertFails(getDocFromServer(doc(client, 'sharingGroups/own-house')));
+  await policy.set({ enforced: false, allowPreview: true });
+  await assertSucceeds(getDocFromServer(doc(client, 'sharingGroups/own-house')));
+  await policy.set({ enforced: true });
+  await assertFails(getDocFromServer(doc(client, 'sharingGroups/own-house')));
   for (const status of ['pending', 'onHold', 'revoked', 'expired']) {
-    await firestore.doc('billingEntitlements/person-a').set({ userId: 'person-a', status, expiresAt: Date.now() + 60_000, validUntil: Date.now() + 60_000 });
+    await firestore.doc('billingEntitlements/person-a').set({ schemaVersion: 1, userId: 'person-a', status, expiresAt: Date.now() + 60_000, validUntil: Date.now() + 60_000 });
     await assertFails(getDocFromServer(doc(client, 'sharingGroups/own-house')));
   }
   for (const status of ['active', 'grace']) {
-    await firestore.doc('billingEntitlements/person-a').set({ userId: 'person-a', status, expiresAt: Date.now() + 60_000, validUntil: Date.now() + 60_000 });
+    await firestore.doc('billingEntitlements/person-a').set({ schemaVersion: 1, userId: 'person-a', status, expiresAt: Date.now() + 60_000, validUntil: Date.now() + 60_000 });
     await assertSucceeds(getDocFromServer(doc(client, 'sharingGroups/own-house')));
     await assertFails(getDocFromServer(doc(client, 'sharingGroups/another-house')));
   }
-  await firestore.doc('billingEntitlements/person-a').set({ userId: 'person-a', status: 'active', expiresAt: Date.now() + 60_000, validUntil: Date.now() - 1 });
+  await firestore.doc('billingEntitlements/person-a').set({ schemaVersion: 1, userId: 'person-a', status: 'active', expiresAt: Date.now() + 60_000, validUntil: Date.now() - 1 });
   // A fresh connection evaluates the current deadline rather than a just-completed watch's reused result.
   const expiredClient = env.authenticatedContext('person-a').firestore();
   await assertFails(getDocFromServer(doc(expiredClient, 'sharingGroups/own-house')));

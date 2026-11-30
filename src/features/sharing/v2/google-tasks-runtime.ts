@@ -22,15 +22,23 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
   resolveTaskList?(request: GoogleTaskListResolution, context: { budget: GoogleOperationBudget; assertCurrent(): Promise<void> }): Promise<GoogleTaskList>;
   verifyTaskListForLocalChanges?(state: GoogleSyncState, context: { budget: GoogleOperationBudget; assertCurrent(): Promise<void> }): Promise<boolean>;
   preparePlan?(): Promise<void>; assertPlanningCurrent?(): Promise<void>; finishPlan?(): void; now?: () => Date; budgetNow?: () => number; defaultBudgetMs?(): number; defaultDeltaOnly?(): boolean; onImported?(): void | Promise<void> }) {
-  const now = input.now ?? (() => new Date()); const scope = {}; let action: Promise<unknown> | null = null;
+  const now = input.now ?? (() => new Date());
+  const scope = {};
+  let action: Promise<unknown> | null = null;
   let running: { promise: Promise<GoogleSyncRunResult>; operation: Promise<GoogleSyncRunResult>; budget: GoogleOperationBudget; force: boolean } | null = null;
   let manualRecovery: { promise: Promise<GoogleSyncRunResult>; budget: GoogleOperationBudget } | null = null;
   let requested = false; let forceRequested = false;
   function mutate<T>(work: () => Promise<T>): Promise<T> {
     if (action) return Promise.reject(new Error('Google家事の接続操作が終わるまでお待ちください。'));
-    const pending = withGoogleSyncOperation(async () => { await input.assertAccess(); const value = await work(); await input.assertAccess(); return value; });
+    const pending = withGoogleSyncOperation(async () => {
+      await input.assertAccess();
+      const value = await work();
+      await input.assertAccess();
+      return value;
+    });
     action = pending;
-    void pending.finally(() => { if (action === pending) action = null; }).catch(() => undefined); return pending;
+    void pending.finally(() => { if (action === pending) action = null; }).catch(() => undefined);
+    return pending;
   }
   async function run(force: boolean, budget: GoogleOperationBudget, deltaOnly: boolean): Promise<GoogleSyncRunResult> {
     let revision: number | undefined; let boundSubject: string | undefined;
@@ -38,14 +46,23 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
     // ignore a late reply and let the serialized coordinator finish cleanup.
     const currentSubject = () => withinGoogleOperationBudget(budget, () => traceStartup('sharedTasks.identity', input.currentSubject));
     const assertBinding = async (checkTime = true) => {
-      if (checkTime) budget.assert(); await input.assertAccess(); const control = await input.store.readControl();
+      if (checkTime) budget.assert();
+      await input.assertAccess();
+      const control = await input.store.readControl();
       if (control.revision !== revision || !control.state?.enabled || control.state.disconnected || control.state.accountSubject !== boundSubject) throw new GoogleAccountMismatchError();
       await input.assertAccess(); if (checkTime) budget.assert();
     };
-    const assertSession = async () => { await assertBinding(); if (await currentSubject() !== boundSubject) throw new GoogleAccountMismatchError(); budget.assert(); };
+    const assertSession = async () => {
+      await assertBinding();
+      if (await currentSubject() !== boundSubject) throw new GoogleAccountMismatchError();
+      budget.assert();
+    };
     const context = { budget, assertCurrent: assertSession }; const api = input.createApi(context);
     const guarded = Object.fromEntries(Object.entries(api).filter(([, method]) => typeof method === 'function').map(([key, method]) => [key, async (...args: unknown[]) => {
-      try { await assertSession(); await input.assertPlanningCurrent?.(); } catch (error) { throw googleTaskRequestNotSent(error); }
+      try {
+        await assertSession();
+        await input.assertPlanningCurrent?.();
+      } catch (error) { throw googleTaskRequestNotSent(error); }
       const result = await Reflect.apply(method, api, args); await assertSession(); return result;
     }])) as unknown as GoogleTasksApi;
     const port = { ...input.store.port,
@@ -69,7 +86,11 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
         dependencies.today = await traceStartup('sharedTasks.today', input.store.readToday);
         await assertBinding();
       },
-      saveState: async (state: GoogleSyncState) => { await input.assertAccess(); if (revision === undefined) throw new Error('Google家事の接続を読み直してください。'); await input.store.saveSyncState(state, revision); },
+      saveState: async (state: GoogleSyncState) => {
+        await input.assertAccess();
+        if (revision === undefined) throw new Error('Google家事の接続を読み直してください。');
+        await input.store.saveSyncState(state, revision);
+      },
       hasPendingLocalChanges: () => traceStartup('sharedTasks.pendingChanges', input.store.hasPendingLocalChanges),
       getAccessToken: async () => {
         await assertBinding();
@@ -107,7 +128,8 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
           if (!result.skipped) {
             performed = true; onlyLocalStatuses &&= result.localStatusesOnly === true;
             for (const key of countKeys) {
-              const count = result[key]; if (count !== undefined) totals[key] = (totals[key] ?? 0) + count;
+              const count = result[key];
+              if (count !== undefined) totals[key] = (totals[key] ?? 0) + count;
             }
           }
           // A no-work follow-up cannot erase work completed by this same call.
@@ -142,16 +164,23 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
     // explicit OS worker deadline always takes precedence over this default.
     const milliseconds = options.budgetMs ?? (options.force ? 100_000 : input.defaultBudgetMs?.() ?? 15_000);
     if (options.force && manualRecovery) {
-      if (options.budgetMs !== undefined) { manualRecovery.budget.shrink(options.budgetMs); running?.budget.shrink(options.budgetMs); }
+      if (options.budgetMs !== undefined) {
+        manualRecovery.budget.shrink(options.budgetMs);
+        running?.budget.shrink(options.budgetMs);
+      }
       return manualRecovery.promise;
     }
     if (running) {
       // Only an explicit worker/caller deadline constrains an existing run.
       // An ordinary refresh's default must not shorten a manual operation.
       if (options.budgetMs !== undefined) running.budget.shrink(options.budgetMs);
-      if (options.localChange || options.force && !running.force) { requested = true; forceRequested ||= options.force === true; }
+      if (options.localChange || options.force && !running.force) {
+        requested = true;
+        forceRequested ||= options.force === true;
+      }
       if (options.force && (!running.force || running.budget.signal.aborted)) {
-        const active = running; const budget = createGoogleOperationBudget(milliseconds, input.budgetNow);
+        const active = running;
+        const budget = createGoogleOperationBudget(milliseconds, input.budgetNow);
         const promise = (async (): Promise<GoogleSyncRunResult> => {
           try {
             const result = await withinGoogleOperationBudget(budget, () => active.promise);
@@ -178,20 +207,27 @@ export function createV2GoogleTaskRuntime(input: { store: V2GoogleTaskStore; ass
     const operation = run(options.force === true, budget, options.deltaOnly ?? (!options.force && input.defaultDeltaOnly?.() === true));
     const promise = Promise.race([operation, budget.expiration.then((): GoogleSyncRunResult => ({ kind: 'retry', code: 'timeout' }))]);
     running = { promise, operation, budget, force: options.force === true };
-    void operation.finally(() => { budget.close(); if (running?.promise === promise) running = null; }).catch(() => undefined);
+    void operation.finally(() => {
+      budget.close();
+      if (running?.promise === promise) running = null;
+    }).catch(() => undefined);
     return promise;
   }
   return { store: input.store,
     readControl: () => input.store.readControl(),
     hasPendingWork: () => withGoogleSyncOperation(async () => {
-      await input.assertAccess(); const { state } = await input.store.readControl(); const date = now();
+      await input.assertAccess();
+      const { state } = await input.store.readControl();
+      const date = now();
       if (!state?.enabled || state.disconnected || state.status === 'authRequired' || state.status === 'error') return false;
       if (state.status === 'retryPending') return shouldSyncGoogleTasks(state, date);
       if (state.status === 'syncing') return isGoogleSyncAttemptStale(state, date);
       if (!state.lastSuccessfulSyncAt) return true;
       try {
         await input.preparePlan?.(); await input.assertAccess(); await input.assertPlanningCurrent?.();
-        const pending = await input.store.hasPendingLocalChanges(); await input.assertAccess(); return pending;
+        const pending = await input.store.hasPendingLocalChanges();
+        await input.assertAccess();
+        return pending;
       } finally { input.finishPlan?.(); }
     }, 'sharedTasks.pending'),
     reviewConnection: () => mutate(async (): Promise<V2GoogleConnectionReview> => {

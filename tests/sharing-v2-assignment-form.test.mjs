@@ -18,13 +18,17 @@ async function decisionFixture(options) {
 async function form(f, who, platform, anchorDate = ref.anchorDate) {
   const controller = who === 'owner' ? f.a : f.b;
   const props = { model: null, round: null, actions: controller.actions, busy: false, run: async (work) => { await work(); await update(); } };
-  async function update() { props.model = await controller.readModel(range); props.round = props.model.plan.occurrences.find((round) => round.choreId === 'floor' && round.anchorDate === anchorDate); }
+  async function update() {
+    props.model = await controller.readModel(range);
+    props.round = props.model.plan.occurrences.find((round) => round.choreId === 'floor' && round.anchorDate === anchorDate);
+  }
   await update(); assert.ok(props.round);
   const screen = screenHarness('src/features/sharing/v2-ui/assignment-form.tsx', { exportName: 'V2AssignmentForm', props, platform });
   return { screen, props, update: async () => { await update(); screen.render(); } };
 }
 async function flag(screen, label, value) {
-  const node = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label); assert.ok(node, `Missing switch ${label}`);
+  const node = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label);
+  assert.ok(node, `Missing switch ${label}`);
   assert.equal(node.props.disabled, false); assert.equal(node.props.accessibilityState.checked, !value); node.props.onPress(); await screen.flush();
 }
 async function requests(f, who, platform) {
@@ -45,8 +49,11 @@ for (const platform of ['ios', 'android']) {
       await screen.flush();
       await screen.press('担当変更を保存'); assert.ok(screen.text().includes('担当変更を保存しました'));
       const state = await f.owner.repository.readState(); const op = state.assessment.view.ofType('assignmentRule').at(-1);
-      assert.equal(op.payload.scope, 'once'); assert.deepEqual(op.payload.memberIds, ['owner']); assert.equal(Object.hasOwn(op.payload, 'expectedAssignmentIds'), false);
-      const model = await f.a.readModel(range); const round = (day) => model.plan.occurrences.find((entry) => entry.choreId === 'floor' && entry.anchorDate === day);
+      assert.equal(op.payload.scope, 'once');
+      assert.deepEqual(op.payload.memberIds, ['owner']);
+      assert.equal(Object.hasOwn(op.payload, 'expectedAssignmentIds'), false);
+      const model = await f.a.readModel(range);
+      const round = (day) => model.plan.occurrences.find((entry) => entry.choreId === 'floor' && entry.anchorDate === day);
       assert.deepEqual(round(ref.anchorDate).assigneeIds, ['owner']); assert.deepEqual(round('2026-11-03').assigneeIds, ['member']);
     } finally { f.close(); }
   });
@@ -117,7 +124,8 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 formal resolution of simultaneous claims retains the actual worker and original assignees`, async () => {
     const f = await decisionFixture();
     try {
-      await f.a.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: ref.anchorDate }, options: { strict: false, adminLocked: false } }); await f.deliver(f.owner);
+      await f.a.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: ref.anchorDate }, options: { strict: false, adminLocked: false } });
+      await f.deliver(f.owner);
       await f.a.actions.claim(ref); await f.b.actions.claim(ref); await f.deliver(f.owner); await f.deliver(f.member);
       await f.a.actions.complete(ref); const history = (await f.a.readModel(range)).plan.history;
       const { screen } = await form(f, 'owner', platform); await flag(screen, '担当：member', false);
@@ -146,7 +154,8 @@ for (const platform of ['ios', 'android']) {
       await flag(screen, '担当：owner', true); await flag(screen, '元の担当・競合と履歴への影響を確認した', true); await screen.press('担当変更を保存');
       const state = await f.owner.repository.readState(); assert.ok(state.assessment.view.byId(old.operationId));
       assert.equal(state.assessment.view.ofType('assignmentCancel').length, 1);
-      const model = await f.a.readModel(range); const target = model.plan.occurrences.find((entry) => entry.anchorDate === '2026-11-01' && entry.choreId === 'floor');
+      const model = await f.a.readModel(range);
+      const target = model.plan.occurrences.find((entry) => entry.anchorDate === '2026-11-01' && entry.choreId === 'floor');
       assert.deepEqual(target.assigneeIds, ['owner']); assert.deepEqual(target.assignmentMappingReviewIds, []);
     } finally { f.close(); }
   });
@@ -163,7 +172,8 @@ for (const platform of ['ios', 'android']) {
     try {
       const { screen } = await form(f, 'owner', platform); await flag(screen, '担当：メンバー（2）', true); await flag(screen, '担当：メンバー（1）', false);
       await screen.press('担当変更を保存');
-      const op = (await f.owner.repository.readState()).assessment.view.ofType('assignmentRule').at(-1); assert.deepEqual(op.payload.memberIds, ['owner']);
+      const op = (await f.owner.repository.readState()).assessment.view.ofType('assignmentRule').at(-1);
+      assert.deepEqual(op.payload.memberIds, ['owner']);
     } finally { f.close(); }
   });
 }

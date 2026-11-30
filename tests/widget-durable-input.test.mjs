@@ -58,7 +58,9 @@ test('native widget input survives a missing listener and commits completion jou
   assert.equal(completion.source, 'widget'); assert.equal(completion.completed_at, now.toISOString());
   assert.equal(completion.completed_local_date, op.completedLocalDate); assert.equal(completion.completed_time_zone, op.timeZone);
   assert.equal(h.connection.prepare('SELECT count(*) n FROM chore_completion_actions').get().n, 1);
-  const link = (await repository.listGoogleTaskLinks(h.database))[0]; assert.equal(link.pendingStatus, 'completed'); assert.ok(link.pendingStatusRevision);
+  const link = (await repository.listGoogleTaskLinks(h.database))[0];
+  assert.equal(link.pendingStatus, 'completed');
+  assert.ok(link.pendingStatusRevision);
   assert.equal(await repository.commitWidgetCompletionOperation(h.database, restored, () => {}), 'alreadyApplied');
   assert.equal(h.connection.prepare('SELECT count(*) n FROM chore_completion_actions').get().n, 1);
   await repository.undoCompletedChore(h.database, completion.id);
@@ -72,7 +74,8 @@ test('expired or changing subscription rejects queued widget writes and rolls ba
     await assert.rejects(repository.commitWidgetCompletionOperation(h.database, op, () => { if (++check === failAt) throw new Error('subscription expired or account changed'); }), /subscription/);
     assert.deepEqual(state(h), before); assert.equal((await readNativeWidgetCompletionOperations(h.database)).length, 1);
     assert.equal(h.connection.prepare('SELECT count(*) n FROM planner_completion_intents').get().n, 0);
-    await repository.commitWidgetCompletionOperation(h.database, op, () => {}); assert.equal((await readNativeWidgetCompletionOperations(h.database)).length, 0);
+    await repository.commitWidgetCompletionOperation(h.database, op, () => {});
+    assert.equal((await readNativeWidgetCompletionOperations(h.database)).length, 0);
   }
 });
 
@@ -156,7 +159,10 @@ test('iOS durable input survives a lost native acknowledgement and cannot replay
     '@/platform/widgets/expo-widget-gateway': {
       expoWidgetGateway: { getPendingWidgetCompletionIds: async () => { legacyReads++; return []; } },
       readIOSWidgetCompletionOperations: async () => { if (brokenRead) throw new Error('native input journal unreadable'); return pending; },
-      acknowledgeIOSWidgetCompletionOperations: async ids => { if (failAck) throw new Error('lost ACK'); pending = pending.filter(op => !ids.includes(op.id)); },
+      acknowledgeIOSWidgetCompletionOperations: async ids => {
+        if (failAck) throw new Error('lost ACK');
+        pending = pending.filter(op => !ids.includes(op.id));
+      },
     }, '../storage/widget-completion-intents': queueStorage,
     '../subscription/runtime': { subscriptionRequired: true, subscriptionSnapshot: () => ({ userId: 'person-a' }), assertSubscriptionAccess: async () => {} },
   }).refreshPlannerFromWidget;

@@ -30,15 +30,31 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
     for (const key of keys) persisted = { ...persisted, [key]: formatted[key] };
   } });
   const dirty = () => JSON.stringify(raw) !== JSON.stringify(persisted);
-  const discard = () => { queue.discard(); raw = { ...persisted, sections: persisted.sections.map(section => ({ ...section })) }; errors = {}; publish(); };
+  const discard = () => {
+    queue.discard();
+    raw = { ...persisted, sections: persisted.sections.map(section => ({ ...section })) };
+    errors = {};
+    publish();
+  };
   const navigation = createDraftNavigation({ flush: () => queue.flush(), discard, invalid: () => Object.keys(errors).length > 0,
     failed: () => queue.getSnapshot().phase === 'error', publish: () => publish() });
   let snapshot = { raw, errors, status: queue.getSnapshot(), hasDraft: dirty(), ...navigation.state() };
-  publish = () => { snapshot = { raw, errors, status: queue.getSnapshot(), hasDraft: dirty(), ...navigation.state() }; for (const listener of listeners) listener(); };
+  publish = () => {
+    snapshot = { raw, errors, status: queue.getSnapshot(), hasDraft: dirty(), ...navigation.state() };
+    for (const listener of listeners) listener();
+  };
   queue.subscribe(publish);
   const validate = (field: keyof PersonalChoreSettingsPatch, patch: PersonalChoreSettingsPatch, immediate = false) => {
-    try { applyPersonalChoreSettingsPatch(base, patch); const { [field]: _, ...remaining } = errors; errors = remaining; queue.enqueue(patch, immediate); }
-    catch (cause) { queue.remove(field); errors = { ...errors, [field]: cause instanceof Error ? cause.message : '入力を確認してください。' }; }
+    try {
+      applyPersonalChoreSettingsPatch(base, patch);
+      const { [field]: _, ...remaining } = errors;
+      errors = remaining;
+      queue.enqueue(patch, immediate);
+    }
+    catch (cause) {
+      queue.remove(field);
+      errors = { ...errors, [field]: cause instanceof Error ? cause.message : '入力を確認してください。' };
+    }
     publish();
   };
   const changeSchedule = (patch: Partial<Pick<typeof raw, 'startDate' | 'once' | 'monthly' | 'monthlyDay'>>) => {
@@ -60,7 +76,10 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
     validate('personalScheduleCadence', { personalScheduleCadence: { startDateWhenMissing: startDate, ...cadence } }, patch.once !== undefined || patch.monthly !== undefined);
   };
   return {
-    getSnapshot: () => snapshot, subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    getSnapshot: () => snapshot, subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     flush: queue.flush, discard, ...navigation,
     changeSchedule,
     changeText(field: 'name' | 'description' | 'instructions' | 'tools' | 'cautions', value: string) {

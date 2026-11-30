@@ -26,7 +26,10 @@ export function createHomeDisplayStore(storage: DisplayStorage) {
   let stopRead: (() => void) | undefined;
   try { readOrder(); }
   catch {
-    stopRead = retryPlannerDisplayRead(async () => { if (stopRead) readOrder(); return true; }, () => { stopRead = undefined; });
+    stopRead = retryPlannerDisplayRead(async () => {
+      if (stopRead) readOrder();
+      return true;
+    }, () => { stopRead = undefined; });
   }
   let weather: { mode: HomeWeatherMode; error: string | null } = { mode: 'off', error: null };
   const weatherListeners = new Set<() => void>();
@@ -41,7 +44,10 @@ export function createHomeDisplayStore(storage: DisplayStorage) {
   let stopWeatherRead: (() => void) | undefined;
   try { readWeather(); }
   catch {
-    stopWeatherRead = retryPlannerDisplayRead(async () => { if (stopWeatherRead) readWeather(); return true; }, () => { stopWeatherRead = undefined; });
+    stopWeatherRead = retryPlannerDisplayRead(async () => {
+      if (stopWeatherRead) readWeather();
+      return true;
+    }, () => { stopWeatherRead = undefined; });
   }
   return {
     getSnapshot: () => state,
@@ -54,10 +60,16 @@ export function createHomeDisplayStore(storage: DisplayStorage) {
       notify();
     },
     weatherSnapshot: () => weather,
-    subscribeWeather(fn: () => void) { weatherListeners.add(fn); return () => { weatherListeners.delete(fn); }; },
+    subscribeWeather(fn: () => void) {
+      weatherListeners.add(fn);
+      return () => { weatherListeners.delete(fn); };
+    },
     setWeather(mode: HomeWeatherMode) {
       stopWeatherRead?.(); stopWeatherRead = undefined;
-      try { storage.setItemSync(HOME_WEATHER_KEY, mode === 'today' ? '1' : mode === 'week' ? 'week' : '0'); weather = { mode, error: null }; }
+      try {
+        storage.setItemSync(HOME_WEATHER_KEY, mode === 'today' ? '1' : mode === 'week' ? 'week' : '0');
+        weather = { mode, error: null };
+      }
       catch { weather = { ...weather, error: '天気予報の表示設定を保存できませんでした。' }; }
       notifyWeather();
       return weather.error === null;
@@ -80,11 +92,17 @@ export function createHomeBackgroundStore(storage: DisplayStorage) {
   let stopRead: (() => void) | undefined;
   try { read(); }
   catch {
-    stopRead = retryPlannerDisplayRead(async () => { if (stopRead) read(); return true; }, () => { stopRead = undefined; });
+    stopRead = retryPlannerDisplayRead(async () => {
+      if (stopRead) read();
+      return true;
+    }, () => { stopRead = undefined; });
   }
   return {
     getSnapshot: () => value,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     set(next: HomeBackground) {
       if (value === next && !stopRead) return;
       storage.setItemSync(HOME_BACKGROUND_KEY, next);

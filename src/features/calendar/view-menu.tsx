@@ -13,7 +13,9 @@ export function CalendarViewMenu({ value, onSelect, onClose, overview = false, m
   monthDetail?: CalendarMonthDetail; onMonthDetail?(value: CalendarMonthDetail): void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
-  const insets = useSafeAreaInsets(); const { height, width } = useWindowDimensions(); const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const { height, width } = useWindowDimensions();
+  const [error, setError] = useState<string | null>(null);
   const menuWidth = Math.min(monthDetail ? 216 : 148, width - insets.left - insets.right - 24);
   return <Modal transparent animationType="fade" onRequestClose={onClose}><View style={styles.overlay}>
     <Pressable accessibilityRole="button" accessibilityLabel="表示の選択を閉じる" style={StyleSheet.absoluteFill} onPress={onClose} />
@@ -22,12 +24,18 @@ export function CalendarViewMenu({ value, onSelect, onClose, overview = false, m
       <ScrollView>
       {overview ? <Text accessibilityRole="header" style={[styles.caption, { paddingTop: 8 }]}>日付を開くときの表示</Text> : null}
       {(Object.keys(CALENDAR_DETAIL_LABELS) as CalendarDetailView[]).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${CALENDAR_DETAIL_LABELS[mode]}表示`} accessibilityState={{ selected: value === mode }}
-        onPress={() => { onSelect(mode); onClose(); }} style={({ pressed }) => [styles.option, value === mode && styles.pressed, pressed && { opacity: .7 }]}>
+        onPress={() => {
+          onSelect(mode);
+          onClose();
+        }} style={({ pressed }) => [styles.option, value === mode && styles.pressed, pressed && { opacity: .7 }]}>
         <Text style={styles.label}>{CALENDAR_DETAIL_LABELS[mode]}</Text>{value === mode ? <Text aria-hidden style={styles.check}>✓</Text> : null}
       </Pressable>)}
       {monthDetail && onMonthDetail ? <View style={styles.detailGroup}><Text style={styles.caption}>月表示の詳しさ</Text>
         {MONTH_DETAILS.map(row => <Pressable key={row.value} accessibilityRole="button" accessibilityLabel={`月表示を${row.label}にする`} accessibilityState={{ selected: monthDetail === row.value }}
-          onPress={() => { try { onMonthDetail(row.value); onClose(); } catch { setError('表示設定を保存できませんでした。'); } }} style={({ pressed }) => [styles.option, monthDetail === row.value && styles.pressed, pressed && { opacity: .7 }]}>
+          onPress={() => { try {
+            onMonthDetail(row.value);
+            onClose();
+          } catch { setError('表示設定を保存できませんでした。'); } }} style={({ pressed }) => [styles.option, monthDetail === row.value && styles.pressed, pressed && { opacity: .7 }]}>
           <Text style={styles.label}>{row.label}</Text>{monthDetail === row.value ? <Text aria-hidden style={styles.check}>✓</Text> : null}
         </Pressable>)}
       </View> : null}

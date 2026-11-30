@@ -135,7 +135,8 @@ test('v2 lost upload response retains its outbox and the retry adopts the same i
   try {
     await owner.repository.commit(seeds()); f.state.loseResponse = true;
     await assert.rejects(owner.sync.sync({ force: true }), /response lost/);
-    const receipt = [...f.state.receipts.values()][0]; assert.equal((await listSharingOutbox(owner.database, groupId, Number.MAX_SAFE_INTEGER)).length, 4);
+    const receipt = [...f.state.receipts.values()][0];
+    assert.equal((await listSharingOutbox(owner.database, groupId, Number.MAX_SAFE_INTEGER)).length, 4);
     await owner.restart().sync({ force: true });
     assert.deepEqual(f.state.receipts.get(receipt.operationId), receipt); assert.equal(f.state.head, 4);
     assert.equal((await listSharingOutbox(owner.database, groupId)).length, 0);

@@ -12,8 +12,8 @@ import { createFirestoreUsageStore } from '../server/appliance-care-api/src/fire
 import { analysisRequestKey } from '../server/appliance-care-api/src/analysis-runner.mjs';
 import { analyzeUploadedManual, decodeUploadedManual, MAX_MANUAL_BYTES } from '../server/appliance-care-api/src/uploaded-manual.mjs';
 import { prepareAnalysisQueueInput, decodeAnalysisQueueInput, readAnalysisQueueKeys } from '../server/appliance-care-api/src/analysis-queue-input.mjs';
-import { runAnalysisQueueBatch } from '../server/appliance-care-api/src/analysis-queue-worker.mjs';
-import { publicKey } from '../server/appliance-care-api/src/public-access.mjs';
+import { QueuedAnalysisAuthorizationError, runAnalysisQueueBatch } from '../server/appliance-care-api/src/analysis-queue-worker.mjs';
+import { PUBLIC_API_POLICY, publicKey } from '../server/appliance-care-api/src/public-access.mjs';
 import { deriveManualAead, deriveManualKemSecret } from '../server/appliance-care-api/src/manual-hpke.mjs';
 import { createPublicAnalysisDependencies } from '../server/appliance-care-api/src/public-analysis.mjs';
 import { OpenAIResponsesClient } from '../server/appliance-care-api/src/openai-responses-client.mjs';
@@ -22,6 +22,7 @@ import { citedPage, MANUAL_SOURCE_REVIEW_NAME } from '../server/appliance-care-a
 import { MANUAL_REGION_REVIEW_NAME, MANUAL_REGION_SELECTION_NAME } from '../server/appliance-care-api/src/manual-region-review.mjs';
 import { MANUAL_ROW_READ_NAME, MANUAL_ROW_REVIEW_NAME } from '../server/appliance-care-api/src/manual-row-review.mjs';
 import { MIN_MANUAL_UPLOAD_BYTES } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
+import { analysisInputRetentionMs, createSupabaseAnalysisInputStore } from '../server/appliance-care-api/src/supabase-analysis-input.mjs';
 
 test('manual upload HPKE matches the RFC 9180 X25519 AES-256-GCM reference vector', () => {
   // CFRG HPKE test-vectors.json, base mode 0, KEM 32, KDF 1, AEAD 2, first message.
@@ -43,7 +44,8 @@ test('manual upload HPKE matches the RFC 9180 X25519 AES-256-GCM reference vecto
   assert.equal(ciphertext.toString('hex'), 'e5d84cd531cfb583096e7cfa9641bd3079cf3a91cda813c52deb5f512be9931980a41de125a925cdad859d5b7a');
 });
 
-const principal = { uid: 'synthetic-queue-owner', anonymous: false, deviceId: publicKey('synthetic-queue-device'), installationId: 'synthetic-installation-0001' };
+const principal = { uid: 'synthetic-queue-owner', anonymous: false, deviceId: publicKey('synthetic-queue-device'),
+  installationId: 'synthetic-installation-0001', authTimeMs: Date.parse('2026-11-05T00:50:00Z') };
 const request = { manufacturer: '検査', productName: '合成した製品', modelNumber: 'QA', manual: decodeUploadedManual(syntheticManual()) };
 const result = { status: 'verified', synthetic: true };
 function fixture() {
@@ -51,9 +53,17 @@ function fixture() {
   const f = publicStoreFixture({ now }); let calls = 0; const logs = [];
   const store = () => createFirestoreUsageStore({ firestore: f.firestore, now, analysisQueueKeys: f.analysisQueueKeys });
   return { ...f, now, advance: delta => { clock += delta; }, restart: store, logs, calls: () => calls,
-    async admit(change = {}) { await f.store.heartbeatAnalysisWorker(); return f.store.admit({ principal, requestKey: analysisRequestKey(request), idempotencyKey: 'synthetic-durable-analysis', analysisRequest: request, ...change }); },
+    async admit(change = {}) {
+      await f.store.heartbeatAnalysisWorker();
+      return f.store.admit({ principal, requestKey: analysisRequestKey(request), idempotencyKey: 'synthetic-durable-analysis', analysisRequest: request, ...change });
+    },
     work: (change = {}) => runAnalysisQueueBatch({ store: store(), now, authorize: async () => {}, createDependencies: () => ({}),
-      analyze: async (value, _deps, progress) => { calls++; assert.equal(value.manual.reference, request.manual.reference); progress('official_manual_analysis'); return result; },
+      analyze: async (value, _deps, progress) => {
+        calls++;
+        assert.equal(value.manual.reference, request.manual.reference);
+        progress('official_manual_analysis');
+        return result;
+      },
       monitor: event => logs.push(event), ...change }),
   };
 }
@@ -67,6 +77,17 @@ test('durable AI admission stores the exact uploaded input with its quota transa
   assert.equal((await f.store.usage(principal)).used, 1);
   assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
   assert.equal((await f.work()).attempted, 0);
+});
+
+test('a definite authorization rejection settles a queued legacy upload without a provider call or monthly charge', async () => {
+  const f = fixture();
+  const receipt = await f.admit();
+  const work = await f.work({ authorize: async () => { throw new QueuedAnalysisAuthorizationError(); } });
+  assert.equal(work.settled, 1);
+  assert.equal(f.calls(), 0);
+  assert.equal((await f.store.read(principal, receipt.jobId)).result.code, 'AUTHENTICATION_REQUIRED');
+  assert.equal((await f.store.usage(principal)).used, 0);
+  assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
 });
 
 test('a paid execution claim deletes the queued PDF and the worker releases decoded bytes before awaiting the provider', async () => {
@@ -143,29 +164,128 @@ test('concurrent Supabase admissions leave only the winning encrypted object and
   Buffer.from(requestDigest, 'hex').copy(encryptedInput, 64);
   const admission = { principal, encryptedInput, requestKey: 'encrypted-manual-v1:' + requestDigest, idempotencyKey: 'supabase-atomic-admission' };
   const blobs = new Map();
+  const uploadStarted = Promise.withResolvers();
+  const finishUpload = Promise.withResolvers();
   let serial = 0;
+  let rejectUpload = false;
   const analysisInputStore = {
     identity: 'synthetic-private-bucket',
-    async put(bytes) { const name = String(++serial); blobs.set(name, bytes); return name; },
+    async put(bytes) {
+      const name = String(++serial);
+      if (rejectUpload) throw new Error('fixture Storage unavailable');
+      uploadStarted.resolve();
+      await finishUpload.promise;
+      blobs.set(name, bytes);
+      return name;
+    },
     async remove(name) { blobs.delete(name); },
   };
-  const makeStore = options => createFirestoreUsageStore({ firestore: f.firestore, ...options });
+  const policy = { ...PUBLIC_API_POLICY, monthlyLimit: 1, dailyGlobalLimit: 1 };
+  const makeStore = options => createFirestoreUsageStore({ firestore: f.firestore, policy, ...options });
   const legacyWorker = makeStore({ manualUploadPrivateKeys: new Map([[keyId, 'fixture only']]) });
   const gateway = () => makeStore({ analysisInputStore });
   await legacyWorker.heartbeatAnalysisWorker();
   await assert.rejects(gateway().admit(admission), error => error.code === 'ANALYSIS_WORKER_UNAVAILABLE');
   assert.equal(blobs.size, 0);
+  assert.equal(serial, 0, 'a rejected admission must not reach Storage');
   assert.equal((await gateway().usage(principal)).used, 0);
   const compatible = makeStore({ analysisInputStore, manualUploadPrivateKeys: new Map([[keyId, 'fixture only']]) });
   await compatible.heartbeatAnalysisWorker();
-  const receipts = await Promise.all([gateway().admit(admission), gateway().admit(admission)]);
+  rejectUpload = true;
+  await assert.rejects(gateway().admit(admission), /fixture Storage unavailable/);
+  assert.equal(await gateway().lookupAdmission(principal, admission.idempotencyKey), null);
+  assert.equal((await gateway().usage(principal)).used, 0);
+  rejectUpload = false;
+  const pending = gateway().admit(admission);
+  await uploadStarted.promise;
+  try {
+    await assert.rejects(gateway().admit(admission), error => error.code === 'TEMPORARY_NETWORK_ERROR');
+    await assert.rejects(gateway().lookupAdmission(principal, admission.idempotencyKey), error => error.code === 'TEMPORARY_NETWORK_ERROR');
+    await assert.rejects(gateway().admit({ ...admission, principal: { ...principal, uid: 'another-account', deviceId: 'b'.repeat(64) } }),
+      error => error.code === 'SERVICE_LIMIT_REACHED');
+    assert.deepEqual(await compatible.listAnalysisWork(), []);
+    assert.equal((await gateway().usage(principal)).used, 0);
+  } finally { finishUpload.resolve(); }
+  const receipts = [await pending, await gateway().admit(admission)];
   assert.equal(receipts[0].jobId, receipts[1].jobId);
   assert.equal(receipts.filter(receipt => receipt.created).length, 1);
   assert.equal(blobs.size, 1);
+  const reanalysisInput = Buffer.from(encryptedInput);
+  reanalysisInput[96] = 1;
+  await assert.rejects(gateway().admit({ ...admission, forceReanalysis: true, encryptedInput: reanalysisInput,
+    idempotencyKey: 'supabase-over-monthly-limit' }),
+    error => error.code === 'MONTHLY_LIMIT_REACHED');
+  assert.equal(serial, 2, 'only the failed upload and the successful retry reach Storage');
   assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
   assert.deepEqual(await legacyWorker.listAnalysisWork(), []);
   assert.deepEqual(await compatible.listAnalysisWork(), [receipts[0].jobId]);
   assert.equal((await gateway().usage(principal)).used, 1);
+});
+
+test('Supabase expiry cleanup lists the root prefix and removes only expired analysis inputs', async () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const expired = '00000000-0000-4000-8000-000000000001.bin';
+  const active = '00000000-0000-4000-8000-000000000002.bin';
+  const removed = [];
+  const store = createSupabaseAnalysisInputStore({
+    APPLIANCE_CARE_INPUT_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    APPLIANCE_CARE_INPUT_SUPABASE_SECRET: 'sb_secret_synthetic',
+  }, async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (url.endsWith('/object/list/manual-analysis-inputs') && options.method === 'POST') {
+      if (body.prefix !== '') return new Response(null, { status: 400 });
+      assert.deepEqual(body.sortBy, { column: 'created_at', order: 'asc' });
+      return Response.json([
+        { name: expired, created_at: new Date(now - analysisInputRetentionMs - 1).toISOString() },
+        { name: active, created_at: new Date(now - analysisInputRetentionMs).toISOString() },
+      ]);
+    }
+    assert.equal(new URL(url).pathname, '/storage/v1/object/manual-analysis-inputs');
+    assert.equal(options.method, 'DELETE');
+    removed.push(...body.prefixes);
+    return Response.json([]);
+  });
+  assert.equal(await store.prune(now), 1);
+  assert.deepEqual(removed, [expired]);
+});
+
+test('a lost Supabase admission commit reply preserves the accepted input and its active slot', async () => {
+  const f = publicStoreFixture();
+  const keyId = publicKey('supabase-commit-reply-fixture');
+  const requestDigest = publicKey('supabase-commit-reply-request');
+  const encryptedInput = Buffer.alloc(MIN_MANUAL_UPLOAD_BYTES);
+  Buffer.from(keyId, 'hex').copy(encryptedInput);
+  Buffer.from(requestDigest, 'hex').copy(encryptedInput, 64);
+  const admission = { principal, encryptedInput, requestKey: 'encrypted-manual-v1:' + requestDigest,
+    idempotencyKey: 'supabase-lost-commit-reply' };
+  const blobs = new Map();
+  let puts = 0;
+  const analysisInputStore = {
+    identity: 'synthetic-private-bucket',
+    async put(bytes) { const name = String(++puts); blobs.set(name, bytes); return name; },
+    async remove(name) { blobs.delete(name); },
+  };
+  const store = createFirestoreUsageStore({ firestore: f.firestore, analysisInputStore,
+    manualUploadPrivateKeys: new Map([[keyId, 'fixture only']]) });
+  await store.heartbeatAnalysisWorker();
+  const transact = f.firestore.runTransaction;
+  let loseReply = true;
+  f.firestore.runTransaction = async (...args) => {
+    const result = await transact(...args);
+    if (result?.created && loseReply) { loseReply = false; throw new Error('fixture commit reply lost'); }
+    return result;
+  };
+  await assert.rejects(store.admit(admission), /fixture commit reply lost/);
+  const receipt = await store.lookupAdmission(principal, admission.idempotencyKey);
+  assert.ok(receipt);
+  assert.deepEqual(await store.listAnalysisWork(), [receipt.jobId]);
+  assert.equal((await store.admit(admission)).created, false);
+  const reanalysisInput = Buffer.from(encryptedInput);
+  reanalysisInput[96] = 1;
+  await assert.rejects(store.admit({ ...admission, forceReanalysis: true, encryptedInput: reanalysisInput,
+    idempotencyKey: 'supabase-while-active' }), error => error.code === 'RATE_LIMITED');
+  assert.equal(puts, 1);
+  assert.equal(blobs.size, 1);
 });
 
 test('one uploaded PDF can correct a grounded clause and recover a missing warning within the same paid admission', async () => {
@@ -545,8 +665,11 @@ test('paid analysis settles once while progress storage stalls and the first res
 
 test('AI queued work rechecks user authority before the paid start and does not bypass it after a preparation restart', async () => {
   const f = fixture(); const receipt = await f.admit(); let checked = 0;
-  const denied = () => f.work({ authorize: async (owner, createdAt) => {
-    assert.equal(owner, principal.uid); assert.ok(createdAt < f.now() + 1); checked++; throw new Error('synthetic disabled user');
+  const denied = () => f.work({ authorize: async (owner, authTimeMs) => {
+    assert.equal(owner, principal.uid);
+    assert.equal(authTimeMs, principal.authTimeMs);
+    checked++;
+    throw new Error('synthetic authorization service timeout');
   } });
   assert.equal((await denied()).failed, 1); assert.equal(f.calls(), 0);
   f.advance(30_000); assert.equal((await denied()).failed, 1); assert.equal(checked, 2); assert.equal(f.calls(), 0);
@@ -599,7 +722,8 @@ test('AI queue still processes saved version 1 Base64 PDF jobs after switching t
 });
 
 test('AI queue encryption binds the account job input and key version and rejects missing keys forged tags and rotated-away keys before paid work', async () => {
-  const keys = syntheticAnalysisQueueKeys(); const context = { owner: principal.uid, jobId: publicKey('encrypted-input-job'), requestDigest: publicKey(analysisRequestKey(request)) };
+  const keys = syntheticAnalysisQueueKeys();
+  const context = { owner: principal.uid, jobId: publicKey('encrypted-input-job'), requestDigest: publicKey(analysisRequestKey(request)) };
   const prepared = prepareAnalysisQueueInput(request, analysisRequestKey(request), keys, context);
   const next = prepareAnalysisQueueInput(request, analysisRequestKey(request), keys, context);
   assert.notEqual(prepared.manifest.nonce, next.manifest.nonce); assert.notDeepEqual(prepared.chunks, next.chunks);
@@ -641,7 +765,8 @@ test('AI admission chunk failure rolls back the job receipt monthly quota and gl
 });
 
 test('AI admissions without a recently running independent worker fail before reserving quota while old receipts remain readable', async () => {
-  const f = fixture(); const input = { principal, requestKey: analysisRequestKey(request), idempotencyKey: 'synthetic-without-worker', analysisRequest: request };
+  const f = fixture();
+  const input = { principal, requestKey: analysisRequestKey(request), idempotencyKey: 'synthetic-without-worker', analysisRequest: request };
   await assert.rejects(f.store.admit(input), error => error.code === 'ANALYSIS_WORKER_UNAVAILABLE'); assert.equal(f.records.size, 0);
   await f.store.heartbeatAnalysisWorker(); const receipt = await f.store.admit(input); assert.equal(receipt.usage.used, 1);
   f.advance(90_000);

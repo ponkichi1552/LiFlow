@@ -25,18 +25,22 @@ export async function collectPrivateCalendarAuthorityHistory(cloud: Pick<Cloud, 
 }
 async function collectHistory(cloud: Pick<Cloud, 'authorityPage'>, expected: VerifiedPrivateCalendarAuthority,
   initialPage: Awaited<ReturnType<Cloud['authorityPage']>> | undefined, control: PrivateCalendarWorkControl, seed?: VerifiedHistory, prefix?: HistoryPrefix) {
-  const history = seed ? [...seed.history] : []; let current: VerifiedPrivateCalendarAuthority | null = seed?.authority ?? null;
-  let bytes = seed?.bytes ?? 0; let observedRevision = Math.max(expected.signed.body.revision, current?.signed.body.revision ?? 0);
+  const history = seed ? [...seed.history] : [];
+  let current: VerifiedPrivateCalendarAuthority | null = seed?.authority ?? null;
+  let bytes = seed?.bytes ?? 0;
+  let observedRevision = Math.max(expected.signed.body.revision, current?.signed.body.revision ?? 0);
   let expectedFound = Boolean(seed && history[expected.signed.body.revision - 1]
     && sharedDocumentDigest(history[expected.signed.body.revision - 1]) === expected.digest);
   const append = (raw: unknown) => {
     assertPrivateCalendarWork(control);
-    const signed = snapshotPrivateCalendarAuthority(raw as SignedPrivateCalendarAuthority); bytes += canonicalJson(signed).length;
+    const signed = snapshotPrivateCalendarAuthority(raw as SignedPrivateCalendarAuthority);
+    bytes += canonicalJson(signed).length;
     if (history.length >= MAX_PRIVATE_CALENDAR_AUTHORITIES || bytes > MAX_PRIVATE_CALENDAR_AUTHORITY_HISTORY_BYTES) throw new Error('本人端末の署名履歴が上限を超えています。');
     current = current ? verifyPrivateCalendarAuthorityUpdate(current, signed) : verifyPrivateCalendarRoot(signed, expected.anchor);
     history.push(current.signed);
     if (current.signed.body.revision === expected.signed.body.revision) {
-      if (current.digest !== expected.digest) throw new Error('本人端末で保護した設定と署名履歴が分岐しています。'); expectedFound = true;
+      if (current.digest !== expected.digest) throw new Error('本人端末で保護した設定と署名履歴が分岐しています。');
+      expectedFound = true;
     }
   };
   if (!seed && prefix) {
@@ -81,7 +85,8 @@ export function createPrivateCalendarAuthoritySync(port: { userId: string; secre
     && sharedDocumentDigest(value.history[expected.signed.body.revision - 1]) === expected.digest);
   async function refresh(control: PrivateCalendarWorkControl = {}) {
     assertPrivateCalendarWork(control);
-    const before = await secrets.authority(userId); if (!before) throw new Error('本人端末の信頼を先に確認してください。');
+    const before = await secrets.authority(userId);
+    if (!before) throw new Error('本人端末の信頼を先に確認してください。');
     const sameWork = control.signal ? workHistory.get(control.signal) : undefined;
     const collected = contains(sameWork, before) && sameWork.authority.digest === before.digest
       ? { ...sameWork, history: [...sameWork.history] }
@@ -94,7 +99,10 @@ export function createPrivateCalendarAuthoritySync(port: { userId: string; secre
       const revision = current.signed.body.revision;
       if (!collected.history[revision - 1] || sharedDocumentDigest(collected.history[revision - 1]) !== current.digest) throw new Error('本人端末の設定が取得中に変わりました。再同期してください。');
       if (revision === collected.history.length) break;
-      try { current = await secrets.acceptAuthorityUpdate(userId, collected.history[revision]); assertPrivateCalendarWork(control); }
+      try {
+        current = await secrets.acceptAuthorityUpdate(userId, collected.history[revision]);
+        assertPrivateCalendarWork(control);
+      }
       catch (error) {
         assertPrivateCalendarWork(control);
         const advanced = await secrets.authority(userId);

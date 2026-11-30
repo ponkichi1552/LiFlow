@@ -11,7 +11,10 @@ function protectWidgetReceiver(manifest) {
 }
 
 module.exports = function withAndroidWidgetCompletion(config) {
-  config = withAndroidManifest(config, mod => { mod.modResults = protectWidgetReceiver(mod.modResults); return mod; });
+  config = withAndroidManifest(config, mod => {
+    mod.modResults = protectWidgetReceiver(mod.modResults);
+    return mod;
+  });
   return withDangerousMod(config, [
     'android',
     async (modConfig) => {

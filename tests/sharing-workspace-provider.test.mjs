@@ -44,7 +44,10 @@ for (const platform of ['ios', 'android']) test(`${platform} restored membership
   t.after(() => ui.unmount()); const dispose = effects[0](); t.after(dispose);
   for (let i = 0; i < 10; i++) await ui.flush();
   const state = () => ui.nodes().find(node => node.props.value?.refreshSharing)?.props.value;
-  assert.equal(state().active, null); assert.equal(state().restoration, 'waiting'); assert.equal(state().error, null); assert.equal(state().ready, true);
+  assert.equal(state().active, null);
+  assert.equal(state().restoration, 'waiting');
+  assert.equal(state().error, null);
+  assert.equal(state().ready, true);
   received = true; changed(); for (let i = 0; i < 10; i++) await ui.flush();
   assert.equal(state().active, workspace); assert.equal(state().restoration, null); assert.equal(state().error, null);
 });
@@ -81,7 +84,11 @@ for (const [platform, name] of [
     } },
     '@/platform/sharing/workspaces': { saveSharingSelection: async () => {}, readSharingSelection: async () => null, hasSharingSessionEnabled: async () => true,
       sharingSessionUser: async () => ({ uid: 'owner' }), currentSharingWorkspace: async () => record, openSharedWorkspace: async () => workspace,
-      subscribeSharingChanges: () => () => {}, syncSharingWorkspace: async () => { shared++; if (coordinatorKind === 'success') record.lastSuccessfulSyncAt = time; return { kind: coordinatorKind, ...(waitingForSignal ? { waitingForSignal: true } : {}) }; } },
+      subscribeSharingChanges: () => () => {}, syncSharingWorkspace: async () => {
+        shared++;
+        if (coordinatorKind === 'success') record.lastSuccessfulSyncAt = time;
+        return { kind: coordinatorKind, ...(waitingForSignal ? { waitingForSignal: true } : {}) };
+      } },
   } });
   const disposeBoot = effects[0](); let disposeForeground;
   try {
@@ -182,7 +189,10 @@ for (const platform of ['ios', 'android']) test(`${platform} a device with no sa
     const screen = screenHarness('src/hooks/use-workspace.tsx', { platform, exportName: 'WorkspaceProvider', effect: callback => effects.push(callback), mocks: {
       '@/components/planner-ui': {}, '@/contexts/workspace-context': { WorkspaceContext: { Provider: 'WorkspaceContextProvider' } },
       '@/platform/sharing/startup-display': { readSavedStartupDisplay: async () => undefined, canShowPersonalStartup: async () => empty },
-      '@/platform/sharing/auth': {}, '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: () => { workers++; return () => {}; } },
+      '@/platform/sharing/auth': {}, '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: () => {
+        workers++;
+        return () => {};
+      } },
       '@/platform/sharing/workspaces': { readSharingSelection: async () => null, hasSharingSessionEnabled: async () => true,
         sharingSessionUser: async () => authentication, currentSharingWorkspace: async () => null,
         saveSharingSelection: async () => {}, subscribeSharingChanges: () => () => {} },
@@ -207,7 +217,10 @@ for (const platform of ['ios', 'android']) test(`${platform} local presentation 
   const screen = screenHarness('src/hooks/use-workspace.tsx', { platform, exportName: 'WorkspaceProvider', effect: callback => effects.push(callback), mocks: {
     '@/components/planner-ui': {}, '@/contexts/workspace-context': { WorkspaceContext: { Provider: 'WorkspaceContextProvider' } },
     '@/platform/sharing/startup-display': { readSavedStartupDisplay: async () => ({ record, model }), startupDisplayCache: { read: async () => undefined } },
-    '@/platform/sharing/auth': {}, '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: () => { workers++; return () => {}; } },
+    '@/platform/sharing/auth': {}, '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: () => {
+      workers++;
+      return () => {};
+    } },
     '@/platform/sharing/workspaces': { readSharingSelection: async () => ({ userId: record.userId, groupId: record.groupId }), hasSharingSessionEnabled: async () => true,
       sharingSessionUser: async () => authentication, currentSharingWorkspace: async () => null,
       saveSharingSelection: async () => {}, subscribeSharingChanges: () => () => {} },
@@ -233,7 +246,10 @@ for (const platform of ['ios', 'android']) test(`${platform} the saved home appe
     '@/platform/sharing/private-calendar-sync': {}, '@/platform/sharing/auth': {},
     '@/platform/sharing/workspaces': { readSharingSelection: async () => ({ userId: 'owner', groupId: 'house' }), hasSharingSessionEnabled: async () => true,
       sharingSessionUser: async () => ({ uid }), currentSharingWorkspace: async () => uid === 'owner' ? record : null,
-      openSharedWorkspace: async () => { opened++; return new Promise(resolve => { finish = resolve; }); }, saveSharingSelection: async () => {}, subscribeSharingChanges: () => () => {} },
+      openSharedWorkspace: async () => {
+        opened++;
+        return new Promise(resolve => { finish = resolve; });
+      }, saveSharingSelection: async () => {}, subscribeSharingChanges: () => () => {} },
   } });
   const dispose = effects[0]();
   try {
@@ -286,7 +302,10 @@ for (const platform of ['ios', 'android']) test(`${platform} the same restored a
     finishAuthentication({ uid: 'owner' }); await screen.flush();
     assert.deepEqual(current().startupDisplay.model, model, 'authentication must not tear down the same account route hierarchy');
     finishMembership(record);
-    for (const deadline = Date.now() + 1000; !openWorkspace && Date.now() < deadline;) { await new Promise(resolve => setTimeout(resolve, 2)); await screen.flush(); }
+    for (const deadline = Date.now() + 1000; !openWorkspace && Date.now() < deadline;) {
+      await new Promise(resolve => setTimeout(resolve, 2));
+      await screen.flush();
+    }
     assert.ok(openWorkspace); assert.deepEqual(current().startupDisplay?.model, model);
     assert.equal(reads, 0, 'the same boot has already decrypted the exact current scope');
     assert.equal(current().active, null, 'presenting authenticated local ciphertext does not authorize writes');
@@ -316,12 +335,18 @@ test('a changed membership scope clears the cold display even when an earlier wo
   const cleanup = effects[0]();
   t.after(() => { cleanup?.(); screen.unmount(); finishCache?.(undefined); finishOriginal?.({ ...saved, protocol: 2, drain: async () => {} }); });
   const current = () => screen.nodes().find(node => node.props.value)?.props.value;
-  for (const deadline = Date.now() + 1000; !finishOriginal && Date.now() < deadline;) { await new Promise(resolve => setTimeout(resolve, 2)); await screen.flush(); }
+  for (const deadline = Date.now() + 1000; !finishOriginal && Date.now() < deadline;) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+    await screen.flush();
+  }
   assert.ok(finishOriginal);
   assert.equal(current().startupDisplay?.model, model);
   membership = live;
   const refreshing = current().refreshSharing();
-  for (const deadline = Date.now() + 1000; !finishCache && Date.now() < deadline;) { await new Promise(resolve => setTimeout(resolve, 2)); await screen.flush(); }
+  for (const deadline = Date.now() + 1000; !finishCache && Date.now() < deadline;) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+    await screen.flush();
+  }
   assert.ok(finishCache);
   assert.equal(current().startupDisplay, null);
   assert.equal(current().active, null);
@@ -348,7 +373,10 @@ for (const [initial, firstObserved, initialReadFails] of [
     } });
   const cleanup = effects[0]();
   t.after(() => { cleanup?.(); screen.unmount(); });
-  for (const deadline = Date.now() + 1000; membershipReads === 0 && Date.now() < deadline;) { await new Promise(resolve => setTimeout(resolve, 2)); await screen.flush(); }
+  for (const deadline = Date.now() + 1000; membershipReads === 0 && Date.now() < deadline;) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+    await screen.flush();
+  }
   await screen.flush();
   effects.at(-2)();
   assert.equal(typeof emit, 'function');
@@ -370,7 +398,11 @@ for (const platform of ['ios', 'android']) for (const registryBroken of [false, 
       '@/components/planner-ui': {}, '@/contexts/workspace-context': { WorkspaceContext: { Provider: 'WorkspaceContextProvider' } },
       './use-planner-data': { usePlannerData: () => ({ database: {} }) }, '@/platform/storage/repository': { drainPlannerDatabaseOperations: async () => {} },
       '@/platform/sharing/auth': { observeSharingUser: () => () => {} }, 'react-native': { AppState: appState },
-      '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: userId => { assert.equal(userId, 'owner'); privateStarts++; return () => { privateStops++; }; }, syncKnownPrivateCalendar: async () => { privateSyncs++; } },
+      '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: userId => {
+        assert.equal(userId, 'owner');
+        privateStarts++;
+        return () => { privateStops++; };
+      }, syncKnownPrivateCalendar: async () => { privateSyncs++; } },
       '@/platform/sharing/workspaces': { saveSharingSelection: async () => {}, readSharingSelection: async () => null, hasSharingSessionEnabled: async () => true, sharingSessionUser: async () => ({ uid: 'owner' }),
         currentSharingWorkspace: async () => { if (registryBroken) throw new Error('synthetic registry failure'); return null; },
         subscribeSharingChanges: () => () => {}, syncSharingWorkspace: async () => { sharedSyncs++; } },
@@ -398,7 +430,10 @@ for (const platform of ['ios', 'android']) {
       './use-planner-data': { usePlannerData: () => ({ database: {} }) }, '@/platform/storage/repository': {},
       '@/platform/sharing/auth': { observeSharingUser: () => () => {} }, '@/platform/sharing/private-calendar-sync': {},
       '@/platform/sharing/workspaces': { saveSharingSelection: async () => {}, readSharingSelection: async () => null, hasSharingSessionEnabled: async () => true,
-        sharingSessionUser: async () => ({ uid: currentUser }), currentSharingWorkspace: async () => { currentUser = 'new-owner'; return group; }, openSharedWorkspace: async () => ({ ...group, protocol: 2, drain: async () => {} }), subscribeSharingChanges: () => () => {} },
+        sharingSessionUser: async () => ({ uid: currentUser }), currentSharingWorkspace: async () => {
+          currentUser = 'new-owner';
+          return group;
+        }, openSharedWorkspace: async () => ({ ...group, protocol: 2, drain: async () => {} }), subscribeSharingChanges: () => () => {} },
     } });
     const dispose = effects[0](); try { await screen.flush(); const value = screen.nodes().find(node => node.props.value?.ready === true)?.props.value;
       assert.ok(value); assert.equal(value.userId, 'new-owner'); assert.deepEqual(value.group, group);
@@ -465,7 +500,11 @@ for (const [platform, name] of [['ios', 'ios backgrounding during the current gr
         openSharedWorkspace: async (group) => {
           if (!foreground) return { ...group, protocol: 2, drain: async () => {} };
           opened.push(group.groupId);
-          if (group.groupId === 'broken') { appState.currentState = 'background'; appStateListener('background'); throw new Error('DB open interrupted'); }
+          if (group.groupId === 'broken') {
+            appState.currentState = 'background';
+            appStateListener('background');
+            throw new Error('DB open interrupted');
+          }
           return { watch: () => () => {} };
         },
         subscribeSharingChanges: () => () => {}, syncSharingWorkspace: async () => { recoveries++; },
@@ -526,8 +565,17 @@ for (const platform of ['ios', 'android']) test(`${platform} status-only sync no
     '@/platform/sharing/startup-display': { readSavedStartupDisplay: async () => undefined, startupDisplayCache: { read: async () => undefined } },
     '@/platform/sharing/auth': {}, '@/platform/sharing/private-calendar-sync': {},
     '@/platform/sharing/workspaces': { readSharingSelection: async () => ({ userId: 'owner', groupId: 'house' }), hasSharingSessionEnabled: async () => true,
-      sharingSessionUser: async () => { authReads++; return { uid: 'owner' }; }, currentSharingWorkspace: async () => { membershipReads++; return record; },
-      openSharedWorkspace: async () => workspace, saveSharingSelection: async () => {}, subscribeSharingChanges: listener => { notify = listener; return () => {}; } },
+      sharingSessionUser: async () => {
+        authReads++;
+        return { uid: 'owner' };
+      }, currentSharingWorkspace: async () => {
+        membershipReads++;
+        return record;
+      },
+      openSharedWorkspace: async () => workspace, saveSharingSelection: async () => {}, subscribeSharingChanges: listener => {
+        notify = listener;
+        return () => {};
+      } },
   } });
   const dispose = effects[0]();
   try {

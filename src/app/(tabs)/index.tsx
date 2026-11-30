@@ -63,14 +63,23 @@ function PersonalHomeScreen() {
   const commonHistory = useCommonChoreHistory({ workspace: combined ? workspace?.active ?? null : null, userId: workspace?.userId ?? null, shared: scoped, personal });
   const syncCommonHistory = commonHistory.sync;
   const authorizeCommon = commonHistory.assertAccess;
-  const readPersonalSnapshot = personal.readSnapshot; const readSharedSnapshot = scoped.readSnapshot; const personalReadError = personal.readError;
+  const readPersonalSnapshot = personal.readSnapshot;
+  const readSharedSnapshot = scoped.readSnapshot;
+  const personalReadError = personal.readError;
   const assertUncommonPersonalAccess = useCallback(async (task?: DateTask) => {
-    await authorizeCommon(); const failure = personalReadError?.(); if (failure) throw new Error(failure);
+    await authorizeCommon();
+    const failure = personalReadError?.();
+    if (failure) throw new Error(failure);
     if (task && commonChoreLinks(readPersonalSnapshot()?.chores ?? [], readSharedSnapshot()?.chores ?? []).some(link => link.personalChoreId === task.choreId)) {
       throw new Error('この家事は共有の設定に変わりました。表示を更新して共通の行から操作してください。');
     }
   }, [authorizeCommon, readPersonalSnapshot, readSharedSnapshot, personalReadError]);
-  const refreshHome = useCallback(async () => { await refresh(); const failure = readError?.(); if (failure) throw new Error(failure); await syncCommonHistory(); }, [refresh, readError, syncCommonHistory]);
+  const refreshHome = useCallback(async () => {
+    await refresh();
+    const failure = readError?.();
+    if (failure) throw new Error(failure);
+    await syncCommonHistory();
+  }, [refresh, readError, syncCommonHistory]);
   const completion = useTaskCompletion(database, refreshHome, readError, combined ? { ...personal, isCurrent: commonHistory.isCurrent, assertAccess: assertUncommonPersonalAccess } : undefined, snapshot?.household);
   const clock = useHomeClock(snapshot?.timeZone);
   const actionError = completion.error;

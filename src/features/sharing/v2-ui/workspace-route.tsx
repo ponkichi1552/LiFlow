@@ -18,7 +18,9 @@ function CalendarWorkspaceScreen({ database, ...props }: V2GroupScreenProps & { 
 
 /** Only an explicitly selected, authenticated v2 workspace reaches these controls. */
 export function V2WorkspaceRoute({ view }: { view: V2GroupScreenProps['view'] }) {
-  const context = useWorkspace(); const { database: personalDatabase, snapshot: personalSnapshot, refresh: refreshPersonal, readError: readPersonalError } = usePlannerData({ personal: true }); const router = useRouter();
+  const context = useWorkspace();
+  const { database: personalDatabase, snapshot: personalSnapshot, refresh: refreshPersonal, readError: readPersonalError } = usePlannerData({ personal: true });
+  const router = useRouter();
   const params = useLocalSearchParams<{ groupId?: string; choreId?: string; occurrenceId?: string; subjectId?: string; anchorDate?: string; targetDate?: string; applianceId?: string; workId?: string; source?: string; productName?: string; returnTo?: string }>();
   const navigation = useNavigation() as { addListener(event: 'tabPress', callback: () => void): () => void };
   useEffect(() => {

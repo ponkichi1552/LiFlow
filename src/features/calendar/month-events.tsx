@@ -24,7 +24,7 @@ export function CalendarMonthEvents<Capture>({ events, day, height, summary, was
   const [measurement, setMeasurement] = useState<{ key: string; height: number }>();
   const report = useCallback((id: string, title: string, value: boolean) => setOverflow(previous => {
     const current = previous[id];
-    if ((!current && !value) || current?.title === title && current.value === value) return previous;
+    if (current?.title === title && current.value === value) return previous;
     return { ...previous, [id]: { title, value } };
   }), []);
   const config = monthDetailLayout(detail);
@@ -37,9 +37,10 @@ export function CalendarMonthEvents<Capture>({ events, day, height, summary, was
   const metadataSpace = hasMetadata ? (measurement?.key === key ? measurement.height : estimated) + MONTH_CELL_GAP : 0;
   const layout = calendarMonthPreviewLayout(height - metadataSpace, events.length, summary, false, config.maxEvents);
   const shown = events.slice(0, layout.visible);
-  const overflowing = new Set(shown.filter(event => overflow[event.id]?.title === calendarDisplayedTitle(event) && overflow[event.id].value).map(event => event.id));
+  const measured = shown.filter(event => overflow[event.id]?.title === calendarDisplayedTitle(event));
+  const overflowing = new Set(measured.filter(event => overflow[event.id].value).map(event => event.id));
   const expanded = calendarMonthExpandedTitles(shown, overflowing, config.extra ? layout.extraLines : 0);
-  const timed = config.extra ? calendarMonthTimedPreviews(shown, day, layout) : new Set<string>();
+  const timed = config.extra && measured.length === shown.length ? calendarMonthTimedPreviews(shown, day, layout, expanded) : new Set<string>();
   return <>
     {hasMetadata ? <View key={key} pointerEvents="none" style={styles.metadata} onLayout={event => {
       const height = Math.ceil(event.nativeEvent.layout.height);

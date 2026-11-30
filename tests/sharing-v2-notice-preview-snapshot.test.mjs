@@ -12,8 +12,10 @@ test('Native notification snapshots preserve all JSON values while ignoring dict
   const reordered = [{ trigger: { date: new Date('2026-10-29T12:00:00Z') }, content: { sound: undefined, body: 'A' }, identifier: 'a' },
     { trigger: null, content: { data: { date: '2026-10-29', workspace: 'own' }, title: 'B' }, identifier: 'b' }];
   const before = JSON.stringify(first); assert.equal(snapshot.serializeNotificationRequests(first), snapshot.serializeNotificationRequests(reordered));
-  assert.equal(JSON.stringify(first), before); assert.deepEqual(JSON.parse(snapshot.serializeNotificationRequests(first)).map(row => row.identifier), ['a', 'b']);
-  reordered[1].content.data.workspace = 'foreign'; assert.notEqual(snapshot.serializeNotificationRequests(first), snapshot.serializeNotificationRequests(reordered));
+  assert.equal(JSON.stringify(first), before);
+  assert.deepEqual(JSON.parse(snapshot.serializeNotificationRequests(first)).map(row => row.identifier), ['a', 'b']);
+  reordered[1].content.data.workspace = 'foreign';
+  assert.notEqual(snapshot.serializeNotificationRequests(first), snapshot.serializeNotificationRequests(reordered));
 });
 
 function setup(change) {
@@ -29,7 +31,10 @@ function setup(change) {
         const request = reads % 2 ? { identifier: 'personal', content, trigger: null } : { trigger: null, content, identifier: 'personal' };
         if (delivered && change === 'content') request.content.title = 'changed';
         return [...(delivered && change === 'removed' ? [] : [{ request }]), ...notices];
-      }, dismissNotificationAsync: async id => { const index = notices.findIndex(row => row.request.identifier === id); if (index >= 0) notices.splice(index, 1); } },
+      }, dismissNotificationAsync: async id => {
+        const index = notices.findIndex(row => row.request.identifier === id);
+        if (index >= 0) notices.splice(index, 1);
+      } },
     './v2-completion-notices': {
       developmentV2CompletionNoticePrefix: scope => `liflow-qa-v2-completed:${v2NativeWorkspaceNamespace(scope.userId, scope.groupId)}:`,
       createV2CompletionNoticePresenter: () => async notice => { delivered = true; notices.push({ request: { identifier: notice.key,

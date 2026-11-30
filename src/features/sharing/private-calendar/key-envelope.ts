@@ -20,7 +20,8 @@ const utf8 = (value: unknown) => new TextEncoder().encode(canonicalJson(value));
 
 /** Copy bounded transport metadata before a storage/authentication await. This is not an approval check. */
 export function snapshotPrivateCalendarWrappedKey(wrapped: WrappedPrivateCalendarKey): WrappedPrivateCalendarKey {
-  exactRecord(wrapped, ['body', 'signature']); exactRecord(wrapped.body, [...HEADER_FIELDS, 'encryptedKey']);
+  exactRecord(wrapped, ['body', 'signature']);
+  exactRecord(wrapped.body, [...HEADER_FIELDS, 'encryptedKey']);
   hexBytes(wrapped.signature, 64);
   for (const value of Object.values(wrapped.body)) if (!(typeof value === 'string' && value.length <= 256 || Number.isSafeInteger(value))) throw new Error('本人用の鍵情報が大きすぎるか無効です。');
   return { body: { ...wrapped.body }, signature: wrapped.signature };
@@ -54,7 +55,9 @@ export async function wrapPrivateCalendarKey(crypto: SharingCryptoGateway, accou
   const recipient = state.devices.find((device) => device.deviceId === recipientDeviceId);
   if (accountKey.length !== 32 || !recipient || !state.devices.some((device) => device.deviceId === sender.deviceId)) throw new Error('本人用の鍵は承認済み端末にだけ渡せます。');
   const privateKey = accountKey.slice();
-  let ephemeral: Uint8Array | undefined; let shared: Uint8Array | undefined; let derived: Uint8Array | undefined;
+  let ephemeral: Uint8Array | undefined;
+  let shared: Uint8Array | undefined;
+  let derived: Uint8Array | undefined;
   try {
     ephemeral = await crypto.randomBytes(32);
     const salt = await crypto.randomBytes(32); const nonce = await crypto.randomBytes(12);

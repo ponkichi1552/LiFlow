@@ -12,9 +12,10 @@ import { CALENDAR_HELP_SEEN_KEY } from '../src/features/calendar/help-store.ts';
 import { openCalendarDay } from './helpers/calendar-ui.mjs';
 import { localDateFromDate } from '../src/domain/scheduling/local-date.ts';
 import { privateFixture, privateToday } from './helpers/sharing-v2-private-fixture.mjs';
-import { fixture as sharedFixture, seeds, now, draft } from './helpers/sharing-v2-repository-fixture.mjs';
+import { fixture as sharedFixture, seeds, now, draft, groupId, receiptsFor } from './helpers/sharing-v2-repository-fixture.mjs';
 import { createV2GroupController } from '../src/features/sharing/v2/controller.ts';
 import { createV2ScreenSession } from '../src/features/sharing/v2-ui/screen-session.ts';
+import { applyReceivedSharedFacts, loadSharedFacts, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 import { createWorkspaceDisplayStore } from '../src/features/sharing/v2-ui/workspace-display-store.ts';
 const repository = await import('../src/platform/storage/repository.ts');
 
@@ -28,7 +29,12 @@ function runtimeFixture({ apply, refresh, at, initialSaved = [] }) {
       await refresh?.(); await Promise.all(visible.map(reader => reader.read())); },
   });
   return { queue, release, acquire() { void queue.activate(); return () => {}; },
-    watchDisplay(read, active = () => true) { const reader = { read, active }; readers.add(reader); queue.retryRead(); return () => { readers.delete(reader); }; } };
+    watchDisplay(read, active = () => true) {
+      const reader = { read, active };
+      readers.add(reader);
+      queue.retryRead();
+      return () => { readers.delete(reader); };
+    } };
 }
 const checkbox = screen => {
   const node = screen.nodes().find(node => node.props.accessibilityRole === 'checkbox');
@@ -238,3 +244,65 @@ for (const platform of ['ios', 'android']) {
     } finally { runtime?.release(); await runtime?.queue.settled(); screen?.unmount(); d.connection.close(); }
   });
 }
+
+test('iOS home records an allowed substitution for an overdue one-time shared chore', async () => {
+  const fixture = await sharedFixture();
+  const owner = await fixture.device();
+  const member = await fixture.device('member', fixture.member);
+  let screen;
+  let runtime;
+  try {
+    const initial = seeds();
+    Object.assign(initial[0].payload.configuration, { allowSubstitution: false, showCompletionStatus: false });
+    Object.assign(initial[3].payload.configuration, {
+      anchorDate: '2026-10-19', once: true, policy: { completion: 'one', assignment: { mode: 'selected', memberIds: ['owner'] } },
+    });
+    await owner.repository.commit(initial);
+    const receive = async () => {
+      const facts = await loadSharedFacts(owner.database, groupId);
+      const checkpoint = await readSharingCheckpoint(member.database, groupId);
+      return applyReceivedSharedFacts(member.database, groupId, facts, String(facts.length), member.repository.project,
+        checkpoint.cursor, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
+    };
+    await receive();
+    let operations = 0;
+    const controller = createV2GroupController(member.repository, { now, makeId: () => `substitution-ui-${++operations}`, sync: async () => {} });
+    const ref = { choreId: 'floor', anchorDate: '2026-10-19', ruleVersion: 1, subjectUserId: null };
+    const session = createV2ScreenSession({ controller, groupId, userId: 'member', now,
+      readPreferences: async () => ({ ownerUserId: 'member', settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } }) });
+    const mountHome = model => screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform: 'ios',
+      effectDependencies: true, focusDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
+      props: { purpose: 'workspace', view: 'home', lifecycleManaged: true, initialDisplay: { session, model }, loadSession: async () => session,
+        sharedCompletion: runtime, onBack() {}, onConfiguration() {}, onHistory() {} } });
+    screen = mountHome(await session.readModel());
+    await screen.flush();
+    assert.equal(checkbox(screen).props.accessibilityState.disabled, true, 'a disallowed substitute cannot complete a chore with the quick check');
+    screen.unmount();
+    screen = undefined;
+    const admin = createV2GroupController(owner.repository, { now, makeId: () => 'allow-substitution', sync: async () => {} });
+    await admin.actions.patchGroupPolicy({ allowSubstitution: true });
+    await receive();
+    const model = await session.readModel();
+    const { round, subject } = model.plan.occurrences.flatMap(round => round.subjects.map(subject => ({ round, subject })))
+      .find(({ round, subject }) => round.anchorDate === ref.anchorDate && subject.showExpiredOnHome);
+    assert.deepEqual(round.assigneeIds, ['owner']);
+    assert.equal(subject.completed, false);
+    runtime = runtimeFixture({ at: now, apply: intent => controller.actions.setCompletedIntent({ id: intent.id, digest: completionIntentDigest('shared-ui', intent) },
+      intent.target.ref, intent.completed, { createdAt: intent.createdAt, expectedAssigneeIds: intent.target.expectedAssigneeIds,
+        observedCompletionIds: intent.target.observedCompletionIds, precedingCompletionIntentIds: intent.target.precedingCompletionIntentIds }) });
+    await runtime.queue.activate();
+    screen = mountHome(model);
+    await screen.flush();
+    assert.match(screen.text(), /期限を過ぎた家事/u);
+    assert.equal(checkbox(screen).props.accessibilityState.disabled, false);
+    checkbox(screen).props.onPress();
+    screen.render();
+    assert.equal(checkbox(screen).props.accessibilityState.checked, true, 'the acting member sees immediate feedback even with completion status hidden');
+    runtime.release();
+    await runtime.queue.settled();
+    await screen.flush();
+    const record = (await session.readModel()).plan.history.find(entry => entry.choreId === 'floor');
+    assert.deepEqual([record.anchorDate, record.performerUserId, record.acceptance], [ref.anchorDate, 'member', 'accepted']);
+    assert.deepEqual(record.originalAssigneeIds, ['owner']);
+  } finally { runtime?.release(); await runtime?.queue.settled(); screen?.unmount(); owner.connection.close(); member.connection.close(); }
+});

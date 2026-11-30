@@ -39,6 +39,9 @@ export function AppliancePdfReview({ onBack }: { onBack(): void }) {
       try {
         await sample.execAsync('CREATE TABLE appliance_manual_documents (sha256 TEXT PRIMARY KEY, byte_length INTEGER NOT NULL, content_base64 TEXT NOT NULL)');
         const digest = await storeApplianceManualInside(sample, sampleManual());
+        await sample.execAsync(`CREATE TABLE appliances (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, local_owner_uid TEXT, analysis_json TEXT)`);
+        await sample.runAsync(`INSERT INTO appliances (id,household_id,analysis_json) VALUES ('sample','local-household',?)`,
+          JSON.stringify({ manualSource: { sha256: digest } }));
         if (active) { database = sample; setManual({ database, digest }); }
       } finally {
         if (!database) await sample.closeAsync();
@@ -48,12 +51,13 @@ export function AppliancePdfReview({ onBack }: { onBack(): void }) {
     return () => { active = false; void database?.closeAsync().catch(() => {}); };
   }, []);
 
+  const readScope = { kind: 'appliance' as const, id: 'sample', owner: null };
   return <View style={{ flex: 1 }}>
     <NavigationHeader><SettingsHeader title="取扱説明書" onBack={onBack} backAccessibilityLabel="UI確認用データ一覧へ戻る" /></NavigationHeader>
     <View style={{ padding: 16, gap: 12 }}>
       {manual ? <>
-        <ApplianceManualAction {...manual} accessKey="sample-manual" label="確認用フィルター" />
-        <ApplianceManualAction {...manual} accessKey="sample-manual-page" label="確認用フィルター" page={2} />
+        <ApplianceManualAction {...manual} readScope={readScope} accessKey="sample-manual" label="確認用フィルター" />
+        <ApplianceManualAction {...manual} readScope={readScope} accessKey="sample-manual-page" label="確認用フィルター" page={2} />
       </> : failed ? <Text accessibilityRole="alert">確認用の説明書を準備できませんでした。</Text> : null}
     </View>
   </View>;

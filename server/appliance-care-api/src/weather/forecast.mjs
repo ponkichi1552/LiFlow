@@ -43,7 +43,9 @@ export function validMetForecast(value) {
   if (value?.transformVersion !== MET_TRANSFORM_VERSION || !Array.isArray(value.intervals)
     || !value.intervals.length || value.intervals.length > 1200) return false;
   try {
-    const from = instant(value.from); const through = instant(value.through); instant(value.generatedAt);
+    const from = instant(value.from);
+    const through = instant(value.through);
+    instant(value.generatedAt);
     if (through <= from || through - from > 16 * 24 * HOUR) return false;
     return value.intervals.every(row => Number.isSafeInteger(row.start) && Number.isSafeInteger(row.end)
       && [HOUR, 6 * HOUR, 12 * HOUR].includes(row.end - row.start) && row.start >= from && row.end <= through
@@ -71,13 +73,20 @@ function weatherForCheckedWindow(forecast, start, end, indexed = false) {
     // The validated provider periods are at most12 hours. A binary search skips
     // unrelated forecast days before building this window's exact cover.
     let low = 0; let high = rows.length;
-    while (low < high) { const mid = (low + high) >>> 1; if (rows[mid].start <= start - 12 * HOUR) low = mid + 1; else high = mid; }
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (rows[mid].start <= start - 12 * HOUR) low = mid + 1; else high = mid;
+    }
     let through = low; while (through < rows.length && rows[through].start < end) through++;
     rows = rows.slice(low, through);
   }
   const intervals = rows.filter(row => row.start < end && row.end > start);
   const byStart = new Map();
-  for (const row of intervals) { const list = byStart.get(row.start) ?? []; list.push(row); byStart.set(row.start, list); }
+  for (const row of intervals) {
+    const list = byStart.get(row.start) ?? [];
+    list.push(row);
+    byStart.set(row.start, list);
+  }
   const memo = new Map();
   const cover = cursor => {
     if (cursor >= end) return { cost: 0, rows: [] };
@@ -103,7 +112,8 @@ function weatherForCheckedWindow(forecast, start, end, indexed = false) {
 }
 function unknown() { return { known: false, suitable: null, precipitationMm: null, precipitationProbability: null, symbols: [], coveredIntervals: 0 }; }
 export function weatherCacheFreshness(cache, now = Date.now()) {
-  const checked = Date.parse(cache?.checkedAt); const generated = Date.parse(cache?.forecast?.generatedAt);
+  const checked = Date.parse(cache?.checkedAt);
+  const generated = Date.parse(cache?.forecast?.generatedAt);
   if (!Number.isFinite(checked) || !Number.isFinite(generated) || checked > now || generated > now) return { placement: false, display: false };
   const measured = cache.forecast.intervals?.some(row => row.precipitationMm !== null && row.symbol !== null) === true;
   return { placement: measured && now - checked <= 36 * HOUR && now - generated <= 48 * HOUR,

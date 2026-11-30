@@ -42,9 +42,13 @@ export function SelectedGroupChoreSettings({ userId, groupId, choreId, selection
 }
 /** A detached editor always targets the named group, including when another workspace is open. */
 function V2GroupChoreSettings({ workspace, choreId, selection, initialView, onExit }: { workspace: Extract<SharedWorkspace, { protocol: 2 }>; choreId: string; selection?: ChoreAudienceSelection; initialView: 'details' | 'history'; onExit(): void }) {
-  const binding = useOptionalWorkspaceDisplay(); const display = binding?.workspace === workspace ? binding : null;
+  const binding = useOptionalWorkspaceDisplay();
+  const display = binding?.workspace === workspace ? binding : null;
   const [view, setView] = useState<V2GroupScreenProps['view']>(initialView);
-  const loadSession = useCallback(async () => { await workspace.record(); return display ? display.loadSession() : createV2SettingsSession(workspace); }, [workspace, display]);
+  const loadSession = useCallback(async () => {
+    await workspace.record();
+    return display ? display.loadSession() : createV2SettingsSession(workspace);
+  }, [workspace, display]);
   const subscribe = useCallback((refresh: () => void) => display ? display.subscribe(refresh) : subscribeSharingChanges(scope => {
     if (scope?.userId === workspace.userId && scope.groupId === workspace.groupId) refresh();
   }), [workspace, display]);

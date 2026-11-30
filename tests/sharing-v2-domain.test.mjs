@@ -207,7 +207,10 @@ test('v2 prepared Calendar checks validate a bounded cache once and preserve uni
   const binding = { ownerUserId: 'a', accountGeneration: 'generation', mainDeviceId: 'main', mainRevision: 1, calendarBinding: 'calendar' };
   const start = Date.parse('2026-10-01T00:00:00Z'); let reads = 0;
   const intervals = Array.from({ length: 20000 }, (_, i) => ({ start: new Date(start + i * 60000).toISOString(), end: new Date(start + (i + 2) * 60000).toISOString() }));
-  const cache = { ...binding, timeZone: 'UTC', fetchedAt: new Date(start).toISOString(), coverage: { start: new Date(start).toISOString(), end: new Date(start + 40 * 86400000).toISOString() }, get intervals() { reads++; return intervals; } };
+  const cache = { ...binding, timeZone: 'UTC', fetchedAt: new Date(start).toISOString(), coverage: { start: new Date(start).toISOString(), end: new Date(start + 40 * 86400000).toISOString() }, get intervals() {
+    reads++;
+    return intervals;
+  } };
   const read = createPrivateCalendarAvailability(cache, binding, start); const preparedReads = reads;
   for (let i = 0; i < 100; i++) {
     const result = read({ precision: 'interval', start: new Date(start + i * 60000).toISOString(), end: new Date(start + (i + 60) * 60000).toISOString() });

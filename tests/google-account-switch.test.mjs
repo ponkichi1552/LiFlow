@@ -89,7 +89,10 @@ function controller(h, subject = 'b', nativeRead) {
     '../../platform/google-tasks/google-sign-in-gateway': { getCurrentGoogleSubject: nativeRead ?? (async () => native), GoogleSignInRequiredError: class extends Error {} },
     './account-binding': binding, './operation-lock': lock, './operation-budget': budget,
     './account-change-events': accountEvents,
-    '../../platform/sharing/auth': { switchSharingGoogleAccount: async () => { events.push('choose'); return { uid: 'firebase-b', providerData: [{ providerId: 'google.com', uid: subject }] }; } },
+    '../../platform/sharing/auth': { switchSharingGoogleAccount: async () => {
+      events.push('choose');
+      return { uid: 'firebase-b', providerData: [{ providerId: 'google.com', uid: subject }] };
+    } },
     '../../platform/sharing/workspaces': { sharingSessionUser: async () => ({ uid: firebase }) },
   });
   return { module, events, native: value => { native = value; }, firebase: value => { firebase = value; } };
@@ -105,7 +108,11 @@ for (const signedIn of [false, true]) test(`Google account logout pauses both sy
     './coordinator': { configurePersonalGoogleTaskSync }, './operation-lock': lock, './operation-budget': budget,
     './account-binding': binding, './account-change-events': accountEvents,
     '../../platform/google-tasks/google-sign-in-gateway': { signOutGoogleSyncAccount: async () => events.push('google-sign-out') },
-    '../../platform/sharing/auth': { signOutSharing: async options => { assert.equal(options.expectedUserId, 'firebase-a'); events.push('firebase-sign-out'); firebase = null; } },
+    '../../platform/sharing/auth': { signOutSharing: async options => {
+      assert.equal(options.expectedUserId, 'firebase-a');
+      events.push('firebase-sign-out');
+      firebase = null;
+    } },
   });
   try {
     await calendarStore.initializePersonalGoogleCalendar(h.database);
@@ -125,7 +132,11 @@ test('local-only Google account changes select and archive accounts without crea
   const module = loadNativeModule('src/features/google-sync/account-switch.ts', {
     '../../platform/storage/google-account-archive': archive,
     '../../platform/google-tasks/google-sign-in-gateway': { getCurrentGoogleSubject: async () => native, GoogleSignInRequiredError: class extends Error {},
-      selectGoogleSyncAccount: async () => { events.push('picker'); if (cancel) throw new Error('cancelled'); return { subject: 'b', label: 'Fixture B' }; } },
+      selectGoogleSyncAccount: async () => {
+        events.push('picker');
+        if (cancel) throw new Error('cancelled');
+        return { subject: 'b', label: 'Fixture B' };
+      } },
     './account-binding': binding, './operation-lock': lock, './operation-budget': budget, './account-change-events': accountEvents,
     '../../platform/sharing/auth': { switchSharingGoogleAccount: () => assert.fail('local-only connection must not sign in to Firebase') },
     '../../platform/sharing/workspaces': { sharingSessionUser: async () => null },
@@ -137,7 +148,9 @@ test('local-only Google account changes select and archive accounts without crea
     cancel = false; await module.changeGoogleAccount(h.database);
     assert.equal((await repository.loadGoogleSyncState(h.database)).accountSubject, 'b'); assert.equal(business(h), before);
     await archive.activatePersonalGoogleTaskAccount(h.database, 'a', async () => {});
-    const [saved] = await repository.listGoogleTaskLinks(h.database); assert.equal(saved.googleTaskId, 'task-a-0'); assert.equal(saved.pendingStatus, 'completed');
+    const [saved] = await repository.listGoogleTaskLinks(h.database);
+    assert.equal(saved.googleTaskId, 'task-a-0');
+    assert.equal(saved.pendingStatus, 'completed');
     native = 'unexpected'; await assert.rejects(module.changeGoogleAccount(h.database), binding.GoogleAccountMismatchError);
     native = 'b'; let calls = 0;
     // A Firebase login arriving during the native picker must invalidate this local-only operation.
@@ -159,17 +172,23 @@ test('explicit Google account changes keep independent mappings busy days and pe
     for (let n = 1; n <= 215; n++) await repository.upsertGoogleTaskLink(h.database, link('a', n));
     h.connection.exec("UPDATE google_task_links SET pending_status='completed',pending_status_revision='queued-old-a' WHERE schedule_entry_id='entry-0'");
     h.connection.prepare('INSERT INTO private_google_task_create_intents VALUES(?,?,?,?,?,?)').run('a','list-a','round-a','attempt-a',now,null);
-    const original = ['google_sync_state','google_task_links','calendar_availability_state','calendar_availability_days'].map(name => rows(h,name)); const originalBusiness = business(h);
+    const original = ['google_sync_state','google_task_links','calendar_availability_state','calendar_availability_days'].map(name => rows(h,name));
+    const originalBusiness = business(h);
     await controller(h).module.changeGoogleAccount(h.database);
     const fresh = await repository.loadGoogleSyncState(h.database);
-    assert.equal(fresh.accountSubject, 'b'); assert.equal(fresh.enabled, false); assert.equal(fresh.disconnected, true); assert.equal(fresh.taskListId, undefined);
-    assert.deepEqual(await repository.listGoogleTaskLinks(h.database), []); assert.deepEqual(await repository.listCalendarAvailabilityDays(h.database), []);
+    assert.equal(fresh.accountSubject, 'b');
+    assert.equal(fresh.enabled, false);
+    assert.equal(fresh.disconnected, true);
+    assert.equal(fresh.taskListId, undefined);
+    assert.deepEqual(await repository.listGoogleTaskLinks(h.database), []);
+    assert.deepEqual(await repository.listCalendarAvailabilityDays(h.database), []);
     assert.equal(await repository.loadCalendarAvailabilityState(h.database), null); assert.equal(business(h), originalBusiness);
     await repository.saveGoogleSyncState(h.database, state('b')); await repository.upsertGoogleTaskLink(h.database, link('b'));
     const bState = rows(h,'google_sync_state'), bLinks = rows(h,'google_task_links');
     await archive.activatePersonalGoogleTaskAccount(h.database,'a',async () => {});
     for (const [n,name] of ['google_sync_state','google_task_links','calendar_availability_state','calendar_availability_days'].entries()) assert.deepEqual(rows(h,name),original[n]);
-    assert.equal(business(h),originalBusiness); assert.equal(h.connection.prepare('SELECT count(*) n FROM private_google_task_create_intents WHERE account_subject=? AND remote_task_id IS NULL').get('a').n,1);
+    assert.equal(business(h),originalBusiness);
+    assert.equal(h.connection.prepare('SELECT count(*) n FROM private_google_task_create_intents WHERE account_subject=? AND remote_task_id IS NULL').get('a').n,1);
     await archive.activatePersonalGoogleTaskAccount(h.database,'b',async () => {});
     assert.deepEqual(rows(h,'google_sync_state'),bState); assert.deepEqual(rows(h,'google_task_links'),bLinks);
     await assert.rejects(repository.bindGoogleSyncAccount(h.database,'a'),binding.GoogleAccountMismatchError,'ordinary/background binding still cannot silently replace an account');
@@ -179,11 +198,16 @@ test('explicit Google account changes keep independent mappings busy days and pe
 test('account changes rollback every saved row if identity changes before commit and reject mismatched Google or Firebase identity', async () => {
   const h = await fixture();
   try {
-    const before = ['google_sync_state','google_task_links','calendar_availability_state','calendar_availability_days'].map(name=>rows(h,name)); let guards = 0;
+    const before = ['google_sync_state','google_task_links','calendar_availability_state','calendar_availability_days'].map(name=>rows(h,name));
+    let guards = 0;
     await assert.rejects(archive.activatePersonalGoogleTaskAccount(h.database,'b',async()=>{if(++guards===2)throw new Error('changed before commit');}),/changed before commit/);
     for(const [i,name] of ['google_sync_state','google_task_links','calendar_availability_state','calendar_availability_days'].entries())assert.deepEqual(rows(h,name),before[i]);
-    const google = controller(h); google.native('substituted'); await assert.rejects(google.module.changeGoogleAccount(h.database),binding.GoogleAccountMismatchError);
-    const firebase = controller(h); firebase.firebase('substituted'); await assert.rejects(firebase.module.changeGoogleAccount(h.database),binding.GoogleAccountMismatchError);
+    const google = controller(h);
+    google.native('substituted');
+    await assert.rejects(google.module.changeGoogleAccount(h.database),binding.GoogleAccountMismatchError);
+    const firebase = controller(h);
+    firebase.firebase('substituted');
+    await assert.rejects(firebase.module.changeGoogleAccount(h.database),binding.GoogleAccountMismatchError);
     assert.deepEqual(rows(h,'google_sync_state'),before[0]); assert.deepEqual(rows(h,'google_task_links'),before[1]);
   } finally { h.connection.close(); }
 });
@@ -193,7 +217,8 @@ test('selecting the active Google account makes no archive or state change and u
   try {
     const before = rows(h,'google_sync_state');
     assert.equal(await archive.activatePersonalGoogleTaskAccount(h.database,'a',async()=>{}),false);
-    assert.deepEqual(rows(h,'google_sync_state'),before); assert.equal(h.connection.prepare("SELECT count(*) n FROM sqlite_master WHERE name='personal_google_account_archives'").get().n,0);
+    assert.deepEqual(rows(h,'google_sync_state'),before);
+    assert.equal(h.connection.prepare("SELECT count(*) n FROM sqlite_master WHERE name='personal_google_account_archives'").get().n,0);
     h.connection.exec('UPDATE google_sync_state SET account_subject=NULL');
     await archive.activatePersonalGoogleTaskAccount(h.database,'b',async()=>{});
     assert.deepEqual(await repository.listGoogleTaskLinks(h.database),[]);
@@ -235,16 +260,24 @@ test('Calendar account controls follow an explicit account change atomically and
     h.connection.prepare('INSERT INTO calendar_google_cursors(subject,calendar_id,sync_token,page_token,scan_id) VALUES(?,?,?,?,?)').run('a','calendar-a','saved-sync-token',null,null);
     const cursors=rows(h,'calendar_google_cursors');
     await archive.activatePersonalGoogleTaskAccount(h.database,'b',async()=>{});
-    const b=await calendars.readPersonalGoogleCalendarControl(h.database);assert.equal(b.subject,'b');assert.equal(b.enabled,false);assert.ok(b.generation>a.generation);
+    const b=await calendars.readPersonalGoogleCalendarControl(h.database);
+    assert.equal(b.subject,'b');
+    assert.equal(b.enabled,false);
+    assert.ok(b.generation>a.generation);
     assert.deepEqual(rows(h,'calendar_google_cursors'),cursors);
     await archive.activatePersonalGoogleTaskAccount(h.database,'a',async()=>{});
-    const restored=await calendars.readPersonalGoogleCalendarControl(h.database);assert.deepEqual({...restored,generation:a.generation},a);assert.ok(restored.generation>b.generation);
+    const restored=await calendars.readPersonalGoogleCalendarControl(h.database);
+    assert.deepEqual({...restored,generation:a.generation},a);
+    assert.ok(restored.generation>b.generation);
     await assert.rejects(calendars.withPersonalGoogleCalendar(h.database,a,async()=>assert.fail('old response must not commit')),/接続先/);
     assert.deepEqual(rows(h,'calendar_google_cursors'),cursors);
     // A deliberately changed Calendar connection also retains its previous control.
     await calendars.connectPersonalGoogleCalendar(h.database,restored.generation,'c',[{id:'calendar-c',summary:'C',accessRole:'owner',primary:true}],'calendar-c');
     await archive.activatePersonalGoogleTaskAccount(h.database,'a',async()=>{});
-    const final=await calendars.readPersonalGoogleCalendarControl(h.database);assert.equal(final.subject,'a');assert.equal(final.enabled,true);assert.equal(final.targetCalendarId,'calendar-a');
+    const final=await calendars.readPersonalGoogleCalendarControl(h.database);
+    assert.equal(final.subject,'a');
+    assert.equal(final.enabled,true);
+    assert.equal(final.targetCalendarId,'calendar-a');
   }finally{h.connection.close();}
 });
 
@@ -259,7 +292,9 @@ test('a stalled native identity at the account commit fence rolls back and late 
     t.mock.timers.tick(15001);await rejected;
     assert.deepEqual(rows(h,'google_sync_state'),before);assert.deepEqual(rows(h,'google_task_links'),links);
     release('b');await new Promise(setImmediate);assert.deepEqual(rows(h,'google_sync_state'),before);
-    t.mock.timers.reset();await controller(h).module.changeGoogleAccount(h.database);assert.equal((await repository.loadGoogleSyncState(h.database)).accountSubject,'b');
+    t.mock.timers.reset();
+    await controller(h).module.changeGoogleAccount(h.database);
+    assert.equal((await repository.loadGoogleSyncState(h.database)).accountSubject,'b');
   } finally { release?.('b');t.mock.timers.reset();h.connection.close(); }
 });
 
@@ -274,13 +309,20 @@ for(const platform of ['ios','android'])test(`${platform} Google Tasks connect c
       '@/features/google-sync/google-oauth-config':{getGoogleSyncOAuthConfig:()=>({configured:true})},
       '@/platform/google-tasks/google-sign-in-gateway':{authorizeGoogleTasks:async()=> 'b',hasGoogleTasksSession:async()=>false},
       '@/features/google-sync/coordinator':{configurePersonalGoogleTaskSync, syncGoogleTasks:async()=>{
-        synced++;const current=await repository.loadGoogleSyncState(h.database);assert.equal(current.accountSubject,'b');assert.equal(current.taskListId,undefined);assert.deepEqual(await repository.listGoogleTaskLinks(h.database),[]);
+        synced++;
+        const current=await repository.loadGoogleSyncState(h.database);
+        assert.equal(current.accountSubject,'b');
+        assert.equal(current.taskListId,undefined);
+        assert.deepEqual(await repository.listGoogleTaskLinks(h.database),[]);
         return{kind:'success',created:0,updated:0,imported:0};
       }},
     }});
     await screen.flush();await screen.press('Googleと接続');
-    assert.equal(synced,1);assert.match(screen.text(),/接続し、同期しました/);assert.equal((await repository.loadGoogleSyncState(h.database)).accountSubject,'b');
-    await archive.activatePersonalGoogleTaskAccount(h.database,'a',async()=>{});assert.equal((await repository.listGoogleTaskLinks(h.database))[0].googleTaskId,'task-a-0');
+    assert.equal(synced,1);
+    assert.match(screen.text(),/接続し、同期しました/);
+    assert.equal((await repository.loadGoogleSyncState(h.database)).accountSubject,'b');
+    await archive.activatePersonalGoogleTaskAccount(h.database,'a',async()=>{});
+    assert.equal((await repository.listGoogleTaskLinks(h.database))[0].googleTaskId,'task-a-0');
   }finally{h.connection.close();}
 });
 
@@ -293,7 +335,14 @@ for (const platform of ['ios', 'android']) test(`${platform} enabled Tasks reaut
         '@/features/google-sync/account-switch': c.module,
         '@/features/google-sync/background-task': { registerGoogleSyncBackgroundTask: async () => {} },
         '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: true }) },
-        '@/platform/google-tasks/google-sign-in-gateway': { authorizeGoogleTasks: async expected => { assert.equal(expected, 'b'); calls.push('consent'); return expected; }, hasGoogleTasksSession: async expected => { calls.push(['identity', expected]); return false; } },
+        '@/platform/google-tasks/google-sign-in-gateway': { authorizeGoogleTasks: async expected => {
+          assert.equal(expected, 'b');
+          calls.push('consent');
+          return expected;
+        }, hasGoogleTasksSession: async expected => {
+          calls.push(['identity', expected]);
+          return false;
+        } },
         '@/features/google-sync/coordinator': { configurePersonalGoogleTaskSync, syncGoogleTasks: async () => {
           calls.push('sync'); const saved = await repository.loadGoogleSyncState(h.database);
           assert.equal(saved.accountSubject, 'b'); assert.equal(saved.enabled, true); assert.notEqual(saved.disconnected, true);

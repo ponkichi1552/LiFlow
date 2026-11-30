@@ -34,17 +34,35 @@ async function setup(t) {
   const f=await fixture();const d=await f.device();t.after(()=>d.connection.close());await d.repository.commit(seeds());
   let id=0;const controller=createV2GroupController(d.repository,{now,makeId:()=>`switch-${++id}`,sync:async()=>{}});
   const readModel=()=>controller.readModel({from:'2026-10-27',through:'2026-11-30',asOfDate:'2026-10-27'},{management:true});
-  const model=await readModel();const local={database:p.database,snapshot:await readLocalCalendar(p.database),loading:false,error:null,refresh:async()=>{},shared:{enabled:true,groupId,name:'検査'}};
+  const model=await readModel();
+  const local={database:p.database,snapshot:await readLocalCalendar(p.database),loading:false,error:null,refresh:async()=>{},shared:{enabled:true,groupId,name:'検査'}};
   return {p,d,controller,model,readModel,local,data:{database:p.database,snapshot,refresh:async()=>{}}};
 }
 async function pick(ui,platform,getPicker,label,day,clock) {
   await ui.press(`${label}を選択`);const date=new Date(`${day}T${clock??'12:00'}:00Z`);
-  if(platform==='ios'){ui.nodes().find(n=>n.type==='DateTimePicker').props.onValueChange({type:'set'},date);await ui.flush();await ui.press(`${label}の選択を完了`);}
+  if(platform==='ios'){
+    ui.nodes().find(n=>n.type==='DateTimePicker').props.onValueChange({type:'set'},date);
+    await ui.flush();
+    await ui.press(`${label}の選択を完了`);
+  }
   else {getPicker().onValueChange({type:'set'},date);await ui.flush();}
 }
-function field(ui,label){const node=ui.nodes().find(n=>n.type==='TextInput'&&n.props.accessibilityLabel===label);assert.ok(node,`missing ${label}`);return node.props.value??node.props.defaultValue;}
-function check(ui,label,value){const node=ui.nodes().find(n=>n.props.accessibilityLabel===label&&n.props.onPress);assert.ok(node,`missing ${label}`);assert.equal(node.props.accessibilityState?.checked,value);}
-async function flag(ui,label){const node=ui.nodes().find(n=>n.props.accessibilityLabel===label&&n.props.onPress);assert.ok(node);node.props.onPress();await ui.flush();}
+function field(ui,label){
+  const node=ui.nodes().find(n=>n.type==='TextInput'&&n.props.accessibilityLabel===label);
+  assert.ok(node,`missing ${label}`);
+  return node.props.value??node.props.defaultValue;
+}
+function check(ui,label,value){
+  const node=ui.nodes().find(n=>n.props.accessibilityLabel===label&&n.props.onPress);
+  assert.ok(node,`missing ${label}`);
+  assert.equal(node.props.accessibilityState?.checked,value);
+}
+async function flag(ui,label){
+  const node=ui.nodes().find(n=>n.props.accessibilityLabel===label&&n.props.onPress);
+  assert.ok(node);
+  node.props.onPress();
+  await ui.flush();
+}
 for(const platform of ['ios','android']) {
   test(`${platform} closing personal or shared chore entry protects entered fields without creating a draft`, async t => {
     const h = await setup(t);
@@ -116,33 +134,75 @@ for(const platform of ['ios','android']) {
   });
   for(const destination of ['personal','group']) test(`${platform} calendar chore destination switching retains input and writes only the final destination ${destination}`,async t=>{
     const h=await setup(t);let picker;const saved=[];
-    const ui=harness({local:h.local,model:h.model,actions:h.controller.actions,initial:{eventId:null,anchorDate:null,revision:0,exceptionRevision:0,scope:'series',value:newEventDraft('2026-11-05','Asia/Tokyo')},onClose(){},onSaved:day=>saved.push(day)},platform,h.data,p=>{picker=p;});t.after(()=>ui.unmount());
+    const ui=harness({local:h.local,model:h.model,actions:h.controller.actions,initial:{eventId:null,anchorDate:null,revision:0,exceptionRevision:0,scope:'series',value:newEventDraft('2026-11-05','Asia/Tokyo')},onClose(){},onSaved:day=>saved.push(day)},platform,h.data,p=>{picker=p;});
+    t.after(()=>ui.unmount());
     const before=(await listSharingOutbox(h.d.database,groupId)).length;
     await ui.press('家事を追加');await ui.press('新しい家事を作る');await ui.change('家事名','切替で残す家事');await ui.press('家事の詳細設定');await flag(ui,'追加する家事を繰り返す');
     await ui.change('追加する家事の周期','10');await ui.change('追加する家事の目安時間','25');await ui.change('追加する家事の手順','一行目\n二行目');
-    await pick(ui,platform,()=>picker,'開始日','2026-11-06');await pick(ui,platform,()=>picker,'終了日','2026-11-07');await pick(ui,platform,()=>picker,'開始','2026-11-06','19:00');await pick(ui,platform,()=>picker,'終了','2026-11-07','20:00');
+    await pick(ui,platform,()=>picker,'開始日','2026-11-06');
+    await pick(ui,platform,()=>picker,'終了日','2026-11-07');
+    await pick(ui,platform,()=>picker,'開始','2026-11-06','19:00');
+    await pick(ui,platform,()=>picker,'終了','2026-11-07','20:00');
     const verify=()=>{assert.equal(field(ui,'家事名'),'切替で残す家事');assert.equal(field(ui,'追加する家事の周期'),'10');assert.equal(field(ui,'追加する家事の目安時間'),'25');assert.equal(field(ui,'追加する家事の手順'),'一行目\n二行目');
-      assert.equal(ui.button('開始日を選択').props.accessibilityValue.text,'2026/11/06');assert.equal(ui.button('終了日を選択').props.accessibilityValue.text,'2026/11/07');assert.equal(ui.button('開始を選択').props.accessibilityValue.text,'19:00');assert.equal(ui.button('終了を選択').props.accessibilityValue.text,'20:00');check(ui,'追加する家事を繰り返す',true);};
-    await ui.press('グループ共通');verify();let each=ui.nodes().find(n=>n.props.accessibilityLabel==='メンバーごとに行う'&&n.props.onPress);assert.ok(each);each.props.onPress();await ui.flush();
-    await ui.press('個人');verify();await ui.press('グループ共通');verify();each=ui.nodes().find(n=>n.props.accessibilityLabel==='メンバーごとに行う');assert.equal(each.props.accessibilityState.checked,true);
+      assert.equal(ui.button('開始日を選択').props.accessibilityValue.text,'2026/11/06');
+        assert.equal(ui.button('終了日を選択').props.accessibilityValue.text,'2026/11/07');
+        assert.equal(ui.button('開始を選択').props.accessibilityValue.text,'19:00');
+        assert.equal(ui.button('終了を選択').props.accessibilityValue.text,'20:00');
+        check(ui,'追加する家事を繰り返す',true);};
+    await ui.press('グループ共通');
+    verify();
+    let each=ui.nodes().find(n=>n.props.accessibilityLabel==='メンバーごとに行う'&&n.props.onPress);
+    assert.ok(each);
+    each.props.onPress();
+    await ui.flush();
+    await ui.press('個人');
+    verify();
+    await ui.press('グループ共通');
+    verify();
+    each=ui.nodes().find(n=>n.props.accessibilityLabel==='メンバーごとに行う');
+    assert.equal(each.props.accessibilityState.checked,true);
     if(destination==='personal'){await ui.press('個人');verify();}
-    assert.equal(ui.nodes().filter(n=>n.type==='Modal').length,1);assert.equal(h.p.connection.prepare("SELECT COUNT(*) n FROM chore_definitions WHERE name='切替で残す家事'").get().n,0);assert.equal((await listSharingOutbox(h.d.database,groupId)).length,before);
+    assert.equal(ui.nodes().filter(n=>n.type==='Modal').length,1);
+    assert.equal(h.p.connection.prepare("SELECT COUNT(*) n FROM chore_definitions WHERE name='切替で残す家事'").get().n,0);
+    assert.equal((await listSharingOutbox(h.d.database,groupId)).length,before);
     await ui.press('予定を保存');await flush(ui);assert.deepEqual(saved,['2026-11-06']);
     const shared=(await h.d.repository.readState()).assessment.view;
-    const created=shared.ofType('chore').find(op=>op.payload.name==='切替で残す家事');const personal=h.p.connection.prepare("SELECT id FROM chore_definitions WHERE name='切替で残す家事'").get();
-    if(destination==='group'){assert.ok(created);assert.equal(personal,undefined);assert.equal(shared.ofType('chorePolicy').find(op=>op.entityId===created.entityId).payload.configuration.intervalDays,10);assert.equal(shared.ofType('chorePolicy').find(op=>op.entityId===created.entityId).payload.configuration.policy.completion,'perMember');}
-    else {assert.ok(personal);assert.equal(created,undefined);const selected=await readAdaptivePersonalInside(h.p.database,personal.id);assert.equal(selected.state.model.days,10);assert.equal((await listSharingOutbox(h.d.database,groupId)).length,before);}
+    const created=shared.ofType('chore').find(op=>op.payload.name==='切替で残す家事');
+    const personal=h.p.connection.prepare("SELECT id FROM chore_definitions WHERE name='切替で残す家事'").get();
+    if(destination==='group'){
+      assert.ok(created);
+      assert.equal(personal,undefined);
+      assert.equal(shared.ofType('chorePolicy').find(op=>op.entityId===created.entityId).payload.configuration.intervalDays,10);
+      assert.equal(shared.ofType('chorePolicy').find(op=>op.entityId===created.entityId).payload.configuration.policy.completion,'perMember');
+    }
+    else {
+      assert.ok(personal);
+      assert.equal(created,undefined);
+      const selected=await readAdaptivePersonalInside(h.p.database,personal.id);
+      assert.equal(selected.state.model.days,10);
+      assert.equal((await listSharingOutbox(h.d.database,groupId)).length,before);
+    }
     assert.equal((await readLocalCalendar(h.p.database)).events.length,0);assert.equal(shared.ofType('calendarEvent').length,0);
   });
   test(`${platform} an existing recipe keeps its destination identity and clears explicitly after a round trip`,async t=>{
-    const h=await setup(t);const personal=h.data.snapshot.chores.find(c=>c.personalRecipeId&&!c.requiresCycleSelection&&c.personalSchedulingKind!=='seasonal');assert.ok(personal);
-    const bundled=standardSharedChores(groupId).find(c=>c.id===`${groupId}.${personal.personalRecipeId}`);assert.ok(bundled);await h.d.repository.commit([draft('recipe','chore',bundled.id,bundled.payload)]);
+    const h=await setup(t);
+    const personal=h.data.snapshot.chores.find(c=>c.personalRecipeId&&!c.requiresCycleSelection&&c.personalSchedulingKind!=='seasonal');
+    assert.ok(personal);
+    const bundled=standardSharedChores(groupId).find(c=>c.id===`${groupId}.${personal.personalRecipeId}`);
+    assert.ok(bundled);
+    await h.d.repository.commit([draft('recipe','chore',bundled.id,bundled.payload)]);
     await h.controller.actions.configureChore(bundled.id,{policy:chorePolicyFromPreset('common'),anchorDate:'2026-10-27',effectiveFrom:'2026-10-27',intervalDays:7,active:true,windowBeforeDays:0,windowAfterDays:0},{expectedRuleVersion:0});
     h.model=await h.readModel();const before=(await listSharingOutbox(h.d.database,groupId)).length;
-    const ui=harness({local:h.local,model:h.model,actions:h.controller.actions,initial:{eventId:null,anchorDate:null,revision:0,exceptionRevision:0,scope:'series',value:newEventDraft('2026-11-05','Asia/Tokyo')},onClose(){},onSaved(){}},platform,h.data);t.after(()=>ui.unmount());
+    const ui=harness({local:h.local,model:h.model,actions:h.controller.actions,initial:{eventId:null,anchorDate:null,revision:0,exceptionRevision:0,scope:'series',value:newEventDraft('2026-11-05','Asia/Tokyo')},onClose(){},onSaved(){}},platform,h.data);
+    t.after(()=>ui.unmount());
     await ui.press('家事を追加');await ui.change('追加する既存の家事を検索',personal.name);await ui.press(`${personal.name}を選択`);
-    await ui.press('グループ共通');assert.equal(ui.button('追加する家事を選び直す').props.accessibilityValue.text,personal.name);assert.equal(ui.button('開始を選択').props.accessibilityValue.text,'未指定');
+    await ui.press('グループ共通');
+    assert.equal(ui.button('追加する家事を選び直す').props.accessibilityValue.text,personal.name);
+    assert.equal(ui.button('開始を選択').props.accessibilityValue.text,'未指定');
     await ui.press('個人');assert.equal(ui.button('追加する家事を選び直す').props.accessibilityValue.text,personal.name);await ui.press('グループ共通');
-    await ui.press('家事の選択を解除');assert.equal(field(ui,'予定名'),'');assert.ok(ui.button('家事を追加'));assert.equal((await listSharingOutbox(h.d.database,groupId)).length,before);
+    await ui.press('家事の選択を解除');
+    assert.equal(field(ui,'予定名'),'');
+    assert.ok(ui.button('家事を追加'));
+    assert.equal((await listSharingOutbox(h.d.database,groupId)).length,before);
   });
 }

@@ -91,7 +91,10 @@ export async function analyzeApplianceCareRequest(
       if (!normalized.forceReanalysis) {
         const cached = await deliveries.read(session.userId, cacheKey);
         if (cached?.status === 'verified' && isApiResponse(cached)
-          && (!work || cached.analysis.manualSource?.sha256 === work.manualDigest)) { finishAttempt(); return cached; }
+          && (!work || cached.analysis.manualSource?.sha256 === work.manualDigest)) {
+            finishAttempt();
+            return cached;
+          }
       }
     }
     for (const [key, item] of pendingAdmissions) if (item.expiresAt <= Date.now()) pendingAdmissions.delete(key);
@@ -253,7 +256,11 @@ export function analysisReceiptRetryAt(store: AnalysisDeliveryStore, userId: str
   return receiptWorkers.get(store)?.get(JSON.stringify([userId, baseUrl]))?.retryAt ?? 0;
 }
 export function flushAnalysisReceipts(store: AnalysisDeliveryStore, session: ApplianceApiSession, baseUrl: string, background = false): Promise<void> {
-  let scopes = receiptWorkers.get(store); if (!scopes) { scopes = new Map(); receiptWorkers.set(store, scopes); }
+  let scopes = receiptWorkers.get(store);
+  if (!scopes) {
+    scopes = new Map();
+    receiptWorkers.set(store, scopes);
+  }
   const key = JSON.stringify([session.userId, baseUrl]); let state = scopes.get(key);
   if (!state) { state = { failures: 0, retryAt: 0 }; scopes.set(key, state); }
   if (state.work) return background ? Promise.resolve() : state.work;
@@ -262,13 +269,19 @@ export function flushAnalysisReceipts(store: AnalysisDeliveryStore, session: App
     try {
       for (const delivery of await store.pending(session.userId, baseUrl)) {
         if (delivery.baseUrl !== baseUrl || !validAnalysisDelivery(delivery.receipt)) continue;
-        if (delivery.receipt.expiresAt <= Date.now()) { await store.acknowledged(session.userId, delivery.jobId); continue; }
+        if (delivery.receipt.expiresAt <= Date.now()) {
+          await store.acknowledged(session.userId, delivery.jobId);
+          continue;
+        }
         await sendAnalysisReceipt(delivery, session);
         await store.acknowledged(session.userId, delivery.jobId);
         if (background) break;
       }
       captured.failures = 0; captured.retryAt = 0;
-    } catch (error) { captured.retryAt = Date.now() + Math.min(300_000, 30_000 * 2 ** Math.min(captured.failures++, 4)); throw error; }
+    } catch (error) {
+      captured.retryAt = Date.now() + Math.min(300_000, 30_000 * 2 ** Math.min(captured.failures++, 4));
+      throw error;
+    }
   })();
   captured.work = work;
   void work.finally(() => { if (captured.work === work) captured.work = undefined; }).catch(() => undefined);

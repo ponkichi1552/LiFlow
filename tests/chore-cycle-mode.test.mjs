@@ -72,7 +72,10 @@ test('cycle mode coalesces rapid switches with a later numeric edit without rest
 
 test('cycle mode retries the captured learned value and discards a failed choice without touching other settings', async () => {
   const writes = []; let fail = true;
-  const editor = createChoreSettingsEditor(chore, 'balanced', async patch => { writes.push(patch); if (fail) throw new Error('save failed'); }, adopted);
+  const editor = createChoreSettingsEditor(chore, 'balanced', async patch => {
+    writes.push(patch);
+    if (fail) throw new Error('save failed');
+  }, adopted);
   editor.changeCycleMode('fixed'); assert.equal(await editor.flush(), false);
   assert.equal(editor.getSnapshot().draft.cycleMode, 'fixed'); assert.equal(editor.getSnapshot().draft.cycleText, '60');
   fail = false; assert.equal(await editor.flush(), true);

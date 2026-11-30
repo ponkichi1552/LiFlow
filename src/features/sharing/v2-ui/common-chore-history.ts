@@ -9,7 +9,9 @@ export function v2CommonCompletionSource(model: V2GroupScreenModel): CommonCompl
   const review = sharedCompletionTimeReviewIds(model.plan);
   for (const record of model.plan.history) {
     if (record.subjectUserId !== null && record.subjectUserId !== model.viewerUserId) continue;
-    const rows = bySubject.get(record.subjectOccurrenceId) ?? []; rows.push(record); bySubject.set(record.subjectOccurrenceId, rows);
+    const rows = bySubject.get(record.subjectOccurrenceId) ?? [];
+    rows.push(record);
+    bySubject.set(record.subjectOccurrenceId, rows);
   }
   return { groupId: model.plan.groupId, chores: model.plan.chores,
     completions: [...bySubject.values()].map(rows => {

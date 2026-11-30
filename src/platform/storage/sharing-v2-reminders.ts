@@ -22,7 +22,8 @@ export function createV2ReminderStore(database: SQLiteDatabase, scope: { userId:
     const group = await transaction.getFirstAsync<{ fact_hash: string }>('SELECT fact_hash FROM sharing_v2_projection WHERE singleton=1');
     if (row && (row.user_id !== scope.userId || row.group_id !== scope.groupId || !Number.isSafeInteger(row.revision) || row.revision < 1)) throw new Error('共有通知の設定を確認してください。');
     const preferences = row ? validateV2ReminderPreferences(JSON.parse(row.preferences_json)) : { enabled: false, hour: 9, minute: 0 };
-    await check(transaction); return { revision: row?.revision ?? 0, preferences, groupRevision: group?.fact_hash ?? null };
+    await check(transaction);
+    return { revision: row?.revision ?? 0, preferences, groupRevision: group?.fact_hash ?? null };
   }
   return {
     read: () => withSharingLedgerTransaction(database, readInside),

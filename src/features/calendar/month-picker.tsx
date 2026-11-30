@@ -26,14 +26,25 @@ export function CalendarMonthPicker({ month, onSelect, onClose }: { month: Local
       <View accessibilityViewIsModal style={[styles.panel, { paddingBottom: Math.max(12, insets.bottom) }]}>
         <View style={styles.header}><CalendarTextAction title="閉じる" onPress={onClose} />
           <Text accessibilityRole="header" style={styles.title}>年月を選択</Text>
-          <CalendarTextAction title="移動" label={`${year}年${selectedMonth}月へ移動`} onPress={() => { if (moved.current) return; moved.current = true; onSelect(`${latest.current.year}-${String(latest.current.month).padStart(2, '0')}-01` as LocalDate); onClose(); }} />
+          <CalendarTextAction title="移動" label={`${year}年${selectedMonth}月へ移動`} onPress={() => {
+            if (moved.current) return;
+            moved.current = true;
+            onSelect(`${latest.current.year}-${String(latest.current.month).padStart(2, '0')}-01` as LocalDate);
+            onClose();
+          }} />
         </View>
         <View style={styles.choices}>
           <View pointerEvents="none" style={[styles.selection, { top: rowHeight + 8, height: rowHeight }]} />
           <CalendarMonthWheel unit="年" rows={years} value={year} rowHeight={rowHeight}
-            onChange={next => { if (next !== latest.current.year) { latest.current.year = next; setYear(next); } }} />
+            onChange={next => { if (next !== latest.current.year) {
+              latest.current.year = next;
+              setYear(next);
+            } }} />
           <CalendarMonthWheel unit="月" rows={months} value={selectedMonth} rowHeight={rowHeight}
-            onChange={next => { if (next !== latest.current.month) { latest.current.month = next; setMonth(next); } }} />
+            onChange={next => { if (next !== latest.current.month) {
+              latest.current.month = next;
+              setMonth(next);
+            } }} />
         </View>
       </View>
     </View>

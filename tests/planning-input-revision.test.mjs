@@ -10,8 +10,10 @@ test('personal planning revisions follow actual committed inputs across SQLite c
     await initializeLocalDatabase(a.database);b=createDatabase(path);const before=await readPlanningInputRevision(a.database);
     b.connection.prepare("UPDATE household_settings SET heavy_daily_limit=heavy_daily_limit+1").run();
     const after=await readPlanningInputRevision(a.database);assert.equal(after,before+1);
-    b.connection.exec("BEGIN;UPDATE household_settings SET normal_daily_limit=normal_daily_limit+1;ROLLBACK;");assert.equal(await readPlanningInputRevision(a.database),after);
+    b.connection.exec("BEGIN;UPDATE household_settings SET normal_daily_limit=normal_daily_limit+1;ROLLBACK;");
+    assert.equal(await readPlanningInputRevision(a.database),after);
     b.connection.prepare('INSERT INTO calendar_drafts VALUES(?,?)').run('test','{}');assert.equal(await readPlanningInputRevision(a.database),after);
-    b.connection.prepare("INSERT INTO calendar_events VALUES(?,?,1,0)").run('changed','{}');assert.equal(await readPlanningInputRevision(a.database),after+1);
+    b.connection.prepare("INSERT INTO calendar_events VALUES(?,?,1,0)").run('changed','{}');
+    assert.equal(await readPlanningInputRevision(a.database),after+1);
   }finally{b?.connection.close();a.connection.close();rmSync(directory,{recursive:true,force:true});}
 });

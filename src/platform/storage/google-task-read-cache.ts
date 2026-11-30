@@ -91,7 +91,8 @@ export function createGoogleTaskReadCache(transaction: <T>(work: (database: SQLi
     const row = await database.getFirstAsync<{ revision: number; state_json: string }>(
       'SELECT revision,state_json FROM private_google_task_read_control WHERE account_subject=? AND task_list_id=?', ...key(scope));
     if (!row) return initial();
-    let state: unknown; try { state = JSON.parse(row.state_json); } catch { /* Rebuild only this disposable cache. */ }
+    let state: unknown;
+    try { state = JSON.parse(row.state_json); } catch { /* Rebuild only this disposable cache. */ }
     if (readableState(state, row.revision)) return state;
     for (const table of ['control', 'items', 'staging']) await database.runAsync(
       `DELETE FROM private_google_task_read_${table} WHERE account_subject=? AND task_list_id=?`, ...key(scope));
@@ -149,10 +150,12 @@ export function createGoogleTaskReadCache(transaction: <T>(work: (database: SQLi
     }),
     async tasks(scope) {
       const result = await transaction(async database => {
-      const state = await readInside(database, scope); if (!state.complete || state.scan) throw conflict();
+      const state = await readInside(database, scope);
+      if (!state.complete || state.scan) throw conflict();
       const inventoryKey=JSON.stringify(key(scope));
       const revision=(await database.getFirstAsync<{ revision: number }>('SELECT revision FROM private_google_task_item_revisions WHERE account_subject=? AND task_list_id=?',...key(scope)))?.revision ?? 0;
-      const saved=inventories.get(inventoryKey); if (saved?.revision===revision) return [...saved.tasks];
+      const saved=inventories.get(inventoryKey);
+      if (saved?.revision===revision) return [...saved.tasks];
       const rows = await database.getAllAsync<{ task_json: string }>(
         'SELECT task_json FROM private_google_task_read_items WHERE account_subject=? AND task_list_id=? ORDER BY task_id', ...key(scope));
       try { const tasks=rows.map(row => Object.freeze(sanitize(JSON.parse(row.task_json))));

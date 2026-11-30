@@ -11,11 +11,16 @@ export function CalendarHelp({ onClose, onShow, measureTargets, view = 'month' }
   onClose(): void; onShow(): void; view?: CalendarView;
   measureTargets?(done: (targets: CalendarHelpTargets) => void): () => void;
 }) {
-  const colors = plannerColorsForScheme(useColorScheme()); const insets = useSafeAreaInsets(); const { width, height } = useWindowDimensions();
+  const colors = plannerColorsForScheme(useColorScheme());
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const [visible, setVisible] = useState(true), [step, setStep] = useState(0), [targets, setTargets] = useState<CalendarHelpTargets>({}), [cardHeight, setCardHeight] = useState(270);
   const finished = useRef(false);
   const stopMeasurement = useRef<(() => void) | undefined>(undefined);
-  const measure = useCallback(() => { stopMeasurement.current?.(); stopMeasurement.current = measureTargets?.(setTargets); }, [measureTargets]);
+  const measure = useCallback(() => {
+    stopMeasurement.current?.();
+    stopMeasurement.current = measureTargets?.(setTargets);
+  }, [measureTargets]);
   useEffect(() => { measure(); return () => stopMeasurement.current?.(); }, [measure, width, height]);
   const finish = () => { if (finished.current) return; finished.current = true; onClose(); };
   const close = () => { setVisible(false); if (Platform.OS !== 'ios') finish(); };
@@ -30,7 +35,10 @@ export function CalendarHelp({ onClose, onShow, measureTargets, view = 'month' }
   ];
   const current = steps[step], safe = { width, height, top: insets.top, bottom: insets.bottom };
   const layout = calendarHelpPlacement(safe, current.target, cardHeight), hole = layout.target, arrow = layout.arrow;
-  return <Modal visible={visible} animationType="fade" transparent presentationStyle="overFullScreen" statusBarTranslucent navigationBarTranslucent onShow={() => { onShow(); measure(); }} onRequestClose={close} onDismiss={finish}>
+  return <Modal visible={visible} animationType="fade" transparent presentationStyle="overFullScreen" statusBarTranslucent navigationBarTranslucent onShow={() => {
+    onShow();
+    measure();
+  }} onRequestClose={close} onDismiss={finish}>
     <View style={styles.root} accessibilityViewIsModal>
       {hole ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <View style={[styles.shade, { backgroundColor: colors.overlay, left: 0, top: 0, width, height: hole.y }]} />
@@ -41,7 +49,10 @@ export function CalendarHelp({ onClose, onShow, measureTargets, view = 'month' }
       </View> : <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />}
       {arrow ? <Svg pointerEvents="none" width={width} height={height} style={StyleSheet.absoluteFill}><Path d={`M${arrow.fromX} ${arrow.fromY} L${arrow.toX} ${arrow.toY} m-6 ${-arrow.direction * 7} l6 ${arrow.direction * 7} l6 ${-arrow.direction * 7}`} fill="none" stroke={colors.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" /></Svg> : null}
       <View style={[styles.card, { left: layout.left, top: layout.top, width: layout.width, maxHeight: height - insets.top - insets.bottom - 32, backgroundColor: colors.surface, borderColor: colors.border }]}
-        onLayout={event => { const next = event.nativeEvent.layout.height; if (next > 0 && Math.abs(next - cardHeight) > 1) setCardHeight(next); }}>
+        onLayout={event => {
+          const next = event.nativeEvent.layout.height;
+          if (next > 0 && Math.abs(next - cardHeight) > 1) setCardHeight(next);
+        }}>
         <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.copy}>
           <Text style={[styles.count, { color: colors.muted }]}>カレンダーの使い方 {step + 1}/{steps.length}</Text>
           <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.title, { color: colors.ink }]}>{current.title}</Text>

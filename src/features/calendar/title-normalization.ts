@@ -25,7 +25,10 @@ export function normalizeCalendarTitle(source: string) {
     // Reject malformed place values instead of silently dropping repeated digits.
     if (!/^(?:[一二三四五六七八九]?千)?(?:[一二三四五六七八九]?百)?(?:[一二三四五六七八九]?十)?[一二三四五六七八九]?$/.test(token)) return '\uE000';
     let total = 0, digit = 0;
-    for (const char of token) { if (char in digits) digit = digits[char]; else { total += (digit || 1) * ({ '十': 10, '百': 100, '千': 1000 }[char] ?? 0); digit = 0; } }
+    for (const char of token) { if (char in digits) digit = digits[char]; else {
+      total += (digit || 1) * ({ '十': 10, '百': 100, '千': 1000 }[char] ?? 0);
+      digit = 0;
+    } }
     return String(total + digit);
   });
   replace(/https?:\/\/\S+/g, ([url]) => ' '.repeat(url.length));

@@ -71,13 +71,23 @@ function PersonalChoreGuideScreen() {
   const library = <SafeAreaView style={styles.safeArea} edges={['top']}><ChoreLibrary chores={chores} onOpen={selectChoreFromList} state={libraryState}
     footer={<AppButton title="家事を追加" accessibilityLabel="新しい個人家事を追加" onPress={() => router.push('/settings/add-chore')} />}
     header={<ScreenHeading title="家事一覧" />}
-    triviaCount={triviaItems.length} onTrivia={() => { resetTrivia(); setIsTriviaCollectionOpen(true); }} /></SafeAreaView>;
+    triviaCount={triviaItems.length} onTrivia={() => {
+      resetTrivia();
+      setIsTriviaCollectionOpen(true);
+    }} /></SafeAreaView>;
 
   const guide = selectedChoreId ? <ChoreBook chores={chores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} hasTabBar
     renderChore={chore => <View style={{ gap: 12 }}>
       <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={snapshot.personalCadences?.[chore.id]?.label} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}
-        retryRead={async () => { await refresh(); return !readError(); }} save={async enabled => { await setChoresEnabled(database, [chore.id], enabled); await refresh(); return { refreshed: !readError() }; }} />} />
+        retryRead={async () => {
+          await refresh();
+          return !readError();
+        }} save={async enabled => {
+          await setChoresEnabled(database, [chore.id], enabled);
+          await refresh();
+          return { refreshed: !readError() };
+        }} />} />
     </View>} /> : null;
   return <ChoreLibraryPane library={library} detail={guide ?? (isTriviaCollectionOpen ? trivia : null)}
     onDetailBack={selectedChoreId ? returnFromDetail : returnFromTrivia} />;

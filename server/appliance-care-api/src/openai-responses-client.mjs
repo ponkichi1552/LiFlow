@@ -79,7 +79,9 @@ export class OpenAIResponsesClient {
     try {
       payload = onInputAccepted ? await readStructuredEvents(response, onInputAccepted) : await response.json();
     } catch {
-      const error = temporaryNetworkError(!this.signal?.aborted); error.message = 'OpenAI response was not valid JSON'; throw error;
+      const error = temporaryNetworkError(!this.signal?.aborted);
+      error.message = 'OpenAI response was not valid JSON';
+      throw error;
     }
 
     if (payload?.status === 'incomplete') {

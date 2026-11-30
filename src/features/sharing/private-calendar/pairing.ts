@@ -42,7 +42,8 @@ export function verifyPrivateCalendarPairingRequest(request: PrivateCalendarPair
 export async function createPrivateCalendarPairingRequest(crypto: SharingCryptoGateway, reference: PrivateCalendarPairingReference, identity: DeviceSecretIdentity): Promise<PrivateCalendarPairingRequest> {
   const owned = snapshotPrivateCalendarPairingReference(reference);
   identity = validateDeviceSecretIdentity(identity);
-  const nonce = await crypto.randomBytes(32); if (nonce.length !== 32) throw new Error('本人端末の確認用の乱数を生成できません。');
+  const nonce = await crypto.randomBytes(32);
+  if (nonce.length !== 32) throw new Error('本人端末の確認用の乱数を生成できません。');
   const body: PrivateCalendarPairingRequest['body'] = { schemaVersion: 1, suite: SUITE, ...owned.anchor, authorityDigest: owned.authorityDigest,
     authorityRevision: owned.authorityRevision, requestNonce: bytesToHex(nonce), device: validateDevicePublicIdentity(identity) };
   return verifyPrivateCalendarPairingRequest({ body, signature: signSharedDocument(body, identity) });

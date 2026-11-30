@@ -109,7 +109,8 @@ export function createStartupDisplayCache(input: {
       const plaintext = encoder.encode(JSON.stringify({ savedAt: now().getTime(), model: { ...model, privateOverlay } }));
       if (plaintext.length > MAX_BYTES) return;
       const key = await input.key(record.userId, true); if (!key || key.length !== 32) return;
-      const nonce = await input.crypto.randomBytes(12); if (nonce.length !== 12) throw new Error('Secure random source failed');
+      const nonce = await input.crypto.randomBytes(12);
+      if (nonce.length !== 12) throw new Error('Secure random source failed');
       const ciphertext = await input.crypto.encrypt(key, nonce, plaintext, encoder.encode(scope));
       await input.write(record.userId, record.groupId, JSON.stringify({ version: VERSION, scope, encoding: 'base64', nonce: fromByteArray(nonce), ciphertext: fromByteArray(ciphertext) }));
     },

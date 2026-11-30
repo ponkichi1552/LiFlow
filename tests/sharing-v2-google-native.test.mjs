@@ -20,6 +20,7 @@ test('Native v2 Tasks remains unconfigured without OAuth, then uses the same own
   const remote = memoryTaskClaims(h.namespace); let cloudInitializations = 0;
   try {
     const module = loadNativeModule('src/platform/sharing/v2-google-tasks.ts', {
+      '../subscription/runtime': { bindSubscriptionToOperation: () => () => {}, captureSubscriptionAccess: () => () => {} },
       'expo-crypto': { randomUUID: () => 'native-google-completion' }, '../storage/sharing-v2-google-tasks': storeModule,
       'react-native': { AppState: appState },
       '../../features/sharing/v2/google-tasks-runtime': { createV2GoogleTaskRuntime: options => {
@@ -28,15 +29,30 @@ test('Native v2 Tasks remains unconfigured without OAuth, then uses the same own
       '../../features/google-sync/task-create-intent.ts': createIntent,
       '../../features/google-sync/shared-task-create-journal': { sharedTaskCreateJournal },
       '../../features/google-sync/shared-task-list': { resolveSharedGoogleTaskList, verifySharedTaskListForLocalChanges },
-      './firebase-services': { getSharingServices: () => { cloudInitializations++; return { firestore: {}, auth: { currentUser: { uid: 'owner' } } }; } },
+      './firebase-services': { getSharingServices: () => {
+        cloudInitializations++;
+        return { firestore: {}, auth: { currentUser: { uid: 'owner' } } };
+      } },
       './google-task-claims': { createSharedGoogleTaskClaims: options => {
-        assert.equal(options.userId, 'owner'); assert.equal(options.namespace, h.namespace); assert.equal(options.currentUserId(), 'owner'); return remote.cloud;
+        assert.equal(options.userId, 'owner');
+        assert.equal(options.namespace, h.namespace);
+        assert.equal(options.currentUserId(), 'owner');
+        return remote.cloud;
       } },
       '../google-tasks/google-tasks-api': { createGoogleTasksApi: () => h.api },
       '../google-tasks/google-sign-in-gateway': { getCurrentGoogleSubject: async () => 'synthetic-google-subject',
-        getGoogleTasksAccessToken: async subject => { assert.equal(subject, 'synthetic-google-subject'); calls.push('token'); return 'synthetic-token'; },
-        authorizeGoogleTasks: async () => { calls.push('authorize'); }, restorePrivateGoogleCalendarAccount: async () => { calls.push('restore'); return { subject: 'synthetic-google-subject', label: '検査用' }; } },
-      './v2-local-planning': { readV2LocalPlanning: async (input, now) => { assert.equal(input.userId, 'owner'); calls.push('private-input'); return { revision: 'input-v1',
+        getGoogleTasksAccessToken: async subject => {
+          assert.equal(subject, 'synthetic-google-subject');
+          calls.push('token');
+          return 'synthetic-token';
+        },
+        authorizeGoogleTasks: async () => { calls.push('authorize'); }, restorePrivateGoogleCalendarAccount: async () => {
+          calls.push('restore');
+          return { subject: 'synthetic-google-subject', label: '検査用' };
+        } },
+      './v2-local-planning': { readV2LocalPlanning: async (input, now) => { assert.equal(input.userId, 'owner');
+          calls.push('private-input');
+          return { revision: 'input-v1',
         personalize: plan => buildV2PersonalPlan(plan, { viewerUserId: input.userId, now: now.getTime(), settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 1, normalDailyLimit: 2 } } }) }; } },
     });
     const runtime = module.createNativeV2GoogleTasks(h.scope);
@@ -46,7 +62,8 @@ test('Native v2 Tasks remains unconfigured without OAuth, then uses the same own
     appState.currentState = 'active';
     await runtime.synchronize(); assert.deepEqual(calls, []); assert.equal(h.tasks.size, 0); assert.equal(cloudInitializations, 0);
     await runtime.connect(await runtime.reviewConnection()); assert.deepEqual(calls, ['restore', 'authorize']);
-    assert.equal((await runtime.synchronize({ force: true })).kind, 'success'); assert.deepEqual(calls, ['restore', 'authorize', 'private-input', 'token']);
+    assert.equal((await runtime.synchronize({ force: true })).kind, 'success');
+    assert.deepEqual(calls, ['restore', 'authorize', 'private-input', 'token']);
     assert.ok(h.tasks.size > 0); assert.equal(h.d.connection.prepare('SELECT COUNT(*) AS n FROM households').get().n, 0);
     assert.equal(cloudInitializations, 1); assert.ok([...remote.rows.values()].every(row => row.phase === 'linked'));
     const listKey = sharedTaskClaimKey(h.namespace, sharedTaskListIdentity(h.namespace, 'synthetic-google-subject'));
@@ -62,7 +79,9 @@ test('Native v2 Tasks remains unconfigured without OAuth, then uses the same own
     const link = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
     assert.equal(h.tasks.get(link.googleTaskId).status, 'completed'); assert.equal(link.pendingStatus, undefined);
     const tokensBeforeStop = calls.filter(call => call === 'token').length;
-    h.stop(); await assert.rejects(runtime.synchronize({ force: true }), /account changed/u); assert.equal(calls.filter(call => call === 'token').length, tokensBeforeStop);
+    h.stop();
+    await assert.rejects(runtime.synchronize({ force: true }), /account changed/u);
+    assert.equal(calls.filter(call => call === 'token').length, tokensBeforeStop);
   } finally { h.close(); }
 });
 

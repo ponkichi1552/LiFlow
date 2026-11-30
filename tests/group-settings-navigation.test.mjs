@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
 async function openGroup(platform, { owner = true, recordFailures = 0, requestFailures = 0, lastErrorCode = null, heldChanges = 0, overview, section, singleDevice = false } = {}) {
-  let changed; let syncs = 0; let refreshes = 0; let recordReads = 0; let invitationReads = 0; const commands = []; const routes = []; const alerts = [];
+  let changed;
+  let syncs = 0;
+  let refreshes = 0;
+  let recordReads = 0;
+  let invitationReads = 0;
+  const commands = [];
+  const routes = [];
+  const alerts = [];
   const roster = { body: { ownerUserId: 'owner', ownerDeviceId: 'owner-device', schedulerVersion: 'liflow-shared-2-draft-41', members: [
     { userId: 'owner', devices: [{ identity: { deviceId: 'owner-device' } }] },
     { userId: 'member', devices: [{ identity: { deviceId: 'member-device' } }] },
@@ -16,9 +23,15 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
     checkpoint: async () => ({ pendingCount: 2 }), readOverview: overview ?? (async () => ({ timeZone: 'Asia/Tokyo', members: [
       { id: 'owner', displayName: '所有者' }, { id: 'member', displayName: '参加者' },
     ], recoverySummary: { heldChanges } })),
-    cloud: { listInvitations: async () => { if (invitationReads++ < requestFailures) throw new Error('参加申請を取得できません。'); return []; }, listJoinRequests: async () => ({ requests: [] }) },
+    cloud: { listInvitations: async () => {
+      if (invitationReads++ < requestFailures) throw new Error('参加申請を取得できません。');
+      return [];
+    }, listJoinRequests: async () => ({ requests: [] }) },
     session: { recovery: { enabled: true }, controller: { actions: {}, readModel: async () => ({ viewerUserId: owner ? 'owner' : 'member', adminUserId: 'owner',
-      plan: { groupId: 'synthetic-group', initialized: true, occurrences: [], members: [], chores: [] }, requests: [], requestReviews: [], assignmentRequests: [], assignmentReviews: [] }) } }, sync: async options => { assert.equal(options.force, true); syncs++; },
+      plan: { groupId: 'synthetic-group', initialized: true, occurrences: [], members: [], chores: [] }, requests: [], requestReviews: [], assignmentRequests: [], assignmentReviews: [] }) } }, sync: async options => {
+        assert.equal(options.force, true);
+        syncs++;
+      },
     manager: { transferOwnership: async target => commands.push(['transfer', target]),
       removeMembers: async ids => commands.push(['remove', ids]), leave: async () => commands.push(['leave']),
       createInvitation: async () => { throw new Error('No invitation is created by navigation tests.'); } },
@@ -32,7 +45,10 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
       'expo-image': { Image: 'Image' },
       '@/hooks/use-workspace': { useWorkspace: () => ({ userId: workspace.userId, refreshSharing: async () => { refreshes++; } }) },
       '@/features/sharing/v2-ui/workspace-data': { useOptionalWorkspaceDisplay: () => null },
-      '@/platform/sharing/workspaces': { subscribeSharingChanges: callback => { changed = callback; return () => { changed = undefined; }; }, sharingFailureMessage: () => '共有の同期に失敗しました。' },
+      '@/platform/sharing/workspaces': { subscribeSharingChanges: callback => {
+        changed = callback;
+        return () => { changed = undefined; };
+      }, sharingFailureMessage: () => '共有の同期に失敗しました。' },
       '@/platform/sharing/firebase-services': { isSharingConfigured: () => false },
       '@/platform/sharing/auth': {},
       '@/features/settings/chore-settings-sources': { ChoreSettingsSources: props => ({ type: 'Text', props: { children: `settings-scope:${props.first}` } }) },
@@ -42,7 +58,11 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
     },
   });
   for (let n = 0; n < 10 && !screen.text().trim(); n++) await screen.flush();
-  return { screen, workspace, routes, alerts, commands, showSection: async section => { props.section = section; screen.render(); for (let n = 0; n < 4; n++) await screen.flush(); }, notify: () => changed?.({ userId: workspace.userId, groupId: workspace.groupId }), syncs: () => syncs, refreshes: () => refreshes, invitationReads: () => invitationReads };
+  return { screen, workspace, routes, alerts, commands, showSection: async section => {
+    props.section = section;
+    screen.render();
+    for (let n = 0; n < 4; n++) await screen.flush();
+  }, notify: () => changed?.({ userId: workspace.userId, groupId: workspace.groupId }), syncs: () => syncs, refreshes: () => refreshes, invitationReads: () => invitationReads };
 }
 
 for (const platform of ['ios', 'android']) {
@@ -122,7 +142,8 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} group settings keep actionable failures reachable and allow a safe read retry`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const ui = await openGroup(platform, { recordFailures: 4, requestFailures: 4, lastErrorCode: 'sharing/test-failure', heldChanges: 3 }); const { screen } = ui;
+    const ui = await openGroup(platform, { recordFailures: 4, requestFailures: 4, lastErrorCode: 'sharing/test-failure', heldChanges: 3 });
+    const { screen } = ui;
     try {
       assert.doesNotMatch(screen.text(), /グループ設定を読み込めません/u);
       for (const delay of [400, 1_200, 3_000]) { t.mock.timers.tick(delay); await screen.flush(); }

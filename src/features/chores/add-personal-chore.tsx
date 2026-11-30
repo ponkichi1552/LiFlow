@@ -17,15 +17,24 @@ const initialDraft = { name: '', interval: '', ...initialCustomChoreOptions };
 export function AddPersonalChoreScreen() {
   const data = usePersonalSettingsData();
   const [draft, setDraft] = useState(initialDraft); const input = useRef(draft);
-  const pending = useRef(false); const alive = useRef(true); const created = useRef<string | null>(null);
-  const [busy, setBusy] = useState(false); const [savedId, setSavedId] = useState<string | null>(null); const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
+  const alive = useRef(true);
+  const created = useRef<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const dirty = !savedId && draft !== initialDraft && Object.keys(initialDraft).some(key => {
     const field = key as keyof typeof initialDraft;
     return draft[field] !== initialDraft[field];
   });
   const allowSavedExit = useChoreDraftExit(dirty, busy, pending);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const edit = (patch: Partial<typeof draft>) => { if (pending.current || created.current) return; input.current = { ...input.current, ...patch }; setDraft(input.current); setError(null); };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (pending.current || created.current) return;
+    input.current = { ...input.current, ...patch };
+    setDraft(input.current);
+    setError(null);
+  };
   const open = (id: string) => router.replace({ pathname: '/settings/chore/[id]', params: { id, source: 'personal' } });
   const save = async () => {
     if (pending.current) return; pending.current = true; setBusy(true); setError(null);

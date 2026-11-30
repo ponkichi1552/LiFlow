@@ -77,7 +77,8 @@ export function sharedCompletionIntents(input: { userId: string; groupId: string
     if (target.kind !== 'shared') throw new Error('共有家事の保存先を確認できません。');
     const session = await input.loadSession(); guard();
     if (session.groupId !== input.groupId || session.userId !== input.userId) throw new Error('操作する共有グループが変わりました。');
-    const { v2OccurrenceId, v2SubjectOccurrenceId } = await import('../../features/sharing/v2/occurrence-id'); guard();
+    const { v2OccurrenceId, v2SubjectOccurrenceId } = await import('../../features/sharing/v2/occurrence-id');
+    guard();
     if (intent.key !== `shared:${v2SubjectOccurrenceId(v2OccurrenceId(input.groupId, target.ref.choreId, target.ref.anchorDate), target.ref.subjectUserId)}`) {
       throw new Error('共有家事の回を確認できません。');
     }

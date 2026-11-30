@@ -26,14 +26,21 @@ const rule = (patch = {}) => ({ id: 'old-clock', choreId: 'floor', subjectUserId
   timeZoneAtCreation: 'Asia/Tokyo', selector: { scope: 'ongoing', from: '2026-10-27' }, mode: 'deadline',
   target: { precision: 'instant', at: '2026-10-28T10:00:00.000Z' }, strict: false, adminLocked: false, forbidEarlier: false,
   issuerUserId: 'owner', ruleVersion: 1, ...patch });
-function controller(device, clock = now) { let n = 0; return createV2GroupController(device.repository, { now: clock, makeId: () => `zone-${device.options.userId}-${++n}`, sync: async () => {} }); }
+function controller(device, clock = now) {
+  let n = 0;
+  return createV2GroupController(device.repository, { now: clock, makeId: () => `zone-${device.options.userId}-${++n}`, sync: async () => {} });
+}
 async function setup({ timeZone = 'Asia/Tokyo', anchorDate = '2026-10-27', clock = now, window = 2, target = '2026-10-28T10:00:00.000Z', rulePatch = {} } = {}) {
   const f = await fixture({ clock }); const d = await f.device(); const initial = seeds();
-  initial[0].payload.configuration.adminCanFixWithoutConsent = true; initial[1].payload.timeZone = timeZone; initial[1].payload.anchorDate = anchorDate;
+  initial[0].payload.configuration.adminCanFixWithoutConsent = true;
+  initial[1].payload.timeZone = timeZone;
+  initial[1].payload.anchorDate = anchorDate;
   Object.assign(initial[3].payload.configuration, { anchorDate, windowBeforeDays: window, windowAfterDays: window });
-  await d.repository.commit(initial); const original = rule({ timeZoneAtCreation: timeZone, referenceAnchorDate: anchorDate, selector: { scope: 'ongoing', from: anchorDate }, target: { precision: 'instant', at: target }, ...rulePatch });
+  await d.repository.commit(initial);
+  const original = rule({ timeZoneAtCreation: timeZone, referenceAnchorDate: anchorDate, selector: { scope: 'ongoing', from: anchorDate }, target: { precision: 'instant', at: target }, ...rulePatch });
   await d.repository.commit([draft(original.id, 'designation', original.id, { configuration: original })]);
-  const c = controller(d, clock); assert.equal((await d.repository.readState()).assessment.view.ofType('designation').length, 1, 'the original signed designation must be authorized before changing regions');
+  const c = controller(d, clock);
+  assert.equal((await d.repository.readState()).assessment.view.ofType('designation').length, 1, 'the original signed designation must be authorized before changing regions');
   return { f, d, c, original, async move(zone = 'America/New_York') { await d.repository.commit([draft('changed-region', 'settings', 'settings', { timeZone: zone })]); }, close: () => d.connection.close() };
 }
 
@@ -75,11 +82,15 @@ test('D9 changing the group display region does not erase a source-region DST ga
 test('D9 changing a group region preserves existing signed rule content round identities and repeating targets', async () => {
   const f = await setup();
   try {
-    const before = await f.c.readModel(range); const original = (await loadSharedFacts(f.d.database, groupId)).find(fact => fact.operation.operationId === f.original.id);
+    const before = await f.c.readModel(range);
+    const original = (await loadSharedFacts(f.d.database, groupId)).find(fact => fact.operation.operationId === f.original.id);
     await f.move(); const after = await f.c.readModel(range);
     assert.equal(after.plan.timeZone, 'America/New_York');
-    const first = before.plan.occurrences.find(row => row.anchorDate === '2026-11-03'); const next = after.plan.occurrences.find(row => row.id === first.id);
-    assert.ok(next); assert.equal(next.subjects[0].formalDate.kind, 'manual'); assert.deepEqual(next.subjects[0].formalDate.target, { precision: 'instant', at: '2026-11-04T10:00:00.000Z' });
+    const first = before.plan.occurrences.find(row => row.anchorDate === '2026-11-03');
+    const next = after.plan.occurrences.find(row => row.id === first.id);
+    assert.ok(next);
+    assert.equal(next.subjects[0].formalDate.kind, 'manual');
+    assert.deepEqual(next.subjects[0].formalDate.target, { precision: 'instant', at: '2026-11-04T10:00:00.000Z' });
     assert.deepEqual((await loadSharedFacts(f.d.database, groupId)).find(fact => fact.operation.operationId === f.original.id), original);
   } finally { f.close(); }
 });
@@ -106,8 +117,10 @@ test('D9 inverse calendar queries include the source round when a new display re
   const f = await setup({ timeZone: 'UTC', anchorDate: '2026-10-25', clock: () => new Date('2026-10-20T01:00:00Z'), window: 0, target: '2026-10-25T04:30:00.000Z' });
   try {
     await f.move(); const model = await f.c.readModel({ from: '2026-11-07', through: '2026-11-07', asOfDate: '2026-11-07' });
-    const occurrence = model.plan.occurrences.find(row => row.anchorDate === '2026-11-08'); assert.ok(occurrence, 'the prior local calendar day must still find this shifted source round');
-    assert.equal(occurrence.subjects[0].formalDate.kind, 'manual'); assert.deepEqual(occurrence.subjects[0].formalDate.target, { precision: 'instant', at: '2026-11-08T04:30:00.000Z' });
+    const occurrence = model.plan.occurrences.find(row => row.anchorDate === '2026-11-08');
+    assert.ok(occurrence, 'the prior local calendar day must still find this shifted source round');
+    assert.equal(occurrence.subjects[0].formalDate.kind, 'manual');
+    assert.deepEqual(occurrence.subjects[0].formalDate.target, { precision: 'instant', at: '2026-11-08T04:30:00.000Z' });
   } finally { f.close(); }
 });
 
@@ -118,7 +131,9 @@ test('D9 two isolated SQLite receivers converge on the original region after rec
     for (const d of [member, f.d]) { const checkpoint = await readSharingCheckpoint(d.database, groupId);
       await applyReceivedSharedFacts(d.database, groupId, [...facts].reverse(), 'zone-change', d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); }
     const other = controller(member); const a = (await f.c.readModel(range)).plan; const b = (await other.readModel(range)).plan;
-    assert.deepEqual(a, b); const occurrence = b.occurrences.find(row => row.anchorDate === '2026-11-03'); assert.equal(occurrence.subjects[0].formalDate.kind, 'manual');
+    assert.deepEqual(a, b);
+    const occurrence = b.occurrences.find(row => row.anchorDate === '2026-11-03');
+    assert.equal(occurrence.subjects[0].formalDate.kind, 'manual');
   } finally { member.connection.close(); f.close(); }
 });
 
@@ -153,7 +168,10 @@ test('D9 assignment requests compare each affected person using that instruction
   f.designation({ precision: 'date', date: '2026-11-01' }, { subjectUserId: 'b' });
   f.make('settings', { timeZone: 'America/New_York' }, { entityId: 'settings' });
   f.designation({ precision: 'date', date: '2026-10-27' }, { subjectUserId: 'a', timeZoneAtCreation: 'America/New_York' });
-  const state = f.state(); assert.deepEqual(state.assessment.rejected, []); const view = state.assessment.view; const at = v2ReadPoint(view, f.archive.at(-1));
+  const state = f.state();
+  assert.deepEqual(state.assessment.rejected, []);
+  const view = state.assessment.view;
+  const at = v2ReadPoint(view, f.archive.at(-1));
   const context = frameAtOperation(view, f.archive, at, 'floor', '2026-10-27', 1);
   assert.deepEqual(v2AssignmentRequestReference(view, at, context.frame, ['owner', 'a', 'b'], state.assessment.approvedRules), {
     reference: { precision: 'date', date: '2026-10-27' }, timeZone: 'America/New_York',
@@ -163,8 +181,11 @@ test('D9 assignment requests compare each affected person using that instruction
 test('D9 completion fulfillment after changing regions still judges an original date-only deadline in its source region', async () => {
   const f = await setup({ clock: () => new Date('2026-10-29T01:00:00Z'), rulePatch: { mode: 'deadline', strict: true, target: { precision: 'date', date: '2026-10-28' } } });
   try {
-    await f.move(); await f.c.actions.complete({ choreId: 'floor', anchorDate: '2026-10-27', ruleVersion: 1, subjectUserId: null }, { performedAt: '2026-10-28T16:00:00Z' });
-    const record = (await f.c.readModel(range)).plan.history[0]; assert.equal(record.fulfillment, 'later'); assert.equal(record.strictInstructionFulfilled, false);
+    await f.move();
+    await f.c.actions.complete({ choreId: 'floor', anchorDate: '2026-10-27', ruleVersion: 1, subjectUserId: null }, { performedAt: '2026-10-28T16:00:00Z' });
+    const record = (await f.c.readModel(range)).plan.history[0];
+    assert.equal(record.fulfillment, 'later');
+    assert.equal(record.strictInstructionFulfilled, false);
     assert.equal(record.instruction.timeZone, 'Asia/Tokyo');
   } finally { f.close(); }
 });
@@ -172,7 +193,10 @@ test('D9 completion fulfillment after changing regions still judges an original 
 for (const platform of ['ios', 'android']) test(`${platform} D9 cards show the old region while new designation inputs use the current group region`, async () => {
   const f = await setup();
   try {
-    await f.move(); const model = await f.c.readModel(range); const round = model.plan.occurrences.find((row) => row.anchorDate === '2026-10-27'); const subject = round.subjects[0];
+    await f.move();
+    const model = await f.c.readModel(range);
+    const round = model.plan.occurrences.find((row) => row.anchorDate === '2026-10-27');
+    const subject = round.subjects[0];
     const props = { model, round, subject, actions: f.c.actions, busy: false, run: async (work) => { await work(); } };
     const card = screenHarness('src/features/sharing/v2-ui/round-card.tsx', { platform, exportName: 'V2RoundCard', props: { ...props, onOpen() {} } });
     assert.ok(card.text().includes('期限：10月28日 19:00')); assert.ok(card.text().includes('指定時の地域：Asia/Tokyo'));
@@ -182,7 +206,8 @@ for (const platform of ['ios', 'android']) test(`${platform} D9 cards show the o
     await screen.change('期限の時刻（任意）', '07:00'); await screen.press('日時変更を保存'); assert.ok(screen.text().includes('日時指定を端末に保存'));
     const rules = (await f.d.repository.readState()).assessment.view.ofType('designation');
     assert.equal(rules.length, 2); const added = rules.find((op) => op.operationId !== f.original.id).payload.configuration;
-    assert.equal(added.timeZoneAtCreation, 'America/New_York'); assert.deepEqual(added.target, { precision: 'instant', at: '2026-10-28T11:00:00.000Z' });
+    assert.equal(added.timeZoneAtCreation, 'America/New_York');
+    assert.deepEqual(added.target, { precision: 'instant', at: '2026-10-28T11:00:00.000Z' });
   } finally { f.close(); }
 });
 
@@ -190,7 +215,10 @@ test('D9 original-region recurring fixed intervals still reject another overlapp
   const f = await planFixture({ preset: 'assigned', members: ['a'] });
   f.designation({ precision: 'interval', start: '2026-10-27T04:30:00Z', end: '2026-10-27T05:30:00Z' }, { selector: { scope: 'ongoing', from: '2026-10-27' } });
   f.make('settings', { timeZone: 'America/New_York' }, { entityId: 'settings' });
-  const state = f.state(); assert.deepEqual(state.assessment.rejected, []); const view = state.assessment.view; const at = v2ReadPoint(view, f.archive.at(-1));
+  const state = f.state();
+  assert.deepEqual(state.assessment.rejected, []);
+  const view = state.assessment.view;
+  const at = v2ReadPoint(view, f.archive.at(-1));
   const check = (start, end, uid = 'a') => fixedConflictAtOperation(view, f.archive, at, { precision: 'interval', start, end }, [uid],
     { occurrenceId: 'another-round', subjectUserId: null }, state.assessment.approvedRules);
   assert.equal(check('2026-11-03T04:45:00Z', '2026-11-03T05:15:00Z'), true);
@@ -215,7 +243,9 @@ test('D9 an administrator-approved future window keeps its original civil-day ex
 test('D9 a recurring date-only instruction on a skipped source-region civil day stays unresolved instead of breaking the plan or inventing a date', () => {
   const source = rule({ referenceAnchorDate: '2011-12-25', selector: { scope: 'ongoing', from: '2011-12-25' }, timeZoneAtCreation: 'Pacific/Apia', mode: 'day', target: { precision: 'date', date: '2011-12-25' } });
   assert.deepEqual(v2RuleTargetCandidates(source, frame('2011-12-30'), 'UTC'), { kind: 'missingTime', referenceTimes: [] });
-  const original = v2DateChangeOriginal([source], frame('2011-12-30'), 'UTC'); assert.equal(original.originalMissingTime, true); assert.equal(original.originalReferenceAt, null);
+  const original = v2DateChangeOriginal([source], frame('2011-12-30'), 'UTC');
+  assert.equal(original.originalMissingTime, true);
+  assert.equal(original.originalReferenceAt, null);
   assert.equal(materializeRuleTarget(source, frame('2011-12-30'), 'UTC').kind, 'review');
 });
 
@@ -257,6 +287,8 @@ test('D9 a date-only deadline across the date line appears on its actual current
   const other = await setup({ timeZone: 'Pacific/Kiritimati', window: 0, rulePatch: { mode: 'deadline', target: { precision: 'date', date: '2026-10-27' } } });
   try {
     await other.move('Pacific/Honolulu'); const later = await other.c.readModel({ from: '2026-11-02', through: '2026-11-02', asOfDate: '2026-11-02' });
-    const next = later.plan.occurrences.find((row) => row.anchorDate === '2026-11-03'); assert.ok(next); assert.equal(next.subjects[0].suggestedDate, '2026-11-02');
+    const next = later.plan.occurrences.find((row) => row.anchorDate === '2026-11-03');
+    assert.ok(next);
+    assert.equal(next.subjects[0].suggestedDate, '2026-11-02');
   } finally { other.close(); }
 });

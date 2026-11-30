@@ -46,11 +46,18 @@ test('private refreshes reuse unchanged shared planning while new facts tamperin
   let queries = 0; const read = d.repository.readState.bind(d.repository);
   d.repository.readState = async () => { const state = await read(); const topic = state.assessment.view.topic;
     state.assessment.view.topic = (...args) => { queries++; return topic(...args); }; return state; };
-  let sequence = 0; const controller = createV2GroupController(d.repository, { makeId: () => `cache-edit-${++sequence}`, now: () => new Date('2026-10-27T01:00:00Z'), sync: async () => {} });
+  let sequence = 0;
+  const controller = createV2GroupController(d.repository, { makeId: () => `cache-edit-${++sequence}`, now: () => new Date('2026-10-27T01:00:00Z'), sync: async () => {} });
   const range = { from: '2026-10-27', through: '2026-11-30', asOfDate: '2026-10-27' };
   const first = await controller.readModel(range); const count = first.plan.occurrences.length; assert.ok(count > 0);
-  const coldQueries = queries; assert.ok(coldQueries > 0); first.plan.occurrences.length = 0; first.plan.chores[0].name = 'mutated return'; queries = 0;
-  const second = await controller.readModel(range); assert.equal(second.plan.occurrences.length, count); assert.equal(second.plan.chores[0].name, '床を掃除する');
+  const coldQueries = queries;
+  assert.ok(coldQueries > 0);
+  first.plan.occurrences.length = 0;
+  first.plan.chores[0].name = 'mutated return';
+  queries = 0;
+  const second = await controller.readModel(range);
+  assert.equal(second.plan.occurrences.length, count);
+  assert.equal(second.plan.chores[0].name, '床を掃除する');
   assert.ok(queries < coldQueries / 2, 'private-only refresh must not repeat the common scheduler queries');
   await controller.actions.patchChore('floor', { name: '変更済みの床掃除' });
   assert.equal((await controller.readModel(range)).plan.chores[0].name, '変更済みの床掃除');
@@ -60,7 +67,13 @@ test('private refreshes reuse unchanged shared planning while new facts tamperin
 test('copying an already isolated query keeps one isolation boundary and preserves callback and result protection', async () => {
   const { readFileSync } = await import('node:fs'); const ts = await import('typescript'); const vm = await import('node:vm');
   let copies = 0;
-  const measuredObject = new Proxy(Object, { get(target, name) { if (name === 'defineProperty') return (...args) => { copies++; return Object.defineProperty(...args); }; return Reflect.get(target, name); } });
+  const measuredObject = new Proxy(Object, { get(target, name) {
+    if (name === 'defineProperty') return (...args) => {
+    copies++;
+    return Object.defineProperty(...args);
+  };
+    return Reflect.get(target, name);
+  } });
   const { outputText } = ts.transpileModule(readFileSync(new URL('../src/platform/storage/isolated-projection-value.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });

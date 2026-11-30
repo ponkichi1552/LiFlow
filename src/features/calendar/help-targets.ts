@@ -20,7 +20,8 @@ export function measureCalendarHelpTargets(hosts: Partial<Record<'add' | 'mode' 
   timer = setTimeout(finish, 100);
   for (const [key, host] of nodes) {
     try { host.measureInWindow((x, y, width, height) => {
-      if (stopped) return; if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) rects.set(key, { x, y, width, height });
+      if (stopped) return;
+      if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) rects.set(key, { x, y, width, height });
       if (--remaining === 0) finish();
     }); } catch { if (--remaining === 0) finish(); }
   }
@@ -29,7 +30,8 @@ export function measureCalendarHelpTargets(hosts: Partial<Record<'add' | 'mode' 
 
 export function calendarHelpPlacement(screen: { width: number; height: number; top: number; bottom: number }, rect: CalendarHelpRect | undefined, cardHeight: number) {
   const { width, height } = screen, margin = 16, gap = 30;
-  const cardWidth = Math.max(0, Math.min(420, width - margin * 2)); const left = (width - cardWidth) / 2;
+  const cardWidth = Math.max(0, Math.min(420, width - margin * 2));
+  const left = (width - cardWidth) / 2;
   const safeTop = screen.top + margin, safeBottom = height - screen.bottom - margin;
   const h = Math.min(cardHeight, Math.max(0, safeBottom - safeTop));
   const target = rect && rect.width > 0 && rect.height > 0 && rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0 ? {

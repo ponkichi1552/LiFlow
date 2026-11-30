@@ -6,7 +6,7 @@ import type { ApplianceCareApiRequest } from '../../features/appliance-care/api-
 import { analyzeApplianceCareRequest, applianceCareApiBaseUrl } from '../../features/appliance-care/api-client';
 import { deviceAnalysisDeliveries } from '../storage/analysis-deliveries';
 import { deviceAnalysisWork } from '../storage/analysis-work';
-import { InvalidStoredManualError, readApplianceManual } from '../storage/appliance-manuals';
+import { InvalidStoredManualError, readScopedApplianceManual } from '../storage/appliance-manuals';
 import { getSharingServices, isSharingConfigured } from '../sharing/firebase-services';
 
 const RESULT_RECOVERY_MS = 24 * 60 * 60_000;
@@ -53,17 +53,20 @@ export async function resumeAnalysisWork(database: SQLiteDatabase, owner: string
     // Older installations stored only the queue timestamp. Keep their previous recovery boundary.
     const recoveryOnly = entry.attempts > 0 && Date.now() - (entry.firstAttemptAt ?? entry.createdAt) >= RESULT_RECOVERY_MS;
     let base64: string | null;
-    try { base64 = await readApplianceManual(database, entry.manualDigest); }
+    const isCurrent = async () => !options.signal?.aborted && await currentAnalysisOwner() === owner;
+    try {
+      base64 = await readScopedApplianceManual(database, entry.manualDigest, { kind: 'analysis', id: entry.id, owner }, isCurrent);
+    }
     catch (error) {
       if (!(error instanceof InvalidStoredManualError)) throw error;
       base64 = null;
     }
-    if (options.signal?.aborted) return;
+    if (!await isCurrent()) return;
     if (!base64) {
       await store.finish(owner, entry.id, { status: 'error', code: 'INVALID_MANUAL', message: '説明書PDFを読み込めませんでした。選び直してください。' });
       return;
     }
-    if (!await store.markAttempt(owner, entry.id) || options.signal?.aborted) return;
+    if (!await store.markAttempt(owner, entry.id) || !await isCurrent()) return;
     const result = await analyzeApplianceCareRequest({ ...entry.request, manual: { base64, rightsConfirmed: true } }, baseUrl,
       options.timeoutMs, undefined, options.signal, deviceAnalysisDeliveries(database),
       { owner, id: entry.id, manualDigest: entry.manualDigest, resuming: entry.attempts > 0, ...(recoveryOnly ? { recoveryOnly } : {}) });

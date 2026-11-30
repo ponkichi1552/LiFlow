@@ -38,7 +38,11 @@ export function CalendarChorePicker({ chores, onSelect, onNew, onClose }: {
       <FlatList data={rows} keyExtractor={row => row.kind === 'category' ? `category:${row.category}` : `chore:${row.chore.id}`} keyboardShouldPersistTaps="handled" initialNumToRender={12}
         ListEmptyComponent={<Text style={{ ...typography.caption, color: colors.muted, margin: 18 }}>一致する家事はありません。</Text>}
         renderItem={({ item }) => item.kind === 'category' ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.category}の家事を${opened.has(item.category) ? '閉じる' : '開く'}`} accessibilityState={{ expanded: opened.has(item.category) }}
-          onPress={() => setOpened(before => { const next = new Set(before); if (next.has(item.category)) next.delete(item.category); else next.add(item.category); return next; })}
+          onPress={() => setOpened(before => {
+            const next = new Set(before);
+            if (next.has(item.category)) next.delete(item.category); else next.add(item.category);
+            return next;
+          })}
           style={{ minHeight: 52, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
           <Text style={{ ...typography.body, color: colors.ink, fontWeight: '600', flex: 1 }}>{item.category}</Text><Text style={{ ...typography.caption, color: colors.muted }}>{item.count}件</Text><Chevron direction={opened.has(item.category) ? 'up' : 'down'} color={colors.accent} />
         </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={`${item.chore.name}を選択`} onPress={() => onSelect(item.chore)}

@@ -9,15 +9,22 @@ import { receiptsFor } from './helpers/sharing-v2-repository-fixture.mjs';
 import { v2TargetFromForm, v2LocalTimeInput } from '../src/features/sharing/v2-ui/target-form.ts';
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
 const ref = { choreId: 'floor', anchorDate: '2026-10-27', ruleVersion: 1, subjectUserId: null };
-const ctrl = (d) => { let id = 0; return createV2GroupController(d.repository, { makeId: () => `${d.options.userId}-screen-${++id}`, now, sync: async () => {} }); };
+const ctrl = (d) => {
+  let id = 0;
+  return createV2GroupController(d.repository, { makeId: () => `${d.options.userId}-screen-${++id}`, now, sync: async () => {} });
+};
 async function card(d, platform, options = {}) {
   const controller = ctrl(d); let props;
   const update = async () => {
-    const model = await controller.readModel(range); Object.assign(props, { model, round: model.plan.occurrences[0], subject: model.plan.occurrences[0].subjects[0] });
+    const model = await controller.readModel(range);
+    Object.assign(props, { model, round: model.plan.occurrences[0], subject: model.plan.occurrences[0].subjects[0] });
   };
   const model = await controller.readModel(range);
   props = { model, round: model.plan.occurrences[0], subject: model.plan.occurrences[0].subjects[0], actions: controller.actions, busy: false,
-    showActions: true, run: async (work) => { await work(); await update(); }, onOpen: () => {}, onDate: () => {}, onPast: () => {}, onAssignment: () => {}, ...options };
+    showActions: true, run: async (work) => {
+      await work();
+      await update();
+    }, onOpen: () => {}, onDate: () => {}, onPast: () => {}, onAssignment: () => {}, ...options };
   const screen = screenHarness('src/features/sharing/v2-ui/round-card.tsx', { exportName: 'V2RoundCard', platform, props });
   return { controller, props, screen };
 }
@@ -28,9 +35,16 @@ for (const platform of ['ios', 'android']) {
       await d.repository.commit(seeds()); const { screen, props } = await card(d, platform);
       await screen.press('担う'); assert.deepEqual(props.round.assigneeIds, ['owner']);
       const checkbox = () => screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox');
-      await checkbox().props.onPress(); await screen.flush(); assert.equal(props.subject.completed, true); assert.equal(checkbox().props.accessibilityState.checked, true);
+      await checkbox().props.onPress();
+      await screen.flush();
+      assert.equal(props.subject.completed, true);
+      assert.equal(checkbox().props.accessibilityState.checked, true);
       assert.ok(screen.text().includes('実施者：'));
-      await checkbox().props.onPress(); await screen.flush(); assert.equal(props.subject.completed, false); assert.equal(props.model.plan.history.length, 1); assert.equal(props.model.plan.history[0].active, false);
+      await checkbox().props.onPress();
+      await screen.flush();
+      assert.equal(props.subject.completed, false);
+      assert.equal(props.model.plan.history.length, 1);
+      assert.equal(props.model.plan.history[0].active, false);
       await screen.press('担当を外す'); assert.deepEqual(props.round.assigneeIds, []);
       assert.equal(props.model.pendingChanges, 8);
     } finally { d.connection.close(); }
@@ -44,7 +58,9 @@ for (const platform of ['ios', 'android']) {
       let substitution = 0; const { screen } = await card(member, platform, { onPast: () => { substitution++; } });
       assert.throws(() => screen.button('担う'), /missing button/);
       const checkbox = screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox'); assert.equal(checkbox.props.disabled, true);
-      await screen.press('代行を記録'); assert.equal(substitution, 1); assert.equal((await member.repository.readState()).assessment.view.ofType('completion').length, 0);
+      await screen.press('代行を記録');
+      assert.equal(substitution, 1);
+      assert.equal((await member.repository.readState()).assessment.view.ofType('completion').length, 0);
     } finally { owner.connection.close(); member.connection.close(); }
   });
   test(`${platform} v2 compact cards keep secondary operations in details and show strict fulfillment separately from a real completion`, async () => {
@@ -83,12 +99,15 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 configuration editor automatically saves numeric edits and activation into the signed database without a save button`, async () => {
     const f = await fixture(); const d = await f.device();
     try {
-      await d.repository.commit(seeds()); const controller = ctrl(d); const props = { model: await controller.readModel(range), choreId: 'floor', controller,
+      await d.repository.commit(seeds());
+      const controller = ctrl(d);
+      const props = { model: await controller.readModel(range), choreId: 'floor', controller,
         onSaved: async () => { props.model = await controller.readModel(range); } };
       const screen = screenHarness('src/features/sharing/v2-ui/configuration-editor.tsx', { exportName: 'V2ConfigurationEditor', platform, props });
       await screen.change('共有家事の周期', '１７'); await screen.change('共有家事の基準日より後', '4'); await screen.endEditing('共有家事の周期');
       for (let i = 0; i < 20 && props.model.configurations[0].configuration.ruleVersion === 1; i++) await screen.flush();
-      assert.equal(props.model.configurations[0].configuration.intervalDays, 17); assert.equal(props.model.configurations[0].configuration.windowAfterDays, 4);
+      assert.equal(props.model.configurations[0].configuration.intervalDays, 17);
+      assert.equal(props.model.configurations[0].configuration.windowAfterDays, 4);
       assert.equal(props.model.configurations[0].configuration.ruleVersion, 2); assert.throws(() => screen.button('個別設定を保存'), /missing button/);
       const toggle = screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '共有家事を有効にする');
       assert.equal(toggle.props.accessibilityState.checked, true); assert.equal(toggle.props.disabled, false);
@@ -157,7 +176,8 @@ test('v2 common cadence controls are absent for non-administrators and conflicti
     await d.repository.commit(seeds()); const controller = ctrl(d); const model = await controller.readModel(range);
     const props = { model: { ...model, viewerUserId: 'member' }, choreId: 'floor', controller, onSaved: async () => {} };
     const screen = screenHarness('src/features/sharing/v2-ui/configuration-editor.tsx', { exportName: 'V2ConfigurationEditor', props });
-    assert.equal(screen.nodes().some(node => node.type === 'Switch' || node.type === 'TextInput' || node.props.accessibilityRole === 'checkbox'), false); assert.ok(screen.text().includes('管理者'));
+    assert.equal(screen.nodes().some(node => node.type === 'Switch' || node.type === 'TextInput' || node.props.accessibilityRole === 'checkbox'), false);
+    assert.ok(screen.text().includes('管理者'));
     props.model = { ...model, configurations: model.configurations.map((entry) => ({ ...entry, configuration: null })) }; screen.render();
     assert.ok(screen.text().includes('設定が競合')); assert.equal(screen.nodes().some((node) => node.type === 'TextInput'), false);
   } finally { d.connection.close(); }
@@ -174,17 +194,21 @@ for (const platform of ['ios', 'android']) {
       } };
       await receive(await loadSharedFacts(owner.database, groupId), 5);
       const memberCard = await card(member, platform); await memberCard.screen.press('自分の担当解除を申請');
-      assert.equal(memberCard.props.model.assignmentRequests[0].kind, 'pendingDelivery'); assert.equal(memberCard.screen.button('担当変更を申請中').props.disabled, true);
+      assert.equal(memberCard.props.model.assignmentRequests[0].kind, 'pendingDelivery');
+      assert.equal(memberCard.screen.button('担当変更を申請中').props.disabled, true);
       assert.deepEqual(memberCard.props.round.assigneeIds, ['member']);
-      const req = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.entityType === 'assignmentRequest'); await receive([req], 6);
+      const req = (await loadSharedFacts(member.database, groupId)).find((fact) => fact.operation.entityType === 'assignmentRequest');
+      await receive([req], 6);
       const props = { model: await controller.readModel(range), actions: controller.actions, busy: false, embedded,
         run: async (work) => { await work(); props.model = await controller.readModel(range); } };
       const screen = screenHarness('src/features/sharing/v2-ui/assignment-requests.tsx', { exportName: 'V2AssignmentRequests', platform, props });
       await screen.press('担当変更を承認'); assert.ok(screen.text().includes('回答の送信待ち')); assert.equal(screen.button('担当変更を承認').props.disabled, true);
       assert.deepEqual(props.model.plan.occurrences[0].assigneeIds, ['member']);
-      const answer = (await loadSharedFacts(owner.database, groupId)).find((fact) => fact.operation.entityType === 'assignmentDecision'); await receive([answer], 7);
+      const answer = (await loadSharedFacts(owner.database, groupId)).find((fact) => fact.operation.entityType === 'assignmentDecision');
+      await receive([answer], 7);
       props.model = await controller.readModel(range); screen.render(); assert.ok(screen.text().includes('承認済み'));
-      assert.deepEqual(props.model.plan.occurrences[0].assigneeIds, []); assert.equal(props.model.plan.planHash, (await memberCard.controller.readModel(range)).plan.planHash);
+      assert.deepEqual(props.model.plan.occurrences[0].assigneeIds, []);
+      assert.equal(props.model.plan.planHash, (await memberCard.controller.readModel(range)).plan.planHash);
     } finally { owner.connection.close(); member.connection.close(); }
   });
   test(`${platform} v2 a stale checkbox cannot silently register substitution after another member became the assignee`, async () => {
@@ -193,7 +217,9 @@ for (const platform of ['ios', 'android']) {
       await d.repository.commit(seeds()); const stale = await card(d, platform); await stale.controller.actions.assign(ref, ['member'], 'this', true);
       const checkbox = stale.screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox');
       await assert.rejects(checkbox.props.onPress(), { code: 'sharing/v2-stale-settings' });
-      const current = await stale.controller.readModel(range); assert.equal(current.plan.history.length, 0); assert.deepEqual(current.plan.occurrences[0].assigneeIds, ['member']);
+      const current = await stale.controller.readModel(range);
+      assert.equal(current.plan.history.length, 0);
+      assert.deepEqual(current.plan.occurrences[0].assigneeIds, ['member']);
     } finally { d.connection.close(); }
   });
 }
@@ -201,7 +227,8 @@ for (const platform of ['ios', 'android']) {
 for (const platform of ['ios', 'android']) test(`${platform} compact shared rows omit redundant assignment and suggested-date text while claim stays independent from opening procedures`, async () => {
   const f = await fixture(); const d = await f.device(); let opened = 0;
   try {
-    await d.repository.commit(seeds()); const { screen, props } = await card(d, platform, { showActions: false, home: true, onOpen: () => { opened++; } });
+    await d.repository.commit(seeds());
+    const { screen, props } = await card(d, platform, { showActions: false, home: true, onOpen: () => { opened++; } });
     assert.equal(screen.text().includes('全員共通'), false); assert.equal(screen.text().includes('担当未確定'), false);
     assert.equal(/(?:推奨日|基準日)：/u.test(screen.text()), false); assert.equal(screen.text().includes('引き受ける'), false);
     assert.equal(screen.button(`${props.model.plan.chores[0].name}の説明を開く`).props.accessibilityState, undefined);

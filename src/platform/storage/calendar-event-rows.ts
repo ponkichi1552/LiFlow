@@ -7,6 +7,7 @@ import type { GoogleCalendarListEntry } from '../google-calendar/calendar-api';
 import { googleCalendarEventLink } from '../google-calendar/event-link.ts';
 import { addDays, daysBetween, parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { googleCalendarInstant } from '../../features/calendar/import-formatter.ts';
+import { canReadGoogleCalendarConnection } from './google-calendar-owner.ts';
 
 type ValidatedRow = { json: string | null; revision: number; value: EventDraft | null; retained?: boolean };
 type ValidatedProjection = { events: Map<string, ValidatedRow>; exceptions: Map<string, ValidatedRow> };
@@ -46,9 +47,15 @@ export async function readCalendarEventRows(database: SQLiteDatabase, range?: Ca
     ? await database.getFirstAsync<{ control_json: string }>('SELECT control_json FROM calendar_google_control WHERE singleton=1') : null;
   let currentSubject: string | null = null;
   let currentCalendars = new Map<string, GoogleCalendarListEntry>();
-  try { const value = JSON.parse(control?.control_json ?? '{}'); if (typeof value.subject === 'string' && value.subject && Array.isArray(value.calendars)) {
-    currentSubject = value.subject; currentCalendars = new Map(value.calendars.filter((row: GoogleCalendarListEntry) => typeof row?.id === 'string').map((row: GoogleCalendarListEntry) => [row.id, row]));
-  } } catch { /* An invalid account cannot expose archived imports. */ }
+  let connection: { subject?: unknown; ownerUid?: unknown } | undefined;
+  try {
+    const value = JSON.parse(control?.control_json ?? '{}');
+    if (await canReadGoogleCalendarConnection(value) && typeof value.subject === 'string' && Array.isArray(value.calendars)) {
+      connection = value;
+      currentSubject = value.subject;
+      currentCalendars = new Map(value.calendars.filter((row: GoogleCalendarListEntry) => typeof row?.id === 'string').map((row: GoogleCalendarListEntry) => [row.id, row]));
+    }
+  } catch { /* An invalid account cannot expose archived imports. */ }
   // Bound the active projection, not the retained archives of other accounts.
   // Filtering in SQLite also avoids parsing those old definitions on every read.
   const visibleSql = hasGoogle ? ` AND (NOT EXISTS(SELECT 1 FROM calendar_google_links l WHERE l.event_id=e.id)
@@ -100,7 +107,10 @@ export async function readCalendarEventRows(database: SQLiteDatabase, range?: Ca
   const cache = validated.get(database);
   const rangeKey = range ? `${range.from}:${range.through}` : null;
   const previous = target || page ? undefined : rangeKey ? cache?.ranges.get(rangeKey) : cache?.full;
-  if (rangeKey && previous && cache) { cache.ranges.delete(rangeKey); cache.ranges.set(rangeKey, previous); }
+  if (rangeKey && previous && cache) {
+    cache.ranges.delete(rangeKey);
+    cache.ranges.set(rangeKey, previous);
+  }
   const next = { events: new Map<string, ValidatedRow>(), exceptions: new Map<string, ValidatedRow>() };
   const hasCurrentGoogle = currentSubject !== null && currentCalendars.size > 0;
   const scoped = hasCurrentGoogle && Boolean(range || target || page);
@@ -152,18 +162,21 @@ export async function readCalendarEventRows(database: SQLiteDatabase, range?: Ca
     return { json, revision, value: parsed === null ? null : validateEventDraft(parsed), retained: parsed?._retainedOccurrence === true };
   };
   const events = rows.map(row => {
-    const value = read(row.definition_json, row.revision, previous?.events.get(row.id)); next.events.set(row.id, value);
+    const value = read(row.definition_json, row.revision, previous?.events.get(row.id));
+    next.events.set(row.id, value);
     const { longRange, ...source } = metadata.get(JSON.stringify([row.id, ''])) ?? {};
     return { ...copy(value.value!), ...longRange, ...source, id: row.id, revision: row.revision };
   });
   const projectedExceptions = exceptions.map(row => {
     const key = `${row.event_id}:${row.anchor_date}`; parseLocalDate(row.anchor_date);
-    const value = read(row.override_json, row.revision, previous?.exceptions.get(key)); next.exceptions.set(key, value);
+    const value = read(row.override_json, row.revision, previous?.exceptions.get(key));
+    next.exceptions.set(key, value);
     const source = metadata.get(JSON.stringify([row.event_id, row.anchor_date]));
     return { eventId: row.event_id, anchorDate: row.anchor_date, override: value.value ? copy(value.value) : null, revision: row.revision,
       ...(value.retained ? { detached: true } : {}),
       ...(source ? { blocksTime: source.blocksTime, readOnly: source.readOnly, ...(source.externalUrl ? { externalUrl: source.externalUrl } : {}) } : {}) };
   });
+  if (connection && !await canReadGoogleCalendarConnection(connection)) throw new Error('Googleカレンダーのアカウントが変わりました。');
   // Publish only after the entire read validates. Removed rows are evicted; no DB writes or migrations are skipped.
   if (!target && !page) {
     const nextCache = cache ?? { ranges: new Map<string, ValidatedProjection>() };

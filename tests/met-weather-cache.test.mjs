@@ -90,13 +90,16 @@ test('first region requests only coalesce a durable job and repeated reads never
 });
 test('regional 304 preserves original body generated time fetched time and exact Last-Modified while advancing checked time and revision', async () => {
   let stamp = now; const h = fixture(() => stamp); const requests = [];
-  const service = h.service(async (url, options) => { requests.push({ url, options }); return requests.length === 1 ? response() : new Response(null, { status: 304,
+  const service = h.service(async (url, options) => { requests.push({ url, options });
+      return requests.length === 1 ? response() : new Response(null, { status: 304,
     headers: { expires: new Date(stamp + HOUR).toUTCString() } }); });
   await service.read(id); await service.tick(); const prior = (await service.read(id)).value;
   stamp = now + 26 * HOUR; await service.tick(); const current = (await service.read(id)).value;
   assert.equal(requests[1].options.headers['If-Modified-Since'], new Date(now).toUTCString());
   assert.equal(current.fetchedAt, prior.fetchedAt); assert.equal(current.forecast.generatedAt, prior.forecast.generatedAt);
-  assert.deepEqual(current.forecast.intervals, prior.forecast.intervals); assert.equal(current.checkedAt, iso(stamp)); assert.notEqual(current.revision, prior.revision);
+  assert.deepEqual(current.forecast.intervals, prior.forecast.intervals);
+  assert.equal(current.checkedAt, iso(stamp));
+  assert.notEqual(current.revision, prior.revision);
   assert.equal(new URL(requests[0].url).hostname, 'api.met.no');
   assert.equal(new URL(requests[0].url).pathname, '/weatherapi/locationforecast/2.0/complete');
   for (const name of ['lat', 'lon']) assert.match(new URL(requests[0].url).searchParams.get(name), /^-?\d+\.\d{4}$/u);
@@ -139,7 +142,12 @@ test('403 halts automatic fetching and records operator attention while 429 Retr
   const forbidden = h.service(async () => new Response(null, { status: 403 }), { onOperatorAlert: value => alerts.push(value) });
   await forbidden.read(id); await forbidden.tick(); assert.equal(h.global().halted, true); assert.deepEqual(alerts, [{ code: 'met_forbidden' }]);
   stamp += 30 * 24 * HOUR; await forbidden.read(id); assert.equal(await forbidden.tick(), 0);
-  const g = fixture(() => stamp); let calls = 0; const limited = g.service(async () => { calls++; return new Response(null, { status: 429, headers: { 'retry-after': '3600' } }); });
+  const g = fixture(() => stamp);
+  let calls = 0;
+  const limited = g.service(async () => {
+    calls++;
+    return new Response(null, { status: 429, headers: { 'retry-after': '3600' } });
+  });
   await limited.read(id); await limited.tick(); await limited.read('jp-municipal.13103');
   stamp += 1001; assert.equal(await limited.tick(), 0); assert.equal(calls, 1); assert.ok(g.global().notBefore > stamp);
 });
@@ -156,7 +164,10 @@ test('15-second MET deadline settles ignored abort without committing late bodie
 test('MET failures follow bounded jittered retries then normal daily cadence without replacing a successful forecast', async () => {
   let stamp = now; const h = fixture(() => stamp); let fail = false; let calls = 0;
   const alerts = [];
-  const service = h.service(async () => { calls++; return fail ? new Response('private provider diagnostics', { status: 503 }) : response(); }, { onOperatorAlert: alert => alerts.push(alert) });
+  const service = h.service(async () => {
+    calls++;
+    return fail ? new Response('private provider diagnostics', { status: 503 }) : response();
+  }, { onOperatorAlert: alert => alerts.push(alert) });
   await service.read(id); await service.tick(); const before = (await service.read(id)).value; fail = true;
   const delays = [5 * 60_000, 30 * 60_000, 2 * 3_600_000, 24 * 3_600_000];
   for (let i = 0; i < delays.length; i++) {
@@ -172,7 +183,13 @@ test('MET failures follow bounded jittered retries then normal daily cadence wit
 test('MET malformed oversized and unexpected redirect responses remain retryable and never follow an unbudgeted URL', async () => {
   for (const responseFactory of [() => new Response('{bad'), () => new Response('too large', { headers: { 'content-length': String(513 * 1024) } }),
     () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/private' } }), () => new Response(null, { status: 304 })]) {
-    const h = fixture(); let calls = 0; const service = h.service(async (_url, options) => { calls++; assert.equal(options.redirect, 'manual'); return responseFactory(); });
+    const h = fixture();
+    let calls = 0;
+    const service = h.service(async (_url, options) => {
+      calls++;
+      assert.equal(options.redirect, 'manual');
+      return responseFactory();
+    });
     await service.read(id); await service.tick(); const row = h.records.get(weatherRegionKey(weatherRegion(id)));
     assert.equal(row.cache, null); assert.equal(row.status, 'retry'); assert.equal(calls, 1);
   }
@@ -192,7 +209,9 @@ test('missing contact configuration refuses MET work and public cache HTTP uses 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise(resolve => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}/v1/weather/regions/${id}`;
   const first = await fetch(url); assert.equal(first.status, 200); const value = await first.json(); assert.equal(value.regionId, id);
-  const second = await fetch(url, { headers: { 'if-none-match': first.headers.get('etag') } }); assert.equal(second.status, 304); assert.equal(await second.text(), '');
+  const second = await fetch(url, { headers: { 'if-none-match': first.headers.get('etag') } });
+  assert.equal(second.status, 304);
+  assert.equal(await second.text(), '');
   assert.equal((await fetch(url, { method: 'POST' })).status, 405);
 });
 

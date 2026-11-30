@@ -9,7 +9,9 @@ export function ChorePlanToggle({ name, enabled, readOnly = false, requiresCycle
   requiresCycleSelection?: boolean; onConfigure?: () => void;
   retryRead?: () => Promise<boolean>;
 }) {
-  const [pending, setPending] = useState<boolean | null>(null); const [error, setError] = useState<string | null>(null); const running = useRef(false);
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
   const [readPending, setReadPending] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
   const read = useRef(retryRead);
@@ -22,13 +24,24 @@ export function ChorePlanToggle({ name, enabled, readOnly = false, requiresCycle
     if (readPending) return retryPlannerDisplayRead(() => read.current?.() ?? Promise.resolve(false), finishRead);
   }, [readPending]);
   useEffect(() => {
-    if (!running.current && pending === enabled) { setPending(null); setReadPending(false); setReadFailed(false); setError(null); }
+    if (!running.current && pending === enabled) {
+      setPending(null);
+      setReadPending(false);
+      setReadFailed(false);
+      setError(null);
+    }
   }, [enabled, pending]);
   const change = async (value: boolean) => {
     if (running.current || readOnly) return;
     if (value && requiresCycleSelection && onConfigure) { onConfigure(); return; }
     running.current = true; setPending(value); setError(null); let retain = false;
-    try { const result = await save(value); if (result?.refreshed === false) { retain = true; setReadPending(true); } }
+    try {
+      const result = await save(value);
+      if (result?.refreshed === false) {
+      retain = true;
+      setReadPending(true);
+    }
+    }
     catch { setError('予定の設定を保存できませんでした。'); }
     finally { running.current = false; if (!retain) setPending(null); }
   };

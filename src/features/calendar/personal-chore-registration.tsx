@@ -41,9 +41,18 @@ export function PersonalCalendarChoreRegistration({ local, ...sheet }: CalendarC
   const [initialOperation] = useState(newCalendarSubmissionId);
   const selected = useRef(selection);
   const operation = useRef(initialOperation);
-  const [initialReading] = useState(() => { const reading = selection ? readPersonalCalendarChore(data.database, selection.id) : null; void reading?.catch(() => {}); return reading; });
+  const [initialReading] = useState(() => {
+    const reading = selection ? readPersonalCalendarChore(data.database, selection.id) : null;
+    void reading?.catch(() => {});
+    return reading;
+  });
   const frozen = useRef<Promise<Awaited<ReturnType<typeof readPersonalCalendarChore>>> | null>(initialReading);
-  const edit = (patch: Partial<typeof draft>) => { if (pending.current) return; input.current = { ...input.current, ...patch }; setDraft(input.current); setError(null); };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (pending.current) return;
+    input.current = { ...input.current, ...patch };
+    setDraft(input.current);
+    setError(null);
+  };
   const choose = (chore: ChoreDefinition | null) => {
     if (pending.current) return;
     operation.current = newCalendarSubmissionId();
@@ -59,7 +68,11 @@ export function PersonalCalendarChoreRegistration({ local, ...sheet }: CalendarC
       ...initialCustomChoreOptions, ...(chore ? { radius: String(chore.userWindowRadiusDays ?? chore.windowRadiusDays), minutes: String(chore.estimatedMinutes ?? 15), load: chore.load, holidayPriority: chore.holidayPriority } : {}) });
   };
   const save = async () => {
-    if (pending.current) return; pending.current = true; setBusy(true); sheet.onBusyChange(true); setError(null);
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    sheet.onBusyChange(true);
+    setError(null);
     try {
       if (data.database !== local.database) throw new Error('個人家事の保存先が変わっています。開き直してください。');
       const value = input.current;

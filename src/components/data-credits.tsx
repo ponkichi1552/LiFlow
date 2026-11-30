@@ -30,7 +30,7 @@ export function DataCredits({ inline = false }: { inline?: boolean } = {}) {
     <WeatherAttribution />
     {supabaseWeatherUrl() ? <>
       <CreditLink title="気象庁の予報 · LiFlowで表示用に加工" url="https://www.jma.go.jp/bosai/#contents=forecast" />
-      <CreditLink title="Open-MeteoのNOAA GEFSデータ · CC BY 4.0" url="https://github.com/open-meteo/open-data" />
+      <CreditLink title="Open-MeteoのNOAA GFS・GEFSデータ · CC BY 4.0" url="https://github.com/open-meteo/open-data" />
     </> : null}
     <LocationAttribution />
     <CreditLink title="データライセンス：CC BY 4.0" url="https://creativecommons.org/licenses/by/4.0/" />

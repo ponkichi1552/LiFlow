@@ -84,7 +84,10 @@ export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies
   const acceptMigrationSnapshot = async (snapshot: VerifiedSharedSnapshot, history: readonly VerifiedSharedRoster[]) => {
     if (snapshot.workspaceCopy) await confirmCopy(snapshot.workspaceCopy);
     else if (copyOrigin || history.at(-1)?.body.schedulerVersion === WORKSPACE_COPY_SCHEDULER_VERSION) throw new Error('元の実施履歴を確認できません。');
-    if (snapshot.base.retention) { assertV2RetentionBase(snapshot.base, snapshot.base.retention, history); return; }
+    if (snapshot.base.retention) {
+      assertV2RetentionBase(snapshot.base, snapshot.base.retention, history);
+      return;
+    }
     if (!migrating) {
       if (snapshot.base.legacyMigrationWitness) throw new V2WorkspaceMigrationRequiredError();
       return;
@@ -105,7 +108,10 @@ export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies
     }
   }
   const assertCurrentAccess = async (editing: boolean) => {
-    assertCurrentAccount(); const current = await deps.readRecord(); assertCurrentAccount(); assertWritable();
+    assertCurrentAccount();
+    const current = await deps.readRecord();
+    assertCurrentAccount();
+    assertWritable();
     if (current.userId !== scope.userId || current.groupId !== scope.groupId || !['active', 'creating', 'joining'].includes(current.status)) throw new SharingAccessError('この共有グループは現在編集できません。');
     if (current.localGeneration !== generation) throw new SharingAccessError('再参加前のデータは読み取り専用で保持されています。');
     if (!editing) return;
@@ -115,7 +121,10 @@ export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies
   };
   const repository = createV2EventRepository(deps.database, { ...scope, identity: deps.identity, anchor: verified[0], archive,
     get migration() { return migration; },
-    assertWritable: () => { assertCurrentAccount(); assertWritable(); }, verifyCurrentAccess: assertCurrentAccess,
+    assertWritable: () => {
+      assertCurrentAccount();
+      assertWritable();
+    }, verifyCurrentAccess: assertCurrentAccess,
     now: () => new Date((deps.now ?? Date.now)()), afterCommit });
   const commitCopyDrafts = async (drafts: readonly SharedOperationDraft[], permitted: (current: VerifiedSharedRoster) => boolean) => {
     let saved = 0;
@@ -136,11 +145,19 @@ export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies
         storedCopy = snapshot.workspaceCopy;
         await discardPublishedWorkspaceCopyDraft(deps.database, deps.groupId, snapshot.workspaceCopy);
       }
-      if (snapshot.base.retention) { retainedMigration = true; migration = undefined; await afterRetentionApplied?.(snapshot); }
+      if (snapshot.base.retention) {
+        retainedMigration = true;
+        migration = undefined;
+        await afterRetentionApplied?.(snapshot);
+      }
     } });
   const manager = createSharedGroupManager({ ...transport, project: repository.project, sync: synchronizer.sync,
     verifyMembership: synchronizer.verifyMembership, withMaintenance: synchronizer.withMaintenance,
-    makeId, workspaceCopyForSnapshot, markLeft: async () => { assertCurrentAccount(); await markLeft(); assertCurrentAccount(); } });
+    makeId, workspaceCopyForSnapshot, markLeft: async () => {
+      assertCurrentAccount();
+      await markLeft();
+      assertCurrentAccount();
+    } });
   const baseController = createV2GroupController(repository, { makeId, now: () => new Date((deps.now ?? Date.now)()), sync: () => synchronizer.sync({ force: true }) });
   let catalogCheck: Promise<boolean> | undefined;
   const controller = { ...baseController, readModel: async (...args: Parameters<typeof baseController.readModel>) => {

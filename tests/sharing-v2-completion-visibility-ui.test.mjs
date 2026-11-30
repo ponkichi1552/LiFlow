@@ -10,7 +10,10 @@ const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27
 const ref = { choreId: 'floor', anchorDate: '2026-10-27', subjectUserId: null };
 async function receive(d, facts) { const checkpoint = await readSharingCheckpoint(d.database, groupId);
   await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); }
-function controller(d) { let n = 0; return createV2GroupController(d.repository, { makeId: () => `visibility-${d.options.userId}-${++n}`, now, sync: async () => {} }); }
+function controller(d) {
+  let n = 0;
+  return createV2GroupController(d.repository, { makeId: () => `visibility-${d.options.userId}-${++n}`, now, sync: async () => {} });
+}
 
 for (const platform of ['ios', 'android']) test(`${platform} disabling completion status also hides unrelated history while preserving the administrator and original records`, async () => {
   const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);

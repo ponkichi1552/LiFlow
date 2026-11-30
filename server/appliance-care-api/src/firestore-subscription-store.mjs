@@ -44,7 +44,8 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
     async begin(userId) {
       const ref = accounts.doc(subscriptionUserId(userId));
       return firestore.runTransaction(async tx => {
-        const saved = (await tx.get(ref)).data(); const account = saved ?? newSubscriptionAccount(userId);
+        const saved = (await tx.get(ref)).data();
+        const account = saved ?? newSubscriptionAccount(userId);
         if (account.userId !== userId || !Number.isSafeInteger(account.generation) || !Number.isSafeInteger(account.revision)) throw new Error('Invalid subscription account');
         const generation = account.generation + 1;
         tx.set(ref, { ...account, generation }); return { account, generation };

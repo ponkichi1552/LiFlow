@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -29,33 +30,51 @@ import { privatePreferenceInput } from './helpers/private-planner-sync.mjs';
 import { createPrivateCalendarSourceController, privateCalendarSourceBinding } from '../src/features/sharing/private-calendar/source-controller.ts';
 import { createPrivateCalendarSourceStorage } from '../src/platform/storage/private-calendar-source.ts';
 import { privateCalendarRuntimeFixture } from './helpers/private-calendar-runtime.mjs';
+import { privateCalendarAuthorityFixture } from './helpers/private-calendar-authority-cloud.mjs';
 import { loadNativeModule } from './helpers/native-module.mjs';
 import * as firestoreSdk from 'firebase/firestore';
 const { createPrivateCalendarCapture } = await import('../src/features/sharing/private-calendar/calendar-capture.ts');
 const { createCalendarQueryRange } = await import('../src/features/google-sync/calendar-availability.ts');
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Use the local Firestore emulator only.');
-let env;
-before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await env.clearFirestore(); });
-after(async () => { await env?.cleanup(); });
+let env; let authorityService;
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+  authorityService = privateCalendarAuthorityFixture();
+});
+beforeEach(() => resetSharingCloudFixture(env));
+after(async () => { await authorityService?.close(); await env?.cleanup(); });
 const userId = 'calendar-owner';
 function client(uid, changeAtCall = 0, gateway = crypto) {
   const firestore = env.authenticatedContext(uid).firestore(); let current = uid; let calls = 0;
-  return { firestore, cloud: createPrivateCalendarCloud(firestore, uid, () => { if (++calls === changeAtCall) current = 'another-user'; return current; }, gateway),
+  return { firestore, cloud: createPrivateCalendarCloud(firestore, uid, () => {
+    if (++calls === changeAtCall) current = 'another-user';
+    return current;
+  }, gateway, undefined, authorityService.writer(uid)),
     switch: value => { current = value; }, calls: () => calls };
 }
-async function clientSwitchingAfterCommit(uid) {
+async function clientSwitchingAfterCommit(uid, kind = 'authority') {
   const firestore = env.authenticatedContext(uid).firestore(); let current = uid;
-  const filename = 'src/platform/sharing/private-calendar-cloud.ts'; const sourceUrl = new URL(`../${filename}`, import.meta.url);
-  const imports = [...new Set([...readFileSync(sourceUrl, 'utf8').matchAll(/from '([^']+)'/g)].map(match => match[1]))];
-  const mocks = Object.fromEntries(await Promise.all(imports.filter(name => name !== 'firebase/firestore')
-    .map(async name => [name, await import(new URL(name, sourceUrl))])));
-  mocks['firebase/firestore'] = { ...firestoreSdk, async runTransaction(...args) {
-    const result = await firestoreSdk.runTransaction(...args); current = 'another-user'; return result;
-  } };
-  const factory = loadNativeModule(filename, mocks).createPrivateCalendarCloud;
-  return { firestore, cloud: factory(firestore, uid, () => current, crypto) };
+  const write = authorityService.writer(uid);
+  let createCloud = createPrivateCalendarCloud;
+  if (kind === 'cache') {
+    const filename = 'src/platform/sharing/private-calendar-cloud.ts';
+    const sourceUrl = new URL(`../${filename}`, import.meta.url);
+    const imports = [...new Set([...readFileSync(sourceUrl, 'utf8').matchAll(/from '([^']+)'/g)].map(match => match[1]))];
+    const mocks = Object.fromEntries(await Promise.all(imports.filter(name => name !== 'firebase/firestore')
+      .map(async name => [name, await import(new URL(name, sourceUrl))])));
+    mocks['firebase/firestore'] = { ...firestoreSdk, async runTransaction(...args) {
+      const result = await firestoreSdk.runTransaction(...args);
+      current = 'another-user';
+      return result;
+    } };
+    createCloud = loadNativeModule(filename, mocks).createPrivateCalendarCloud;
+  }
+  return { firestore, cloud: createCloud(firestore, uid, () => current, crypto, undefined, async (json, guard) => {
+    const result = await write(json, guard);
+    current = 'another-user';
+    return result;
+  }) };
 }
 async function fixture() {
   const main = await createDeviceIdentity(crypto); const other = await createDeviceIdentity(crypto);
@@ -64,7 +83,8 @@ async function fixture() {
   return { main, other, root, left, right: client(userId), ref: doc(left.firestore, 'privateCalendars', userId) };
 }
 async function joined() {
-  const h = await fixture(); const authority = advancePrivateCalendarAuthority(h.root, { mainDeviceId: h.main.deviceId, devices: [h.main, h.other], keyVersion: 1 }, h.main);
+  const h = await fixture();
+  const authority = advancePrivateCalendarAuthority(h.root, { mainDeviceId: h.main.deviceId, devices: [h.main, h.other], keyVersion: 1 }, h.main);
   await h.left.cloud.commitAuthority(h.root, authority); return { ...h, authority };
 }
 
@@ -78,10 +98,12 @@ test('single-use connection-code Rules isolate accounts and atomically bind exac
   const identities = [await createDeviceIdentity(crypto), await createDeviceIdentity(crypto)];
   const claims = await Promise.all(identities.map(async identity => connectionClaim(code, await createPrivateCalendarPairingRequest(crypto, code.grant.body.reference, identity))));
   const results = await Promise.allSettled(claims.map(value => cloud.claim(code.grant, value)));
-  assert.equal(results.filter(value => value.status === 'fulfilled').length, 1); const winner = results.findIndex(value => value.status === 'fulfilled');
+  assert.equal(results.filter(value => value.status === 'fulfilled').length, 1);
+  const winner = results.findIndex(value => value.status === 'fulfilled');
   assert.equal((await cloud.claim(code.grant, claims[winner])).state, 'claimed');
   await assert.rejects(updateDoc(target, { requestJson: canonicalJson(claims[1 - winner].request), updatedAt: serverTimestamp() }), { code: 'permission-denied' });
-  await cloud.complete(code.grant, sharedDocumentDigest(claims[winner].request)); assert.equal((await cloud.read(code.grant.body.codeId)).state, 'complete');
+  await cloud.complete(code.grant, sharedDocumentDigest(claims[winner].request));
+  assert.equal((await cloud.read(code.grant.body.codeId)).state, 'complete');
   await assert.rejects(cloud.claim(code.grant, claims[1 - winner])); await assert.rejects(deleteDoc(target), { code: 'permission-denied' });
 });
 
@@ -137,7 +159,12 @@ test('single-use connection-code SDK listeners complete two real SQLite devices 
 test('private Calendar foreground watch emits the server-confirmed initial head and later changes and detaches cleanly', async () => {
   const h = await fixture(); let changes = 0; let failure = false;
   const stop = h.left.cloud.watch(() => { changes++; }, () => { failure = true; });
-  async function observed(count) { const end = Date.now() + 5000; while (changes < count && !failure && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10)); assert.equal(failure, false); assert.ok(changes >= count, 'Expected a server-confirmed snapshot'); }
+  async function observed(count) {
+    const end = Date.now() + 5000;
+    while (changes < count && !failure && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(failure, false);
+    assert.ok(changes >= count, 'Expected a server-confirmed snapshot');
+  }
   try {
     await observed(1);
     const next = advancePrivateCalendarAuthority(h.root, { mainDeviceId: h.main.deviceId, devices: [h.main], keyVersion: 1 }, h.main, { purpose: 'calendarSourceChange' });
@@ -166,8 +193,11 @@ test('private Calendar simultaneous first-device proposals retain exactly one se
   const first = await createPrivateCalendarRoot(crypto, userId, a); const second = await createPrivateCalendarRoot(crypto, userId, b);
   const left = client(userId); const right = client(userId);
   const results = await Promise.allSettled([left.cloud.createRoot(first), right.cloud.createRoot(second)]);
-  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1); assert.equal(results.filter(result => result.status === 'rejected').length, 1);
-  const head = await left.cloud.readHead(); const winner = head.rootDigest === first.digest ? first : second; const loser = winner === first ? second : first;
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter(result => result.status === 'rejected').length, 1);
+  const head = await left.cloud.readHead();
+  const winner = head.rootDigest === first.digest ? first : second;
+  const loser = winner === first ? second : first;
   assert.equal((await right.cloud.createRoot(winner)).created, false);
   await assert.rejects(() => right.cloud.createRoot(loser), { code: 'private-calendar/conflict' });
   assert.equal((await left.cloud.readHead()).rootDigest, winner.digest);
@@ -178,9 +208,11 @@ test('private Calendar authority CAS preserves the signed chain and concurrent m
   const a = advancePrivateCalendarAuthority(h.root, { mainDeviceId: h.other.deviceId, devices: [h.main, h.other], keyVersion: 1 }, h.main);
   const b = advancePrivateCalendarAuthority(h.root, { mainDeviceId: h.main.deviceId, devices: [h.main, third], keyVersion: 1 }, h.main);
   const changes = await Promise.allSettled([h.left.cloud.commitAuthority(h.root, a), h.right.cloud.commitAuthority(h.root, b)]);
-  assert.equal(changes.filter(result => result.status === 'fulfilled').length, 1); assert.equal(changes.filter(result => result.status === 'rejected').length, 1);
+  assert.equal(changes.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(changes.filter(result => result.status === 'rejected').length, 1);
   const archive = await h.right.cloud.authorityPage(0); assert.equal(archive.authorities.length, 2);
-  const root = verifyPrivateCalendarRoot(archive.authorities[0], h.root.anchor); const latest = verifyPrivateCalendarAuthorityUpdate(root, archive.authorities[1]);
+  const root = verifyPrivateCalendarRoot(archive.authorities[0], h.root.anchor);
+  const latest = verifyPrivateCalendarAuthorityUpdate(root, archive.authorities[1]);
   assert.equal(latest.digest, archive.head.authorityDigest);
   assert.equal((await h.left.cloud.commitAuthority(h.root, latest)).head.authorityDigest, latest.digest);
   await assert.rejects(updateDoc(h.ref, { authorityRevision: 50 }), { code: 'permission-denied' });
@@ -197,7 +229,9 @@ test('private Calendar approved same-UID devices receive the same private key th
   await assert.rejects(() => h.left.cloud.sendKey(h.authority, differentEnvelope), { code: 'private-calendar/conflict' });
   const outsider = client('another-group-member');
   await assert.rejects(getDocFromServer(doc(outsider.firestore, 'privateCalendars', userId, 'keyEnvelopes', `${h.authority.digest}_${h.other.deviceId}`)), { code: 'permission-denied' });
-  const stranger = await createDeviceIdentity(crypto); await assert.rejects(() => h.right.cloud.readKey(h.authority, stranger.deviceId), /未承認/u); key.fill(0);
+  const stranger = await createDeviceIdentity(crypto);
+  await assert.rejects(() => h.right.cloud.readKey(h.authority, stranger.deviceId), /未承認/u);
+  key.fill(0);
 });
 
 test('private Calendar authority changes retire obsolete wrapped transport copies and revoked devices cannot publish against the old head', async () => {
@@ -254,7 +288,7 @@ test('private Calendar Cloud transfers twenty thousand encrypted intervals to th
 });
 
 test('private Calendar Cloud uncertain cache delivery recovers the exact saved envelope after an account change without publishing a second cache', async () => {
-  const h = await cacheFixture(); const encrypted = await h.seal(); const interrupted = await clientSwitchingAfterCommit(userId);
+  const h = await cacheFixture(); const encrypted = await h.seal(); const interrupted = await clientSwitchingAfterCommit(userId, 'cache');
   await assert.rejects(() => interrupted.cloud.uploadCache(h.authority, encrypted), { code: 'private-calendar/access-denied' });
   assert.equal((await h.right.cloud.uploadCache(h.authority, encrypted)).published, false);
   assert.deepEqual(await h.right.cloud.readCache(h.authority), encrypted);
@@ -278,10 +312,13 @@ test('private Calendar Cloud concurrent uploads converge on the highest sequence
   assert.deepEqual(duplicate.map(result => result.published).sort(), [false, true]);
   const a = await h.seal(2); const b = await h.seal(2);
   const fork = await Promise.allSettled([h.left.cloud.uploadCache(h.authority, a), h.right.cloud.uploadCache(h.authority, b)]);
-  assert.equal(fork.filter(result => result.status === 'fulfilled').length, 1); assert.equal(fork.filter(result => result.status === 'rejected').length, 1);
+  assert.equal(fork.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(fork.filter(result => result.status === 'rejected').length, 1);
   const c = await h.seal(3); const d = await h.seal(4);
   await Promise.allSettled([h.left.cloud.uploadCache(h.authority, c), h.right.cloud.uploadCache(h.authority, d)]);
-  assert.equal((await h.right.cloud.readHead()).cacheHead.sequence, 4); assert.equal((await getDocsFromServer(collection(h.ref, 'caches'))).size, 1); h.key.fill(0);
+  assert.equal((await h.right.cloud.readHead()).cacheHead.sequence, 4);
+  assert.equal((await getDocsFromServer(collection(h.ref, 'caches'))).size, 1);
+  h.key.fill(0);
 });
 
 test('private Calendar Cloud one denied part aborts the entire publication and the previous complete cache remains readable', async () => {
@@ -320,7 +357,8 @@ test('private Calendar Cloud switches main authority before accepting its new ca
   const current = await h.seal(1, { authority: next, mainDevice: h.other, cache: changedBody });
   await h.right.cloud.uploadCache(next, current);
   assert.equal((await h.left.cloud.readHead()).cacheHead.sequence, 1);
-  assert.deepEqual(await openPrivateCalendarCache(crypto, await h.left.cloud.readCache(next), { authority: next, accountKey: h.key, calendarBinding: h.calendarBinding }), changedBody); h.key.fill(0);
+  assert.deepEqual(await openPrivateCalendarCache(crypto, await h.left.cloud.readCache(next), { authority: next, accountKey: h.key, calendarBinding: h.calendarBinding }), changedBody);
+  h.key.fill(0);
 });
 
 test('private Calendar concurrent retries of the same prepared first-device root both recover one immutable acceptance', async () => {
@@ -332,46 +370,41 @@ test('private Calendar concurrent retries of the same prepared first-device root
 });
 
 test('private Calendar concurrent retries of one signed authority update recover the exact archive without advancing another revision', async () => {
-  const h = await fixture(); const next = advancePrivateCalendarAuthority(h.root, { devices: [h.main, h.other], mainDeviceId: h.other.deviceId, keyVersion: 1 }, h.main);
+  const h = await fixture();
+  const next = advancePrivateCalendarAuthority(h.root, { devices: [h.main, h.other], mainDeviceId: h.other.deviceId, keyVersion: 1 }, h.main);
   const accepted = await Promise.all([h.left.cloud.commitAuthority(h.root, next), h.right.cloud.commitAuthority(h.root, next)]);
   assert.ok(accepted.every(result => result.head.authorityDigest === next.digest));
   assert.equal((await h.left.cloud.authorityPage(0)).authorities.length, 2);
 });
 
-for (const olderRead of ['head', 'archive']) {
-  test(`private Calendar identical authority retry recovers when its ${olderRead} read precedes the other client's atomic commit`, async () => {
-    const h = await fixture(); const next = advancePrivateCalendarAuthority(h.root, { devices: [h.main, h.other], mainDeviceId: h.other.deviceId, keyVersion: 1 }, h.main);
-    const ready = Promise.withResolvers(); const committed = Promise.withResolvers(); let attempts = 0;
-    const filename = 'src/platform/sharing/private-calendar-cloud.ts'; const sourceUrl = new URL(`../${filename}`, import.meta.url);
-    // Keep the real SDK, Rules, signatures and cloud implementation. Only hold a
-    // read until the independent client's commit to reproduce both read orders.
-    const imports = [...new Set([...readFileSync(sourceUrl, 'utf8').matchAll(/from '([^']+)'/g)].map(match => match[1]))];
-    const mocks = Object.fromEntries(await Promise.all(imports.filter(name => name !== 'firebase/firestore')
-      .map(async name => [name, await import(new URL(name, sourceUrl))])));
-    mocks['firebase/firestore'] = { ...firestoreSdk, runTransaction: (db, work, options) => firestoreSdk.runTransaction(db, transaction => {
-      const attempt = ++attempts;
-      return work(new Proxy(transaction, { get(target, key) {
-        if (key !== 'get') { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; }
-        return async reference => {
-          const side = reference.path === h.ref.path ? 'head' : reference.path === `${h.ref.path}/authorities/2` ? 'archive' : null;
-          if (attempt === 1 && side && side !== olderRead) await committed.promise;
-          const snapshot = await target.get(reference);
-          if (attempt === 1 && side === olderRead) ready.resolve();
-          return snapshot;
-        };
-      } }));
-    }, options) };
-    const { createPrivateCalendarCloud: controlledCloud } = loadNativeModule(filename, mocks);
-    const cloud = controlledCloud(h.left.firestore, userId, () => userId, crypto);
-    const pending = cloud.commitAuthority(h.root, next); pending.catch(() => {});
-    let timeout;
+for (const boundary of ['before request', 'after response']) {
+  test(`private Calendar exact authority retry survives an interruption ${boundary}`, async () => {
+    const h = await fixture();
+    const next = advancePrivateCalendarAuthority(h.root, {
+      devices: [h.main, h.other], mainDeviceId: h.other.deviceId, keyVersion: 1,
+    }, h.main);
+    const ready = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const write = authorityService.writer(userId);
+    const cloud = createPrivateCalendarCloud(h.left.firestore, userId, () => userId, crypto, undefined, async (json, guard) => {
+      if (boundary === 'before request') { ready.resolve(); await release.promise; }
+      const result = await write(json, guard);
+      if (boundary === 'after response') {
+        ready.resolve();
+        await release.promise;
+        throw Object.assign(new Error('synthetic interrupted HTTPS response'), { code: 'unavailable' });
+      }
+      return result;
+    });
+    const pending = cloud.commitAuthority(h.root, next);
+    void pending.catch(() => {});
     try {
-      await Promise.race([ready.promise, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('First authority read did not arrive')), 5000); })]);
-      await h.right.cloud.commitAuthority(h.root, next); committed.resolve();
+      await ready.promise;
+      await h.right.cloud.commitAuthority(h.root, next);
+      release.resolve();
       assert.equal((await pending).head.authorityDigest, next.digest);
-      assert.ok(attempts > 1, 'The real SDK must retry its changed document version');
       assert.equal((await h.right.cloud.authorityPage(0)).authorities.length, 2);
-    } finally { clearTimeout(timeout); committed.resolve(); await pending.catch(() => {}); }
+    } finally { release.resolve(); await pending.catch(() => {}); }
   });
 }
 
@@ -415,20 +448,36 @@ test('private Calendar Cloud account change during Native ciphertext verificatio
     interrupted.switch('another-user'); return new Uint8Array(createHash('sha256').update(bytes).digest());
   } });
   await assert.rejects(() => interrupted.cloud.uploadCache(h.authority, encrypted), { code: 'private-calendar/access-denied' });
-  assert.equal((await h.left.cloud.readHead()).cacheHead, null); assert.equal((await getDocsFromServer(collection(h.ref, 'caches'))).size, 0); h.key.fill(0);
+  assert.equal((await h.left.cloud.readHead()).cacheHead, null);
+  assert.equal((await getDocsFromServer(collection(h.ref, 'caches'))).size, 0);
+  h.key.fill(0);
 });
 
 test('private Calendar prepared first-device setup resumes the same real server acceptance from SQLite after a lost reply', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'liflow-root-cloud-')); t.after(() => rmSync(directory, { force: true, recursive: true }));
-  const path = join(directory, 'prepared.db'); const local = privateCalendarSetupFixture(t, { userId, path }); const remote = client(userId); let drop = true;
-  const cloud = { async createRoot(root) { const accepted = await remote.cloud.createRoot(root); if (drop) { drop = false; throw new Error('reply lost after server acceptance'); } return accepted; } };
+  const path = join(directory, 'prepared.db');
+  const local = privateCalendarSetupFixture(t, { userId, path });
+  const remote = client(userId);
+  let drop = true;
+  const cloud = { async createRoot(root) {
+    const accepted = await remote.cloud.createRoot(root);
+    if (drop) {
+    drop = false;
+    throw new Error('reply lost after server acceptance');
+  }
+    return accepted;
+  } };
   await assert.rejects(() => local.controller(cloud).prepareAndResume(), /reply lost/u);
-  const prepared = await local.roots.read(); assert.equal((await local.readProtected()).authority, null); assert.equal((await local.readProtected()).hasStoredKeys, false);
+  const prepared = await local.roots.read();
+  assert.equal((await local.readProtected()).authority, null);
+  assert.equal((await local.readProtected()).hasStoredKeys, false);
   assert.equal((await remote.cloud.readHead()).rootDigest, prepared.digest);
   const restarted = privateCalendarSetupFixture(t, { userId, path, values: local.values, state: local.state });
   assert.equal((await restarted.controller(remote.cloud).resume()).rootDigest, prepared.digest);
   assert.equal((await restarted.roots.read()).status, 'ready'); assert.equal((await restarted.readProtected()).hasCurrentKey, true);
-  const generation = local.state.generations; await restarted.controller(remote.cloud).prepareAndResume(); assert.equal(local.state.generations, generation);
+  const generation = local.state.generations;
+  await restarted.controller(remote.cloud).prepareAndResume();
+  assert.equal(local.state.generations, generation);
 });
 
 test('private Calendar a losing first-device setup keeps its local candidate without pinning or generating a key for the winning account root', async t => {
@@ -442,9 +491,17 @@ test('private Calendar a losing first-device setup keeps its local candidate wit
 test('private Calendar prepared device changes recover their exact real server receipt after a lost reply and SQL reconstruction', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'liflow-control-cloud-')); t.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, 'control.db'); const f = privateCalendarSetupFixture(t, { userId, path }); const native = client(userId);
-  await f.controller(native.cloud).prepareAndResume(); const root = await f.secrets.authority(userId); const other = await createDeviceIdentity(crypto); let lose = true;
+  await f.controller(native.cloud).prepareAndResume();
+  const root = await f.secrets.authority(userId);
+  const other = await createDeviceIdentity(crypto);
+  let lose = true;
   const cloud = { ...native.cloud, async commitAuthority(...args) {
-    const receipt = await native.cloud.commitAuthority(...args); if (lose) { lose = false; throw new Error('connection lost after device approval'); } return receipt;
+    const receipt = await native.cloud.commitAuthority(...args);
+    if (lose) {
+      lose = false;
+      throw new Error('connection lost after device approval');
+    }
+    return receipt;
   } };
   const sync = h => createPrivateCalendarAuthoritySync({ userId, secrets: h.secrets, intents: h.changes, cloud });
   const change = { mainDeviceId: root.signed.body.mainDeviceId, devices: [...root.signed.body.devices, other], keyVersion: 1 };
@@ -484,9 +541,12 @@ test('private Calendar receiver rejects a tampered real authority archive before
 test('private Calendar fixed wrapped-key outbox recovers an actual immutable server write after reply loss and SQLite restart', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'liflow-key-outbox-cloud-')); t.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, 'keys.db'); const f = privateCalendarSetupFixture(t, { userId, path }); const transport = client(userId);
-  await f.controller(transport.cloud).prepareAndResume(); const root = await f.secrets.authority(userId); const other = await createDeviceIdentity(crypto);
+  await f.controller(transport.cloud).prepareAndResume();
+  const root = await f.secrets.authority(userId);
+  const other = await createDeviceIdentity(crypto);
   const control = createPrivateCalendarAuthoritySync({ userId, secrets: f.secrets, intents: f.changes, cloud: transport.cloud });
-  const approved = await control.change({ mainDeviceId: root.signed.body.mainDeviceId, devices: [...root.signed.body.devices, other], keyVersion: 1 }); const authority = approved.authority;
+  const approved = await control.change({ mainDeviceId: root.signed.body.mainDeviceId, devices: [...root.signed.body.devices, other], keyVersion: 1 });
+  const authority = approved.authority;
   let lose = true; const sent = []; const cloud = { async sendKey(expected, packet) {
     sent.push(canonicalJson(packet)); await transport.cloud.sendKey(expected, packet);
     if (lose) { lose = false; throw Object.assign(new Error('reply lost after actual key acceptance'), { code: 'unavailable' }); }
@@ -494,10 +554,19 @@ test('private Calendar fixed wrapped-key outbox recovers an actual immutable ser
   const service = h => createPrivateCalendarKeyDelivery({ userId, secrets: h.secrets, outbox: h.keyOutbox, cloud, now: () => 1_000, randomFraction: () => 0.5 });
   const first = service(f); await first.queueApprovedDevices(); assert.equal((await first.flush()).kind, 'deferred');
   const received = await client(userId).cloud.readKey(authority, other.deviceId); assert.ok(received); assert.equal(canonicalJson(received), sent[0]);
-  const original = await f.secrets.currentKey(userId, authority); const opened = await unwrapPrivateCalendarKey(crypto, received, authority, other); assert.deepEqual(opened, original);
-  const after = privateCalendarSetupFixture(t, { userId, path, values: f.values, state: f.state }); const resumed = service(after); const generations = f.state.generations;
-  await resumed.queueApprovedDevices(); assert.equal((await resumed.flush()).kind, 'waiting'); assert.equal((await resumed.flush({ force: true })).kind, 'sent');
-  assert.equal(sent.length, 2); assert.equal(sent[0], sent[1]); assert.equal(f.state.generations, generations); assert.equal((await after.keyOutbox.status(authority)).pending, 0);
+  const original = await f.secrets.currentKey(userId, authority);
+  const opened = await unwrapPrivateCalendarKey(crypto, received, authority, other);
+  assert.deepEqual(opened, original);
+  const after = privateCalendarSetupFixture(t, { userId, path, values: f.values, state: f.state });
+  const resumed = service(after);
+  const generations = f.state.generations;
+  await resumed.queueApprovedDevices();
+  assert.equal((await resumed.flush()).kind, 'waiting');
+  assert.equal((await resumed.flush({ force: true })).kind, 'sent');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], sent[1]);
+  assert.equal(f.state.generations, generations);
+  assert.equal((await after.keyOutbox.status(authority)).pending, 0);
   const raw = (await getDocFromServer(doc(transport.firestore, 'privateCalendars', userId, 'keyEnvelopes', `${authority.digest}_${other.deviceId}`))).data();
   for (const secret of [Buffer.from(original).toString('hex'), other.signingSecretKey, other.agreementSecretKey]) assert.equal(JSON.stringify(raw).includes(secret), false);
   original.fill(0); opened.fill(0);
@@ -513,26 +582,34 @@ test('private Calendar a non-main generation issuer distributes the same key to 
   assert.equal((await f.readProtected()).hasCurrentKey, false); assert.equal(authority.keyIssuer.deviceId, identity.deviceId);
   const service = createPrivateCalendarKeyDelivery({ userId, secrets: f.secrets, outbox: f.keyOutbox, cloud: transport.cloud });
   assert.deepEqual(await service.queueApprovedDevices(), { kind: 'queued', count: 1 }); assert.equal((await service.flush()).sent, 1);
-  const packet = await client(userId).cloud.readKey(authority, other.deviceId); const received = await unwrapPrivateCalendarKey(crypto, packet, authority, other);
+  const packet = await client(userId).cloud.readKey(authority, other.deviceId);
+  const received = await unwrapPrivateCalendarKey(crypto, packet, authority, other);
   const original = await f.secrets.currentKey(userId, authority); assert.deepEqual(received, original);
   assert.equal(JSON.parse(await f.vault.getItem(`private-calendar-state:${userId}`)).keys.length, 2); received.fill(0); original.fill(0);
 });
 
 test('private Calendar actual pairing and main switch transfer one key and encrypted cache while revocation rejects rejoin and future decryption', async t => {
-  const owner = privateCalendarSetupFixture(t, { userId }); const recipient = privateCalendarSetupFixture(t, { userId }); const left = client(userId); const right = client(userId);
+  const owner = privateCalendarSetupFixture(t, { userId });
+  const recipient = privateCalendarSetupFixture(t, { userId });
+  const left = client(userId);
+  const right = client(userId);
   const services = (h, cloud) => {
     const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets: h.secrets, intents: h.changes, cloud });
     const delivery = createPrivateCalendarKeyDelivery({ userId, secrets: h.secrets, outbox: h.keyOutbox, cloud });
     return { authoritySync, delivery, pair: createPrivateCalendarPairingController({ userId, secrets: h.secrets, candidates: h.pairing, intents: h.changes, authoritySync, delivery, cloud }) };
   };
-  await owner.controller(left.cloud).prepareAndResume(); const root = await owner.secrets.authority(userId); const originalIdentity = await owner.secrets.identity(userId);
+  await owner.controller(left.cloud).prepareAndResume();
+  const root = await owner.secrets.authority(userId);
+  const originalIdentity = await owner.secrets.identity(userId);
   const original = services(owner, left.cloud); const joining = services(recipient, right.cloud);
   const request = await joining.pair.prepareConfirmedReference(privateCalendarPairingReference(root));
   assert.equal((await recipient.readProtected()).authority, null); assert.equal((await original.pair.approve(request.request)).kind, 'approved');
   assert.equal((await joining.pair.join()).kind, 'ready'); const secondIdentity = await recipient.secrets.identity(userId);
   const mainChanged = await original.authoritySync.change({ devices: [originalIdentity, secondIdentity], mainDeviceId: secondIdentity.deviceId, keyVersion: 1 });
   const authority = (await joining.authoritySync.refresh()).authority; assert.equal(authority.digest, mainChanged.authority.digest);
-  const key = await recipient.secrets.currentKey(userId, authority); const firstKey = await owner.secrets.currentKey(userId, authority); assert.deepEqual(key, firstKey);
+  const key = await recipient.secrets.currentKey(userId, authority);
+  const firstKey = await owner.secrets.currentKey(userId, authority);
+  assert.deepEqual(key, firstKey);
   const fetchedAt = '2026-10-28T00:00:00.000Z'; const calendarBinding = 'pairing-private-google-binding';
   const cache = { ownerUserId: userId, accountGeneration: authority.anchor.accountGeneration, mainDeviceId: secondIdentity.deviceId, mainRevision: authority.signed.body.revision,
     calendarBinding, timeZone: 'Asia/Tokyo', fetchedAt, coverage: { start: fetchedAt, end: '2026-10-29T00:00:00.000Z' }, intervals: [{ start: '2026-10-28T01:00:00.000Z', end: '2026-10-28T02:00:00.000Z' }] };
@@ -540,7 +617,8 @@ test('private Calendar actual pairing and main switch transfer one key and encry
   await right.cloud.uploadCache(authority, encrypted);
   assert.deepEqual(await openPrivateCalendarCache(crypto, await left.cloud.readCache(authority), { authority, accountKey: firstKey, calendarBinding }), cache);
   await assert.rejects(() => sealPrivateCalendarCache(crypto, { authority, accountKey: firstKey, calendarBinding, cache, mainDevice: originalIdentity, sequence: 2 }));
-  const removed = await original.authoritySync.change({ devices: [originalIdentity], mainDeviceId: originalIdentity.deviceId, keyVersion: 2 }); const final = removed.authority;
+  const removed = await original.authoritySync.change({ devices: [originalIdentity], mainDeviceId: originalIdentity.deviceId, keyVersion: 2 });
+  const final = removed.authority;
   await assert.rejects(() => original.pair.approve(request.request)); await assert.rejects(() => joining.pair.join(), /解除/u);
   assert.equal((await recipient.readProtected()).hasStoredKeys, true); assert.equal((await recipient.readProtected()).hasCurrentKey, false);
   const nextKey = await owner.secrets.createCurrentKey(userId, final);
@@ -549,35 +627,58 @@ test('private Calendar actual pairing and main switch transfer one key and encry
   await left.cloud.uploadCache(final, next);
   await assert.rejects(() => openPrivateCalendarCache(crypto, next, { authority: final, accountKey: key, calendarBinding }));
   const renewed = await joining.pair.prepareConfirmedReference(privateCalendarPairingReference(final));
-  assert.equal(renewed.request.body.device.deviceId, secondIdentity.deviceId); assert.notEqual(renewed.request.body.requestNonce, request.request.body.requestNonce);
+  assert.equal(renewed.request.body.device.deviceId, secondIdentity.deviceId);
+  assert.notEqual(renewed.request.body.requestNonce, request.request.body.requestNonce);
   await original.pair.approve(renewed.request); assert.equal((await joining.pair.join()).kind, 'ready');
-  const restoredAuthority = await recipient.secrets.authority(userId); const restoredKey = await recipient.secrets.currentKey(userId, restoredAuthority);
-  assert.deepEqual(restoredKey, nextKey); assert.equal(JSON.parse(await recipient.vault.getItem(`private-calendar-state:${userId}`)).keys.length, 2); restoredKey.fill(0);
-  assert.equal(JSON.parse(await owner.vault.getItem(`private-calendar-state:${userId}`)).keys.length, 2); key.fill(0); firstKey.fill(0); nextKey.fill(0);
+  const restoredAuthority = await recipient.secrets.authority(userId);
+  const restoredKey = await recipient.secrets.currentKey(userId, restoredAuthority);
+  assert.deepEqual(restoredKey, nextKey);
+  assert.equal(JSON.parse(await recipient.vault.getItem(`private-calendar-state:${userId}`)).keys.length, 2);
+  restoredKey.fill(0);
+  assert.equal(JSON.parse(await owner.vault.getItem(`private-calendar-state:${userId}`)).keys.length, 2);
+  key.fill(0);
+  firstKey.fill(0);
+  nextKey.fill(0);
 });
 
 test('private Calendar a tampered actual approval archive cannot establish a new device pin even for the same authenticated UID', async t => {
-  const owner = privateCalendarSetupFixture(t, { userId }); const recipient = privateCalendarSetupFixture(t, { userId }); const cloud = client(userId).cloud;
+  const owner = privateCalendarSetupFixture(t, { userId });
+  const recipient = privateCalendarSetupFixture(t, { userId });
+  const cloud = client(userId).cloud;
   const services = h => {
     const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets: h.secrets, intents: h.changes, cloud });
     const delivery = createPrivateCalendarKeyDelivery({ userId, secrets: h.secrets, outbox: h.keyOutbox, cloud });
     return createPrivateCalendarPairingController({ userId, secrets: h.secrets, candidates: h.pairing, intents: h.changes, authoritySync, delivery, cloud });
   };
   await owner.controller(cloud).prepareAndResume(); const root = await owner.secrets.authority(userId);
-  const candidate = await services(recipient).prepareConfirmedReference(privateCalendarPairingReference(root)); await services(owner).approve(candidate.request);
+  const candidate = await services(recipient).prepareConfirmedReference(privateCalendarPairingReference(root));
+  await services(owner).approve(candidate.request);
   await env.withSecurityRulesDisabled(async context => {
-    const reference = doc(context.firestore(), 'privateCalendars', userId, 'authorities', '2'); const value = (await getDocFromServer(reference)).data();
-    const signed = JSON.parse(value.authorityJson); signed.signature = '0'.repeat(128); await updateDoc(reference, { authorityJson: canonicalJson(signed), authorityDigest: sharedDocumentDigest(signed) });
+    const reference = doc(context.firestore(), 'privateCalendars', userId, 'authorities', '2');
+    const value = (await getDocFromServer(reference)).data();
+    const signed = JSON.parse(value.authorityJson);
+    signed.signature = '0'.repeat(128);
+    await updateDoc(reference, { authorityJson: canonicalJson(signed), authorityDigest: sharedDocumentDigest(signed) });
   });
-  await assert.rejects(() => services(recipient).join()); assert.equal((await recipient.readProtected()).authority, null); assert.equal((await recipient.readProtected()).hasStoredKeys, false);
+  await assert.rejects(() => services(recipient).join());
+  assert.equal((await recipient.readProtected()).authority, null);
+  assert.equal((await recipient.readProtected()).hasStoredKeys, false);
   assert.equal((await recipient.pairing.read()).status, 'prepared');
 });
 
 test('private Calendar normal device settings facade recovers actual server receipts and enforces reviewed main changes and revocation', async t => {
-  const owner = privateCalendarSetupFixture(t, { userId }); const recipient = privateCalendarSetupFixture(t, { userId }); const left = client(userId); const right = client(userId);
+  const owner = privateCalendarSetupFixture(t, { userId });
+  const recipient = privateCalendarSetupFixture(t, { userId });
+  const left = client(userId);
+  const right = client(userId);
   let loseReply = true;
   const cloud = { ...left.cloud, async commitAuthority(...args) {
-    const result = await left.cloud.commitAuthority(...args); if (loseReply) { loseReply = false; throw new Error('actual acceptance reply lost'); } return result;
+    const result = await left.cloud.commitAuthority(...args);
+    if (loseReply) {
+      loseReply = false;
+      throw new Error('actual acceptance reply lost');
+    }
+    return result;
   } };
   const session = (f, transport) => createPrivateCalendarDeviceSession({ userId, secrets: f.secrets, roots: f.roots, intents: f.changes,
     candidates: f.pairing, outbox: f.keyOutbox, cache: f.cache, cloud: transport, assertOwner: () => assert.equal(f.state.currentUser, userId) });
@@ -589,7 +690,9 @@ test('private Calendar normal device settings facade recovers actual server rece
   const joined = await b.acceptApproval(); assert.equal(joined.keyReady, true); assert.equal(joined.revision, 2);
   const main = await a.changeMain(joined.deviceId, resumed.authorityDigest); assert.equal(main.mainDeviceId, joined.deviceId);
   await assert.rejects(() => a.changeMain(resumed.deviceId, resumed.authorityDigest), /表示後/u);
-  const removed = await a.revokeDevice(joined.deviceId, main.authorityDigest); assert.equal(removed.keyVersion, 2); assert.equal(removed.mainDeviceId, resumed.deviceId);
+  const removed = await a.revokeDevice(joined.deviceId, main.authorityDigest);
+  assert.equal(removed.keyVersion, 2);
+  assert.equal(removed.mainDeviceId, resumed.deviceId);
   assert.equal((await b.synchronizeDevices()).phase, 'revoked'); assert.equal((await recipient.readProtected()).hasStoredKeys, true);
   assert.equal((await left.cloud.authorityPage(0)).authorities.length, 4);
 });
@@ -600,18 +703,23 @@ test('private Calendar actual three-device key delivery settles another approved
     candidates: f.pairing, outbox: f.keyOutbox, cache: f.cache, cloud: clients[index].cloud, assertOwner: () => assert.equal(f.state.currentUser, userId) }));
   const [a,b,c] = sessions; const first = await a.initializeFirstDevice();
   const joinB = await b.prepareConfirmedReference(first.reference); await a.approveConfirmedRequest(joinB.request); await b.acceptApproval();
-  const joinC = await c.prepareConfirmedReference((await a.read()).reference); const approved = await a.approveConfirmedRequest(joinC.request); await c.acceptApproval();
+  const joinC = await c.prepareConfirmedReference((await a.read()).reference);
+  const approved = await a.approveConfirmedRequest(joinC.request);
+  await c.acceptApproval();
   const ref = doc(clients[0].firestore, 'privateCalendars', userId, 'keyEnvelopes', `${approved.authorityDigest}_${joinC.deviceId}`);
   const saved = (await getDocFromServer(ref)).data().wrappedKeyJson;
   assert.equal((await b.synchronizeDevices()).pendingKeys, 0); assert.equal((await c.synchronizeDevices()).pendingKeys, 0);
   assert.equal((await getDocFromServer(ref)).data().wrappedKeyJson, saved);
-  const authority = await devices[0].secrets.authority(userId); const identity = await devices[0].secrets.identity(userId); const key = await devices[0].secrets.currentKey(userId, authority);
+  const authority = await devices[0].secrets.authority(userId);
+  const identity = await devices[0].secrets.identity(userId);
+  const key = await devices[0].secrets.currentKey(userId, authority);
   try {
     const other = await devices[1].secrets.currentKey(userId, authority); const last = await devices[2].secrets.currentKey(userId, authority);
     assert.deepEqual(key, other); assert.deepEqual(key, last); other.fill(0); last.fill(0);
     const sameSenderFork = await wrapPrivateCalendarKey(crypto, key, authority, identity, joinC.deviceId);
     await assert.rejects(() => clients[0].cloud.sendKey(authority, sameSenderFork), { code: 'private-calendar/conflict' });
-    const allocations = devices[1].state.generations; const before = devices[1].connection.prepare('SELECT envelope_json FROM private_calendar_key_outbox ORDER BY recipient_id').all();
+    const allocations = devices[1].state.generations;
+    const before = devices[1].connection.prepare('SELECT envelope_json FROM private_calendar_key_outbox ORDER BY recipient_id').all();
     await b.synchronizeDevices(); assert.equal(devices[1].state.generations, allocations);
     assert.deepEqual(devices[1].connection.prepare('SELECT envelope_json FROM private_calendar_key_outbox ORDER BY recipient_id').all(), before);
   } finally { key.fill(0); }
@@ -619,35 +727,57 @@ test('private Calendar actual three-device key delivery settles another approved
 
 test('private Calendar an explicit protected source switch recovers its actual receipt and invalidates the prior server cache without publishing the Google subject', async t => {
   const f = privateCalendarSetupFixture(t, { userId }); const left = client(userId); await f.controller(left.cloud).prepareAndResume();
-  const root = await f.secrets.authority(userId); const identity = await f.secrets.identity(userId); const key = await f.secrets.currentKey(userId, root);
+  const root = await f.secrets.authority(userId);
+  const identity = await f.secrets.identity(userId);
+  const key = await f.secrets.currentKey(userId, root);
   try {
-    const binding = privateCalendarSourceBinding(root); const cache = { ownerUserId: userId, accountGeneration: root.anchor.accountGeneration, mainDeviceId: identity.deviceId, mainRevision: 1,
+    const binding = privateCalendarSourceBinding(root);
+    const cache = { ownerUserId: userId, accountGeneration: root.anchor.accountGeneration, mainDeviceId: identity.deviceId, mainRevision: 1,
       calendarBinding: binding, timeZone: 'Asia/Tokyo', fetchedAt: '2026-10-28T00:00:00.000Z', coverage: { start: '2026-10-28T00:00:00.000Z', end: '2026-10-29T00:00:00.000Z' }, intervals: [] };
-    const encrypted = await sealPrivateCalendarCache(crypto, { authority: root, accountKey: key, mainDevice: identity, calendarBinding: binding, cache, sequence: 1 }); await left.cloud.uploadCache(root, encrypted);
-    let lost = true; const cloud = { ...left.cloud, async commitAuthority(...args) { const accepted = await left.cloud.commitAuthority(...args); if (lost) { lost = false; throw new Error('source acceptance reply interrupted'); } return accepted; } };
+    const encrypted = await sealPrivateCalendarCache(crypto, { authority: root, accountKey: key, mainDevice: identity, calendarBinding: binding, cache, sequence: 1 });
+    await left.cloud.uploadCache(root, encrypted);
+    let lost = true;
+    const cloud = { ...left.cloud, async commitAuthority(...args) {
+      const accepted = await left.cloud.commitAuthority(...args);
+      if (lost) {
+      lost = false;
+      throw new Error('source acceptance reply interrupted');
+    }
+      return accepted;
+    } };
     const source = createPrivateCalendarSourceStorage({ ownerUserId: userId, assertOwner: uid => assert.equal(f.state.currentUser,uid), readProtected: f.readProtected, exclusive: f.exclusive, vault: f.vault });
     const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets: f.secrets, intents: f.changes, cloud });
     const controller = createPrivateCalendarSourceController({ userId, secrets: f.secrets, intents: f.changes, source, authoritySync });
-    const subject = 'google-subject-is-not-a-firebase-uid'; await assert.rejects(() => controller.change({ googleSubject: subject }, root.digest), /interrupted/u);
+    const subject = 'google-subject-is-not-a-firebase-uid';
+    await assert.rejects(() => controller.change({ googleSubject: subject }, root.digest), /interrupted/u);
     assert.equal((await source.read()).active, null); assert.ok((await source.read()).pending); assert.equal((await controller.resume()).kind,'ready');
     const selected = await f.secrets.authority(userId); assert.equal(selected.signed.body.revision,2); assert.equal(selected.signed.body.keyVersion,1);
     assert.equal(await left.cloud.readCache(selected),null); assert.equal((await source.read()).active.googleSubject,subject);
-    assert.equal(JSON.stringify(await left.cloud.readHead()).includes(subject),false); assert.equal(JSON.stringify((await left.cloud.authorityPage(0)).authorities).includes(subject),false);
-    await controller.change({ googleSubject:null },selected.digest); const disabled = await f.secrets.authority(userId); assert.equal(disabled.signed.body.revision,3); assert.equal((await source.read()).active.googleSubject,null);
+    assert.equal(JSON.stringify(await left.cloud.readHead()).includes(subject),false);
+    assert.equal(JSON.stringify((await left.cloud.authorityPage(0)).authorities).includes(subject),false);
+    await controller.change({ googleSubject:null },selected.digest);
+    const disabled = await f.secrets.authority(userId);
+    assert.equal(disabled.signed.body.revision,3);
+    assert.equal((await source.read()).active.googleSubject,null);
     const retained = await f.secrets.currentKey(userId,disabled); assert.deepEqual(retained,key); retained.fill(0);
   } finally { key.fill(0); }
 });
 
 test('private Calendar actual Rules capture publishes bounded FreeBusy ciphertext and resumes a lost receipt without reacquiring Google data', async t => {
-  const f = privateCalendarSetupFixture(t, { userId }); const left = client(userId); const outsider = client('other-calendar-user'); await f.controller(left.cloud).prepareAndResume();
+  const f = privateCalendarSetupFixture(t, { userId });
+  const left = client(userId);
+  const outsider = client('other-calendar-user');
+  await f.controller(left.cloud).prepareAndResume();
   const source = createPrivateCalendarSourceStorage({ ownerUserId: userId, assertOwner: uid => assert.equal(f.state.currentUser, uid), readProtected: f.readProtected, exclusive: f.exclusive, vault: f.vault });
   const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets: f.secrets, intents: f.changes, cloud: left.cloud });
-  const sourceController = createPrivateCalendarSourceController({ userId, secrets: f.secrets, source, intents: f.changes, authoritySync }); const subject = 'explicit-private-google-subject';
+  const sourceController = createPrivateCalendarSourceController({ userId, secrets: f.secrets, source, intents: f.changes, authoritySync });
+  const subject = 'explicit-private-google-subject';
   await sourceController.change({ googleSubject: subject }, (await f.secrets.authority(userId)).digest);
   let queries = 0; let lost = true; const packets = [];
   const cloud = { ...left.cloud, async uploadCache(...args) { packets.push(JSON.stringify(args[1])); const result = await left.cloud.uploadCache(...args);
     if (lost) { lost = false; throw Object.assign(new Error('accepted snapshot reply lost'), { code: 'unavailable' }); } return result; } };
-  const range = createCalendarQueryRange('2026-10-28', '2027-04-26', 'Asia/Tokyo'); const raw = [{ start: '2026-10-28T00:00:00.000Z', end: '2026-10-28T01:00:00.000Z' }];
+  const range = createCalendarQueryRange('2026-10-28', '2027-04-26', 'Asia/Tokyo');
+  const raw = [{ start: '2026-10-28T00:00:00.000Z', end: '2026-10-28T01:00:00.000Z' }];
   const port = { userId, secrets: f.secrets, source, cache: f.cache, cloud, crypto, assertOwner: () => assert.equal(f.state.currentUser, userId), now: () => Date.parse('2026-10-28T00:00:00.000Z'),
     queryGoogle: async (expected, query) => { assert.equal(expected, subject); assert.deepEqual(query, range); queries++; return raw; } };
   await assert.rejects(() => createPrivateCalendarCapture(port).capture({ range }), /snapshot reply lost/u); const generations = f.state.generations;
@@ -655,20 +785,27 @@ test('private Calendar actual Rules capture publishes bounded FreeBusy ciphertex
   assert.deepEqual(await createPrivateCalendarCapture(port).capture({ range, force: true }), { kind: 'published', sequence: 1 });
   assert.equal(queries, 1); assert.equal(f.state.generations, generations); assert.equal(packets[0], packets[1]);
   const fetched = await left.cloud.readCache(authority); const key = await f.secrets.currentKey(userId, authority);
-  try { const body = await openPrivateCalendarCache(crypto, fetched, { authority, accountKey: key, calendarBinding: privateCalendarSourceBinding(authority) }); assert.deepEqual(body.intervals, raw); }
+  try {
+    const body = await openPrivateCalendarCache(crypto, fetched, { authority, accountKey: key, calendarBinding: privateCalendarSourceBinding(authority) });
+    assert.deepEqual(body.intervals, raw);
+  }
   finally { key.fill(0); }
   assert.equal(JSON.stringify(await left.cloud.readHead()).includes(subject), false); assert.equal(packets[0].includes(raw[0].start), false);
   await assert.rejects(getDocFromServer(doc(outsider.firestore, 'privateCalendars', userId)), { code: 'permission-denied' });
 });
 
 test('private Calendar actual Rules preserve a remote stop when a former main returns until it explicitly confirms the source again', async t => {
-  const owner = 'private-runtime-owner'; const a = privateCalendarRuntimeFixture(t, { cloud: client(owner).cloud }); const b = privateCalendarRuntimeFixture(t, { cloud: client(owner).cloud });
+  const owner = 'private-runtime-owner';
+  const a = privateCalendarRuntimeFixture(t, { cloud: client(owner).cloud });
+  const b = privateCalendarRuntimeFixture(t, { cloud: client(owner).cloud });
   const initial = await a.devices.initializeFirstDevice(); const request = await b.devices.prepareConfirmedReference(initial.reference);
   await a.devices.approveConfirmedRequest(request.request); await b.devices.acceptApproval(); const left = a.open(); const right = b.open();
   await a.connect(left); await left.refreshData(); await a.devices.changeMain(request.deviceId, (await a.devices.read()).authorityDigest);
   await b.devices.synchronizeDevices(); await b.connect(right); await right.disableSource((await right.readSettings()).device.authorityDigest);
   await b.devices.changeMain(initial.deviceId, (await b.devices.read()).authorityDigest); const count = a.state.googleReads;
-  assert.deepEqual(await left.refreshData(), { kind: 'sourceReview' }); assert.equal(a.state.googleReads, count); assert.equal(await left.readForPlan(), null);
+  assert.deepEqual(await left.refreshData(), { kind: 'sourceReview' });
+  assert.equal(a.state.googleReads, count);
+  assert.equal(await left.readForPlan(), null);
   const expected = (await left.readSettings()).device.authorityDigest; await left.connectCurrentSource(a.googleSubject, expected);
   assert.notEqual((await left.readSettings()).device.authorityDigest, expected); assert.equal((await left.refreshData()).kind, 'published');
   assert.equal(a.state.googleReads, count + 1); assert.equal(JSON.stringify(await a.cloud.readHead()).includes(a.googleSubject), false);

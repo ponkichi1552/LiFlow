@@ -61,7 +61,10 @@ test('late weather from one SQLite connection cannot erase a completion or rewri
   await repository.saveWeatherLocation(f.a.database, { region: '横浜市', displayName: '横浜市, 神奈川県', latitude: 35.44, longitude: 139.64 });
   const snapshot = await repository.loadPlannerSnapshot(f.a.database, today);
   const entered = deferred(), response = deferred();
-  const weather = repository.applyWeatherToPlannerSnapshot(f.a.database, snapshot, () => true, async () => { entered.resolve(); return response.promise; });
+  const weather = repository.applyWeatherToPlannerSnapshot(f.a.database, snapshot, () => true, async () => {
+    entered.resolve();
+    return response.promise;
+  });
   await entered.promise;
   const completion = await repository.completeChoreWithReceipt(f.b.database, f.entry); assert.ok(completion);
   const current = await repository.loadPlannerSnapshot(f.b.database, today);

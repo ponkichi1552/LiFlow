@@ -12,7 +12,9 @@ const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 /** The protected key vault and later ciphertext ledger share one process-safe SQLite writer lock. */
 export function createPrivateCalendarExclusiveStorage(connection: PrivateCalendarDatabaseConnection) {
   if (connection.kind !== 'private-calendar' || connection.filename !== privateCalendarDatabaseFilename(connection.ownerUserId, connection.development)) throw new Error('本人専用のDB接続が必要です。');
-  const { database, ownerUserId } = connection; let initialized = false; let tail: Promise<unknown> = Promise.resolve();
+  const { database, ownerUserId } = connection;
+  let initialized = false;
+  let tail: Promise<unknown> = Promise.resolve();
   async function scope(db: SQLiteDatabase) {
     const row = await db.getFirstAsync<{ owner_user_id: string; schema_version: number }>('SELECT owner_user_id, schema_version FROM private_calendar_scope WHERE id = ?', 'scope');
     if (!row || row.owner_user_id !== ownerUserId || row.schema_version !== 1) throw new Error('本人専用DBのアカウントが一致しません。');

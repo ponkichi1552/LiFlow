@@ -45,7 +45,10 @@ function frozenSource(name) {
 function evaluate(source, mocks = {}) {
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const module = { exports: {} };
-  Function('require', 'module', 'exports', outputText)(name => { assert.ok(name in mocks, `Unexpected frozen import ${name}`); return mocks[name]; }, module, module.exports);
+  Function('require', 'module', 'exports', outputText)(name => {
+    assert.ok(name in mocks, `Unexpected frozen import ${name}`);
+    return mocks[name];
+  }, module, module.exports);
   return module.exports;
 }
 function oldCapabilities() {
@@ -82,7 +85,11 @@ test('draft58 retains every supported older scheduler while only the new month d
 });
 
 test('old shared groups save established recurrence but reject new month dates before creating an intent signed fact or Outbox item', async t => {
-  const f = await fixture({ schedulerVersion: oldVersion }); const d = await f.device(); t.after(() => d.connection.close()); await d.repository.commit(seeds()); let sequence = 0;
+  const f = await fixture({ schedulerVersion: oldVersion });
+  const d = await f.device();
+  t.after(() => d.connection.close());
+  await d.repository.commit(seeds());
+  let sequence = 0;
   const c = createV2GroupController(d.repository, { makeId: () => `month-gate-${++sequence}`, now, sync: async () => {} });
   await c.actions.saveCalendarEvent(command({ value: value({ recurrence: 'monthly', customRecurrence: undefined }) }));
   const before = await loadSharedFacts(d.database, groupId); const outbox = await listSharingOutbox(d.database, groupId);
@@ -93,7 +100,10 @@ test('old shared groups save established recurrence but reject new month dates b
 });
 
 test('the shared receiver rejects a low-level new month rule authored in an old epoch and rolls back every local signed write', async t => {
-  const f = await fixture({ schedulerVersion: oldVersion }); const d = await f.device(); t.after(() => d.connection.close()); await d.repository.commit(seeds());
+  const f = await fixture({ schedulerVersion: oldVersion });
+  const d = await f.device();
+  t.after(() => d.connection.close());
+  await d.repository.commit(seeds());
   const before = await loadSharedFacts(d.database, groupId); const outbox = await listSharingOutbox(d.database, groupId);
   await assert.rejects(d.repository.commit([{ operationId: 'bypass-month-gate', entityType: 'calendarEvent', entityId: 'bypass-month-gate', operationType: 'patch', payload: payload('bypass-month-gate') }]), { code: 'sharing/v2-authority-denied', message: CALENDAR_MONTH_DATES_UPGRADE_MESSAGE });
   assert.deepEqual(await loadSharedFacts(d.database, groupId), before); assert.deepEqual(await listSharingOutbox(d.database, groupId), outbox);
@@ -101,7 +111,10 @@ test('the shared receiver rejects a low-level new month rule authored in an old 
 
 test('owner-approved month date upgrade preserves historical signatures and restores one complete multi-date series into another SQLite database', async t => {
   const f = await fixture({ schedulerVersion: oldVersion }); const d = await f.device(); const second = await f.device('member', f.member);
-  t.after(() => d.connection.close()); t.after(() => second.connection.close()); await d.repository.commit(seeds()); const before = await acknowledge(d);
+  t.after(() => d.connection.close());
+  t.after(() => second.connection.close());
+  await d.repository.commit(seeds());
+  const before = await acknowledge(d);
   const previous = f.archive.at(-1); assert.throws(() => rosterModule.upgradeSharedScheduler(previous, f.member), /owner/);
   const next = rosterModule.upgradeSharedScheduler(previous, f.owner); f.archive.push(next);
   assert.equal(next.body.schedulerVersion, V2_SCHEDULER_VERSION); assert.deepEqual(next.body.members, previous.body.members);
@@ -117,7 +130,11 @@ test('owner-approved month date upgrade preserves historical signatures and rest
 });
 
 test('a late delivery cannot legalize a month date rule signed before its feature epoch even after the group upgrades', async t => {
-  const f = await fixture({ schedulerVersion: oldVersion }); const d = await f.device(); t.after(() => d.connection.close()); await d.repository.commit(seeds()); const facts = await acknowledge(d);
+  const f = await fixture({ schedulerVersion: oldVersion });
+  const d = await f.device();
+  t.after(() => d.connection.close());
+  await d.repository.commit(seeds());
+  const facts = await acknowledge(d);
   const oldEpoch = f.archive.at(-1); const state = await d.repository.readState(); const context = { ...state.replica.frontier };
   const operation = validateSharedOperation({ schemaVersion: 2, operationId: 'late-old-month-rule', groupId, authorUserId: 'owner', authorDeviceId: f.owner.deviceId,
     keyVersion: oldEpoch.body.keyVersion, deviceSequence: (context[f.owner.deviceId] ?? 0) + 1, logicalClock: state.replica.logicalClock + 1, context, receiptContext: context,
@@ -148,5 +165,6 @@ test('private busy-calendar schema remains interval-only and rejects new recurre
   const before = sharedDocumentDigest(cache); assert.equal(validatedPrivateBusyIntervals(cache).length, 1);
   assert.throws(() => validatedPrivateBusyIntervals({ ...cache, customRecurrence: rule }));
   assert.throws(() => snapshotPrivateCalendarIntervals([{ ...interval, customRecurrence: rule }], range));
-  assert.equal(sharedDocumentDigest(cache), before); assert.deepEqual(snapshotPrivateCalendarIntervals([interval], range), [{ start: '2026-11-11T01:00:00.000Z', end: '2026-11-11T02:00:00.000Z' }]);
+  assert.equal(sharedDocumentDigest(cache), before);
+  assert.deepEqual(snapshotPrivateCalendarIntervals([interval], range), [{ start: '2026-11-11T01:00:00.000Z', end: '2026-11-11T02:00:00.000Z' }]);
 });

@@ -8,12 +8,18 @@ function service({ enforce = true, renameList = false } = {}) {
   let list; let task; const calls = [];
   const fetcher = async (url, init = {}) => {
     const path = new URL(url).pathname; const method = init.method ?? 'GET'; calls.push([path, method]);
-    if (path === '/tasks/v1/users/@me/lists' && method === 'POST') { list = { id: 'isolated-qa-list', ...JSON.parse(init.body) }; return Response.json(list); }
+    if (path === '/tasks/v1/users/@me/lists' && method === 'POST') {
+      list = { id: 'isolated-qa-list', ...JSON.parse(init.body) };
+      return Response.json(list);
+    }
     if (path === '/tasks/v1/users/@me/lists/isolated-qa-list') {
       if (method === 'DELETE') { list = null; return new Response(null, { status: 204 }); }
       return Response.json({ ...list, ...(renameList ? { title: 'do not delete this renamed list' } : {}) });
     }
-    if (path === '/tasks/v1/lists/isolated-qa-list/tasks' && method === 'POST') { task = { ...JSON.parse(init.body), id: 'qa-task', etag: '"v1"', status: 'needsAction' }; return Response.json(task); }
+    if (path === '/tasks/v1/lists/isolated-qa-list/tasks' && method === 'POST') {
+      task = { ...JSON.parse(init.body), id: 'qa-task', etag: '"v1"', status: 'needsAction' };
+      return Response.json(task);
+    }
     if (path === '/tasks/v1/lists/isolated-qa-list/tasks/qa-task') {
       if (!task) return new Response(null, { status: 404 });
       if (method === 'PATCH') { Object.assign(task, JSON.parse(init.body), { etag: '"v2"' }); return Response.json(task); }
@@ -32,7 +38,9 @@ test('conditional-delete probe distinguishes enforcement from an ignored header 
   for (const enforce of [true, false]) {
     const h = service({ enforce }); const api = createGoogleTasksApi(h.fetcher);
     const evidence = await probeConditionalTasksDelete({ api, fetcher: h.fetcher, accessToken: 'synthetic-token', nonce });
-    assert.equal(evidence.passed, enforce); assert.equal(evidence.staleDeleteStatus, enforce ? 412 : 204); assert.equal(evidence.cleanupSucceeded, true);
+    assert.equal(evidence.passed, enforce);
+    assert.equal(evidence.staleDeleteStatus, enforce ? 412 : 204);
+    assert.equal(evidence.cleanupSucceeded, true);
     assert.equal(h.read().list, null); assert.ok(!JSON.stringify(evidence).includes('synthetic-token'));
     assert.ok(h.calls.every(([path]) => path === '/tasks/v1/users/@me/lists' || path.includes('/isolated-qa-list')));
   }

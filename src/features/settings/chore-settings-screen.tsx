@@ -73,7 +73,11 @@ export function ChoreSettingsBook({ choreId, selection, data }: { choreId: strin
     renderChore={(item, presentation) => {
       const cache = caches.get(item, snapshot.settings.frequencyMode, async (patch, base) => { if (await updateChoreSettings(database, item.id, patch, base)) await refresh(); }, snapshot.personalCadences?.[item.id]);
       return <ChoreSettingsContent key={`${item.id}:${reloadVersion}`} chore={item} snapshot={snapshot} error={null} cache={cache} hideHeading={presentation?.hideHeading}
-        onReload={async () => { await refresh(); caches.forget(item.id); setReloadVersion(version => version + 1); }}
+        onReload={async () => {
+          await refresh();
+          caches.forget(item.id);
+          setReloadVersion(version => version + 1);
+        }}
         savePatch={async (patch, base) => { if (await updateChoreSettings(database, item.id, patch, base)) await refresh(); }} />;
     }} />;
 }

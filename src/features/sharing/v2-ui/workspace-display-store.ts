@@ -44,7 +44,8 @@ export function createWorkspaceDisplayStore(initialLoad?: () => Promise<V2GroupU
   let generation = 0; let disposed = false;
   let identity: { userId: string; groupId: string } | undefined;
   const values = new Map<string, WorkspaceDisplayValue & { generation: number }>();
-  const pending = new Map<string, Promise<WorkspaceDisplayValue>>(); const listeners = new Set<() => void>();
+  const pending = new Map<string, Promise<WorkspaceDisplayValue>>();
+  const listeners = new Set<() => void>();
   const key = (options: Options) => JSON.stringify(workspaceDisplayOptions(options) ?? {});
   const notify = () => { for (const listener of listeners) listener(); };
   const fresh = (value: WorkspaceDisplayValue & { generation: number }) => value.generation === generation
@@ -62,7 +63,10 @@ export function createWorkspaceDisplayStore(initialLoad?: () => Promise<V2GroupU
   const store = {
     bind(loader: () => Promise<V2GroupUiSession>) { load = loader; },
     peek(options?: Options): WorkspaceDisplayValue | undefined { return disposed ? undefined : values.get(key(options)) ?? covering(options); },
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     invalidate() { generation++; },
     async read(options?: Options): Promise<WorkspaceDisplayValue> {
       if (disposed) throw new Error('表示するアカウント・グループが変わりました。');

@@ -2,7 +2,10 @@
  * may expose only text(); streaming implementations stop the transfer early. */
 export const GOOGLE_RESPONSE_MAX_BYTES = 8 * 1024 * 1024;
 export class GoogleResponseTooLargeError extends Error {
-  constructor() { super('Google response exceeded its transport limit'); this.name = 'GoogleResponseTooLargeError'; }
+  constructor() {
+    super('Google response exceeded its transport limit');
+    this.name = 'GoogleResponseTooLargeError';
+  }
 }
 export async function readGoogleResponseText(response: Response, signal?: AbortSignal, maximum = GOOGLE_RESPONSE_MAX_BYTES): Promise<string> {
   const advertised = response.headers?.get?.('Content-Length');

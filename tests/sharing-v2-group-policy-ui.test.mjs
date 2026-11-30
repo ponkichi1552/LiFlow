@@ -12,7 +12,10 @@ import { applyReceivedSharedFacts, listSharingOutbox, loadSharedFacts, readShari
 
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
 const ids = field => field.candidates.map(candidate => candidate.operationId);
-function controller(d) { let n = 0; return createV2GroupController(d.repository, { makeId: () => `group-policy-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} }); }
+function controller(d) {
+  let n = 0;
+  return createV2GroupController(d.repository, { makeId: () => `group-policy-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} });
+}
 async function receive(d, facts) { const checkpoint = await readSharingCheckpoint(d.database, groupId);
   await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); }
 async function setup() {
@@ -27,8 +30,18 @@ async function open(c, platform) {
   const props = { model: await c.readModel(range, { groupPolicy: true }), controller, onSaved: () => track(async () => { props.model = await c.readModel(range, { groupPolicy: true }); }), onBack: () => { backs++; } };
   const screen = screenHarness('src/features/sharing/v2-ui/group-policy-editor.tsx', { exportName: 'V2GroupPolicyEditor', platform, props,
     effect: callback => effects.push(callback), focusEffect: callback => { focus = callback; }, appStateListener: listener => { appState = listener; } });
-  const commit = () => { for (const effect of effects.splice(0)) { const cleanup = effect(); if (typeof cleanup === 'function') cleanups.push(cleanup); } };
-  const settle = async predicate => { for (let n = 0; n < 35; n++) { commit(); await screen.flush(); if (!predicate || predicate()) return; } assert.fail(screen.text()); };
+  const commit = () => { for (const effect of effects.splice(0)) {
+    const cleanup = effect();
+    if (typeof cleanup === 'function') cleanups.push(cleanup);
+  } };
+  const settle = async predicate => {
+    for (let n = 0; n < 35; n++) {
+    commit();
+    await screen.flush();
+    if (!predicate || predicate()) return;
+  }
+    assert.fail(screen.text());
+  };
   const leave = focus?.(); await settle();
   return { props, screen, commit, settle, flushPending: () => appState?.('background'), backs: () => backs, close: async () => {
     while (pending.size) { await Promise.allSettled([...pending]); await screen.flush(); }
@@ -52,7 +65,8 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} the shared screen immediately displays the authenticated offline group name instead of a stale registry label`, async () => {
     const f = await setup(); let leave;
     try {
-      const original = await f.c.readModel(range, { groupPolicy: true }); await f.c.actions.editGroupOptions([{ field: 'name', value: '端末に保存した新しい名前', basisOperationIds: ids(original.groupSettings.name) }]);
+      const original = await f.c.readModel(range, { groupPolicy: true });
+      await f.c.actions.editGroupOptions([{ field: 'name', value: '端末に保存した新しい名前', basisOperationIds: ids(original.groupSettings.name) }]);
       let focus; const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
         props: { purpose: 'workspace', view: 'home', workspaceName: '古いキャッシュ名', loadSession: async () => createV2ScreenSession({ controller: f.c, groupId, userId: 'owner', now, readPreferences: () => ({ ownerUserId: 'owner', settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } }) }),
           onBack() {}, onHistory() {}, onConfiguration() {} }, focusEffect: callback => { focus = callback; } });
@@ -70,9 +84,13 @@ for (const platform of ['ios', 'android']) {
       await ui.screen.change('グループ名', '  家族の家事  ');
       const choice = ui.screen.nodes().find(node => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === 'ニューヨーク（America/New_York）');
       assert.ok(choice); choice.props.onPress(); await ui.screen.flush(); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
-      const after = await f.c.readModel(range, { groupPolicy: true }); assert.equal(after.plan.commonSettings.name, '家族の家事'); assert.equal(after.plan.timeZone, 'America/New_York');
+      const after = await f.c.readModel(range, { groupPolicy: true });
+      assert.equal(after.plan.commonSettings.name, '家族の家事');
+      assert.equal(after.plan.timeZone, 'America/New_York');
       assert.equal(after.configurations[0].configuration.intervalDays, 7); assert.equal(after.plan.history.length, 0);
-      const edits = (await listSharingOutbox(f.d.database, groupId)).slice(before.length); assert.equal(edits.length, 1); assert.equal(edits[0].operation.entityType, 'settings');
+      const edits = (await listSharingOutbox(f.d.database, groupId)).slice(before.length);
+      assert.equal(edits.length, 1);
+      assert.equal(edits[0].operation.entityType, 'settings');
       assert.ok(ui.screen.text().includes('変更後に指定する日時から適用'));
     } finally { await ui.close(); f.close(); }
   });
@@ -101,7 +119,8 @@ for (const platform of ['ios', 'android']) {
       assert.equal(repair.plan.initialized, false); assert.equal(repair.groupSettings.timeZone.kind, 'conflict');
       await assert.rejects(f.c.readModel(() => range), { code: 'sharing/v2-history-conflict' });
       ui = await open(f.c, platform);
-      assert.ok(ui.screen.text().includes('地域が競合しています')); assert.equal(ui.screen.nodes().some(node => node.props.accessibilityLabel === '地域を検索'), false);
+      assert.ok(ui.screen.text().includes('地域が競合しています'));
+      assert.equal(ui.screen.nodes().some(node => node.props.accessibilityLabel === '地域を検索'), false);
       const sources = repair.groupSettings.timeZone; const before = await listSharingOutbox(f.d.database, groupId);
       await assert.rejects(f.c.actions.editGroupOptions([{ field: 'timeZone', value: sources.candidates[0].value,
         basisOperationIds: ids(sources), resolveOperationIds: ids(sources).slice(0, 1) }]));
@@ -141,7 +160,8 @@ for (const platform of ['ios', 'android']) {
       assert.equal(ui.backs(), 0); const current = (await f.c.readModel(range, { groupPolicy: true })).groupPolicy.value;
       assert.equal(current.autoApproveEarlier, true); assert.equal(current.allowSubstitution, false);
       await ui.screen.press('入力を最新のルールに戻す'); await ui.settle();
-      const restored = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '前倒しの変更を自動承認'); assert.equal(restored.props.accessibilityState.checked, true);
+      const restored = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '前倒しの変更を自動承認');
+      assert.equal(restored.props.accessibilityState.checked, true);
     } finally { await ui.close(); f.close(); }
   });
 
@@ -170,7 +190,8 @@ for (const platform of ['ios', 'android']) {
     const f = await setup(); const member = await f.f.device('member', f.f.member); let ui;
     try {
       await receive(member, await loadSharedFacts(f.d.database, groupId)); const c = controller(member); ui = await open(c, platform);
-      assert.match(ui.screen.text(), /管理者が行います/u); assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox' || node.props.accessibilityRole === 'radio'), false);
+      assert.match(ui.screen.text(), /管理者が行います/u);
+      assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox' || node.props.accessibilityRole === 'radio'), false);
       const before = await listSharingOutbox(member.database, groupId); const source = ui.props.model.groupPolicy;
       await assert.rejects(c.actions.editGroupPolicy({ value: { ...source.value, allowBeforeWindow: true }, basisOperationIds: ids(source) }), { code: 'sharing/v2-authority-denied' });
       assert.deepEqual(await listSharingOutbox(member.database, groupId), before);
@@ -185,7 +206,9 @@ test('group option edits atomically merge independent settings fields and preser
     const original = await f.c.readModel(range, { groupPolicy: true });
     await f.c.actions.editGroupOptions([{ field: 'name', value: '新しい名前', basisOperationIds: ids(original.groupSettings.name) }]);
     await f.c.actions.editGroupOptions([{ field: 'timeZone', value: 'America/New_York', basisOperationIds: ids(original.groupSettings.timeZone) }]);
-    const after = await f.c.readModel(range, { groupPolicy: true }); assert.equal(after.plan.commonSettings.name, '新しい名前'); assert.equal(after.plan.timeZone, 'America/New_York');
+    const after = await f.c.readModel(range, { groupPolicy: true });
+    assert.equal(after.plan.commonSettings.name, '新しい名前');
+    assert.equal(after.plan.timeZone, 'America/New_York');
     const before = await listSharingOutbox(f.d.database, groupId);
     await assert.rejects(f.c.actions.editGroupOptions([{ field: 'name', value: '別名', basisOperationIds: ids(original.groupSettings.name) }]));
     await assert.rejects(f.c.actions.editGroupOptions([{ field: 'name', value: '戻す', basisOperationIds: ids(after.groupSettings.name) },
@@ -198,7 +221,9 @@ test('group option edits atomically merge independent settings fields and preser
 test('group name and region settings remain administrator-only and a caller cannot smuggle non-settings fields into the editor command', async () => {
   const f = await setup(); const member = await f.f.device('member', f.f.member);
   try {
-    await receive(member, await loadSharedFacts(f.d.database, groupId)); const c = controller(member); const model = await c.readModel(range, { groupPolicy: true });
+    await receive(member, await loadSharedFacts(f.d.database, groupId));
+    const c = controller(member);
+    const model = await c.readModel(range, { groupPolicy: true });
     const before = await listSharingOutbox(member.database, groupId);
     await assert.rejects(c.actions.editGroupOptions([{ field: 'name', value: '不許可の編集', basisOperationIds: ids(model.groupSettings.name) }]), { code: 'sharing/v2-authority-denied' });
     await assert.rejects(f.c.actions.editGroupOptions([{ field: 'anchorDate', value: '2026-10-28', basisOperationIds: [] }]));

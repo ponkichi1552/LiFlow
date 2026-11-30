@@ -31,7 +31,11 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
     if (stageExpiry !== undefined) clearTimeout(stageExpiry);
     stageExpiry = undefined;
   };
-  function serial<T>(work: () => Promise<T>): Promise<T> { const next = tail.then(work, work); tail = next.catch(() => undefined); return next; }
+  function serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = tail.then(work, work);
+    tail = next.catch(() => undefined);
+    return next;
+  }
   const now = deps.now ?? Date.now;
   const verifyMembership = deps.verifyMembership ?? ((roster: SignedSharedRoster) => verifyCloudMembership(deps, roster));
   const exclusive = <T>(work: () => Promise<T>): Promise<T> => deps.withMaintenance ? deps.withMaintenance(work) : work();
@@ -45,7 +49,11 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
   async function rotate(change: (roster: VerifiedSharedRoster, revoked: string[]) => VerifiedSharedRoster,
     approval?: { invitation: SignedSharedInvitation; request: SharedJoinRequest }, maintenance?: { budgetMs: number; transform: SnapshotTransform }) {
     const deadline = Date.now() + (maintenance?.budgetMs ?? 120_000);
-    const remaining = () => { const left = deadline - Date.now(); if (left < 1000) throw new Error('共有鍵の更新は次の同期で続けます。'); return left; };
+    const remaining = () => {
+      const left = deadline - Date.now();
+      if (left < 1000) throw new Error('共有鍵の更新は次の同期で続けます。');
+      return left;
+    };
     try { await deps.sync({ force: true, budgetMs: remaining() }); }
     catch (error) { if (!(error instanceof SharingKeyVersionError)) throw error; }
     const result = await exclusive(async () => {
@@ -53,7 +61,10 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
       const checkpoint = await readSharingCheckpoint(deps.database, deps.groupId);
       if (checkpoint.sequence !== group.headSequence) throw new SharingCloudChangedError('最新の共有データを受信してから再試行してください。');
       const next = change(roster, group.revokedUserIds);
-      if (next === roster) { clearStage(); return { digest: sharedRosterDigest(roster), synchronize: false }; }
+      if (next === roster) {
+        clearStage();
+        return { digest: sharedRosterDigest(roster), synchronize: false };
+      }
       const basis = JSON.stringify([sharedRosterDigest(roster), sharedRosterDigest(next), group.headSequence,
         approval?.invitation.body.inviteId, approval?.request.body.userId]);
       if (staged?.basis !== basis || maintenance) clearStage();

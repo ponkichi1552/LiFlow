@@ -31,7 +31,9 @@ test('Android widget completion receiver refuses external broadcasts while keepi
     const configured = plugin({ name: 'LiFlow', slug: 'liflow' });
     await configured.mods.android.manifest({ ...configured, modRequest: { platform: 'android', modName: 'manifest' }, modResults: manifest });
     assert.equal(receiver.$['android:exported'], 'false', 'the real manifest mod must apply the boundary');
-    assert.deepEqual(receiver['intent-filter'], before['intent-filter']); assert.deepEqual(receiver['meta-data'], before['meta-data']); assert.equal(other.$['android:exported'], 'true');
+    assert.deepEqual(receiver['intent-filter'], before['intent-filter']);
+    assert.deepEqual(receiver['meta-data'], before['meta-data']);
+    assert.equal(other.$['android:exported'], 'true');
     protectWidgetReceiver(manifest); assert.equal(receiver.$['android:exported'], 'false');
   }
   assert.throws(() => protectWidgetReceiver({ manifest: { application: [{}] } }), /must exist/);

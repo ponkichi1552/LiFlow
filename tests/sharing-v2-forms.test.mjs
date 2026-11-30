@@ -10,12 +10,16 @@ import { chorePolicyFromPreset } from '../src/features/sharing/v2/model.ts';
 const range = { from: '2026-10-20', through: '2026-11-10', asOfDate: '2026-10-27' };
 const formFile = 'src/features/sharing/v2-ui/completion-form.tsx';
 async function form(d, platform, query = range) {
-  let id = 0; const controller = createV2GroupController(d.repository, { makeId: () => `${d.options.userId}-form-${++id}`, now, sync: async () => {} });
+  let id = 0;
+  const controller = createV2GroupController(d.repository, { makeId: () => `${d.options.userId}-form-${++id}`, now, sync: async () => {} });
   let props;
   const update = async () => { const model = await controller.readModel(query); const round = model.plan.occurrences[0];
     Object.assign(props, { model, round, subject: round.subjects[0] }); };
   const model = await controller.readModel(query); const round = model.plan.occurrences[0];
-  props = { model, round, subject: round.subjects[0], actions: controller.actions, now, busy: false, run: async (work) => { await work(); await update(); } };
+  props = { model, round, subject: round.subjects[0], actions: controller.actions, now, busy: false, run: async (work) => {
+    await work();
+    await update();
+  } };
   const screen = screenHarness(formFile, { exportName: 'V2CompletionForm', props, platform });
   return { props, controller, screen, update };
 }
@@ -32,12 +36,16 @@ for (const platform of ['ios', 'android']) {
       await d.repository.commit([...initial, draft('owner-name', 'member', 'owner', { userId: 'owner', displayName: '管理者' })]);
       const { screen, props } = await form(d, platform); await select(screen, '以前実施した');
       const initialCount = (await listSharingOutbox(d.database, groupId)).length;
-      await screen.press('実施を記録する'); assert.ok(screen.text().includes('日付は年-月-日')); assert.equal((await listSharingOutbox(d.database, groupId)).length, initialCount);
+      await screen.press('実施を記録する');
+      assert.ok(screen.text().includes('日付は年-月-日'));
+      assert.equal((await listSharingOutbox(d.database, groupId)).length, initialCount);
       await screen.change('実施日', '2026-10-27'); await screen.change('実施時刻', '08:30');
       assert.equal((await listSharingOutbox(d.database, groupId)).length, initialCount, 'input alone must not invent a completion');
       await screen.press('実施を記録する'); const record = props.model.plan.history[0];
       assert.equal(record.performedAt, '2026-10-26T23:30:00.000Z'); assert.equal(record.recordedAt, now().toISOString());
-      assert.equal(record.performerUserId, 'owner'); assert.equal(record.recorderUserId, 'owner'); assert.deepEqual(record.originalAssigneeIds, ['member']);
+      assert.equal(record.performerUserId, 'owner');
+      assert.equal(record.recorderUserId, 'owner');
+      assert.deepEqual(record.originalAssigneeIds, ['member']);
       assert.equal(record.acceptance, 'accepted'); assert.equal(props.subject.completed, true); assert.ok(screen.text().includes('端末に保存しました'));
     } finally { d.connection.close(); }
   });
@@ -51,7 +59,9 @@ for (const platform of ['ios', 'android']) {
       assert.ok(screen.text().includes('現在より前')); assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
       await screen.change('実施時刻', '25:00'); await screen.press('実施を記録する'); assert.ok(screen.text().includes('00:00〜23:59'));
       await screen.change('実施日', '2026-03-08'); await screen.change('実施時刻', '02:30');
-      await screen.press('実施を記録する'); assert.ok(screen.text().includes('存在しない時刻')); assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
+      await screen.press('実施を記録する');
+      assert.ok(screen.text().includes('存在しない時刻'));
+      assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
       await controller.actions.assign({ choreId: 'floor', anchorDate: '2026-10-27', ruleVersion: 1, subjectUserId: null }, ['member'], 'this', true);
       await select(screen, '今実施した'); await assert.rejects(screen.press('実施を記録する'), { code: 'sharing/v2-stale-settings' });
       assert.equal((await controller.readModel(range)).plan.history.length, 0);
@@ -67,10 +77,13 @@ test('v2 a restricted substitute uses the work form to retain a real report awai
     const facts = await loadSharedFacts(owner.database, groupId);
     await applyReceivedSharedFacts(member.database, groupId, facts, '4', member.repository.project, null, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
     const { screen, props } = await form(member, 'android');
-    const choices = screen.nodes().filter((node) => node.props.accessibilityRole === 'radio'); assert.equal(choices.length, 3, 'two time choices and the actual viewer only');
+    const choices = screen.nodes().filter((node) => node.props.accessibilityRole === 'radio');
+    assert.equal(choices.length, 3, 'two time choices and the actual viewer only');
     assert.ok(screen.text().includes('承認までは完了扱いにしません')); await screen.press('実施を記録する');
     const record = props.model.plan.history[0]; assert.equal(record.acceptance, 'pending'); assert.equal(record.performerUserId, 'member');
-    assert.equal(record.recorderUserId, 'member'); assert.deepEqual(record.originalAssigneeIds, ['owner']); assert.equal(props.subject.completed, false);
+    assert.equal(record.recorderUserId, 'member');
+    assert.deepEqual(record.originalAssigneeIds, ['owner']);
+    assert.equal(props.subject.completed, false);
     assert.equal(props.subject.pendingCompletionIds.length, 1);
   } finally { owner.connection.close(); member.connection.close(); }
 });
@@ -97,7 +110,8 @@ test('v2 a past-work form cannot submit against a cadence replaced after its dis
     await controller.actions.patchChoreConfiguration('floor', 1, { intervalDays: 17 }, '2026-10-27');
     const count = (await listSharingOutbox(d.database, groupId)).length;
     await assert.rejects(screen.press('実施を記録する'), { code: 'sharing/v2-stale-settings' });
-    assert.equal((await controller.readModel(range)).plan.history.length, 0); assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
+    assert.equal((await controller.readModel(range)).plan.history.length, 0);
+    assert.equal((await listSharingOutbox(d.database, groupId)).length, count);
   } finally { d.connection.close(); }
 });
 
@@ -113,11 +127,19 @@ test('v2 history displays a restricted substitution as pending and an actual adm
     await applyReceivedSharedFacts(owner.database, groupId, facts, '5', owner.repository.project, null, now().getTime(), owner.repository.evidenceForServerReceipts(receiptsFor(facts)));
     const { controller } = await form(owner, 'ios'); let model = await controller.readModel(range);
     const props = { model, record: model.plan.history[0], actions: controller.actions, busy: false,
-      run: async (work) => { await work(); model = await controller.readModel(range); Object.assign(props, { model, record: model.plan.history[0] }); } };
+      run: async (work) => {
+        await work();
+        model = await controller.readModel(range);
+        Object.assign(props, { model, record: model.plan.history[0] });
+      } };
     const screen = screenHarness('src/features/sharing/v2-ui/completion-history-card.tsx', { exportName: 'V2CompletionHistoryCard', props });
     assert.ok(screen.text().includes('代行の承認待ち')); assert.equal(screen.text().includes('実施済み'), false);
-    await screen.press('代行の実施を承認'); assert.equal(screen.text().includes('代行の承認待ち'), false); assert.equal(props.model.plan.occurrences[0].subjects[0].completed, true);
-    assert.equal(props.record.performerUserId, 'member'); assert.equal(props.record.recorderUserId, 'member'); assert.deepEqual(props.record.originalAssigneeIds, ['owner']);
+    await screen.press('代行の実施を承認');
+    assert.equal(screen.text().includes('代行の承認待ち'), false);
+    assert.equal(props.model.plan.occurrences[0].subjects[0].completed, true);
+    assert.equal(props.record.performerUserId, 'member');
+    assert.equal(props.record.recorderUserId, 'member');
+    assert.deepEqual(props.record.originalAssigneeIds, ['owner']);
     assert.throws(() => screen.button('この完了を取り消す'), /missing button/);
     await props.run(() => controller.actions.undo(props.record.operationId)); await screen.flush();
     assert.equal(screen.text(), ''); assert.equal(props.model.plan.history.length, 1); assert.equal(props.record.active, false);
@@ -133,7 +155,9 @@ test('v2 history does not offer another member a cancellation control for work r
     const { controller } = await form(member, 'android'); const model = await controller.readModel(range);
     const screen = screenHarness('src/features/sharing/v2-ui/completion-history-card.tsx', { exportName: 'V2CompletionHistoryCard', props: {
       model, record: model.plan.history[0], actions: controller.actions, busy: false, run: async (work) => work() } });
-    assert.ok(screen.text().includes('床を掃除')); assert.equal(model.plan.history[0].active, true); assert.throws(() => screen.button('この完了を取り消す'), /missing button/);
+    assert.ok(screen.text().includes('床を掃除'));
+    assert.equal(model.plan.history[0].active, true);
+    assert.throws(() => screen.button('この完了を取り消す'), /missing button/);
   } finally { owner.connection.close(); member.connection.close(); }
 });
 
@@ -157,7 +181,10 @@ test('v2 past-work form requires choosing the repeated clock occurrence and clea
 test('v2 an ambiguous future repeat keeps a real work report unconfirmed and converges through signed SQLite facts without inventing either clock occurrence', async () => {
   const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);
   try {
-    const initial = seeds(); initial[1].payload.timeZone = 'America/New_York'; initial[1].payload.anchorDate = '2026-10-25'; initial[3].payload.configuration.anchorDate = '2026-10-25';
+    const initial = seeds();
+    initial[1].payload.timeZone = 'America/New_York';
+    initial[1].payload.anchorDate = '2026-10-25';
+    initial[3].payload.configuration.anchorDate = '2026-10-25';
     await owner.repository.commit(initial); const { controller } = await form(owner, 'ios');
     await controller.actions.changeDate({ choreId: 'floor', anchorDate: '2026-10-25', ruleVersion: 1, subjectUserId: null }, { mode: 'fixed',
       target: { precision: 'interval', start: '2026-10-25T05:30:00.000Z', end: '2026-10-25T05:45:00.000Z' }, selector: { scope: 'ongoing', from: '2026-10-25' } });

@@ -7,7 +7,12 @@ const request = (key, day = 1) => ({ key, title: key, body: '検査', fireAt: `2
 function gateway(capacity) {
   const stored = new Map(); const calls = []; let permitted = true;
   return { maximumScheduledRequests: capacity, stored, calls, permission(value) { permitted = value; }, async requestPermission() { return permitted; }, async hasPermission() { return permitted; },
-    async getScheduledRequests() { return [...stored.values()]; }, async schedule(row) { calls.push(['schedule', row.key]); if (!stored.has(row.key)) assert.ok(capacity === undefined || stored.size < capacity); stored.set(row.key, row); return row.key; },
+    async getScheduledRequests() { return [...stored.values()]; }, async schedule(row) {
+      calls.push(['schedule', row.key]);
+      if (!stored.has(row.key)) assert.ok(capacity === undefined || stored.size < capacity);
+      stored.set(row.key, row);
+      return row.key;
+    },
     async cancel(key) { calls.push(['cancel', key]); stored.delete(key); } };
 }
 
@@ -25,14 +30,28 @@ test('parallel scopes cannot overbook native capacity or cancel each other’s p
   g.schedule = async row => { if (first) { first = false; await wait; } return original(row); };
   const a = reconcileLocalNotifications(g, { prefix: 'a:', enabled: true, desired: [request('a:1'), request('a:2')] });
   const b = reconcileLocalNotifications(g, { prefix: 'b:', enabled: true, desired: [request('b:1'), request('b:2'), request('b:3')] });
-  release(); await Promise.all([a, b]); assert.equal(g.stored.size, 4); assert.ok(g.stored.has('a:1') && g.stored.has('b:1')); assert.deepEqual(g.calls.filter(call => call[0] === 'cancel'), []);
+  release();
+  await Promise.all([a, b]);
+  assert.equal(g.stored.size, 4);
+  assert.ok(g.stored.has('a:1') && g.stored.has('b:1'));
+  assert.deepEqual(g.calls.filter(call => call[0] === 'cancel'), []);
 });
 
 test('capacity-limited replacement frees its own obsolete keys before creating and retries a partial OS failure', async () => {
   const g = gateway(2); g.stored.set('a:old', request('a:old')); g.stored.set('other', request('other'));
-  let fail = true; const original = g.cancel; g.cancel = async key => { if (fail) { fail = false; throw new Error('OS rejected cancellation'); } return original(key); };
+  let fail = true;
+  const original = g.cancel;
+  g.cancel = async key => {
+    if (fail) {
+    fail = false;
+    throw new Error('OS rejected cancellation');
+  }
+    return original(key);
+  };
   const input = { prefix: 'a:', enabled: true, desired: [request('a:new')] };
-  await assert.rejects(reconcileLocalNotifications(g, input), error => error.result.failed === 1 && /OS rejected/u.test(error.cause.message)); assert.equal(g.stored.size, 2); assert.ok(!g.stored.has('a:new'));
+  await assert.rejects(reconcileLocalNotifications(g, input), error => error.result.failed === 1 && /OS rejected/u.test(error.cause.message));
+  assert.equal(g.stored.size, 2);
+  assert.ok(!g.stored.has('a:new'));
   await reconcileLocalNotifications(g, input); assert.ok(g.stored.has('a:new') && g.stored.has('other')); assert.equal(g.stored.size, 2);
   assert.deepEqual(g.calls.slice(-2), [['cancel', 'a:old'], ['schedule', 'a:new']]);
 });
@@ -60,7 +79,8 @@ test('a superseded queued plan cannot write native reminders and a failed scope 
   const g = gateway(); let active = true;
   const first = reconcileLocalNotifications(g, { prefix: 'a:', enabled: true, desired: [request('a:one')], assertCurrent() { if (!active) throw new Error('superseded'); } });
   active = false; await assert.rejects(first, /superseded/u); assert.equal(g.stored.size, 0);
-  await reconcileLocalNotifications(g, { prefix: 'b:', enabled: true, desired: [request('b:one')] }); assert.deepEqual([...g.stored.keys()], ['b:one']);
+  await reconcileLocalNotifications(g, { prefix: 'b:', enabled: true, desired: [request('b:one')] });
+  assert.deepEqual([...g.stored.keys()], ['b:one']);
   await assert.rejects(reconcileLocalNotifications(g, { prefix: 'b:', enabled: true, desired: [request('a:wrong')] }), /保存先/u);
 });
 

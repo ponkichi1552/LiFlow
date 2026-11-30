@@ -54,7 +54,8 @@ export function createV2LegacyMigrationStager(database: SQLiteDatabase, options:
     let progress = await withSharingLedgerTransaction(database, readInside);
     if (!progress) {
       try {
-      const before = await loadSharedReplica(database, options.groupId); const position = await readSharingCheckpoint(database, options.groupId);
+      const before = await loadSharedReplica(database, options.groupId);
+      const position = await readSharingCheckpoint(database, options.groupId);
       if (before.operations.length || before.operationIndex.length || position.cursor !== null) throw new Error('移行先に別のデータがあります。上書きせず保持しました。');
       const snapshot = readVerifiedLegacyMigrationSnapshot(options.checkpoint);
       await applySharingSnapshot(database, options.groupId, snapshot, async (transaction, replica) => {
@@ -77,14 +78,17 @@ export function createV2LegacyMigrationStager(database: SQLiteDatabase, options:
       const offset = progress.completedDrafts; const page = drafts.slice(offset, offset + 100);
       await repository.commit(page); assertAccess();
       progress = await withSharingLedgerTransaction(database, async transaction => {
-        const current = await readInside(transaction); if (!current) throw new Error('移行の確認記録を読み直してください。');
+        const current = await readInside(transaction);
+        if (!current) throw new Error('移行の確認記録を読み直してください。');
         const count = Math.max(current.completedDrafts, offset + page.length);
         await transaction.runAsync('UPDATE sharing_v2_migration_stage SET completed_drafts=? WHERE singleton=1 AND plan_digest=?', count, plan.digest);
-        assertAccess(); return { ...current, completedDrafts: count, phase: count === drafts.length ? 'ready' as const : 'staging' as const };
+        assertAccess();
+        return { ...current, completedDrafts: count, phase: count === drafts.length ? 'ready' as const : 'staging' as const };
       });
       await options.afterBatch?.(progress);
     }
-    const state = await repository.readState(); assertVerifiedLegacyMigration(options.checkpoint, state.replica, state.archive);
+    const state = await repository.readState();
+    assertVerifiedLegacyMigration(options.checkpoint, state.replica, state.archive);
     const expected = new Map(drafts.map(draft => [draft.operationId, draft]));
     const authored = state.replica.operations.filter(op => op.schemaVersion === 2);
     if (state.assessment.rejected.length || authored.length !== drafts.length || authored.some(op => {

@@ -14,7 +14,8 @@ export function v2DateInput(value: string): LocalDate {
 
 export function v2LocalTimeChoices(date: string, time: string, timeZone: string): { value: string; label: string }[] {
   v2DateInput(date);
-  const parts = /^(\d{2}):(\d{2})$/u.exec(time); if (!parts) throw new Error('時刻は時:分（例：19:00）で入力してください。');
+  const parts = /^(\d{2}):(\d{2})$/u.exec(time);
+  if (!parts) throw new Error('時刻は時:分（例：19:00）で入力してください。');
   if (Number(parts[1]) > 23 || Number(parts[2]) > 59) throw new Error('時刻は00:00〜23:59で入力してください。');
   const matches = v2WallTimeCandidates({ date: date as LocalDate, hour: Number(parts[1]), minute: Number(parts[2]), timeZone });
   if (!matches.length) throw new Error('この地域には存在しない時刻です。別の時刻を選んでください。');
@@ -22,7 +23,10 @@ export function v2LocalTimeChoices(date: string, time: string, timeZone: string)
 }
 export function v2LocalTimeInput(date: string, time: string, timeZone: string, choice?: string): string {
   const candidates = v2LocalTimeChoices(date, time, timeZone);
-  if (choice) { if (candidates.some((candidate) => candidate.value === choice)) return choice; throw new Error('入力した日時に合う時刻の区別を選び直してください。'); }
+  if (choice) {
+    if (candidates.some((candidate) => candidate.value === choice)) return choice;
+    throw new Error('入力した日時に合う時刻の区別を選び直してください。');
+  }
   if (candidates.length > 1) throw new Error('この時刻は複数回あります。どの時刻か選んでください。');
   if (!candidates.length) throw new Error('この地域には存在しない時刻です。別の時刻を選んでください。');
   return candidates[0].value;

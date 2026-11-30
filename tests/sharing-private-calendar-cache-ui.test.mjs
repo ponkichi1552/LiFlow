@@ -16,7 +16,11 @@ for (const platform of ['ios', 'android']) {
             developmentPrivateCalendarCache: uid => { assert.equal(uid, PRIVATE_CALENDAR_STORE_QA_USER_ID); opens++; return {}; } },
           '../../../platform/sharing/native-private-calendar-crypto': { nativePrivateCalendarCrypto: {} },
           './private-calendar-store-audit': { PRIVATE_CALENDAR_STORE_QA_USER_ID, auditPrivateCalendarStoredState: () => { throw new Error('cache mode required'); } },
-          './private-calendar-cache-audit': { auditPrivateCalendarCacheState: async options => { starts++; assert.equal(options.development, true); return gate; } },
+          './private-calendar-cache-audit': { auditPrivateCalendarCacheState: async options => {
+            starts++;
+            assert.equal(options.development, true);
+            return gate;
+          } },
         } });
       assert.equal(opens, 0); const run = screen.button('本人キャッシュを検査する'); run.props.onPress(); run.props.onPress(); await screen.flush();
       assert.equal(starts, 1); assert.equal(opens, 2);
@@ -35,7 +39,9 @@ for (const platform of ['ios', 'android']) {
           '../../../platform/sharing/native-private-calendar-crypto': { nativePrivateCalendarCrypto: {} },
           './private-calendar-store-audit': { PRIVATE_CALENDAR_STORE_QA_USER_ID, auditPrivateCalendarStoredState: forbidden },
           './private-calendar-cache-audit': { auditPrivateCalendarCacheState: forbidden } } });
-      assert.match(screen.text(), /開発ビルドだけ/u); assert.equal(screen.nodes().some(node => node.props.accessibilityRole === 'button'), false); assert.equal(touched, false);
+      assert.match(screen.text(), /開発ビルドだけ/u);
+      assert.equal(screen.nodes().some(node => node.props.accessibilityRole === 'button'), false);
+      assert.equal(touched, false);
     } finally { globalThis.__DEV__ = before; }
   });
 }

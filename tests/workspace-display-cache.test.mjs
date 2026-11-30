@@ -20,7 +20,11 @@ test('prepared workspace shares one read across all main tabs and rechecks acces
 });
 test('workspace cache coalesces concurrent reads and retries an invalidated in flight result instead of publishing stale state', async () => {
   let reads = 0; let release;
-  const source = { readModel: async () => { reads++; if (reads === 1) await new Promise(resolve => release = resolve); return { ...model(), revision: reads }; } };
+  const source = { readModel: async () => {
+    reads++;
+    if (reads === 1) await new Promise(resolve => release = resolve);
+    return { ...model(), revision: reads };
+  } };
   const store = createWorkspaceDisplayStore(async () => source, now);
   const a = store.read(); const b = store.read({ management: true });
   for (let i = 0; i < 5 && !release; i++) await Promise.resolve();
@@ -43,7 +47,11 @@ test('workspace display cache preserves loaded content on failure and cannot ret
 });
 test('workspace display recomputes at the group midnight and keeps distinct settings authority reads', async () => {
   let date = now(); let reads = 0; const options = [];
-  const store = createWorkspaceDisplayStore(async () => ({ readModel: async option => { reads++; options.push(option); return model(); } }), () => date);
+  const store = createWorkspaceDisplayStore(async () => ({ readModel: async option => {
+    reads++;
+    options.push(option);
+    return model();
+  } }), () => date);
   await store.read(); await store.read({ management: true, choreSettings: true }); assert.equal(reads, 2);
   assert.equal(options[1].management, true); assert.equal(options[1].calendarMonth, undefined);
   date = new Date('2026-10-31T15:00:00Z'); await store.read(); assert.equal(reads, 3);

@@ -48,7 +48,11 @@ for (const platform of ['ios', 'android']) {
       effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
         '../../platform/google-tasks/google-sign-in-gateway': { readGoogleSyncConnection: async () => current,
           authorizeGoogleSyncConnection: async () => { calls.push('authorize'); return await new Promise(done => { resolve = done; }); } },
-        '../google-sync/account-switch': { activateCurrentGoogleTaskAccount: async (db, subject) => { assert.equal(db, props.database); assert.equal(subject, account.subject); calls.push('bind'); } },
+        '../google-sync/account-switch': { activateCurrentGoogleTaskAccount: async (db, subject) => {
+          assert.equal(db, props.database);
+          assert.equal(subject, account.subject);
+          calls.push('bind');
+        } },
       } });
     t.after(() => screen.unmount()); await settle(screen); assert.deepEqual(calls, []);
     const pending = screen.button('Googleと接続').props.onPress(); void pending; await settle(screen);
@@ -64,7 +68,12 @@ for (const platform of ['ios', 'android']) {
           authorizeGoogleSyncConnection: async () => await new Promise(done => { resolve = done; }) },
         '../google-sync/account-switch': { activateCurrentGoogleTaskAccount: async () => assert.fail('abandoned connection activated data') },
       } });
-    await settle(abandoned); abandoned.button('Googleと接続').props.onPress(); await settle(abandoned); abandoned.unmount(); resolve(account); await settle(abandoned);
+    await settle(abandoned);
+    abandoned.button('Googleと接続').props.onPress();
+    await settle(abandoned);
+    abandoned.unmount();
+    resolve(account);
+    await settle(abandoned);
   });
 
   test(`${platform} unified connection cancellation and partial permission failures keep feature access closed without automatic retries`, async t => {
@@ -86,8 +95,13 @@ for (const platform of ['ios', 'android']) {
     const runtime = { readControl: async () => control,
       reviewConnection: async () => { calls.push('read-binding'); return { ...account, connectionRevision: control.revision }; },
       connect: async review => { assert.equal(review.subject, account.subject); assert.equal(review.connectionRevision, control.revision);
-        calls.push('connect'); control = { revision: control.revision + 1, label: account.label, state: { accountSubject: account.subject, enabled: true } }; },
-      pause: async revision => { assert.equal(revision, control.revision); calls.push('pause'); control = { ...control, revision: revision + 1, state: { ...control.state, enabled: false } }; },
+        calls.push('connect');
+          control = { revision: control.revision + 1, label: account.label, state: { accountSubject: account.subject, enabled: true } }; },
+      pause: async revision => {
+        assert.equal(revision, control.revision);
+        calls.push('pause');
+        control = { ...control, revision: revision + 1, state: { ...control.state, enabled: false } };
+      },
       synchronize: async () => { calls.push('sync'); return await new Promise(resolve => { finishSync = resolve; }); } };
     const screen = screenHarness('src/features/sharing/v2-ui/google-tasks-screen.tsx', { exportName: 'V2GoogleTasksScreen', platform,
       props: { embedded: true, load: async () => runtime, onBack() {} }, effectDependencies: true, effect: fn => fn(),
@@ -105,7 +119,9 @@ for (const platform of ['ios', 'android']) {
     const props = { state: null, busy: false, loaded: true, shared: true, onToggle: value => calls.push(value), onSync: () => calls.push('sync') };
     const screen = screenHarness('src/features/settings/personal-google-tasks-settings.tsx', { exportName: 'AccountPersonalGoogleTasks', platform, props,
       mocks: { './google-connection': hook(connection) } });
-    t.after(() => screen.unmount()); assert.deepEqual(calls, []); assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '今すぐ同期'), false);
+    t.after(() => screen.unmount());
+    assert.deepEqual(calls, []);
+    assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '今すぐ同期'), false);
     await toggle(screen, 'Google Tasksの自動同期'); assert.deepEqual(calls, [true]);
     connection.ready = false; screen.render(); const disabled = screen.nodes().find(node => node.props.accessibilityLabel === 'Google Tasksの自動同期');
     assert.equal(disabled.props.disabled, true); disabled.props.onPress(); assert.deepEqual(calls, [true]);
@@ -115,10 +131,24 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} unified personal Calendar toggles use the existing account without another consent button`, async t => {
     const calls = []; let control = { enabled: false, subject: '', generation: 0, calendars: [] }; let leased = false;
-    const operation = { get busy() { return leased; }, acquire: () => { if (leased) return false; leased = true; return true; }, release: () => { leased = false; } };
-    const connection = { ...connected(), reconnect: async () => { assert.equal(leased, false, 'shared authentication must not nest the account lock'); calls.push('reauthenticate'); return true; } };
+    const operation = { get busy() { return leased; }, acquire: () => {
+      if (leased) return false;
+      leased = true;
+      return true;
+    }, release: () => { leased = false; } };
+    const connection = { ...connected(), reconnect: async () => {
+      assert.equal(leased, false, 'shared authentication must not nest the account lock');
+      calls.push('reauthenticate');
+      return true;
+    } };
     const runtime = { readControl: async () => control, readConflicts: async () => [], isConnected: async () => control.enabled && !control.authRequired,
-      prepareConnection: async () => { calls.push('prepare'); return { account }; }, connect: async () => { calls.push('connect'); control = { ...control, enabled: true, authRequired: false, subject: account.subject, generation: 1 }; },
+      prepareConnection: async () => {
+        calls.push('prepare');
+        return { account };
+      }, connect: async () => {
+        calls.push('connect');
+        control = { ...control, enabled: true, authRequired: false, subject: account.subject, generation: 1 };
+      },
       disable: async () => { calls.push('disable'); control = { ...control, enabled: false }; }, sync: async () => { calls.push('sync'); } };
     const screen = screenHarness('src/features/calendar/personal-google-settings.tsx', { exportName: 'PersonalGoogleCalendarSettings', platform,
       props: { database: {}, embedded: true }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
@@ -138,7 +168,11 @@ for (const platform of ['ios', 'android']) {
     let control = { enabled: false, revision: 0 }; const calls = []; let finishSync;
     const review = { revision: 0, account, calendars: [{ id: 'other', summary: 'OTHER' }, { id: 'primary', summary: 'PRIMARY', primary: true }] };
     const runtime = { readControl: async () => control, prepareConnection: async () => { calls.push('prepare'); return review; },
-      connect: async (actual, id) => { assert.equal(actual, review); calls.push(['connect', id]); control = { revision: 1, enabled: true, subject: account.subject }; },
+      connect: async (actual, id) => {
+        assert.equal(actual, review);
+        calls.push(['connect', id]);
+        control = { revision: 1, enabled: true, subject: account.subject };
+      },
       disable: async revision => { assert.equal(revision, 1); calls.push('disable'); control = { ...control, revision: 2, enabled: false }; },
       synchronize: async () => { calls.push('sync'); return await new Promise(resolve => { finishSync = resolve; }); } };
     const screen = screenHarness('src/features/calendar/shared-google-settings.tsx', { exportName: 'SharedGoogleCalendarSettings', platform,
@@ -156,8 +190,19 @@ for (const platform of ['ios', 'android']) {
     const calls = []; let finishSync; const device = { phase: 'approved', deviceId: 'main', mainDeviceId: 'main', authorityDigest: 'authority' };
     let view = { connected: false, sourceSubject: null, device };
     const runtime = { readSettings: async () => view, checkGoogleAccount: async () => account,
-      connectCurrentSource: async (subject, digest) => { assert.equal(subject, account.subject); assert.equal(digest, 'authority'); calls.push('connect'); view = { ...view, connected: true, sourceSubject: subject }; return { kind: 'ready' }; },
-      disableSource: async digest => { assert.equal(digest, 'authority'); calls.push('disable'); view = { ...view, connected: false, sourceSubject: null }; return { kind: 'ready' }; },
+      connectCurrentSource: async (subject, digest) => {
+        assert.equal(subject, account.subject);
+        assert.equal(digest, 'authority');
+        calls.push('connect');
+        view = { ...view, connected: true, sourceSubject: subject };
+        return { kind: 'ready' };
+      },
+      disableSource: async digest => {
+        assert.equal(digest, 'authority');
+        calls.push('disable');
+        view = { ...view, connected: false, sourceSubject: null };
+        return { kind: 'ready' };
+      },
       refreshData: async () => { calls.push('refresh'); return await new Promise(resolve => { finishSync = resolve; }); } };
     const screen = screenHarness('src/features/sharing/private-calendar/source-screen.tsx', { exportName: 'PrivateCalendarSourceScreen', platform,
       props: { embedded: true, loadRuntime: async () => runtime, onBack() {}, onDevices() {} }, effectDependencies: true, effect: fn => fn(),

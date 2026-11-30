@@ -22,10 +22,18 @@ export function privateCalendarSetupFixture(t, options = {}) {
   const database = options.decorate ? options.decorate(raw.database, state) : raw.database;
   const exclusive = createPrivateCalendarExclusiveStorage({ kind: 'private-calendar', ownerUserId: userId,
     filename: privateCalendarDatabaseFilename(userId, true), development: true, database }).exclusive;
-  const gateway = { ...crypto, async randomBytes(length) { state.generations++; if (state.beforeRandom) await state.beforeRandom(length); return crypto.randomBytes(length); } };
+  const gateway = { ...crypto, async randomBytes(length) {
+    state.generations++;
+    if (state.beforeRandom) await state.beforeRandom(length);
+    return crypto.randomBytes(length);
+  } };
   const vault = createSecureVault({ get: async key => values.get(key) ?? null, set: async (key, value) => { values.set(key, value); }, remove: async key => { values.delete(key); } }, crypto.randomBytes);
   const assertOwner = expected => { assert.equal(state.currentUser, expected, 'account changed'); };
-  const guardedExclusive = async (uid, work) => { const result = await exclusive(uid, work); if (state.afterCommit) await state.afterCommit(); return result; };
+  const guardedExclusive = async (uid, work) => {
+    const result = await exclusive(uid, work);
+    if (state.afterCommit) await state.afterCommit();
+    return result;
+  };
   const secrets = createPrivateCalendarSecretStore({ crypto: gateway, vault: { getItem: key => vault.getItem(key), setItem: async (...args) => {
     await vault.setItem(...args); if (state.afterVaultWrite) await state.afterVaultWrite();
   } }, assertOwner, exclusive: guardedExclusive });
@@ -35,7 +43,10 @@ export function privateCalendarSetupFixture(t, options = {}) {
   const keyOutbox = createPrivateCalendarKeyOutbox({ ownerUserId: userId, crypto: gateway, assertOwner, exclusive: guardedExclusive, readProtected });
   const pairing = createPrivateCalendarPairingStorage({ ownerUserId: userId, crypto: gateway, assertOwner, exclusive: guardedExclusive, readProtected, vault });
   const cache = createPrivateCalendarCacheStorage({ ownerUserId: userId, crypto: gateway, assertOwner, exclusive: guardedExclusive,
-    async assertAuthority(authority, requireMain) { assertOwner(userId); assertPrivateCalendarProtectedAuthority(await vault.getItem(`private-calendar-state:${userId}`), userId, authority, requireMain); } });
+    async assertAuthority(authority, requireMain) {
+      assertOwner(userId);
+      assertPrivateCalendarProtectedAuthority(await vault.getItem(`private-calendar-state:${userId}`), userId, authority, requireMain);
+    } });
   const controller = cloud => createPrivateCalendarFirstDeviceSetup({ userId, secrets, intents: roots, cloud });
   const connections = createPrivateCalendarConnectionStorage({ ownerUserId: userId, assertOwner, exclusive: guardedExclusive, vault });
   return { ...raw, database, userId, values, state, gateway, vault, secrets, roots, changes, keyOutbox, pairing, connections, cache, controller, readProtected, exclusive: guardedExclusive };

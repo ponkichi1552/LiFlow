@@ -19,7 +19,11 @@ test('a received list creation ID survives Cloud acknowledgement failure and its
   const h=fixture(); const d=createDatabase(); let fail=true;let id=0;
   try {
     await initializeGoogleTaskCreateIntentsInside(d.database);
-    const journal=createGoogleTaskCreateJournal(async work=>{let value;await d.database.withTransactionAsync(async()=>{value=await work(d.database);});return value;},()=>`list-attempt-${++id}`,()=>now());
+    const journal=createGoogleTaskCreateJournal(async work=>{
+      let value;
+      await d.database.withTransactionAsync(async()=>{value=await work(d.database);});
+      return value;
+    },()=>`list-attempt-${++id}`,()=>now());
     const cloud={...h.remote.cloud,linked:async(...args)=>{if(fail)throw new Error('cloud reply unavailable');return h.remote.cloud.linked(...args);}};
     const resolve=()=>resolveSharedGoogleTaskList({state:h.state,accessToken:'test',api:h.api,title:h.title,lists:structuredClone(h.lists)}, {namespace:h.namespace,cloud:()=>cloud,journal,makeId:()=>assert.fail(),context:h.context});
     await assert.rejects(resolve(),/unavailable/); assert.equal(h.lists.length,1);fail=false;
@@ -57,7 +61,11 @@ test('a status-only shared list check accepts only the current canonical hashed 
     assert.equal(await verify(), true); assert.deepEqual(h.calls, []);
     assert.equal(await verify({ ...h.state, taskListId: 'another-list' }), false);
     assert.equal(await verify({ ...h.state, accountSubject: 'another-account', taskListId: 'known-list' }), false);
-    await assert.rejects(verify(undefined, { read: async identity => { const value = await h.remote.cloud.read(identity); h.stop(); return value; } }), /account changed/u);
+    await assert.rejects(verify(undefined, { read: async identity => {
+      const value = await h.remote.cloud.read(identity);
+      h.stop();
+      return value;
+    } }), /account changed/u);
     assert.deepEqual(h.calls, []);
   } finally { h.close(); }
 });
@@ -74,7 +82,11 @@ test('two independent SQLite clients starting with no Google list create one lis
     },
     async createTaskList(_token, title) { const row = { id: `list-${lists.length + 1}`, title }; lists.push(row); return { ...row }; },
     async listTasks(_token, listId) { return structuredClone([...tasks.values()].filter(row => row.listId === listId)); },
-    async createTask(_token, listId, draft) { const row = { ...draft, id: `task-${tasks.size + 1}`, listId, status: 'needsAction' }; tasks.set(row.id, row); return structuredClone(row); },
+    async createTask(_token, listId, draft) {
+      const row = { ...draft, id: `task-${tasks.size + 1}`, listId, status: 'needsAction' };
+      tasks.set(row.id, row);
+      return structuredClone(row);
+    },
     async getTask(_token, _listId, id) { return structuredClone(tasks.get(id)); },
     async patchTask() { throw new Error('unexpected patch'); }, async deleteTask() { throw new Error('unexpected delete'); },
   };
@@ -145,7 +157,10 @@ test('an uncertain list insert or creation grant never opens a second POST on an
       const cloud = stage === 'grant' ? { ...h.remote.cloud, async reserveBatch(intents) {
         await h.remote.cloud.reserveBatch(intents); throw new Error('lost grant response');
       } } : h.remote.cloud;
-      if (stage === 'insert') h.api.createTaskList = async () => { h.calls.push('create'); throw new GoogleTasksApiError(503, 'lost_insert_response', null); };
+      if (stage === 'insert') h.api.createTaskList = async () => {
+        h.calls.push('create');
+        throw new GoogleTasksApiError(503, 'lost_insert_response', null);
+      };
       await assert.rejects(h.resolve({}, cloud));
       assert.equal([...h.remote.rows.values()][0].phase, 'reserved');
       for (let i = 0; i < 2; i++) await assert.rejects(h.resolve(), error => error.code === 'task_list_create_result_pending');
@@ -217,7 +232,11 @@ test('confirmed deletion of the exact canonical list permits one replacement but
 test('account changes and an exhausted budget stop list creation before a provider POST', async () => {
   const h = fixture();
   try {
-    const cloud = { ...h.remote.cloud, async reserveBatch(intents) { const result = await h.remote.cloud.reserveBatch(intents); h.stop(); return result; } };
+    const cloud = { ...h.remote.cloud, async reserveBatch(intents) {
+      const result = await h.remote.cloud.reserveBatch(intents);
+      h.stop();
+      return result;
+    } };
     await assert.rejects(h.resolve({}, cloud), /account changed/u); assert.deepEqual(h.calls, []);
     assert.equal([...h.remote.rows.values()][0].phase, 'reserved');
     h.context.budget.cancel(); await assert.rejects(h.resolve(), error => error.name === 'AbortError'); assert.deepEqual(h.calls, []);
@@ -254,8 +273,13 @@ test('transient Firestore list-claim failures retain retry backoff and recover a
 });
 
 test('audit100 the same Google Tasks list repeated across pages cannot become two canonical destinations for the same account',async()=>{
- const h=fixture();try{const known=await h.resolve();h.state.taskListId=known.id;const {createGoogleTasksApi}=await import('../src/platform/google-tasks/google-tasks-api.ts');let pages=0;
- const native=createGoogleTasksApi(async()=>Response.json(++pages===1?{items:[known],nextPageToken:'page2'}:{items:[{...known}]}));const lists=await native.listTaskLists('synthetic-token');
- const result=await h.resolve({lists,api:{...h.api,listTaskLists:native.listTaskLists}});assert.equal(result.id,known.id);assert.equal(lists.length,1);assert.equal(h.calls.filter(row=>row==='create').length,1);
+ const h=fixture();
+ try{const known=await h.resolve();h.state.taskListId=known.id;const {createGoogleTasksApi}=await import('../src/platform/google-tasks/google-tasks-api.ts');let pages=0;
+ const native=createGoogleTasksApi(async()=>Response.json(++pages===1?{items:[known],nextPageToken:'page2'}:{items:[{...known}]}));
+   const lists=await native.listTaskLists('synthetic-token');
+ const result=await h.resolve({lists,api:{...h.api,listTaskLists:native.listTaskLists}});
+   assert.equal(result.id,known.id);
+   assert.equal(lists.length,1);
+   assert.equal(h.calls.filter(row=>row==='create').length,1);
  }finally{h.close();}
 });

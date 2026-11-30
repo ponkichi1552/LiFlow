@@ -13,23 +13,62 @@ async function harness(t, extraInput = {}) {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database);
   let subject = 'google-one'; let version = 0; let lost = null; let blocked; const events = new Map(); const changes = []; const calls = [];
   const calendar = { id: 'owned', summary: '個人', accessRole: 'owner', primary: true, timeZone: 'Asia/Tokyo' };
-  const put = value => { const event = { ...clone(value), etag: `etag-${++version}` }; events.set(event.id, event); changes.push({ version, event }); return clone(event); };
+  const put = value => {
+    const event = { ...clone(value), etag: `etag-${++version}` };
+    events.set(event.id, event);
+    changes.push({ version, event });
+    return clone(event);
+  };
   const api = {
     calendars: async () => { calls.push(['calendars']); return { items: [calendar] }; },
     events: async (id, cursor) => { calls.push(['events', id, clone(cursor)]); if (blocked) await blocked;
-      const since = Number(cursor.syncToken?.slice(1) ?? 0); return { items: cursor.syncToken ? changes.filter(row => row.version > since).map(row => clone(row.event)) : [...events.values()].map(clone), nextSyncToken: `S${version}` }; },
+      const since = Number(cursor.syncToken?.slice(1) ?? 0);
+        return { items: cursor.syncToken ? changes.filter(row => row.version > since).map(row => clone(row.event)) : [...events.values()].map(clone), nextSyncToken: `S${version}` }; },
     instances: async () => ({ items: [] }),
-    get: async (calendarId, id) => { calls.push(['get', id]); if (!events.has(id)) throw new GoogleCalendarHttpError(404); return clone(events.get(id)); },
-    insert: async (calendarId, body) => { calls.push(['insert', body.id]); if (events.has(body.id)) throw new GoogleCalendarHttpError(409); const result = put(body); if (lost === 'insert') { lost = null; throw new Error('lost acknowledgement'); } return result; },
-    patch: async (calendarId, id, body, etag) => { calls.push(['patch', id, clone(body)]); const old = events.get(id); if (!old || old.etag !== etag) throw new GoogleCalendarHttpError(412); const result = put({ ...old, ...clone(body) }); if (lost === 'patch') { lost = null; throw new Error('lost acknowledgement'); } return result; },
-    remove: async (calendarId, id, etag) => { calls.push(['remove', id]); const old = events.get(id); if (!old) throw new GoogleCalendarHttpError(404); if (old.etag !== etag) throw new GoogleCalendarHttpError(412); put({ id, status: 'cancelled' }); },
+    get: async (calendarId, id) => {
+      calls.push(['get', id]);
+      if (!events.has(id)) throw new GoogleCalendarHttpError(404);
+      return clone(events.get(id));
+    },
+    insert: async (calendarId, body) => {
+      calls.push(['insert', body.id]);
+      if (events.has(body.id)) throw new GoogleCalendarHttpError(409);
+      const result = put(body);
+      if (lost === 'insert') {
+      lost = null;
+      throw new Error('lost acknowledgement');
+    }
+      return result;
+    },
+    patch: async (calendarId, id, body, etag) => {
+      calls.push(['patch', id, clone(body)]);
+      const old = events.get(id);
+      if (!old || old.etag !== etag) throw new GoogleCalendarHttpError(412);
+      const result = put({ ...old, ...clone(body) });
+      if (lost === 'patch') {
+      lost = null;
+      throw new Error('lost acknowledgement');
+    }
+      return result;
+    },
+    remove: async (calendarId, id, etag) => {
+      calls.push(['remove', id]);
+      const old = events.get(id);
+      if (!old) throw new GoogleCalendarHttpError(404);
+      if (old.etag !== etag) throw new GoogleCalendarHttpError(412);
+      put({ id, status: 'cancelled' });
+    },
   };
   const makeSync = () => createPersonalGoogleCalendarSync({ database: h.database, currentSubject: async () => subject,
     authorize: async () => ({ subject, label: 'QA' }), createApi: () => api, today: () => '2026-11-01', random: () => .5, ...extraInput });
   const sync = makeSync();
   const connect = async () => { const result = await sync.connect(await sync.prepareConnection()); calls.length = 0; return result; };
   return { ...h, sync, makeSync, api, connect, put, events, calls, subject: value => { subject = value; }, loseNext: (method = 'insert') => { lost = method; }, block: value => { blocked = value; },
-    local: async (extra = {}) => { const value = { ...newEventDraft('2026-11-03', 'Asia/Tokyo'), title: '予定', ...extra }; const id = await saveCalendarEvent(h.database, { value, expectedRevision: 0 }); return { ...value, id, revision: 1 }; },
+    local: async (extra = {}) => {
+      const value = { ...newEventDraft('2026-11-03', 'Asia/Tokyo'), title: '予定', ...extra };
+      const id = await saveCalendarEvent(h.database, { value, expectedRevision: 0 });
+      return { ...value, id, revision: 1 };
+    },
     links: () => h.connection.prepare('SELECT * FROM calendar_google_links ORDER BY event_id,anchor_date').all(),
     remote: (id = 'remote', extra = {}) => ({ id, summary: 'Googleの予定', start: { date: '2026-11-04' }, end: { date: '2026-11-05' }, ...extra }),
   };
@@ -79,10 +118,13 @@ test('Calendar connection status requires the native grant and distinguishes aut
   assert.equal((await h.sync.sync({ force: true })).kind, 'error');
   const expired = await h.sync.readControl(); assert.equal(expired.authRequired, true); assert.equal(await h.sync.isConnected(expired), false);
   h.api.calendars = async () => { throw new GoogleCalendarHttpError(503); };
-  await h.sync.sync({ force: true }); assert.equal((await h.sync.readControl()).authRequired, true, 'a network error cannot certify recovery from an earlier authentication failure');
+  await h.sync.sync({ force: true });
+  assert.equal((await h.sync.readControl()).authRequired, true, 'a network error cannot certify recovery from an earlier authentication failure');
   h.api.calendars = async () => ({ items: [control.calendars[0]] });
   assert.equal((await h.sync.sync({ force: true })).kind, 'success');
-  const recovered = await h.sync.readControl(); assert.equal(recovered.authRequired, undefined); assert.equal(await h.sync.isConnected(recovered), true);
+  const recovered = await h.sync.readControl();
+  assert.equal(recovered.authRequired, undefined);
+  assert.equal(await h.sync.isConnected(recovered), true);
   h.api.events = async () => { throw new GoogleCalendarHttpError(503); };
   assert.equal((await h.sync.sync({ force: true })).kind, 'error');
   const offline = await h.sync.readControl(); assert.equal(offline.authRequired, undefined); assert.equal(await h.sync.isConnected(offline), true);
@@ -333,7 +375,9 @@ test('Calendar native identity timeouts release the queue and rollback an uncomm
 test('personal Calendar stays completely OFF until selected, and disables without deleting either side', async t => {
   const h = await harness(t); await h.local(); assert.equal((await h.sync.sync()).kind, 'skipped'); assert.deepEqual(h.calls, []);
   await h.connect(); assert.equal((await h.sync.sync()).sent, 1); const control = await h.sync.readControl(); await h.sync.disable(control);
-  assert.equal((await h.sync.sync()).kind, 'skipped'); assert.equal(h.events.size, 1); assert.equal((await readLocalCalendar(h.database)).events.length, 1);
+  assert.equal((await h.sync.sync()).kind, 'skipped');
+  assert.equal(h.events.size, 1);
+  assert.equal((await readLocalCalendar(h.database)).events.length, 1);
 });
 test('calendar access removal and restoration invalidate the private view without replaying unchanged events', async t => {
   const h = await harness(t);
@@ -374,15 +418,25 @@ test('personal local create edit and delete use one stable Google id and PATCH p
   const h = await harness(t); await h.connect(); const event = await h.local(); assert.equal((await h.sync.sync()).kind, 'success');
   const id = h.links()[0].google_id; h.put({ ...h.events.get(id), attendees: [{ email: 'private@example.test' }], reminders: { useDefault: true } });
   await saveCalendarEvent(h.database, { id: event.id, value: { ...event, title: '変更' }, expectedRevision: 1 });
-  assert.equal((await h.sync.sync()).kind, 'success'); assert.equal(h.events.get(id).summary, '変更'); assert.equal(h.events.get(id).attendees.length, 1);
+  assert.equal((await h.sync.sync()).kind, 'success');
+  assert.equal(h.events.get(id).summary, '変更');
+  assert.equal(h.events.get(id).attendees.length, 1);
   assert.equal(h.events.get(id).reminders.useDefault, true); assert.equal(h.calls.filter(row => row[0] === 'insert').length, 1);
-  await deleteCalendarEvent(h.database, { id: event.id, expectedRevision: 2 }); await h.sync.sync(); assert.equal(h.events.get(id).status, 'cancelled');
+  await deleteCalendarEvent(h.database, { id: event.id, expectedRevision: 2 });
+  await h.sync.sync();
+  assert.equal(h.events.get(id).status, 'cancelled');
   await h.sync.sync(); assert.equal(h.calls.filter(row => row[0] === 'remove').length, 1);
 });
 test('Google creates edits and deletions are imported privately without echo writes or group-export duplicates', async t => {
-  const h = await harness(t); await h.connect(); h.put(h.remote()); h.put(h.remote('shared-export', { extendedProperties: { private: { liflowShared: '1' } } }));
+  const h = await harness(t);
+  await h.connect();
+  h.put(h.remote());
+  h.put(h.remote('shared-export', { extendedProperties: { private: { liflowShared: '1' } } }));
   assert.equal((await h.sync.sync()).kind, 'success'); let local = await readLocalCalendar(h.database); assert.equal(local.events.length, 1);
-  h.put(h.remote('remote', { summary: 'Googleで変更' })); await h.sync.sync(); local = await readLocalCalendar(h.database); assert.equal(local.events[0].title, 'Googleで変更');
+  h.put(h.remote('remote', { summary: 'Googleで変更' }));
+  await h.sync.sync();
+  local = await readLocalCalendar(h.database);
+  assert.equal(local.events[0].title, 'Googleで変更');
   h.put({ id: 'remote', status: 'cancelled' }); await h.sync.sync(); assert.equal((await readLocalCalendar(h.database)).events.length, 0);
   assert.equal(h.calls.some(row => ['insert', 'patch', 'remove'].includes(row[0])), false);
 });
@@ -659,7 +713,8 @@ test('Google calendar category names follow the connected account while user-cre
   const first = await readLocalCalendar(h.database); const oldGoogleCategory = first.categories.find(row => row.name === '個人');
   assert.ok(oldGoogleCategory);
   await saveCalendarCategory(h.database, { expectedRevision: 0, name: '自作の分類', color: '#7766AA' });
-  h.subject('google-two'); h.api.calendars = async () => ({ items: [{ id: 'owned', summary: '別アカウントの分類', accessRole: 'owner', primary: true, timeZone: 'Asia/Tokyo' }] });
+  h.subject('google-two');
+  h.api.calendars = async () => ({ items: [{ id: 'owned', summary: '別アカウントの分類', accessRole: 'owner', primary: true, timeZone: 'Asia/Tokyo' }] });
   await h.connect();
   let current = await readLocalCalendar(h.database);
   assert.equal(current.categories.some(row => row.id === oldGoogleCategory.id), false);
@@ -693,16 +748,37 @@ test('switching accounts displays one copy of the same accessible Google event a
 });
 test('a single pass never exceeds 100 Google requests and a later pass continues the durable queue', async t => {
   const h = await harness(t); await h.connect(); for (let i = 0; i < 105; i++) await h.local({ title: `予定${i}` });
-  const first = await h.sync.sync({ force: true }); assert.equal(first.kind, 'pending'); assert.equal(h.calls.length, 100); assert.equal(h.events.size, 98);
+  const first = await h.sync.sync({ force: true });
+  assert.equal(first.kind, 'pending');
+  assert.equal(h.calls.length, 100);
+  assert.equal(h.events.size, 98);
   let next;
-  for (let n = 0; n < 10; n++) { const before = h.calls.length; next = await h.sync.sync({ force: true }); assert.ok(h.calls.length - before <= 100); if (next.kind === 'success') break; }
-  assert.equal(next.kind, 'success'); assert.equal(h.calls.filter(row => row[0] === 'insert').length, 105); assert.equal(h.events.size, 105); assert.equal((await readLocalCalendar(h.database)).events.length, 105);
+  for (let n = 0; n < 10; n++) {
+    const before = h.calls.length;
+    next = await h.sync.sync({ force: true });
+    assert.ok(h.calls.length - before <= 100);
+    if (next.kind === 'success') break;
+  }
+  assert.equal(next.kind, 'success');
+  assert.equal(h.calls.filter(row => row[0] === 'insert').length, 105);
+  assert.equal(h.events.size, 105);
+  assert.equal((await readLocalCalendar(h.database)).events.length, 105);
 });
 test('Google 410 resets only the sync cursor and preserves local edits while a full rescan catches deletions', async t => {
   const h = await harness(t); await h.connect(); const local = await h.local(); await h.sync.sync(); const id = h.links()[0].google_id;
-  const original = h.api.events; let reset = true; h.api.events = async (...args) => { if (reset) { reset = false; throw new GoogleCalendarHttpError(410); } return original(...args); };
+  const original = h.api.events;
+  let reset = true;
+  h.api.events = async (...args) => {
+    if (reset) {
+    reset = false;
+    throw new GoogleCalendarHttpError(410);
+  }
+    return original(...args);
+  };
   h.events.clear(); await saveCalendarEvent(h.database, { id: local.id, expectedRevision: 1, value: { ...local, title: 'オフラインの変更' } });
-  await h.sync.sync(); assert.equal((await readLocalCalendar(h.database)).events[0].title, 'オフラインの変更'); assert.ok(h.links().find(link => link.google_id === id).conflict_json);
+  await h.sync.sync();
+  assert.equal((await readLocalCalendar(h.database)).events[0].title, 'オフラインの変更');
+  assert.ok(h.links().find(link => link.google_id === id).conflict_json);
 });
 test('a Calendar delta 410 gets one full snapshot attempt and backs off if that tokenless request also expires', async t => {
   const h = await harness(t); await h.connect(); assert.equal((await h.sync.sync()).kind, 'success');
@@ -715,7 +791,13 @@ test('a Calendar delta 410 gets one full snapshot attempt and backs off if that 
   assert.equal(calls.length, 2, 'backoff prevents a repeated tokenless read');
 });
 test('a tokenless Calendar 410 does not repeat the same full read in one sync pass', async t => {
-  const h = await harness(t); await h.connect(); const calls = []; h.api.events = async (_calendarId, cursor) => { calls.push(clone(cursor)); throw new GoogleCalendarHttpError(410); };
+  const h = await harness(t);
+  await h.connect();
+  const calls = [];
+  h.api.events = async (_calendarId, cursor) => {
+    calls.push(clone(cursor));
+    throw new GoogleCalendarHttpError(410);
+  };
   const result = await h.sync.sync({ force: true }); assert.equal(result.kind, 'error');
   assert.equal(calls.length, 1); assert.equal(calls[0].syncToken, undefined);
 });
@@ -788,18 +870,25 @@ test('an unsupported exception of a locally exported series waits for its master
 });
 for (const choice of ['local', 'google']) test(`an explicit ${choice} conflict decision applies only the reviewed revisions`, async t => {
   const h = await harness(t); await h.connect(); const event = await h.local(); await h.sync.sync(); const id = h.links()[0].google_id;
-  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '端末版' } }); h.put({ ...h.events.get(id), summary: 'Google版' }); await h.sync.sync();
+  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '端末版' } });
+  h.put({ ...h.events.get(id), summary: 'Google版' });
+  await h.sync.sync();
   const [conflict] = await h.sync.readConflicts(); assert.equal(conflict.local.title, '端末版'); assert.equal(conflict.remote.summary, 'Google版');
   await h.sync.resolveConflict(conflict, choice); await h.sync.sync();
-  assert.equal((await h.sync.readConflicts()).length, 0); assert.equal((await readLocalCalendar(h.database)).events[0].title, choice === 'local' ? '端末版' : 'Google版');
+  assert.equal((await h.sync.readConflicts()).length, 0);
+  assert.equal((await readLocalCalendar(h.database)).events[0].title, choice === 'local' ? '端末版' : 'Google版');
   assert.equal(h.events.get(id).summary, choice === 'local' ? '端末版' : 'Google版');
   await assert.rejects(h.sync.resolveConflict(conflict, choice), /再び変更/);
 });
 test('a stale conflict review never overwrites a newer offline edit', async t => {
   const h = await harness(t); await h.connect(); const event = await h.local(); await h.sync.sync(); const id = h.links()[0].google_id;
-  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '端末版' } }); h.put({ ...h.events.get(id), summary: 'Google版' }); await h.sync.sync();
-  const [conflict] = await h.sync.readConflicts(); await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 2, value: { ...event, title: '追加の編集' } });
-  await assert.rejects(h.sync.resolveConflict(conflict, 'google'), /再び変更/); assert.equal((await readLocalCalendar(h.database)).events[0].title, '追加の編集');
+  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '端末版' } });
+  h.put({ ...h.events.get(id), summary: 'Google版' });
+  await h.sync.sync();
+  const [conflict] = await h.sync.readConflicts();
+  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 2, value: { ...event, title: '追加の編集' } });
+  await assert.rejects(h.sync.resolveConflict(conflict, 'google'), /再び変更/);
+  assert.equal((await readLocalCalendar(h.database)).events[0].title, '追加の編集');
   const [fresh] = await h.makeSync().readConflicts(); assert.equal(fresh.local.title, '追加の編集');
   await h.sync.resolveConflict(fresh, 'google'); await h.sync.sync();
   assert.equal((await readLocalCalendar(h.database)).events[0].title, 'Google版');
@@ -838,7 +927,8 @@ for (const role of ['owner', 'reader']) test(`regular, expanded, then regular Go
   const master = h.remote('series', { recurrence:['RRULE:FREQ=DAILY'] });
   const instance = h.remote('instance', { recurringEventId:'series', originalStartTime:{ date:'2026-11-04' } });
   h.put(master); h.put(instance); await h.connect(); await h.sync.sync();
-  let local = await readLocalCalendar(h.database); assert.equal(projectCalendarEvents(local.events,local.exceptions,'2026-11-04','2026-11-04').length,1);
+  let local = await readLocalCalendar(h.database);
+  assert.equal(projectCalendarEvents(local.events,local.exceptions,'2026-11-04','2026-11-04').length,1);
   h.api.instances = async (_id,_parent,range) => { h.calls.push(['instances',clone(range)]); return { items:[clone(instance)] }; };
   h.put({ ...master, recurrence:['RRULE:FREQ=DAILY;COUNT=2'] }); await h.sync.sync();
   local = await readLocalCalendar(h.database); assert.equal(projectCalendarEvents(local.events,local.exceptions,'2026-11-04','2026-11-04').length,1);
@@ -855,7 +945,9 @@ for (const role of ['owner', 'reader']) test(`regular, expanded, then regular Go
 
 for(const choice of ['local','google'])test(`a conflict resolved during another outbound HTTP request gets a trailing ${choice} synchronization`,async t=>{
   const h=await harness(t);await h.connect();const event=await h.local();await h.sync.sync();const id=h.links()[0].google_id;
-  await saveCalendarEvent(h.database,{id:event.id,expectedRevision:1,value:{...event,title:'Local conflict'}});h.put({...h.events.get(id),summary:'Google conflict'});await h.sync.sync();
+  await saveCalendarEvent(h.database,{id:event.id,expectedRevision:1,value:{...event,title:'Local conflict'}});
+  h.put({...h.events.get(id),summary:'Google conflict'});
+  await h.sync.sync();
   const [review]=await h.sync.readConflicts();const another=await h.local({title:'Other edit'});await h.sync.sync();
   await saveCalendarEvent(h.database,{id:another.id,expectedRevision:1,value:{...another,title:'Other pending edit'}});
   let enter,release;const gate=new Promise(resolve=>{release=resolve;}),entered=new Promise(resolve=>{enter=resolve;});const patch=h.api.patch;
@@ -878,15 +970,21 @@ test('reconnecting with changed Calendar permissions dirties cached events befor
 });
 test('keeping a locally edited event after a Google deletion creates one recoverable replacement instead of reviving a tombstone', async t => {
   const h = await harness(t); await h.connect(); const event = await h.local(); await h.sync.sync(); const oldId = h.links()[0].google_id;
-  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '残す' } }); h.put({ id: oldId, status: 'cancelled' }); await h.sync.sync();
+  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, value: { ...event, title: '残す' } });
+  h.put({ id: oldId, status: 'cancelled' });
+  await h.sync.sync();
   await h.sync.resolveConflict((await h.sync.readConflicts())[0], 'local'); await h.sync.sync();
-  const newId = h.links()[0].google_id; assert.notEqual(newId, oldId); assert.equal(h.events.get(oldId).status, 'cancelled'); assert.equal(h.events.get(newId).summary, '残す');
+  const newId = h.links()[0].google_id;
+  assert.notEqual(newId, oldId);
+  assert.equal(h.events.get(oldId).status, 'cancelled');
+  assert.equal(h.events.get(newId).summary, '残す');
   await h.sync.sync(); assert.equal([...h.events.values()].filter(row => row.status !== 'cancelled').length, 1);
 });
 test('Google calendars are discovered automatically and another person shared calendar stays private and read-only', async t => {
   const h = await harness(t); const primary = { id: 'owned', summary: '個人', primary: true, accessRole: 'owner', timeZone: 'Asia/Tokyo' };
   const shared = { id: 'shared', summary: '他の人の予定', accessRole: 'reader', timeZone: 'Asia/Tokyo' };
-  h.api.calendars = async () => ({ items: [primary, shared] }); h.api.events = async id => ({ items: [{ ...h.remote(id), etag: 'v1' }], nextSyncToken: `S-${id}` });
+  h.api.calendars = async () => ({ items: [primary, shared] });
+  h.api.events = async id => ({ items: [{ ...h.remote(id), etag: 'v1' }], nextSyncToken: `S-${id}` });
   await h.connect(); await h.sync.sync(); const local = await readLocalCalendar(h.database); assert.equal(local.events.length, 2);
   const readonly = local.events.find(row => row.readOnly); assert.ok(readonly);
   await assert.rejects(saveCalendarEvent(h.database, { id: readonly.id, expectedRevision: readonly.revision, value: { ...readonly, title: '不正な変更' } }), /Googleカレンダーで編集/);
@@ -899,11 +997,17 @@ test('a newly added Google calendar is included without making the user select i
   const h = await harness(t); await h.connect(); await h.sync.sync();
   h.api.calendars = async () => ({ items: [{ id: 'owned', primary: true, summary: '個人', accessRole: 'owner' }, { id: 'new', summary: '新規', accessRole: 'writer' }] });
   h.api.events = async id => ({ items: id === 'new' ? [{ ...h.remote('added'), etag: 'v1' }] : [], nextSyncToken: `S-${id}` });
-  await h.sync.sync(); assert.equal((await readLocalCalendar(h.database)).events[0].title, 'Googleの予定'); assert.equal((await h.sync.readControl()).calendars.length, 2);
+  await h.sync.sync();
+  assert.equal((await readLocalCalendar(h.database)).events[0].title, 'Googleの予定');
+  assert.equal((await h.sync.readControl()).calendars.length, 2);
 });
 test('transparent Google events retain their availability and do not echo an opaque edit back to Google', async t => {
   const h = await harness(t); await h.connect(); h.put(h.remote('transparent', { transparency: 'transparent', htmlLink: 'javascript:alert(1)' }));
-  await h.sync.sync(); await h.sync.sync(); const event = (await readLocalCalendar(h.database)).events[0]; assert.equal(event.blocksTime, false); assert.equal(event.externalUrl, undefined);
+  await h.sync.sync();
+  await h.sync.sync();
+  const event = (await readLocalCalendar(h.database)).events[0];
+  assert.equal(event.blocksTime, false);
+  assert.equal(event.externalUrl, undefined);
   assert.equal(h.calls.filter(row => row[0] === 'patch').length, 0);
   await saveCalendarEvent(h.database, { id: event.id, expectedRevision: event.revision, value: { ...event, title: '内容だけ変更' } }); await h.sync.sync();
   assert.equal(h.events.get('transparent').transparency, 'transparent');
@@ -986,24 +1090,36 @@ test('reopening an older private Google store repairs inherited instance metadat
 });
 test('an unrepresentable finite Google recurrence is expanded without changing COUNT and retains the exact private source', async t => {
   const h = await harness(t); await h.connect(); h.put(h.remote('counted', { recurrence: ['RRULE:FREQ=DAILY;COUNT=2'] }));
-  let page = 0; h.api.instances = async () => ++page === 1 ? { items: [{ ...h.remote('counted-1'), etag: 'i1', recurringEventId: 'counted', description: 'x'.repeat(4500) }], nextPageToken: 'next' }
+  let page = 0;
+  h.api.instances = async () => ++page === 1 ? { items: [{ ...h.remote('counted-1'), etag: 'i1', recurringEventId: 'counted', description: 'x'.repeat(4500) }], nextPageToken: 'next' }
     : { items: [{ ...h.remote('counted-2', { start: { date: '2026-11-05' }, end: { date: '2026-11-06' } }), etag: 'i2', recurringEventId: 'counted' }] };
-  assert.equal((await h.sync.sync()).kind, 'success'); const local = await readLocalCalendar(h.database); assert.equal(local.events.length, 2); assert.ok(local.events.every(row => row.readOnly));
+  assert.equal((await h.sync.sync()).kind, 'success');
+  const local = await readLocalCalendar(h.database);
+  assert.equal(local.events.length, 2);
+  assert.ok(local.events.every(row => row.readOnly));
   assert.equal(h.events.get('counted').recurrence[0], 'RRULE:FREQ=DAILY;COUNT=2'); assert.equal(h.calls.some(row => row[0] === 'patch'), false);
   assert.equal(JSON.parse(h.links().find(row => row.google_id === 'counted-1').remote_json).description.length, 4500);
   h.put({ id: 'counted', status: 'cancelled' }); await h.sync.sync(); assert.equal((await readLocalCalendar(h.database)).events.length, 0);
 });
 test('Google recurrence exception edits and resets reuse the same instance instead of creating a second series', async t => {
-  const h = await harness(t); await h.connect(); const event = await h.local({ allDay: true, recurrence: 'weekly' }); await h.sync.sync(); const master = h.links()[0].google_id;
+  const h = await harness(t);
+  await h.connect();
+  const event = await h.local({ allDay: true, recurrence: 'weekly' });
+  await h.sync.sync();
+  const master = h.links()[0].google_id;
   const instance = h.put(h.remote('instance', { summary: '予定', recurringEventId: master, originalStartTime: { date: '2026-11-10' }, start: { date: '2026-11-10' }, end: { date: '2026-11-11' } }));
   h.api.instances = async () => ({ items: [clone(h.events.get(instance.id))] });
   await h.sync.sync(); const imported = (await readLocalCalendar(h.database)).exceptions[0];
   await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, scope: 'one', anchorDate: '2026-11-10', expectedExceptionRevision: imported?.revision ?? 0,
     value: { ...event, title: 'この回だけ', startDate: '2026-11-11', endDate: '2026-11-11', recurrence: 'none' } });
-  assert.equal((await h.sync.sync()).kind, 'success'); assert.equal(h.events.get('instance').summary, 'この回だけ'); assert.equal(h.calls.filter(row => row[0] === 'insert').length, 1);
-  await deleteCalendarEvent(h.database, { id: event.id, expectedRevision: 1, anchorDate: '2026-11-10', expectedExceptionRevision: (imported?.revision ?? 0) + 1 }); await h.sync.sync();
+  assert.equal((await h.sync.sync()).kind, 'success');
+  assert.equal(h.events.get('instance').summary, 'この回だけ');
+  assert.equal(h.calls.filter(row => row[0] === 'insert').length, 1);
+  await deleteCalendarEvent(h.database, { id: event.id, expectedRevision: 1, anchorDate: '2026-11-10', expectedExceptionRevision: (imported?.revision ?? 0) + 1 });
+  await h.sync.sync();
   assert.equal(h.events.get('instance').status, 'cancelled');
-  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, resetExceptions: true, value: { ...event, recurrence: 'daily' } }); await h.sync.sync();
+  await saveCalendarEvent(h.database, { id: event.id, expectedRevision: 1, resetExceptions: true, value: { ...event, recurrence: 'daily' } });
+  await h.sync.sync();
   assert.equal(h.events.get('instance').status, 'confirmed'); assert.equal(h.calls.filter(row => row[0] === 'insert').length, 1);
 });
 test('undoing a newly moved recurrence exports a reset of the same Google instance and does not resend unchanged data', async t => {
@@ -1056,8 +1172,14 @@ test('new recurring edits retain the resolved Google instance availability and u
 });
 test('an unchanged incremental pass does not invalidate every page or repeat Google writes', async t => {
   const h = await harness(t); await h.connect(); h.put(h.remote()); await h.sync.sync();
-  const { subscribeLocalCalendar } = await import('../src/platform/storage/calendar-events.ts'); const notifications = []; const stop = subscribeLocalCalendar(h.database, change => notifications.push(change)); t.after(stop);
-  const before = h.calls.length; await h.sync.sync(); assert.deepEqual(notifications.filter(change => change !== 'syncStatus'), []); assert.deepEqual(h.calls.slice(before).map(row => row[0]), ['calendars', 'events']);
+  const { subscribeLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
+  const notifications = [];
+  const stop = subscribeLocalCalendar(h.database, change => notifications.push(change));
+  t.after(stop);
+  const before = h.calls.length;
+  await h.sync.sync();
+  assert.deepEqual(notifications.filter(change => change !== 'syncStatus'), []);
+  assert.deepEqual(h.calls.slice(before).map(row => row[0]), ['calendars', 'events']);
 });
 test('native Google sync checks request authority once at transport boundaries and once around each SQLite commit', async t => {
   let identities = 0; let settingsReads = 0; let httpRequests = 0; let nativeApiGuarded = false;
@@ -1105,13 +1227,18 @@ test('long Google text and an ambiguous repeated hour become read-only without s
   assert.equal((await h.sync.sync()).kind, 'success'); const before = await readLocalCalendar(h.database);
   assert.equal(before.events.length, 3); assert.equal(before.events.filter(row => row.readOnly).length, 2);
   assert.equal(h.calls.some(row => ['patch', 'insert'].includes(row[0])), false);
-  const { subscribeLocalCalendar } = await import('../src/platform/storage/calendar-events.ts'); const changed = []; t.after(subscribeLocalCalendar(h.database, event => changed.push(event)));
+  const { subscribeLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
+  const changed = [];
+  t.after(subscribeLocalCalendar(h.database, event => changed.push(event)));
   h.put({ ...h.events.get('long'), reminders: { useDefault: false } }); await h.sync.sync();
-  assert.deepEqual(changed.filter(change => change !== 'syncStatus'), []); assert.deepEqual((await readLocalCalendar(h.database)).events.map(row => row.revision), before.events.map(row => row.revision));
+  assert.deepEqual(changed.filter(change => change !== 'syncStatus'), []);
+  assert.deepEqual((await readLocalCalendar(h.database)).events.map(row => row.revision), before.events.map(row => row.revision));
   assert.equal(JSON.parse(h.links().find(row => row.google_id === 'long').remote_json).description.length, 4500);
 });
 test('a harmless Google representation difference cannot create an echo edit or a false simultaneous-edit conflict', async t => {
-  const h = await harness(t); await h.connect(); h.put(h.remote('spaces', { summary: ' 授業 ', description: ' 説明 ', recurrence: ['RRULE:FREQ=DAILY;UNTIL=20261108T000000Z'] }));
+  const h = await harness(t);
+  await h.connect();
+  h.put(h.remote('spaces', { summary: ' 授業 ', description: ' 説明 ', recurrence: ['RRULE:FREQ=DAILY;UNTIL=20261108T000000Z'] }));
   assert.equal((await h.sync.sync()).kind, 'success'); let [event] = (await readLocalCalendar(h.database)).events;
   assert.equal(h.calls.some(row => row[0] === 'patch'), false);
   await saveCalendarEvent(h.database, { id: event.id, expectedRevision: event.revision, value: { ...event, categoryId: 'personal' } });
@@ -1139,7 +1266,10 @@ test('an expired page in a disjoint atomic series replacement restarts every ran
   const oldNear = h.remote('old-near', { recurringEventId: master.id, originalStartTime: { date: '2026-11-03' } });
   const oldFar = h.remote('old-far', { recurringEventId: master.id, originalStartTime: { date: '2030-01-01' }, start: { date: '2030-01-01' }, end: { date: '2030-01-02' } });
   let replacement = false; let expired = false; const requested = [];
-  h.api.instances = async (_calendar, _id, range) => { requested.push({ ...clone(range) }); return { items: [range.timeMin > '2029-01-01' ? oldFar : oldNear] }; };
+  h.api.instances = async (_calendar, _id, range) => {
+    requested.push({ ...clone(range) });
+    return { items: [range.timeMin > '2029-01-01' ? oldFar : oldNear] };
+  };
   assert.equal((await h.sync.sync()).kind, 'success');
   await h.sync.requestRange('2030-01-01', '2030-01-02'); assert.equal((await h.sync.sync()).kind, 'success');
   const prior = (await readLocalCalendar(h.database)).events.map(event => event.id).sort();
@@ -1176,8 +1306,10 @@ test('an expired page in a disjoint atomic series replacement restarts every ran
   assert.ok(requested.some(range => range.timeMin > '2029-01-01') && requested.some(range => range.timeMin < '2027-01-01' && range.timeMax < '2028-01-01'));
 });
 test('role changes apply before a pending local edit can write to a now read-only shared Google calendar', async t => {
-  const h = await harness(t); const calendars = [{ id: 'owned', summary: '自分', primary: true, accessRole: 'owner' }, { id: 'shared', summary: '共有元', accessRole: 'writer' }];
-  h.api.calendars = async () => ({ items: calendars }); h.api.events = async id => ({ items: id === 'shared' ? [{ ...h.remote(), etag: 'v1' }] : [], nextSyncToken: `S-${id}` });
+  const h = await harness(t);
+  const calendars = [{ id: 'owned', summary: '自分', primary: true, accessRole: 'owner' }, { id: 'shared', summary: '共有元', accessRole: 'writer' }];
+  h.api.calendars = async () => ({ items: calendars });
+  h.api.events = async id => ({ items: id === 'shared' ? [{ ...h.remote(), etag: 'v1' }] : [], nextSyncToken: `S-${id}` });
   await h.connect(); await h.sync.sync(); const [event] = (await readLocalCalendar(h.database)).events;
   await saveCalendarEvent(h.database, { id: event.id, expectedRevision: event.revision, value: { ...event, title: 'オフライン編集' } });
   calendars[1].accessRole = 'reader'; await h.sync.sync(); const [current] = (await readLocalCalendar(h.database)).events;
@@ -1221,7 +1353,10 @@ test('slow native import work leaves time for offline outbound edits and resumes
   let clock = Date.now(); const h = await harness(t, { now: () => clock }); await h.connect(); await h.local({ title: '待たせない変更' });
   for (let i = 0; i < 50; i++) h.put(h.remote(`slow-${i}`));
   const read = h.database.getFirstAsync;
-  h.database.getFirstAsync = async (sql, ...args) => { if (sql === 'SELECT * FROM calendar_events WHERE id=?' && String(args[0]).startsWith('google.')) clock += 1000; return read(sql, ...args); };
+  h.database.getFirstAsync = async (sql, ...args) => {
+    if (sql === 'SELECT * FROM calendar_events WHERE id=?' && String(args[0]).startsWith('google.')) clock += 1000;
+    return read(sql, ...args);
+  };
   const first = await h.sync.sync(); assert.equal(first.kind, 'pending'); assert.equal(first.sent, 1); assert.ok(first.received < 50);
   let result;
   for (let n = 0; n < 8; n++) { result = await h.sync.sync(); if (result.kind === 'success') break; }
@@ -1335,7 +1470,11 @@ test('archived account imports cannot exhaust the visible calendar limit or hide
   const link = h.connection.prepare('INSERT INTO calendar_google_links(subject,calendar_id,google_id,event_id) VALUES(?,?,?,?)');
   h.connection.exec('BEGIN');
   try {
-    for (let i=0;i<10001;i++) { const id=`archived-${i}`; insert.run(id,JSON.stringify({...newEventDraft('2026-11-03','Asia/Tokyo'),title:'以前のアカウント'}));link.run('previous-account','owned',id,id); }
+    for (let i=0;i<10001;i++) {
+      const id=`archived-${i}`;
+      insert.run(id,JSON.stringify({...newEventDraft('2026-11-03','Asia/Tokyo'),title:'以前のアカウント'}));
+      link.run('previous-account','owned',id,id);
+    }
     h.connection.exec('COMMIT');
   } catch (cause) { h.connection.exec('ROLLBACK');throw cause; }
   const current = await readLocalCalendar(h.database);
@@ -1369,7 +1508,10 @@ test('personal Google title shortening keeps the raw title through its echo and 
   assert.equal(h.calls.some(call => ['insert', 'patch', 'remove'].includes(call[0])), false);
   h.put({ ...h.events.get(id), location: '別の教室', start: { date: '2026-11-22' }, end: { date: '2026-11-23' } });
   h.calls.length = 0; await h.sync.sync(); const moved = (await readLocalCalendar(h.database)).events[0];
-  assert.equal(moved.id, event.id); assert.equal(moved.title, title); assert.equal(moved.location, '別の教室'); assert.equal(moved.startDate, '2026-11-22');
+  assert.equal(moved.id, event.id);
+  assert.equal(moved.title, title);
+  assert.equal(moved.location, '別の教室');
+  assert.equal(moved.startDate, '2026-11-22');
   assert.equal(h.calls.some(call => call[0] === 'patch'), false);
   h.put({ ...h.events.get(id), summary: 'Googleで決めた学校名' });
   await h.sync.sync(); assert.equal((await readLocalCalendar(h.database)).events[0].title, 'Googleで決めた学校名');
@@ -1414,7 +1556,9 @@ for (const method of ['insert', 'patch']) test(`a lost personal ${method} acknow
     await h.sync.sync(); await saveCalendarEvent(h.database, { id: event.id, expectedRevision: revision++, value: { ...event, notes: '送信対象' } });
   }
   h.loseNext(method); assert.equal((await h.sync.sync({ force: true })).kind, 'error');
-  const intent = JSON.parse(h.links()[0].pending_json); assert.equal(intent.payload.summary, '旅行'); assert.equal(JSON.parse(intent.localOwned).title, title);
+  const intent = JSON.parse(h.links()[0].pending_json);
+  assert.equal(intent.payload.summary, '旅行');
+  assert.equal(JSON.parse(intent.localOwned).title, title);
   const originalEvents = h.api.events; h.api.events = async () => ({ items: [], nextSyncToken: 'S0' });
   shorten = false;
   await saveCalendarEvent(h.database, { id: event.id, expectedRevision: revision, value: { ...event, notes: '応答喪失後の編集' } });
@@ -1510,10 +1654,17 @@ test('Google deletion and restoration of a shortened personal event recover its 
 });
 
 test('restoring a Google occurrence under a shortened series retains its inherited raw title without changing the parent', async t => {
-  const h = await harness(t); await h.connect(); const title = '毎月21日学校'; await h.local({ title, allDay: true, recurrence: 'daily' }); await h.sync.sync();
+  const h = await harness(t);
+  await h.connect();
+  const title = '毎月21日学校';
+  await h.local({ title, allDay: true, recurrence: 'daily' });
+  await h.sync.sync();
   const parent = h.links()[0].google_id; const occurrence = { id: 'restored-short-instance', summary: '学校', recurringEventId: parent,
     originalStartTime: { date: '2026-11-04' }, start: { date: '2026-11-05' }, end: { date: '2026-11-06' } };
-  h.put(occurrence); await h.sync.sync(); h.put({ id: occurrence.id, status: 'cancelled', recurringEventId: parent, originalStartTime: occurrence.originalStartTime }); await h.sync.sync();
+  h.put(occurrence);
+  await h.sync.sync();
+  h.put({ id: occurrence.id, status: 'cancelled', recurringEventId: parent, originalStartTime: occurrence.originalStartTime });
+  await h.sync.sync();
   h.put(occurrence); h.calls.length = 0; await h.sync.sync(); const local = await readLocalCalendar(h.database);
   const restored = projectCalendarEvents(local.events, local.exceptions, '2026-11-05', '2026-11-05').find(row => row.anchorDate === '2026-11-04');
   assert.equal(restored.title, title); assert.equal(local.events[0].title, title); assert.equal(h.calls.some(call => call[0] === 'patch'), false);

@@ -46,14 +46,20 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
     membersEdited: false, fixedEdited: false, reviewed: false, mappingIds: [] as string[] });
   const input = useRef(draft); const alive = useRef(true); const inFlight = useRef(false);
   const [loading, setLoading] = useState(false); const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null); const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const stale = source.revision !== sourceRevision(model, round);
   const admin = model.viewerUserId === model.adminUserId;
   const active = model.plan.members.some((member) => member.active && member.userId === model.viewerUserId);
   const disabled = busy || saving || loading || stale || !active || !model.plan.initialized || Boolean(saved);
   const nameOf = v2MemberLabels(model.plan.members);
-  const edit = (patch: Partial<typeof draft>) => { if (inFlight.current) return; input.current = { ...input.current, ...patch }; setDraft(input.current); setError(null); };
+  const edit = (patch: Partial<typeof draft>) => {
+    if (inFlight.current) return;
+    input.current = { ...input.current, ...patch };
+    setDraft(input.current);
+    setError(null);
+  };
   const selectValidity = async (validity: Validity) => {
     if (disabled || inFlight.current) return;
     edit({ validity, reviewed: false, mappingIds: [] }); setTarget(null);
@@ -86,7 +92,10 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
     if ((target.conflictIds.length || target.claimantUserIds.length > 1 || chosenMappings.length) && !current.reviewed) {
       setError('元の担当・競合と実施履歴を確認してください。'); return;
     }
-    if (chosenMappings.some((fact) => !fact)) { setError('以前の担当指定を確認できません。同期して現在の家事回を開き直してください。'); return; }
+    if (chosenMappings.some((fact) => !fact)) {
+      setError('以前の担当指定を確認できません。同期して現在の家事回を開き直してください。');
+      return;
+    }
     if (target.conflictIds.length && scope === 'from' && model.assignmentRules.some((fact) => target.conflictIds.includes(fact.operationId) && fact.payload.scope === 'once')) {
       setError('今回だけの担当競合は、今回だけを選んで解決してください。'); return;
     }
@@ -134,7 +143,8 @@ function AssignmentEditor({ model, round, actions, busy, run }: Props) {
     </AccordionSection> : null}
     {admin && orphanIds.length ? <View style={{ gap: 8 }}><SectionHeading title="対応付けが必要な以前の担当指定" />
       <Text style={styles.caption}>この家事回へ移す元の指定だけを選んでください。選ばなかった指定は保持します。</Text>
-      {orphanIds.map((id) => { const fact = model.assignmentRules.find((entry) => entry.operationId === id); return fact ? <V2Flag key={id}
+      {orphanIds.map((id) => { const fact = model.assignmentRules.find((entry) => entry.operationId === id);
+          return fact ? <V2Flag key={id}
         label={`${fact.payload.fromAnchorDate}の担当指定をこの回へ対応付ける`} value={draft.mappingIds.includes(id)} disabled={disabled}
         onChange={(selected) => edit({ mappingIds: selected ? [...new Set([...input.current.mappingIds, id])] : input.current.mappingIds.filter((value) => value !== id), reviewed: false })} /> : <Text key={id} style={styles.error}>以前の担当指定を取得できません。同期してください。</Text>; })}
     </View> : null}

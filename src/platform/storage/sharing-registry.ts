@@ -253,7 +253,10 @@ export function updateSharingWorkspace(database: SQLiteDatabase, userId: string,
     for (let attempt = 0; attempt < 8; attempt++) {
       const row = await database.getFirstAsync<{ record_json: string }>('SELECT record_json FROM sharing_workspaces WHERE user_id = ? AND group_id = ?', userId, groupId);
       if (!row) throw new Error('共有グループが見つかりません。');
-      const old = decodeSavedWorkspace(database, row.record_json); const previousPin = anchorDigest(old.anchor); const previousStatus = old.status; const previousGeneration = old.localGeneration;
+      const old = decodeSavedWorkspace(database, row.record_json);
+      const previousPin = anchorDigest(old.anchor);
+      const previousStatus = old.status;
+      const previousGeneration = old.localGeneration;
       const previousMigration = canonicalJson(old.v2Migration ?? null);
       const next = validate(change(old));
       if (next.userId !== userId || next.groupId !== groupId || anchorDigest(next.anchor) !== previousPin) throw new Error('Workspace identity or pin cannot change');

@@ -54,7 +54,10 @@ export function unionInstantSpans(input: readonly InstantSpan[]): InstantSpan[] 
 export function subtractInstantSpans(allowed: readonly InstantSpan[], unionBusy: readonly InstantSpan[]): InstantSpan[] {
   return unionInstantSpans(allowed).flatMap(span => {
     let low = 0; let high = unionBusy.length;
-    while (low < high) { const mid = (low + high) >>> 1; if (unionBusy[mid].end <= span.start) low = mid + 1; else high = mid; }
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (unionBusy[mid].end <= span.start) low = mid + 1; else high = mid;
+    }
     const free: InstantSpan[] = []; let start = span.start;
     for (let i = low; i < unionBusy.length && unionBusy[i].start < span.end; i++) {
       const busy = unionBusy[i];
@@ -66,9 +69,16 @@ export function subtractInstantSpans(allowed: readonly InstantSpan[], unionBusy:
 }
 function reserveInstantSpan(union: InstantSpan[], span: InstantSpan) {
   let low = 0; let high = union.length;
-  while (low < high) { const mid = (low + high) >>> 1; if (union[mid].end < span.start) low = mid + 1; else high = mid; }
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (union[mid].end < span.start) low = mid + 1; else high = mid;
+  }
   let end = low; const merged = { ...span };
-  while (end < union.length && union[end].start <= merged.end) { merged.start = Math.min(merged.start, union[end].start); merged.end = Math.max(merged.end, union[end].end); end++; }
+  while (end < union.length && union[end].start <= merged.end) {
+    merged.start = Math.min(merged.start, union[end].start);
+    merged.end = Math.max(merged.end, union[end].end);
+    end++;
+  }
   union.splice(low, end - low, merged);
 }
 /** Saved once with the first real round; this seed is never a fabricated completion. */
@@ -124,8 +134,10 @@ export function placeAdaptiveRounds(input: {
   fixedLoads: readonly AdaptivePlacementLoad[]; today: LocalDate; now: number; holidaysConfigured: boolean; weatherForecast?: MetForecast;
 }): AdaptiveRoundPlacement[] {
   parseLocalDate(input.today); if (!Number.isFinite(input.now)) throw new Error('予定計算の現在時刻を確認してください。');
-  const tomorrow = addDays(input.today, 1); const dayByDate = new Map<LocalDate, AdaptivePlacementDay>();
-  const dayLoads = new Map<LocalDate, DayLoad>(); const allLoads = new Map<string, AdaptivePlacementLoad>();
+  const tomorrow = addDays(input.today, 1);
+  const dayByDate = new Map<LocalDate, AdaptivePlacementDay>();
+  const dayLoads = new Map<LocalDate, DayLoad>();
+  const allLoads = new Map<string, AdaptivePlacementLoad>();
   // All pre-existing slots are known together. Normalize them once rather than
   // repeatedly inserting into a growing sorted array across a long horizon.
   const reserved = unionInstantSpans([...input.busy, ...input.fixedLoads.flatMap(load => load.slot ? [load.slot] : [])]);
@@ -142,13 +154,19 @@ export function placeAdaptiveRounds(input: {
   const holidayDates = configuredDays.filter(day => day.holiday).map(day => day.date);
   function holidayInRange(from: LocalDate, through: LocalDate) {
     let low = 0; let high = holidayDates.length;
-    while (low < high) { const middle = (low + high) >>> 1; if (holidayDates[middle] < from) low = middle + 1; else high = middle; }
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (holidayDates[middle] < from) low = middle + 1; else high = middle;
+    }
     return low < holidayDates.length && holidayDates[low] <= through;
   }
   const allAllowed = unionInstantSpans(configuredDays.flatMap(day => day.allowed));
   function firstAllowedAfter(start: number) {
     let low = 0; let high = allAllowed.length;
-    while (low < high) { const mid = (low + high) >>> 1; if (allAllowed[mid].end <= start) low = mid + 1; else high = mid; }
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (allAllowed[mid].end <= start) low = mid + 1; else high = mid;
+    }
     return low;
   }
   const capacityByDate = new Map(configuredDays.map(day => {
@@ -163,7 +181,10 @@ export function placeAdaptiveRounds(input: {
   const readLoad = (date: LocalDate) => dayLoads.get(date) ?? { minutes: 0, heavy: 0, normal: 0, count: 0 };
   function firstDayEndingAfter(start: number) {
     let low = 0; let high = configuredDays.length;
-    while (low < high) { const mid = (low + high) >>> 1; if (configuredDays[mid].bounds.end <= start) low = mid + 1; else high = mid; }
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (configuredDays[mid].bounds.end <= start) low = mid + 1; else high = mid;
+    }
     return low;
   }
   function charges(load: AdaptivePlacementLoad): { day: AdaptivePlacementDay; minutes: number }[] {
@@ -185,7 +206,8 @@ export function placeAdaptiveRounds(input: {
     const previous = allLoads.get(load.roundId);
     if (previous) {
       if (previous.date !== load.date || previous.minutes !== load.minutes || previous.load !== load.load
-        || previous.slot?.start !== load.slot?.start || previous.slot?.end !== load.slot?.end) throw new Error('同じ家事回の負荷が重複しています。'); return;
+        || previous.slot?.start !== load.slot?.start || previous.slot?.end !== load.slot?.end) throw new Error('同じ家事回の負荷が重複しています。');
+      return;
     }
     allLoads.set(load.roundId, load);
     for (const portion of charges(load)) {
@@ -195,7 +217,9 @@ export function placeAdaptiveRounds(input: {
     }
     const total = { ...readLoad(load.date) };
     if (!load.slot && !dayByDate.has(load.date)) total.minutes += load.minutes ?? 0;
-    total.heavy += Number(load.load === 'heavy'); total.normal += Number(load.load === 'normal'); total.count++;
+    total.heavy += Number(load.load === 'heavy');
+    total.normal += Number(load.load === 'normal');
+    total.count++;
     dayLoads.set(load.date, total);
     if (addBusy && load.slot) reserveInstantSpan(reserved, load.slot);
   }
@@ -258,7 +282,10 @@ export function placeAdaptiveRounds(input: {
       let initialDisplay: WindowCandidate | undefined;
       if (task.purpose === 'initial') for (const window of placementWindowCandidates(day.date, task.radius)) {
         if (day.date >= window.from && day.date <= window.through && (task.load !== 'heavy' || task.holidayPriority === false
-          || !task.radius || !input.holidaysConfigured || holidayInRange(window.from, window.through))) { initialDisplay = window; break; }
+          || !task.radius || !input.holidaysConfigured || holidayInRange(window.from, window.through))) {
+            initialDisplay = window;
+            break;
+          }
       }
       if (task.purpose === 'initial' && !initialDisplay) return [];
       const load = readLoad(day.date);

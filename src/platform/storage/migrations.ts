@@ -5,7 +5,7 @@ import { initializeGoogleTaskReadCacheInside } from './google-task-read-cache.ts
 import { initializePlanningInputRevisionInside } from './planning-input-revision.ts';
 
 const INITIAL_SCHEMA_VERSION = 1;
-const CURRENT_SCHEMA_VERSION = 34;
+const CURRENT_SCHEMA_VERSION = 35;
 
 function assertReadableVersion(version: number) {
   if (!Number.isSafeInteger(version) || version < 0 || version > CURRENT_SCHEMA_VERSION) throw new Error('新しいバージョンで保存されたデータです。LiFlowを更新してください。');
@@ -527,6 +527,54 @@ async function migrateSchema(database: SQLiteDatabase): Promise<void> {
       DROP TABLE calendar_notification_settings;
       ALTER TABLE calendar_notification_settings_v34 RENAME TO calendar_notification_settings;
     `);
+  }
+
+  if (version < 35) {
+    await addColumnIfMissing(database, 'appliances', 'local_owner_uid', 'TEXT');
+    const columns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(appliance_shared_copies)');
+    if (!columns.some(column => column.name === 'owner_uid')) {
+      await database.execAsync(`
+        CREATE TABLE appliance_shared_copies_v35 (
+          owner_uid TEXT NOT NULL, group_id TEXT NOT NULL, shared_id TEXT NOT NULL,
+          personal_id TEXT NOT NULL, source_digest TEXT NOT NULL, manual_digest TEXT,
+          PRIMARY KEY(owner_uid, group_id, shared_id)
+        );
+        INSERT INTO appliance_shared_copies_v35
+          SELECT '', group_id, shared_id, personal_id, source_digest, manual_digest FROM appliance_shared_copies;
+        DROP TABLE appliance_shared_copies;
+        ALTER TABLE appliance_shared_copies_v35 RENAME TO appliance_shared_copies;
+        CREATE INDEX IF NOT EXISTS idx_appliance_copy_manual ON appliance_shared_copies(manual_digest);
+
+        -- Empty owner means ownership is unknown. Original records stay on disk.
+        UPDATE appliances SET local_owner_uid=''
+        WHERE household_id='local-household' AND local_owner_uid IS NULL;
+      `);
+      // Only independently stored analysis results can identify legacy personal uploads.
+      // An ambiguous match or older shared copy stays unassigned.
+      if (await database.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='appliance_analysis_deliveries'")) {
+        await database.execAsync(`
+          WITH deliveries AS (
+            SELECT owner, json_extract(result_json,'$.analysis.manualSource.sha256') AS digest,
+              json_extract(result_json,'$.analysis.analyzedAt') AS analyzed_at
+            FROM appliance_analysis_deliveries
+            WHERE owner<>'' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.status')='verified' ELSE 0 END
+          ),
+          claims AS (
+            SELECT appliance.id, MIN(deliveries.owner) AS owner FROM appliances appliance JOIN deliveries
+              ON CASE WHEN json_valid(appliance.analysis_json) THEN
+                deliveries.digest=json_extract(appliance.analysis_json,'$.manualSource.sha256')
+                AND deliveries.analyzed_at=json_extract(appliance.analysis_json,'$.analyzedAt')
+              ELSE 0 END
+            WHERE appliance.local_owner_uid=''
+              AND appliance.id NOT LIKE 'retained-appliance.%'
+              AND NOT EXISTS (SELECT 1 FROM appliance_shared_copies WHERE personal_id=appliance.id)
+            GROUP BY appliance.id HAVING COUNT(DISTINCT deliveries.owner)=1
+          )
+          UPDATE appliances SET local_owner_uid=(SELECT owner FROM claims WHERE claims.id=appliances.id)
+          WHERE id IN (SELECT id FROM claims);
+        `);
+      }
+    }
   }
 
   if (startingVersion < CURRENT_SCHEMA_VERSION) {

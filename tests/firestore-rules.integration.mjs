@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run the sharing Rules
 let env;
 before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing',
   firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await env.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(env));
 after(async () => { await env?.cleanup(); });
 const db = (uid) => uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore();
 const root = (store, group = 'group-a') => doc(store, 'sharingGroups', group);
@@ -138,7 +139,8 @@ test('Rules: invites expire, require explicit owner approval and cannot be consu
   join.set(doc(applicant, 'sharingUsers', 'member', 'memberships', 'current'), { groupId: 'group-a', invitationId: 'invite-a', createdAt: serverTimestamp() });
   join.set(requestRef, { userId: 'member', deviceId: 'member-device', requestJson: 'signed-invitation-proof', createdAt: serverTimestamp() });
   await assertSucceeds(join.commit());
-  await assertFails(getDoc(root(applicant))); await assertFails(updateDoc(doc(applicant, 'sharingInvites', 'invite-a'), { status: 'used', usedBy: 'member' }));
+  await assertFails(getDoc(root(applicant)));
+  await assertFails(updateDoc(doc(applicant, 'sharingInvites', 'invite-a'), { status: 'used', usedBy: 'member' }));
   await assertFails(setDoc(doc(applicant, 'sharingInvites', 'invite-a', 'requests', 'owner'), { userId: 'owner', deviceId: 'member-device', requestJson: 'impersonation', createdAt: serverTimestamp() }));
   await assertFails(getDoc(doc(db('outsider'), 'sharingInvites', 'invite-a', 'requests', 'member')));
   await approve(owner); await assertSucceeds(updateDoc(invite, { status: 'used', usedBy: 'member' }));

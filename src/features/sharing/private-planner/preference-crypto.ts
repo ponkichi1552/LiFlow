@@ -15,7 +15,10 @@ export const MAX_PRIVATE_PREFERENCE_ENVELOPE_CHARS = 24_000;
 export interface PrivatePreferenceCursor { revision: number; digest: string }
 export class PrivatePreferenceCloudConflict extends Error {
   readonly code = 'private-planner/conflict';
-  constructor() { super('別の本人端末から設定が届いています。両方の内容を確認してください。'); this.name = 'PrivatePreferenceCloudConflict'; }
+  constructor() {
+    super('別の本人端末から設定が届いています。両方の内容を確認してください。');
+    this.name = 'PrivatePreferenceCloudConflict';
+  }
 }
 interface Header {
   schemaVersion: 1; suite: typeof PRIVATE_PREFERENCE_SUITE; ownerUserId: string; accountGeneration: string; rootDigest: string;
@@ -75,7 +78,9 @@ export async function sealPrivatePreferences(crypto: SharingCryptoGateway, input
   const parent = input.parent === null ? null : snapshotPrivatePreferenceCursor(input.parent);
   if (input.accountKey.length !== 32 || !input.authority.signed.body.devices.some(device => device.deviceId === author.deviceId
     && device.signingPublicKey === author.signingPublicKey && device.agreementPublicKey === author.agreementPublicKey)) throw new Error('承認済みの本人端末で設定を送信してください。');
-  const accountKey = input.accountKey.slice(); const plain = utf8(preferences); let key: Uint8Array | undefined;
+  const accountKey = input.accountKey.slice();
+  const plain = utf8(preferences);
+  let key: Uint8Array | undefined;
   try {
     const operation = await crypto.randomBytes(32);
     const salt = await crypto.randomBytes(32);
@@ -96,8 +101,11 @@ export async function openPrivatePreferences(crypto: SharingCryptoGateway, value
   authority: VerifiedPrivateCalendarAuthority, accountKey: Uint8Array): Promise<PrivatePlannerPreferences> {
   const own = verifyEncryptedPrivatePreferences(value, authority);
   if (accountKey.length !== 32) throw new Error('本人設定の鍵が無効です。');
-  const { encryptedPayload, ...header } = own.body; const aad = utf8(header); const copy = accountKey.slice();
-  const key = hkdf(sha256, copy, hexBytes(header.salt, 32), aad, 32); let plain: Uint8Array | undefined;
+  const { encryptedPayload, ...header } = own.body;
+  const aad = utf8(header);
+  const copy = accountKey.slice();
+  const key = hkdf(sha256, copy, hexBytes(header.salt, 32), aad, 32);
+  let plain: Uint8Array | undefined;
   try {
     plain = await crypto.decrypt(key, hexBytes(header.nonce, 12), hexBytes(encryptedPayload, encryptedPayload.length / 2), aad);
     if (plain.length !== encryptedPayload.length / 2 - 16) throw new Error('本人設定の復号結果を確認できません。');

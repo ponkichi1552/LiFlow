@@ -9,13 +9,21 @@ import { initializeSharingRegistry, readSharingDisplayEnvelope } from '../src/pl
 
 test('native base64 display decryption keeps the existing AES-GCM nonce ciphertext AAD and sixteen-byte tag on both platforms', async () => {
   for (const platform of ['ios', 'android']) {
-    const key = new Uint8Array(32); const aad = new Uint8Array([1, 2]); const nativeKey = {}; const sealed = {}; const result = new Uint8Array([3]); const calls = [];
+    const key = new Uint8Array(32);
+    const aad = new Uint8Array([1, 2]);
+    const nativeKey = {};
+    const sealed = {};
+    const result = new Uint8Array([3]);
+    const calls = [];
     const module = loadNativeModule('src/platform/sharing/native-crypto.ts', {
       'expo-crypto': {
         AESEncryptionKey: { import: async input => { assert.equal(input, key); return nativeKey; } },
         AESSealedData: { fromParts: (...args) => { calls.push(args); return sealed; } },
         aesDecryptAsync: async (input, imported, options) => {
-          assert.equal(input, sealed); assert.equal(imported, nativeKey); assert.deepEqual(options, { additionalData: aad, output: 'bytes' }); return result;
+          assert.equal(input, sealed);
+          assert.equal(imported, nativeKey);
+          assert.deepEqual(options, { additionalData: aad, output: 'bytes' });
+          return result;
         },
       },
     });
@@ -114,7 +122,8 @@ test('historical memberships never delay personal startup while active pending a
     '../storage/isolated-transaction.ts': transactions,
   });
   for (const status of ['active', 'creating', 'joining', 'left', 'removed', 'invalid', null]) {
-    await h.database.runAsync('DELETE FROM sharing_workspaces'); await h.database.runAsync('INSERT INTO sharing_workspaces VALUES(?)', JSON.stringify({ status }));
+    await h.database.runAsync('DELETE FROM sharing_workspaces');
+    await h.database.runAsync('INSERT INTO sharing_workspaces VALUES(?)', JSON.stringify({ status }));
     assert.equal(await module.canShowPersonalStartup(), ['left', 'removed'].includes(status));
   }
   await h.database.runAsync('INSERT INTO sharing_workspaces VALUES(?)', 'corrupt'); assert.equal(await module.canShowPersonalStartup(), false);

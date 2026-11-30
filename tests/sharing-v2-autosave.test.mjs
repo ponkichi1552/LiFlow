@@ -17,7 +17,11 @@ function deferred() { let resolve; const promise = new Promise((done) => { resol
 
 test('retained shared setting drafts keep their start date and automatic effective date across failure and editor recreation', async t => {
   const d = await setup(); t.after(() => d.connection.close()); let fail = true; const dates = [];
-  const save = async (edits, from) => { dates.push(from); if (fail) throw new Error('save failed'); return d.actions.patchChoreConfigurationFields('floor', edits, from); };
+  const save = async (edits, from) => {
+    dates.push(from);
+    if (fail) throw new Error('save failed');
+    return d.actions.patchChoreConfigurationFields('floor', edits, from);
+  };
   const input = { configuration: await d.configuration(), effectiveFrom: '2026-10-27', save, onSaved: async () => {} };
   const editor = createV2ConfigurationEditorState(input); editor.changeAnchor('2026-12-01'); editor.changeNumber('intervalDays', '17');
   assert.equal(await editor.flush(), false);
@@ -34,7 +38,14 @@ test('v2 autosave batches valid fields into one revision and does not change ano
   try {
     const entered = deferred(); const release = deferred(); let first = true; let autosave;
     autosave = createV2ConfigurationAutosave({ configuration: await d.configuration(), effectiveFrom: () => '2026-10-27', delayMs: 60000,
-      save: async (edits, from) => { if (first) { first = false; entered.resolve(); await release.promise; } return d.actions.patchChoreConfigurationFields('floor', edits, from); },
+      save: async (edits, from) => {
+        if (first) {
+        first = false;
+        entered.resolve();
+        await release.promise;
+      }
+        return d.actions.patchChoreConfigurationFields('floor', edits, from);
+      },
       onSaved: async () => autosave.updateDisplayed(await d.configuration()) });
     autosave.enqueue('intervalDays', 3); const running = autosave.flush(); await entered.promise;
     await d.actions.patchChoreConfiguration('floor', 1, { windowAfterDays: 4 }, '2026-10-27');
@@ -49,11 +60,21 @@ test('v2 autosave advances only its own field bases so typing during an in-fligh
   try {
     const entered = deferred(); const release = deferred(); let first = true; let autosave;
     autosave = createV2ConfigurationAutosave({ configuration: await d.configuration(), effectiveFrom: () => '2026-10-27', delayMs: 60000,
-      save: async (edits, from) => { if (first) { first = false; entered.resolve(); await release.promise; } return d.actions.patchChoreConfigurationFields('floor', edits, from); },
+      save: async (edits, from) => {
+        if (first) {
+        first = false;
+        entered.resolve();
+        await release.promise;
+      }
+        return d.actions.patchChoreConfigurationFields('floor', edits, from);
+      },
       onSaved: async () => autosave.updateDisplayed(await d.configuration()) });
     autosave.enqueue('intervalDays', 3); const running = autosave.flush(); await entered.promise;
     autosave.enqueue('intervalDays', 4); release.resolve(); assert.equal(await running, true);
-    const cfg = await d.configuration(); assert.equal(cfg.intervalDays, 4); assert.equal(cfg.ruleVersion, 3); assert.equal(autosave.isDirty('intervalDays'), false);
+    const cfg = await d.configuration();
+    assert.equal(cfg.intervalDays, 4);
+    assert.equal(cfg.ruleVersion, 3);
+    assert.equal(autosave.isDirty('intervalDays'), false);
   } finally { d.connection.close(); }
 });
 test('v2 autosave removes invalid pending numeric text without resurrecting it and coalesces separate valid fields', async () => {
@@ -102,10 +123,17 @@ test('v2 editor navigates immediately during an in-flight save and repeated back
   try {
     const entered = deferred(); const release = deferred(); let navigated = 0;
     const editor = createV2ConfigurationEditorState({ configuration: await d.configuration(), effectiveFrom: '2026-10-27',
-      save: async (edits, from) => { entered.resolve(); await release.promise; return d.actions.patchChoreConfigurationFields('floor', edits, from); }, onSaved: async () => {} });
+      save: async (edits, from) => {
+        entered.resolve();
+        await release.promise;
+        return d.actions.patchChoreConfigurationFields('floor', edits, from);
+      }, onSaved: async () => {} });
     editor.changeNumber('intervalDays', '17'); const leaving = editor.navigateAfterSave(() => { navigated++; }); await entered.promise;
     assert.equal(editor.getSnapshot().leaving, true); assert.equal(editor.getSnapshot().removalAllowed, true); assert.equal(navigated, 1);
-    assert.equal(await editor.navigateAfterSave(() => { navigated++; }), false); release.resolve(); assert.equal(await leaving, true); await editor.flush();
+    assert.equal(await editor.navigateAfterSave(() => { navigated++; }), false);
+    release.resolve();
+    assert.equal(await leaving, true);
+    await editor.flush();
     assert.equal(navigated, 1); assert.equal(editor.getSnapshot().removalAllowed, true); assert.equal((await d.configuration()).intervalDays, 17);
     editor.resumeNavigation(); assert.equal(editor.getSnapshot().removalAllowed, false); assert.equal(editor.getSnapshot().leaving, false);
   } finally { d.connection.close(); }
@@ -117,7 +145,11 @@ test('v2 editor discards failed or invalid drafts on departure without changing 
     let fail = true; let navigated = 0; let attempts = 0;
     const initial = await d.configuration();
     const editor = createV2ConfigurationEditorState({ configuration: initial, effectiveFrom: '2026-10-27',
-      save: (edits, from) => { attempts++; if (fail) throw new Error('SQLite full'); return d.actions.patchChoreConfigurationFields('floor', edits, from); }, onSaved: async () => {} });
+      save: (edits, from) => {
+        attempts++;
+        if (fail) throw new Error('SQLite full');
+        return d.actions.patchChoreConfigurationFields('floor', edits, from);
+      }, onSaved: async () => {} });
     editor.changeNumber('intervalDays', '17'); assert.equal(await editor.flush(), false);
     assert.equal(await editor.navigateAfterSave(() => { navigated++; }), true);
     assert.equal(editor.getSnapshot().draft.intervalDays, String(initial.intervalDays)); assert.equal(navigated, 1);
@@ -130,7 +162,9 @@ test('v2 editor discards failed or invalid drafts on departure without changing 
 });
 
 test('audit100 a future shared start date automatically selects its effective date instead of silently discarding it',async t=>{
- const d=await setup();t.after(()=>d.connection.close());const input={configuration:await d.configuration(),effectiveFrom:'2026-10-27',save:(edits,from)=>d.actions.patchChoreConfigurationFields('floor',edits,from),onSaved:async()=>{}};
+ const d=await setup();
+ t.after(()=>d.connection.close());
+ const input={configuration:await d.configuration(),effectiveFrom:'2026-10-27',save:(edits,from)=>d.actions.patchChoreConfigurationFields('floor',edits,from),onSaved:async()=>{}};
  const editor=createV2ConfigurationEditorState(input);editor.changeAnchor('2026-11-05');
  assert.equal(editor.getSnapshot().anchorError,null);assert.equal(await editor.flush(),true);
  const facts=await(await import('../src/platform/storage/sharing-ledger.ts')).loadSharedFacts(d.database,groupId);
@@ -138,8 +172,11 @@ test('audit100 a future shared start date automatically selects its effective da
 });
 
 test('audit100 automatic shared effective dates follow a received boundary while pending start dates remain fixed',async t=>{
- const d=await setup();t.after(()=>d.connection.close());const input={configuration:await d.configuration(),effectiveFrom:'2026-10-27',save:(edits,from)=>d.actions.patchChoreConfigurationFields('floor',edits,from),onSaved:async()=>{}};
- const editor=createV2ConfigurationEditorState(input);editor.updateInput({...input,configuration:{...input.configuration,ruleVersion:2,effectiveFrom:'2026-11-05'},effectiveFrom:'2026-11-05'});
+ const d=await setup();
+ t.after(()=>d.connection.close());
+ const input={configuration:await d.configuration(),effectiveFrom:'2026-10-27',save:(edits,from)=>d.actions.patchChoreConfigurationFields('floor',edits,from),onSaved:async()=>{}};
+ const editor=createV2ConfigurationEditorState(input);
+ editor.updateInput({...input,configuration:{...input.configuration,ruleVersion:2,effectiveFrom:'2026-11-05'},effectiveFrom:'2026-11-05'});
  assert.equal(editor.getSnapshot().effectiveFrom,'2026-11-05');editor.changeAnchor('2026-12-01');
  editor.updateInput({...input,configuration:{...input.configuration,ruleVersion:3,effectiveFrom:'2026-11-10'},effectiveFrom:'2026-11-10'});
  assert.equal(editor.getSnapshot().effectiveFrom,'2026-12-01');editor.discard();

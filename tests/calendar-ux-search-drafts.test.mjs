@@ -68,7 +68,10 @@ test('selecting a recurring search result resolves a real nearby round including
   const weekly = event('weekly', { recurrence: 'weekly', startDate: '2010-11-11', endDate: '2010-11-11' });
   const input = calendarSearchIndex([weekly], [])[0].draft;
   const selected = calendarSearchSelection(input, [weekly], [{ eventId: weekly.id, anchorDate: date, revision: 2, override: null }], date);
-  assert.equal(selected.scope, 'one'); assert.equal(selected.anchorDate, '2026-11-19'); assert.equal(selected.value.startDate, '2026-11-19'); assert.equal(selected.value.recurrence, 'none');
+  assert.equal(selected.scope, 'one');
+  assert.equal(selected.anchorDate, '2026-11-19');
+  assert.equal(selected.value.startDate, '2026-11-19');
+  assert.equal(selected.value.recurrence, 'none');
   const ended = { ...weekly, untilDate: '2026-10-01' }; const prior = calendarSearchSelection(input, [ended], [], date);
   assert.equal(prior.anchorDate, '2026-10-01');
   const leap = event('leap', { allDay: true, recurrence: 'yearly', startDate: '2024-02-29', endDate: '2024-02-29' });
@@ -295,17 +298,22 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} calendar action controls preserve the selected date and empty chores do not offer a dead expansion`, async t => {
     const h = await fixture(t); const reads = new Set();
-    const props = { today: date, timeZone: 'Asia/Tokyo', local: h.local, dayInfo: day => { reads.add(day); return { loaded: true, total: 0 }; }, renderChores: () => null };
+    const props = { today: date, timeZone: 'Asia/Tokyo', local: h.local, dayInfo: day => {
+      reads.add(day);
+      return { loaded: true, total: 0 };
+    }, renderChores: () => null };
     const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props });
     t.after(() => ui.unmount());
-    const list = ui.nodes().find(node => node.props.testID === 'calendar-weeks'); const positions = list.props.data.map(row => [row.id, row.height, row.offset]);
+    const list = ui.nodes().find(node => node.props.testID === 'calendar-weeks');
+    const positions = list.props.data.map(row => [row.id, row.height, row.offset]);
     // A refreshed event snapshot must not resize all native row offsets or pre-read every distant day.
     reads.clear(); h.local.snapshot = { ...h.local.snapshot, events: [event('late-result')] }; ui.render(); await flush(ui);
     assert.deepEqual(ui.nodes().find(node => node.props.testID === 'calendar-weeks').props.data.map(row => [row.id, row.height, row.offset]), positions);
     const visibleDays = new Set(list.props.data.slice(list.props.initialScrollIndex, list.props.initialScrollIndex + list.props.initialNumToRender).flatMap(row => row.days).filter(Boolean));
     assert.ok([...reads].every(day => visibleDays.has(day)), 'native geometry must not read distant chore days outside rendered rows');
     await selectCalendarView(ui, '2日表示'); assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '2026年11月12日の家事を開く'), false);
-    await ui.press('予定を追加'); assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '開始日を選択').props.accessibilityValue.text, '2026/11/12');
+    await ui.press('予定を追加');
+    assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '開始日を選択').props.accessibilityValue.text, '2026/11/12');
   });
   test(`${platform} multiline notes preserve the latest text across layout and the actual calendar save`, async t => {
     const h = await fixture(t); let saved = 0;
@@ -335,7 +343,11 @@ for (const platform of ['ios', 'android']) {
     await ui.press('予定の編集を閉じる');
     ui.nodes().find(node => node.type === 'Modal').props.onRequestClose(); await ui.flush(); assert.ok(ui.button('下書き保存'));
     const save = ui.button('下書き保存'); save.props.onPress(); save.props.onPress(); await flush(ui);
-    const saved = await store.readLocalCalendar(h.database); assert.equal(closed, 1); assert.equal(saved.drafts.length, 1); assert.equal(saved.draft.value.title, '入力途中'); assert.equal(saved.events.length, 0);
+    const saved = await store.readLocalCalendar(h.database);
+    assert.equal(closed, 1);
+    assert.equal(saved.drafts.length, 1);
+    assert.equal(saved.draft.value.title, '入力途中');
+    assert.equal(saved.events.length, 0);
     const resumed = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: saved.draft, local: { ...h.local, snapshot: saved }, onClose: () => closed++, onSaved() {} } });
     t.after(() => resumed.unmount()); await resumed.press('予定の編集を閉じる'); await resumed.press('入力を破棄'); await flush(resumed);
     assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0); assert.equal(closed, 2);
@@ -349,12 +361,16 @@ for (const platform of ['ios', 'android']) {
     const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial, local: h.local, onClose: () => closed++, onSaved() {} } });
     t.after(() => ui.unmount()); await store.saveCalendarDraft(h.database, { ...initial, value: { ...initial.value, title: '別画面の新しい入力' } });
     await ui.press('予定の編集を閉じる'); await ui.press('入力を破棄'); await flush(ui);
-    assert.equal(closed, 1); assert.equal((await store.readLocalCalendar(h.database)).draft.value.title, '別画面の新しい入力'); assert.ok(ui.text().includes('別の画面'));
+    assert.equal(closed, 1);
+    assert.equal((await store.readLocalCalendar(h.database)).draft.value.title, '別画面の新しい入力');
+    assert.ok(ui.text().includes('別の画面'));
   });
   test(`${platform} calendar search displays the saved event date without editing and draft list exposes nonlatest edits`, async t => {
     const targetDate = '2027-03-04'; const selected = [];
-    const h = await fixture(t); await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft(targetDate, 'Asia/Tokyo'), title: '歯科', location: 'QA room' } });
-    await h.local.refresh(); const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: { today: date, timeZone: 'Asia/Tokyo', local: h.local, onSelectDate: day => selected.push(day), dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null } });
+    const h = await fixture(t);
+    await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft(targetDate, 'Asia/Tokyo'), title: '歯科', location: 'QA room' } });
+    await h.local.refresh();
+    const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: { today: date, timeZone: 'Asia/Tokyo', local: h.local, onSelectDate: day => selected.push(day), dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null } });
     t.after(() => ui.unmount()); await ui.press('予定を検索する'); await ui.change('予定を検索', 'ＱＡ'); await ui.press('歯科の検索結果を開く');
     if (platform === 'ios') {
       assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '予定名'), false, 'the search sheet never presents an editor');
@@ -436,14 +452,20 @@ for (const platform of ['ios', 'android']) {
     assert.ok(blurs.size > 0); for (const blur of blurs.values()) blur(); await flush(ui);
     assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-search-results'), false);
     assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-weeks'), true);
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0); assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
+    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
+    assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
     await ui.press('予定を検索する'); await ui.change('予定を検索', '保存しない検索語'); await ui.press('予定の検索を閉じる');
-    if (platform === 'ios') { const sheet = ui.nodes().find(node => node.type === 'Modal'); assert.equal(sheet.props.visible, false); sheet.props.onDismiss(); }
+    if (platform === 'ios') {
+      const sheet = ui.nodes().find(node => node.type === 'Modal');
+      assert.equal(sheet.props.visible, false);
+      sheet.props.onDismiss();
+    }
     await ui.flush(); assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-search-results'), false);
     await ui.press('予定を検索する'); const sheet = ui.nodes().find(node => node.type === 'Modal'); sheet.props.onRequestClose();
     if (platform === 'ios') sheet.props.onDismiss();
     await ui.flush(); assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-search-results'), false);
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0); assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
+    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
+    assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
   });
   test(`${platform} searching the displayed day recenters the chosen event without requiring a new layout`, async t => {
     const h = await fixture(t); const targetDate = '2026-11-14';

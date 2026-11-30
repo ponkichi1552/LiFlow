@@ -298,7 +298,8 @@ export async function getCurrentGoogleSubject(): Promise<string | null> {
 
 /** Public account label for an explicit connection review. No token or interactive fallback leaves this boundary. */
 export async function getCurrentGoogleCalendarAccount(): Promise<{ subject: string; label: string } | null> {
-  const current = await getCurrentGoogleUser(await loadGoogleSignIn()); if (!current?.user.id) return null;
+  const current = await getCurrentGoogleUser(await loadGoogleSignIn());
+  if (!current?.user.id) return null;
   const label = current.user.email?.trim() || current.user.name?.trim() || `Googleアカウント（${current.user.id.slice(-6)}）`;
   return { subject: current.user.id, label: label.slice(0, 320) };
 }
@@ -365,7 +366,8 @@ async function authorizeSelectedCalendarAccount(requireTasks: boolean, expectedS
   await authorizeCalendarAvailability({
     grantedScopes: async () => {
       const selected = await getCurrentGoogleUser(module);
-      if (selected?.user.id !== current.user.id) throw new GoogleAccountMismatchError(); return selected.scopes;
+      if (selected?.user.id !== current.user.id) throw new GoogleAccountMismatchError();
+      return selected.scopes;
     },
     requestScopes: (scopes) => authStep('request-calendar-scope', () => module.GoogleOneTapSignIn.requestScopes(scopes)),
   });

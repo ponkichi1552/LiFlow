@@ -13,7 +13,11 @@ const range = { from: '2026-03-01', through: '2026-03-15', asOfDate: '2026-03-05
 const target = { precision: 'interval', start: '2026-03-08T07:30:00.000Z', end: '2026-03-08T07:45:00.000Z' };
 async function setup({ consent = false, clock = now, sourceTarget = { precision: 'interval', start: '2026-03-01T07:30:00.000Z', end: '2026-03-01T07:45:00.000Z' } } = {}) {
   const f = await fixture(); const owner = await f.device(); const member = await f.device('member', f.member);
-  const actions = (d) => { let id = 0; d.options.now = clock; return createV2PlannerActions(d.repository, { makeId: () => `${d.options.userId}-gap-${++id}`, now: clock }); };
+  const actions = (d) => {
+    let id = 0;
+    d.options.now = clock;
+    return createV2PlannerActions(d.repository, { makeId: () => `${d.options.userId}-gap-${++id}`, now: clock });
+  };
   const a = actions(owner); const b = actions(member);
   const initial = seeds(); initial[1].payload.timeZone = 'America/New_York'; initial[1].payload.anchorDate = '2026-03-01';
   initial[3].payload.configuration.anchorDate = '2026-03-01'; initial[3].payload.configuration.policy = chorePolicyFromPreset('assigned', ['member']);
@@ -33,24 +37,31 @@ async function setup({ consent = false, clock = now, sourceTarget = { precision:
 test('v2 missing-clock date requests use only the proposed deadline while preserving null formal time, consent, source history and surrounding repeats', async () => {
   const f = await setup();
   try {
-    const round = (await f.b.readPlan(range)).occurrences.find((r) => r.anchorDate === ref.anchorDate); assert.equal(round.subjects[0].formalDate.kind, 'review');
+    const round = (await f.b.readPlan(range)).occurrences.find((r) => r.anchorDate === ref.anchorDate);
+    assert.equal(round.subjects[0].formalDate.kind, 'review');
     const [request] = await f.b.changeDate(ref, { mode: 'fixed', target, expectedRuleIds: [f.source.operationId], confirmDateConflict: true });
     assert.equal(request.entityType, 'changeRequest'); assert.equal(request.payload.original, null);
     let state = (await f.member.repository.readState()).assessment.requestStates[0];
     assert.equal(state.kind, 'pendingDelivery'); assert.equal(state.formal, null); assert.equal(state.original, null);
     await f.deliver(await loadSharedFacts(f.member.database, groupId));
-    state = (await f.member.repository.readState()).assessment.requestStates[0]; assert.equal(state.kind, 'awaiting'); assert.equal(state.formal, null);
+    state = (await f.member.repository.readState()).assessment.requestStates[0];
+    assert.equal(state.kind, 'awaiting');
+    assert.equal(state.formal, null);
     assert.equal(state.deadline.referenceAt, Date.parse(target.start)); assert.equal(state.deadline.expiresAt, now().getTime() + 24 * 3600000);
-    const [vote] = await f.a.decide(request.operationId, 'approve'); assert.equal((await f.a.readPlan(range)).occurrences.find((r) => r.anchorDate === ref.anchorDate).subjects[0].formalDate.kind, 'review');
+    const [vote] = await f.a.decide(request.operationId, 'approve');
+    assert.equal((await f.a.readPlan(range)).occurrences.find((r) => r.anchorDate === ref.anchorDate).subjects[0].formalDate.kind, 'review');
     await f.deliver(await loadSharedFacts(f.owner.database, groupId));
     for (const d of [f.owner, f.member]) {
-      const s = await d.repository.readState(); assert.equal(s.assessment.requestStates[0].kind, 'approved'); assert.deepEqual(s.assessment.requestStates[0].formal, target);
+      const s = await d.repository.readState();
+      assert.equal(s.assessment.requestStates[0].kind, 'approved');
+      assert.deepEqual(s.assessment.requestStates[0].formal, target);
       const proofIds = (proof) => proof.kind === 'operation' ? [proof.operationId] : proof.entries.flatMap(proofIds);
       assert.ok(proofIds(s.assessment.requestStates[0].confirmation).includes(vote.operationId));
       const plan = await createV2PlannerActions(d.repository, { makeId: () => 'unused', now }).readPlan(range);
       assert.deepEqual(plan.occurrences.find((r) => r.anchorDate === ref.anchorDate).subjects[0].formalDate.target, target);
       assert.equal(plan.occurrences.find((r) => r.anchorDate === '2026-03-15').subjects[0].formalDate.target.start, '2026-03-15T06:30:00.000Z');
-      assert.equal(s.assessment.view.byId(f.source.operationId).payload.configuration.target.start, '2026-03-01T07:30:00.000Z'); assert.deepEqual(s.assessment.rejected, []);
+      assert.equal(s.assessment.view.byId(f.source.operationId).payload.configuration.target.start, '2026-03-01T07:30:00.000Z');
+      assert.deepEqual(s.assessment.rejected, []);
     }
     assert.equal(f.owner.state().hash, f.member.state().hash);
   } finally { f.close(); }
@@ -129,7 +140,9 @@ test('v2 uncertain future clocks always require a signed request including admin
     mode: 'deadline', target: { precision: 'instant', at: '2026-10-25T05:30:00.000Z' }, ruleVersion: 1 };
   const round = { choreId: 'floor', anchorDate: '2026-11-01', ruleVersion: 1 };
   const state = v2DateChangeOriginal([rule], round, 'America/New_York');
-  assert.equal(state.unresolved, true); assert.equal(state.originalMissingTime, false); assert.deepEqual(state.original, { precision: 'instant', at: '2026-11-01T05:30:00.000Z' });
+  assert.equal(state.unresolved, true);
+  assert.equal(state.originalMissingTime, false);
+  assert.deepEqual(state.original, { precision: 'instant', at: '2026-11-01T05:30:00.000Z' });
   assert.equal(state.targets.length, 2);
   assert.throws(() => v2DateChangeOriginal([rule], { ...round, ruleVersion: 2 }, 'America/New_York'), /周期や地域/);
   assert.deepEqual(v2DateChangeOriginal([rule], round, 'Asia/Tokyo'), state, 'D9 keeps both original-region fold candidates even after the group display region changes');
@@ -160,7 +173,9 @@ test('v2 receivers independently recover a known interval start and reject late 
     const [request] = await f.b.changeDate(ref, { mode: 'fixed', target, expectedRuleIds: [f.source.operationId], confirmDateConflict: true });
     assert.equal(request.payload.original, null); await f.deliver(await loadSharedFacts(f.member.database, groupId));
     for (const d of [f.owner, f.member]) {
-      const state = (await d.repository.readState()).assessment.requestStates[0]; assert.equal(state.kind, 'tooLate'); assert.equal(state.formal, null);
+      const state = (await d.repository.readState()).assessment.requestStates[0];
+      assert.equal(state.kind, 'tooLate');
+      assert.equal(state.formal, null);
       assert.equal(state.deadline.referenceAt, Date.parse('2026-03-08T06:30:00.000Z'));
     }
     assert.equal(f.owner.state().hash, f.member.state().hash);

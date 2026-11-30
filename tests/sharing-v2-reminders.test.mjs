@@ -55,7 +55,8 @@ test('v2 each-member completion cancels only that person’s reminder', async ()
 });
 
 test('v2 fixed date reminders preserve the designation rather than choosing a new day from Calendar', async () => {
-  const f = await fixture(); f.designation({ precision: 'interval', start: '2026-10-28T10:00:00Z', end: '2026-10-28T10:30:00Z' }, { adminLocked: true });
+  const f = await fixture();
+  f.designation({ precision: 'interval', start: '2026-10-28T10:00:00Z', end: '2026-10-28T10:30:00Z' }, { adminLocked: true });
   const first = requests(f).filter(row => row.data.date <= '2026-10-30');
   assert.deepEqual(first.map(row => row.data.date), ['2026-10-28']);
 });

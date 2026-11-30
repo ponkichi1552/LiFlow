@@ -28,7 +28,16 @@ test('an empty shared guide cannot hide the meaningful personal guide for the sa
 });
 for(const platform of ['ios','android'])test(`${platform} the added-chore library omits empty guides and reveals newly supplied steps without changing schedule settings`,async t=>{
  const rows=[chore('予定だけ'),chore('手順あり',{instructions:['水をあげる']})],before=structuredClone(rows);const opened=[];
- const props={chores:rows,onOpen:id=>opened.push(id)};const s=screenHarness('src/features/chores/chore-library.tsx',{exportName:'ChoreLibrary',platform,props});t.after(()=>s.unmount());
- await s.press('追加した家事、1件');assert.equal(s.text().includes('予定だけ'),false);await s.press('手順ありの説明を開く');assert.deepEqual(opened,['手順あり']);assert.deepEqual(rows,before);
- props.chores=[{...rows[0],instructions:['登録後の手順']},rows[1]];s.render();assert.ok(s.nodes().some(n=>n.props.accessibilityLabel==='予定だけの説明を開く'));assert.deepEqual(rows,before);
+ const props={chores:rows,onOpen:id=>opened.push(id)};
+ const s=screenHarness('src/features/chores/chore-library.tsx',{exportName:'ChoreLibrary',platform,props});
+ t.after(()=>s.unmount());
+ await s.press('追加した家事、1件');
+ assert.equal(s.text().includes('予定だけ'),false);
+ await s.press('手順ありの説明を開く');
+ assert.deepEqual(opened,['手順あり']);
+ assert.deepEqual(rows,before);
+ props.chores=[{...rows[0],instructions:['登録後の手順']},rows[1]];
+ s.render();
+ assert.ok(s.nodes().some(n=>n.props.accessibilityLabel==='予定だけの説明を開く'));
+ assert.deepEqual(rows,before);
 });

@@ -5,6 +5,7 @@ import type { MetForecast } from '../../../server/appliance-care-api/src/weather
 import { retainJmaForecastDay, validJmaForecast } from '../../../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import type { JmaBulletin } from '../../../server/appliance-care-api/src/weather/jma-forecast.d.mts';
 import { openMeteoRainExpires, validOpenMeteoRain } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
+import { openMeteoDetailsExpires, validOpenMeteoDetails } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
 import type { OpenMeteoRain } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.d.mts';
 import { bulletinLinks, feedUrl, parseBulletin } from './jma.ts';
 
@@ -13,13 +14,13 @@ const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const cronToken = Deno.env.get('LIFLOW_WEATHER_CRON_TOKEN');
 const bucket = 'weather-latest';
 const objectLimit = 192_000;
-const supplementalObjectLimit = 2_048;
+const supplementalObjectLimit = 18_000;
 const day = 86_400_000;
 const storage = `${origin}/storage/v1/object`;
 const regions = new Map(municipalities.regions.map(row => [String(row[0]), { lat: Number(row[6]), lon: Number(row[7]) }]));
 const offices = new Set(Object.values(areaMapping).map(value => value[0]));
 // One fixed latest object per source and municipality or forecast office.
-if ((regions.size + 2 * offices.size) * objectLimit + regions.size * supplementalObjectLimit > 400_000_000) throw new Error('Weather storage budget exceeded');
+if ((regions.size + 2 * offices.size) * objectLimit + regions.size * supplementalObjectLimit > 450_000_000) throw new Error('Weather storage budget exceeded');
 
 type MetCache = {
   schemaVersion: 1; regionId: string; revision: string; checkedAt: string; fetchedAt: string;
@@ -76,21 +77,42 @@ async function writeObject(path: string, value: object, limit = objectLimit) {
   await response.body?.cancel();
 }
 
-async function requestOpenMeteo(id: string, region: { lat: number; lon: number }) {
+async function requestOpenMeteo(id: string, region: { lat: number; lon: number }, wantsRain: boolean, wantsDetails: boolean) {
+  if (!wantsRain && !wantsDetails) return reply({ code: 'weather_source_required' }, 400);
   const path = `open-meteo/${id}.json`;
-  const previous = await readObject<OpenMeteoRain>(path);
+  const stored = await readObject<OpenMeteoRain>(path);
+  const previous = validOpenMeteoRain(stored, id) ? stored : null;
   const stamp = Date.now();
-  if (validOpenMeteoRain(previous, id) && stamp < openMeteoRainExpires(previous)) return reply(previous);
+  const rainFresh = previous?.values.some(value => value !== null) && stamp < openMeteoRainExpires(previous);
+  const details = previous?.details;
+  const detailsFresh = details && stamp < openMeteoDetailsExpires(details);
+  if (previous && (!wantsRain || rainFresh) && (!wantsDetails || detailsFresh)) return reply(previous);
   const key = `open-meteo:${id}`;
   const lease = await database<string | null>('weather_claim', { p_region: key });
-  if (!lease) return reply({ code: 'weather_pending' }, 202);
+  if (!lease) return previous ? reply(previous) : reply({ code: 'weather_pending' }, 202);
   let due = stamp + 15 * 60_000;
   try {
-    const { fetchOpenMeteoRain } = await import('./open-meteo.ts');
-    const value = await fetchOpenMeteoRain(id, region.lat, region.lon, stamp);
-    if (!value || !validOpenMeteoRain(value, id)) return reply({ code: 'weather_unavailable' }, 503);
+    const { fetchOpenMeteoRain, fetchOpenMeteoDetails } = await import('./open-meteo.ts');
+    const [rain, measurements] = await Promise.all([
+      rainFresh ? previous : wantsRain ? fetchOpenMeteoRain(id, region.lat, region.lon, stamp).catch(() => null) : null,
+      detailsFresh ? details : wantsDetails ? fetchOpenMeteoDetails(region.lat, region.lon, stamp).catch(() => null) : null,
+    ]);
+    const validDetails = validOpenMeteoDetails(measurements) ? measurements : null;
+    const validRain = rain && validOpenMeteoRain(rain, id) && rain.values.length > 0 ? rain : null;
+    if (!validRain && !validDetails) return reply({ code: 'weather_unavailable' }, 503);
+    const value: OpenMeteoRain = {
+      regionId: id,
+      issued: validRain?.issued ?? validDetails!.issued,
+      checked: validRain?.checked ?? validDetails!.checked,
+      from: validRain?.from ?? validDetails!.issued,
+      values: validRain?.values ?? [],
+      ...(validDetails ? { details: validDetails } : {}),
+    };
+    if (!validOpenMeteoRain(value, id)) return reply({ code: 'weather_unavailable' }, 503);
     await writeObject(path, value, supplementalObjectLimit);
-    due = openMeteoRainExpires(value);
+    // Keep a single lease per region. Permit a later details request after a rain-only refresh.
+    if (validRain && validDetails) due = Math.min(openMeteoRainExpires(value), openMeteoDetailsExpires(validDetails));
+    else if (!(wantsRain && wantsDetails)) due = stamp;
     return reply(value);
   } finally {
     await database('weather_finish', { p_region: key, p_lease: lease, p_due: new Date(due).toISOString() });
@@ -204,7 +226,9 @@ Deno.serve(async request => {
     }
     const id = url.searchParams.get('region') ?? '';
     const region = regions.get(id);
-    if (region && url.searchParams.get('source') === 'open-meteo') return await requestOpenMeteo(id, region);
+    if (region && url.searchParams.get('source') === 'open-meteo') {
+      return await requestOpenMeteo(id, region, url.searchParams.get('rain') !== '0', url.searchParams.get('details') === '1');
+    }
     return region ? await requestMet(id, region) : reply({ code: 'unknown_region' }, 404);
   } catch {
     return reply({ code: 'weather_unavailable' }, 503);

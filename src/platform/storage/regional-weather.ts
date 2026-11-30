@@ -22,7 +22,10 @@ export async function readRegionalWeatherInside(database: SQLiteDatabase, region
   if (!regionId) return null;
   const row = await database.getFirstAsync<{ cache_json: string }>('SELECT cache_json FROM private_weather_cache WHERE region_id=?', regionId);
   if (!row) return null;
-  try { const value: unknown = JSON.parse(row.cache_json); return isRegionalWeatherCache(value, regionId) ? value : null; }
+  try {
+    const value: unknown = JSON.parse(row.cache_json);
+    return isRegionalWeatherCache(value, regionId) ? value : null;
+  }
   catch { return null; }
 }
 export async function saveRegionalWeatherInside(database: SQLiteDatabase, value: RegionalWeatherCache): Promise<boolean> {

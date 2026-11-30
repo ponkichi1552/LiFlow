@@ -12,7 +12,15 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const today = '2026-10-29';
-const deferred = () => { let resolve; let reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { resolve, reject, promise }; };
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => {
+  resolve = yes;
+  reject = no;
+});
+  return { resolve, reject, promise };
+};
 const pending = (id = 'floor') => ({ id, choreId: id, completed: false, suggestedDate: today,
   entry: { id, choreId: id, householdId: 'local-household', cycleBaseDate: today, suggestedDate: today, windowStart: today, windowEnd: today, assignedMemberIds: [], status: 'inWindow' } });
 
@@ -56,7 +64,14 @@ for (const platform of ['ios', 'android']) test(`${platform} home progress keeps
 
 test('completion responds before slow storage and rejects same-frame duplicate taps without changing another occurrence', async () => {
   const write = deferred(); const read = deferred(); let writes = 0; let reads = 0;
-  const task = pending(); const controller = createTaskMutations({ isCurrent: () => true, write: async () => { writes++; await write.promise; }, refresh: async () => { reads++; await read.promise; } });
+  const task = pending();
+  const controller = createTaskMutations({ isCurrent: () => true, write: async () => {
+    writes++;
+    await write.promise;
+  }, refresh: async () => {
+    reads++;
+    await read.promise;
+  } });
   const running = controller.toggle(task); void controller.toggle(task);
   assert.equal(writes, 1); assert.equal(controller.project([task])[0].completed, true); assert.equal(task.completed, false);
   assert.equal(controller.project([{ ...task, id: 'next', entry: { ...task.entry, id: 'next' } }])[0].completed, false);
@@ -78,15 +93,30 @@ test('private calendar completion feedback adjusts only the original recommended
 
 test('completion rolls back failed writes but keeps saved checks after read failure and retries only the read', async () => {
   let writes = 0; let failWrite = true; let failRead = true; const task = pending();
-  const controller = createTaskMutations({ isCurrent: () => true, write: async () => { writes++; if (failWrite) throw new Error('保存失敗'); }, refresh: async () => { if (failRead) throw new Error('読込失敗'); } });
-  await controller.toggle(task); assert.equal(controller.project([task])[0].completed, false); assert.equal(controller.getSnapshot().error, '完了を保存できませんでした。');
-  failWrite = false; await controller.toggle(task); assert.equal(controller.project([task])[0].completed, true); assert.match(controller.getSnapshot().error, /保存済み/u);
-  failRead = false; await controller.retryRead(); assert.equal(writes, 2); assert.equal(controller.getSnapshot().error, null); assert.equal(controller.getSnapshot().overrides.size, 0);
+  const controller = createTaskMutations({ isCurrent: () => true, write: async () => {
+    writes++;
+    if (failWrite) throw new Error('保存失敗');
+  }, refresh: async () => { if (failRead) throw new Error('読込失敗'); } });
+  await controller.toggle(task);
+  assert.equal(controller.project([task])[0].completed, false);
+  assert.equal(controller.getSnapshot().error, '完了を保存できませんでした。');
+  failWrite = false;
+  await controller.toggle(task);
+  assert.equal(controller.project([task])[0].completed, true);
+  assert.match(controller.getSnapshot().error, /保存済み/u);
+  failRead = false;
+  await controller.retryRead();
+  assert.equal(writes, 2);
+  assert.equal(controller.getSnapshot().error, null);
+  assert.equal(controller.getSnapshot().overrides.size, 0);
 });
 
 test('completion lifetime fences late refreshes and old handlers after a workspace switch', async () => {
   const write = deferred(); let writes = 0; let reads = 0;
-  const controller = createTaskMutations({ isCurrent: () => true, write: async () => { writes++; await write.promise; }, refresh: async () => { reads++; } });
+  const controller = createTaskMutations({ isCurrent: () => true, write: async () => {
+    writes++;
+    await write.promise;
+  }, refresh: async () => { reads++; } });
   const operation = controller.toggle(pending()); controller.deactivate(); write.resolve(); await operation; await controller.toggle(pending('other'));
   assert.equal(writes, 1); assert.equal(reads, 0);
 });
@@ -126,7 +156,8 @@ test('category enable disable is atomic and preserves individual cadence metadat
     await repository.updateChoreDefinition(h.database, { ...rows[1], enabled: false, requiresCycleSelection: true });
     await assert.rejects(repository.setChoresEnabled(h.database, ids, true), /周期/u);
     snapshot = await repository.loadPlannerSnapshot(h.database, today);
-    assert.equal(snapshot.chores.filter(row => ids.includes(row.id) && row.enabled).length, 0); assert.equal(JSON.stringify(snapshot.completions), history);
+    assert.equal(snapshot.chores.filter(row => ids.includes(row.id) && row.enabled).length, 0);
+    assert.equal(JSON.stringify(snapshot.completions), history);
     await assert.rejects(repository.setChoresEnabled(h.database, [ids[0], ids[0]], true));
   } finally { h.connection.close(); }
 });
@@ -134,18 +165,27 @@ test('category enable disable is atomic and preserves individual cadence metadat
 test('connected settings retain invalid drafts and failed saves after virtual rows unmount and retry without losing newer metadata', async () => {
   const h = createDatabase(); let fail = true;
   try {
-    await repository.initializeLocalDatabase(h.database); const snapshot = await repository.loadPlannerSnapshot(h.database, today); const chore = snapshot.chores.find(row => !row.archived);
+    await repository.initializeLocalDatabase(h.database);
+    const snapshot = await repository.loadPlannerSnapshot(h.database, today);
+    const chore = snapshot.chores.find(row => !row.archived);
     const document = createChoreSettingsDocument(h.database);
-    const save = async (patch, base) => { if (fail) throw new Error('一時的な失敗'); await repository.updateChoreSettings(h.database, chore.id, patch, base); };
+    const save = async (patch, base) => {
+      if (fail) throw new Error('一時的な失敗');
+      await repository.updateChoreSettings(h.database, chore.id, patch, base);
+    };
     const editor = document.get(chore, 'balanced', save); const unsubscribe = editor.subscribe(() => {});
     editor.changeCycle('17'); editor.changeRadius('999'); unsubscribe();
     assert.equal(await editor.flush(), false);
     const reopened = document.get(chore, 'balanced', save);
-    assert.equal(reopened, editor); assert.equal(reopened.getSnapshot().draft.radiusText, '999'); assert.equal(reopened.getSnapshot().draft.cycleText, '17');
+    assert.equal(reopened, editor);
+    assert.equal(reopened.getSnapshot().draft.radiusText, '999');
+    assert.equal(reopened.getSnapshot().draft.cycleText, '17');
     await repository.updateChoreDefinition(h.database, { ...chore, name: '更新された家事名' });
     fail = false; assert.equal(await reopened.flush(), true);
     const stored = (await repository.loadPlannerSnapshot(h.database, today)).chores.find(row => row.id === chore.id);
-    assert.equal(stored.name, '更新された家事名'); assert.equal(stored.recommendedCycleDays, 17); assert.equal(stored.windowRadiusDays, chore.windowRadiusDays);
+    assert.equal(stored.name, '更新された家事名');
+    assert.equal(stored.recommendedCycleDays, 17);
+    assert.equal(stored.windowRadiusDays, chore.windowRadiusDays);
     assert.notEqual(createChoreSettingsDocument({}).get(chore, 'balanced', save), editor);
   } finally { h.connection.close(); }
 });
@@ -153,10 +193,14 @@ test('connected settings retain invalid drafts and failed saves after virtual ro
 test('individual chore switches reject double taps roll back failed writes and retain saved values across a failed reread', async t => {
   const h = createDatabase();
   try {
-    await repository.initializeLocalDatabase(h.database); const rows = (await repository.loadPlannerSnapshot(h.database, today)).chores.filter(row => !row.archived).slice(0, 2).map(row => ({ ...row, id: `probe-${row.id}`, personalRecipeId: undefined, enabled: false, category: '検査' }));
+    await repository.initializeLocalDatabase(h.database);
+    const rows = (await repository.loadPlannerSnapshot(h.database, today)).chores.filter(row => !row.archived).slice(0, 2).map(row => ({ ...row, id: `probe-${row.id}`, personalRecipeId: undefined, enabled: false, category: '検査' }));
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const held = deferred(); let writes = 0; let reads = 0; let phase = 'reject'; let expanded = new Set(['検査']);
-    const props = { chores: rows, expanded, setExpanded: fn => { expanded = fn(expanded); props.expanded = expanded; }, onOpen: () => {}, retryRead: async () => {
+    const props = { chores: rows, expanded, setExpanded: fn => {
+      expanded = fn(expanded);
+      props.expanded = expanded;
+    }, onOpen: () => {}, retryRead: async () => {
       if (++reads === 1) return false;
       props.chores = rows.map((row, index) => ({ ...row, enabled: index === 0 })); return true;
     },
@@ -169,22 +213,35 @@ test('individual chore switches reject double taps roll back failed writes and r
     const idleCheck = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox'
       && node.props.accessibilityLabel === `${rows[1].name}を有効にする`).children.find(node => node.props?.pointerEvents === 'none').props.style;
     const idleAppearance = structuredClone(idleCheck());
-    toggle().props.onPress(); toggle().props.onPress(); await screen.flush(); assert.equal(writes, 1); assert.equal(toggle().props.accessibilityState.checked, true);
+    toggle().props.onPress();
+    toggle().props.onPress();
+    await screen.flush();
+    assert.equal(writes, 1);
+    assert.equal(toggle().props.accessibilityState.checked, true);
     assert.deepEqual(idleCheck(), idleAppearance, 'the other checkbox keeps the same appearance while saving');
     held.resolve(); await screen.flush(); assert.equal(toggle().props.accessibilityState.checked, false); assert.ok(screen.text().includes('保存失敗'));
-    phase = 'readFailure'; toggle().props.onPress(); await screen.flush(); assert.equal(toggle().props.accessibilityState.checked, true); assert.equal(toggle().props.disabled, true);
+    phase = 'readFailure';
+    toggle().props.onPress();
+    await screen.flush();
+    assert.equal(toggle().props.accessibilityState.checked, true);
+    assert.equal(toggle().props.disabled, true);
     assert.doesNotMatch(screen.text(), /再読込|表示を更新できません/u);
     t.mock.timers.tick(plannerReadRetryDelays[0]); await screen.flush();
     assert.equal(reads, 1); assert.equal(toggle().props.accessibilityState.checked, true);
     t.mock.timers.tick(plannerReadRetryDelays[1]); await screen.flush();
-    assert.equal(reads, 2); assert.equal(writes, 2); assert.equal(toggle().props.accessibilityState.checked, true); assert.equal(toggle().props.disabled, false);
+    assert.equal(reads, 2);
+    assert.equal(writes, 2);
+    assert.equal(toggle().props.accessibilityState.checked, true);
+    assert.equal(toggle().props.disabled, false);
   } finally { h.connection.close(); }
 });
 
 test('hardware back discards invalid drafts without blocking navigation and retains valid autosaves', async () => {
   const h = createDatabase(); let beforeRemove; let navigated = 0; let disabled = 0;
   try {
-    await repository.initializeLocalDatabase(h.database); let snapshot = await repository.loadPlannerSnapshot(h.database, today); const chore = snapshot.chores[0];
+    await repository.initializeLocalDatabase(h.database);
+    let snapshot = await repository.loadPlannerSnapshot(h.database, today);
+    const chore = snapshot.chores[0];
     const previous = chore.windowRadiusDays;
     const mount = () => screenHarness('src/app/chores/[id].tsx', { database: h.database, snapshot: () => snapshot, params: { id: chore.id },
       refresh: async () => { snapshot = await repository.loadPlannerSnapshot(h.database, today); },
@@ -215,7 +272,10 @@ for (const platform of ['ios', 'android']) {
       const effects = []; let backs = 0;
       const screen = screenHarness('src/components/chore-book.tsx', { exportName: 'ChoreBook', platform, effect: callback => effects.push(callback), layoutEffect: callback => callback(),
         props: { chores, selectedId: 'item-850', title: '家事の説明', onBack: () => { backs++; }, renderChore: chore => chore.id } });
-      let list = screen.nodes().find(node => node.type === 'FlatList'); assert.equal(list.props.data[0].id, 'item-850'); assert.ok(screen.text().includes('item-850')); assert.equal(list.props.initialScrollIndex, undefined);
+      let list = screen.nodes().find(node => node.type === 'FlatList');
+      assert.equal(list.props.data[0].id, 'item-850');
+      assert.ok(screen.text().includes('item-850'));
+      assert.equal(list.props.initialScrollIndex, undefined);
       for (const setting of ['initialNumToRender', 'maxToRenderPerBatch', 'windowSize']) {
         if (list.props[setting] !== undefined) assert.ok(list.props[setting] > 0 && list.props[setting] < chores.length,
           `${setting}: the native virtual list must not eagerly render the entire document`);
@@ -223,7 +283,9 @@ for (const platform of ['ios', 'android']) {
       const cleanup = effects.splice(0).map(callback => callback()).filter(Boolean); await delay(5);
       list.props.onScrollBeginDrag({ nativeEvent: { contentOffset: { y: 0 } } }); screen.render();
       list.props.onScroll({ nativeEvent: { contentOffset: { y: -40 } } }); screen.render();
-      list = screen.nodes().find(node => node.type === 'FlatList'); assert.ok(list.props.data.length > 150 && list.props.data.length < chores.length); assert.ok(list.props.maintainVisibleContentPosition);
+      list = screen.nodes().find(node => node.type === 'FlatList');
+      assert.ok(list.props.data.length > 150 && list.props.data.length < chores.length);
+      assert.ok(list.props.maintainVisibleContentPosition);
       await screen.press('家事849へ移動'); list = screen.nodes().find(node => node.type === 'FlatList'); assert.equal(list.props.data[0].id, 'item-849');
       assert.equal(list.props.initialScrollIndex, undefined, 'jump directly to the chosen chapter rather than estimating other chapter heights');
       await screen.press('前の画面に戻る'); assert.equal(backs, 1);

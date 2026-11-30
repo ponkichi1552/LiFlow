@@ -8,7 +8,8 @@ export function GroupCreationForm({ busy, onCreate }: {
   protocol: 2; busy: boolean; onCreate(name: string, kind?: GroupKind): Promise<boolean>;
 }) {
   const [name, setName] = useState(''); const [kind, setKind] = useState<GroupKind | ''>('');
-  const [submitting, setSubmitting] = useState(false); const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false); const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const disabled = busy || submitting;

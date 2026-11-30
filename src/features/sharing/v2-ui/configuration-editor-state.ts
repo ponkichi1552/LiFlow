@@ -25,14 +25,20 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
   let refreshError: string | null = null;
   const listeners = new Set<() => void>();
   const autosave = createV2ConfigurationAutosave({ configuration: initial.configuration, effectiveFrom: () => effectiveFrom,
-    save: (edits, from) => input.save(edits, from), onSaved: async () => { refreshError = null; await input.onSaved(); },
+    save: (edits, from) => input.save(edits, from), onSaved: async () => {
+      refreshError = null;
+      await input.onSaved();
+    },
     onRefreshError: () => { refreshError = '保存済みです。表示を更新できなかったため、再度開いて確認してください。'; },
   });
   function state() {
     return { draft, effectiveFrom, status: autosave.getSnapshot(), refreshError, ...navigation.state(),
       hasDraft: Object.keys(draft).some((field) => autosave.isDirty(field as keyof typeof draft)),
       policyError: responsibilityPolicyError(draft.policy),
-      anchorError: (() => { try { parseLocalDate(draft.anchorDate); return draft.anchorDate > effectiveFrom ? '繰り返しの開始日は設定の適用開始日以前にしてください。' : null; }
+      anchorError: (() => { try {
+        parseLocalDate(draft.anchorDate);
+        return draft.anchorDate > effectiveFrom ? '繰り返しの開始日は設定の適用開始日以前にしてください。' : null;
+      }
         catch { return '日付を年-月-日で入力してください。'; } })() };
   }
   const discard = () => {
@@ -56,16 +62,24 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
     const [min, max] = limits[field];
     return parseSettingInteger(draft[field], min, max) === undefined ? `${min}〜${max}日の整数で入力してください。` : null;
   };
-  const flush = async () => { const saved = await autosave.flush(); return saved && !snapshot.hasDraft && !snapshot.anchorError && !Object.keys(limits).some((field) => numberError(field as NumericField)); };
+  const flush = async () => {
+    const saved = await autosave.flush();
+    return saved && !snapshot.hasDraft && !snapshot.anchorError && !Object.keys(limits).some((field) => numberError(field as NumericField));
+  };
   return {
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     getSnapshot: () => snapshot,
     updateInput(next: V2EditorInput) {
       if (next.configuration.ruleVersion < input.configuration.ruleVersion) {
         input = { ...next, configuration: input.configuration }; return;
       }
       if (!snapshot.hasDraft && !['pending', 'saving', 'error'].includes(autosave.getSnapshot().phase)) effectiveFrom = next.configuration.anchorDate > next.effectiveFrom ? next.configuration.anchorDate : next.effectiveFrom;
-      input = next; autosave.updateDisplayed(next.configuration); const received = texts(next.configuration);
+      input = next;
+      autosave.updateDisplayed(next.configuration);
+      const received = texts(next.configuration);
       draft = Object.fromEntries(Object.entries(received).map(([field, value]) => [field, autosave.isDirty(field as keyof typeof received)
         ? draft[field as keyof typeof received] : value])) as typeof draft; publish();
     },
@@ -76,16 +90,29 @@ export function createV2ConfigurationEditorState(initial: V2EditorInput) {
       draft = { ...draft, [field]: text };
       const [min, max] = limits[field];
       const value = parseSettingInteger(text, min, max);
-      if (value === undefined) autosave.invalidate(field); else autosave.enqueue(field, value); publish();
+      if (value === undefined) autosave.invalidate(field); else autosave.enqueue(field, value);
+      publish();
     },
     changeAnchor(text: string) {
       if (snapshot.hasDraft && !autosave.isDirty('anchorDate') || ['saving'].includes(autosave.getSnapshot().phase)) return;
       draft = { ...draft, anchorDate: text as LocalDate };
-      try { parseLocalDate(text as LocalDate); effectiveFrom = text > input.effectiveFrom ? text as LocalDate : input.effectiveFrom; autosave.enqueue('anchorDate', text as LocalDate); }
+      try {
+        parseLocalDate(text as LocalDate);
+        effectiveFrom = text > input.effectiveFrom ? text as LocalDate : input.effectiveFrom;
+        autosave.enqueue('anchorDate', text as LocalDate);
+      }
       catch { autosave.invalidate('anchorDate'); } publish();
     },
-    changeActive(value: boolean) { draft = { ...draft, active: value }; autosave.enqueue('active', value, true); publish(); },
-    changeMonthly(value: boolean) { draft = { ...draft, monthly: value }; autosave.enqueue('monthly', value, true); publish(); },
+    changeActive(value: boolean) {
+      draft = { ...draft, active: value };
+      autosave.enqueue('active', value, true);
+      publish();
+    },
+    changeMonthly(value: boolean) {
+      draft = { ...draft, monthly: value };
+      autosave.enqueue('monthly', value, true);
+      publish();
+    },
     changeCadence(mode: 'once' | 'interval' | 'monthly') {
       const once = mode === 'once'; const monthly = mode === 'monthly';
       draft = { ...draft, once, monthly };

@@ -33,16 +33,16 @@ export function calendarMonthPreviewLayout(height: number, total: number, summar
   const hidden = Math.max(0, total - visible);
   const remaining = available - visible * eventHeight - (hidden ? MONTH_MORE_HEIGHT + MONTH_CELL_GAP : 0);
   const spareLines = Math.max(0, Math.floor(remaining / MONTH_EVENT_ROW_HEIGHT));
-  return { visible, hidden, extraLines: Math.min(visible, spareLines), spareLines };
+  return { visible, hidden, extraLines: Math.min(visible, spareLines) };
 }
 
-/** Reserve two title lines for every appointment before adding optional start times. */
+/** Use unoccupied second lines for start times after all appointment titles have been measured. */
 export function calendarMonthTimedPreviews<T extends { id: string; startDate: string; startMinute: number; allDay: boolean }>(
-  events: readonly T[], day: string, layout: ReturnType<typeof calendarMonthPreviewLayout>,
+  events: readonly T[], day: string, layout: ReturnType<typeof calendarMonthPreviewLayout>, expanded: ReadonlySet<string>,
 ) {
-  if (layout.hidden || layout.extraLines < events.length) return new Set<string>();
-  const slots = Math.max(0, layout.spareLines - events.length);
-  return new Set(events.filter(event => !event.allDay && event.startDate === day)
+  if (layout.hidden) return new Set<string>();
+  const slots = Math.max(0, layout.extraLines - expanded.size);
+  return new Set(events.filter(event => !expanded.has(event.id) && !event.allDay && event.startDate === day)
     .sort((a, b) => a.startMinute - b.startMinute || a.id.localeCompare(b.id)).slice(0, slots).map(event => event.id));
 }
 

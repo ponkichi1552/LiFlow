@@ -31,7 +31,10 @@ test('long preview expiry preserves an adopted month-end phase and never overwri
   const input = snapshot([chore('quarter', 90)], [entry('pending', 'quarter', '2026-07-31', '2026-08-02')]);
   input.personalCadences = { quarter: { days: 92, automatic: true, windowRadiusDays: 2, calendarModel: { method: 'monthEnd', months: 3, anchor: '2026-07-31' } } };
   const before = structuredClone(input);
-  const result = personalLongCalendarPreviews(input, day); assert.equal(result.length, 1); assert.equal(result[0].entry.suggestedDate, '2027-01-31'); assert.deepEqual(input, before);
+  const result = personalLongCalendarPreviews(input, day);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].entry.suggestedDate, '2027-01-31');
+  assert.deepEqual(input, before);
 });
 test('a long round remains the current next round through its final day and advances only after expiry', () => {
   const input = snapshot([chore('annual', 365)], [entry('pending', 'annual', '2026-11-01', '2026-11-07')]);
@@ -57,7 +60,10 @@ test('calendar-only tentative private rounds neither add home load nor become wr
   assert.equal(overlay.calendarLongRows[0].date, '2027-11-01'); assert.equal(overlay.byDate.has('2027-11-01'), false);
   assert.equal(overlay.home.some(row => row.date === '2027-11-01'), false); assert.equal(overlay.dailyLoad['2027-11-01'], undefined);
   let saved = 0;
-  const source = createV2PrivateTaskSource({ ownerUserId: 'owner', assertAccess() {}, readSnapshot: async () => captured, save: async () => { saved++; return true; } });
+  const source = createV2PrivateTaskSource({ ownerUserId: 'owner', assertAccess() {}, readSnapshot: async () => captured, save: async () => {
+    saved++;
+    return true;
+  } });
   const view = await source.read(range, new Date()); const preview = view.calendarLongRows[0];
   await assert.rejects(source.setCompleted(preview.key, preview.revision, true), /選び直し/); assert.equal(saved, 0);
   assert.deepEqual(input, before);
@@ -86,7 +92,9 @@ test('shared long-round reads query the next real frame and missed deadlines nev
     const range = { from: '2026-10-01', through: '2026-12-31', asOfDate: '2026-10-27' };
     const before = await listSharingOutbox(d.database, groupId);
     const first = await controller.readModel(range, { calendarLong: true });
-    assert.equal(first.calendarLong.length, 1); assert.equal(first.calendarLong[0].anchorDate, '2027-01-01'); assert.equal(first.plan.history.length, 0);
+    assert.equal(first.calendarLong.length, 1);
+    assert.equal(first.calendarLong[0].anchorDate, '2027-01-01');
+    assert.equal(first.plan.history.length, 0);
     assert.deepEqual(await listSharingOutbox(d.database, groupId), before); assert.equal(writes, 0);
     first.calendarLong[0].subjects.length = 0;
     assert.ok((await controller.readModel(range, { calendarLong: true })).calendarLong[0].subjects.length, 'the preview cache is isolated from an editable caller');
@@ -101,7 +109,9 @@ test('a moved long round stays visible after its original configuration ends and
   const { createV2GroupController } = await import('../src/features/sharing/v2/controller.ts');
   const f = await fixture(); const d = await f.device(); let id = 0;
   try {
-    const initial = seeds(); Object.assign(initial[3].payload.configuration, { anchorDate: '2026-01-01', intervalDays: 90 }); await d.repository.commit(initial);
+    const initial = seeds();
+    Object.assign(initial[3].payload.configuration, { anchorDate: '2026-01-01', intervalDays: 90 });
+    await d.repository.commit(initial);
     const controller = createV2GroupController(d.repository, { now, makeId: () => `long-rule-${++id}`, sync: async () => {} });
     await controller.actions.changeDate({ choreId: 'floor', anchorDate: '2026-01-01', ruleVersion: 1, subjectUserId: null }, { mode: 'day', target: { precision: 'date', date: '2026-12-15' } });
     await d.repository.commit([draft('disabled-new-policy', 'chorePolicy', 'floor', { configuration: { ...initial[3].payload.configuration, anchorDate: '2026-05-01',
@@ -152,7 +162,10 @@ for (const platform of ['ios', 'android']) {
       '@/hooks/use-task-completion': { useTaskCompletion: () => ({ pending: new Set(), project: rows => rows, canToggle: () => false }) },
       '@/features/calendar/use-local-calendar': { useLocalCalendar: () => undefined },
     } });
-    try { await openCalendarDay(second, '2027-01-30'); assert.equal(second.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 0); }
+    try {
+      await openCalendarDay(second, '2027-01-30');
+      assert.equal(second.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 0);
+    }
     finally { second.unmount(); }
   });
   test(`${platform} shared and private next long rounds share one distant day without short chores or another future cycle`, async () => {
@@ -188,7 +201,8 @@ for (const platform of ['ios', 'android']) {
     } });
     await selectCalendarView(screen, '2日表示'); await screen.press('2026年11月7日の家事を開く');
     await layoutCalendarChores(screen, day, 250);
-    const pane = screen.nodes().find(node => node.props.testID === `calendar-chore-column:${day}`); const style = Object.assign({}, ...pane.props.style.flat(Infinity).filter(Boolean));
+    const pane = screen.nodes().find(node => node.props.testID === `calendar-chore-column:${day}`);
+    const style = Object.assign({}, ...pane.props.style.flat(Infinity).filter(Boolean));
     assert.ok(style.height >= 250, 'a short measured list must fit rather than clipping its third card');
     screen.unmount();
   });
@@ -206,7 +220,11 @@ for (const platform of ['ios', 'android']) {
       const labels = screen.nodes().filter(node => node.props.accessibilityLabel?.startsWith('祝日：'));
       assert.equal(screen.text().includes('選挙の日'), false);
       if (mode === 'month') { assert.equal(labels.length, 0); assert.equal(screen.text().includes('文化の日'), false); }
-      else { assert.ok(labels.length >= 1, mode); assert.equal(labels[0].props.accessibilityLabel, '祝日：文化の日'); assert.equal(labels[0].props.numberOfLines, 1); }
+      else {
+        assert.ok(labels.length >= 1, mode);
+        assert.equal(labels[0].props.accessibilityLabel, '祝日：文化の日');
+        assert.equal(labels[0].props.numberOfLines, 1);
+      }
     }
     assert.deepEqual(events, before); screen.unmount();
   });

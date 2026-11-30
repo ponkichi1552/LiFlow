@@ -14,7 +14,8 @@ const userId = 'device-screen-owner';
 function settings(t, h) {
   const f = privateCalendarSetupFixture(t, { userId }); const session = createPrivateCalendarDeviceSession({ userId,
     assertOwner: () => assert.equal(f.state.currentUser, userId, 'owner changed'), secrets: f.secrets, roots: f.roots, intents: f.changes,
-    candidates: f.pairing, outbox: f.keyOutbox, cache: f.cache, cloud: h.cloud, connections: { store: f.connections, cloud: h.connectionCloud, crypto: f.gateway } }); return { ...f, session };
+    candidates: f.pairing, outbox: f.keyOutbox, cache: f.cache, cloud: h.cloud, connections: { store: f.connections, cloud: h.connectionCloud, crypto: f.gateway } });
+  return { ...f, session };
 }
 async function open(session, platform, embedded = false, operation = null, beforeReady) {
   let mount; const shared = []; let backs = 0;
@@ -32,7 +33,14 @@ async function open(session, platform, embedded = false, operation = null, befor
 for (const platform of ['ios','android']) {
   test(`${platform} embedded device mutations share the account lock through failure and unmount`, async t => {
     const h = privateCalendarMemoryCloud(); const f = settings(t, h); let busy = false; let releases = 0; let resolve;
-    const operation = { get busy() { return busy; }, acquire() { if (busy) return false; busy = true; return true; }, release() { busy = false; releases++; } };
+    const operation = { get busy() { return busy; }, acquire() {
+      if (busy) return false;
+      busy = true;
+      return true;
+    }, release() {
+      busy = false;
+      releases++;
+    } };
     let calls = 0; let fail = true; const session = { ...f.session, initializeFirstDevice: async () => {
       calls++; if (fail) throw new Error('synthetic first-device failure');
       await new Promise(done => { resolve = done; }); return f.session.initializeFirstDevice();
@@ -68,7 +76,9 @@ for (const platform of ['ios','android']) {
 
   test(`${platform} private device settings connect from a code automatically and keep pending key delivery distinct from success`, async t => {
     const h = privateCalendarMemoryCloud(); const a = settings(t, h), b = settings(t, h); await a.session.initializeFirstDevice();
-    const recipient = await open(b.session, platform, true), owner = await open(a.session, platform, true); t.after(recipient.close); t.after(owner.close);
+    const recipient = await open(b.session, platform, true), owner = await open(a.session, platform, true);
+    t.after(recipient.close);
+    t.after(owner.close);
     await owner.screen.press('接続コードを共有'); h.flags.keyBlocked = true;
     await recipient.screen.press('端末を追加'); await recipient.screen.change('端末の接続コード', owner.shared[0]);
     for (let n = 0; n < 30 && (await a.session.read()).pendingKeys === 0; n++) { await owner.screen.flush(); await recipient.screen.flush(); }
@@ -77,13 +87,17 @@ for (const platform of ['ios','android']) {
     for (let n = 0; n < 30 && !owner.screen.nodes().some(node => node.props.accessibilityLabel === '端末設定を同期'); n++) await owner.screen.flush();
     h.flags.keyBlocked = false; await owner.screen.press('端末設定を同期');
     for (let n = 0; n < 50 && !(await b.session.read()).keyReady; n++) { await owner.screen.flush(); await recipient.screen.flush(); }
-    await recipient.screen.flush(); assert.equal((await b.session.read()).keyReady, true); assert.match(recipient.screen.text(), /接続済み/u); assert.equal(h.history.length, 2);
+    await recipient.screen.flush();
+    assert.equal((await b.session.read()).keyReady, true);
+    assert.match(recipient.screen.text(), /接続済み/u);
+    assert.equal(h.history.length, 2);
   });
 
   test(`${platform} private device settings reject malformed foreign and oversized information without creating a device`, async t => {
     const h=privateCalendarMemoryCloud(); const f=settings(t,h); const ui=await open(f.session,platform); t.after(ui.close);
     await ui.screen.press('端末を追加');
-    const identity = await createDeviceIdentity(sharingTestCrypto); const foreign = await createConnectionCode(sharingTestCrypto, await createPrivateCalendarRoot(sharingTestCrypto, 'foreign-owner', identity), identity, Date.now());
+    const identity = await createDeviceIdentity(sharingTestCrypto);
+    const foreign = await createConnectionCode(sharingTestCrypto, await createPrivateCalendarRoot(sharingTestCrypto, 'foreign-owner', identity), identity, Date.now());
     for (const value of ['{bad',foreign,'x'.repeat(8001)]) {
       await ui.screen.change('端末の接続コード',value); await ui.screen.press('同期する');
       assert.match(ui.screen.text(),/同期する端末を接続できませんでした/u); assert.equal(f.state.generations,0); assert.equal(h.history.length,0);
@@ -93,7 +107,9 @@ for (const platform of ['ios','android']) {
 
   test(`${platform} private device settings require another confirmation for revocation and retain the removed device records`, async t=>{
     const h=privateCalendarMemoryCloud(); const a=settings(t,h); const b=settings(t,h); const initial=await a.session.initializeFirstDevice();
-    const prepared=await b.session.prepareConfirmedReference(initial.reference); await a.session.approveConfirmedRequest(prepared.request); await b.session.acceptApproval();
+    const prepared=await b.session.prepareConfirmedReference(initial.reference);
+    await a.session.approveConfirmedRequest(prepared.request);
+    await b.session.acceptApproval();
     const ui=await open(a.session,platform); t.after(ui.close); const label=`端末 ${prepared.deviceId.slice(7,15)}の承認を解除`;
     await ui.screen.press(label); assert.equal(h.history.length,2); assert.match(ui.screen.text(),/過去の端末保存データは削除しません/u);
     await ui.screen.press('確認して実行'); assert.equal(h.history.length,3); assert.equal((await a.session.read()).keyVersion,2);
@@ -105,7 +121,13 @@ for (const platform of ['ios','android']) {
     const waiting=new Promise(done=>{resolve=done;});
     const screen=screenHarness('src/features/sharing/private-calendar/device-screen.tsx',{exportName:'PrivateCalendarDeviceScreen',platform,
       effect:callback=>{mount??=callback;},props:{loadSession:()=>waiting,onBack(){},onShare:async()=>{}}});
-    const cleanup=mount();const queued=screen.button('端末内の設定を再読込').props.onPress;cleanup();resolve({read:async()=>{reads++;throw new Error('must not read');}});
+    const cleanup=mount();
+    const queued=screen.button('端末内の設定を再読込').props.onPress;
+    cleanup();
+    resolve({read:async()=>{
+      reads++;
+      throw new Error('must not read');
+    }});
     await screen.flush();await queued();assert.equal(reads,0);assert.equal(screen.button('端末内の設定を再読込').props.disabled,true);
   });
 
@@ -124,10 +146,16 @@ for (const platform of ['ios','android']) {
 
 test('private device route requires authenticated ownership before opening any Native service and links back to sharing login', async()=>{
   let opens=0; const moves=[]; const context={ready:false,userId:null}; const screen=screenHarness('src/app/sharing/private-calendar.tsx',{mocks:{
-    '../../hooks/use-workspace':{useWorkspace:()=>context}, '../../platform/sharing/private-calendar-devices':{openPrivateCalendarDevices:()=>{opens++;throw new Error('must not open');}},
+    '../../hooks/use-workspace':{useWorkspace:()=>context}, '../../platform/sharing/private-calendar-devices':{openPrivateCalendarDevices:()=>{
+      opens++;
+      throw new Error('must not open');
+    }},
   },navigate:(...args)=>moves.push(args)});
   assert.equal(opens,0); assert.throws(() => screen.button('以前のグループの復元へ'), /missing button/u);
-  context.ready = true; screen.render(); await screen.press('以前のグループの復元へ'); assert.deepEqual(moves.at(-1),['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
+  context.ready = true;
+  screen.render();
+  await screen.press('以前のグループの復元へ');
+  assert.deepEqual(moves.at(-1),['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
 });
 
 test('private device setup guidance remains available in app help without composing a native session', () => {

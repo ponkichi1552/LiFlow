@@ -94,7 +94,10 @@ test('a later failed local Tasks reservation releases earlier unissued intents w
   try {
     const h = createHarness({ entries: [entry('one'), entry('two')] }); await attachDurableCreates(h, database);
     const reserve = h.repository.taskCreateJournal.reserve; let reservations = 0;
-    h.repository.taskCreateJournal.reserve = async identity => { if (++reservations === 2) throw new Error('fixture reservation failure'); return reserve(identity); };
+    h.repository.taskCreateJournal.reserve = async identity => {
+      if (++reservations === 2) throw new Error('fixture reservation failure');
+      return reserve(identity);
+    };
     await assert.rejects(reconcile(h), /fixture reservation failure/);
     assert.equal(h.api.calls.create, 0);
     assert.equal(connection.prepare('SELECT count(*) AS n FROM private_google_task_create_intents').get().n, 0);
@@ -179,7 +182,10 @@ for (const failure of ['unavailable', 'wrong-task']) test(`recovering an orphane
   try {
     const h = createHarness({ entries: [entry('fenced')] }); await attachDurableCreates(h, database); await reconcile(h);
     h.repository.links = []; h.api.listTasks = async () => [];
-    h.api.getTask = async () => { if (failure === 'unavailable') throw new GoogleTasksApiError(503, 'unavailable', null); return { id: 'other-task', deleted: true }; };
+    h.api.getTask = async () => {
+      if (failure === 'unavailable') throw new GoogleTasksApiError(503, 'unavailable', null);
+      return { id: 'other-task', deleted: true };
+    };
     await assert.rejects(reconcile(h), error => error.code === (failure === 'unavailable' ? 'unavailable' : 'mismatched_recorded_task_id'));
     assert.equal(h.api.calls.create, 1); assert.equal(h.repository.links.length, 0);
     assert.equal(connection.prepare('SELECT remote_task_id FROM private_google_task_create_intents').get().remote_task_id, 'task-1');
@@ -512,7 +518,11 @@ test('reinitializing local storage adopts its exact personal occurrence marker i
 
 test('a personal lost-create response recovers its original task after a name and recommendation change without adopting a matching manual task', async () => {
   const h = createHarness({ entries: [entry('round')] }); const createBatch = h.api.createTasksBatch.bind(h.api);
-  h.api.createTasksBatch = async (...args) => { const result = await createBatch(...args); h.api.createTasksBatch = createBatch; return result.map(row => ({ requestId: row.requestId, ok: false, status: 503, code: 'lost_response' })); };
+  h.api.createTasksBatch = async (...args) => {
+    const result = await createBatch(...args);
+    h.api.createTasksBatch = createBatch;
+    return result.map(row => ({ requestId: row.requestId, ok: false, status: 503, code: 'lost_response' }));
+  };
   await assert.rejects(reconcile(h));
   h.repository.entries[0] = { ...entry('round'), choreName: '後から変えた名前', entry: { ...entry('round').entry, suggestedDate: '2026-10-28' } };
   h.api.tasks.set(`${taskListId}/manual`, { id: 'manual', taskListId, title: '後から変えた名前', due: '2026-10-28T00:00:00.000Z', status: 'completed', completed: now.toISOString() });
@@ -628,7 +638,10 @@ test('an obsolete task changed after the fresh GET is held on conditional-delete
 
 for (const etag of [null, '*', 'W/"old"', '"bad\nvalue"']) test(`obsolete cleanup retains a mapping when its fresh ETag is unsafe ${JSON.stringify(etag)}`, async () => {
   const h = createHarness({ links: [link('obsolete', 'remote')], tasks: [{ id: 'remote', taskListId, title: '残す', status: 'needsAction', etag }] });
-  const result = await reconcile(h); assert.equal(result.removed, 0); assert.deepEqual(h.api.calls.deleted, []); assert.equal(h.repository.links.length, 1);
+  const result = await reconcile(h);
+  assert.equal(result.removed, 0);
+  assert.deepEqual(h.api.calls.deleted, []);
+  assert.equal(h.repository.links.length, 1);
 });
 
 test('shared task synchronization preserves user notes and adopts its exact marker line after local mapping recovery',async()=>{

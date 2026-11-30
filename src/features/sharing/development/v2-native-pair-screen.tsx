@@ -57,7 +57,10 @@ function V2NativePairAudit({ load, onBack, onOpen, onEdit, onRecovery }: { load:
     finally { running.current = false; if (alive.current) setBusy(false); }
   };
   const action = (title: string, work: (context: DevelopmentV2NativePair) => Promise<unknown>) => <AppButton key={title} title={title} disabled={busy} variant="secondary" compact onPress={() => void perform(title, work)} />;
-  const captureProof = async (context: DevelopmentV2NativePair) => { const value = await context.proof(); if (alive.current) setProof(value); };
+  const captureProof = async (context: DevelopmentV2NativePair) => {
+    const value = await context.proof();
+    if (alive.current) setProof(value);
+  };
   return <Page header={<BackButton onPress={onBack} />}><ScreenHeading eyebrow="開発用・異種OS総合検査" title="v2 同一グループ検査" />
     <Card><Text style={typography.caption}>ローカルEmulatorと合成UID・独立した鍵とDBだけを使用します。本番グループ・個人DB・Googleには接続しません。通常v2と同じSession・画面・暗号化送受信を使います。招待の種だけは公開の検査値です。</Text>
       <AppButton title="通常のv2画面を開く" disabled={busy} onPress={onOpen} />
@@ -101,7 +104,10 @@ function V2NativeRecovery({ load, onBack }: { load: () => Promise<DevelopmentV2N
   const run = async (work: () => Promise<void>) => {
     if (running.current) return false; running.current = true; setBusy(true); setError('');
     try { await work(); return true; }
-    catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : '検査を完了できませんでした。'); return false; }
+    catch (cause) {
+      if (mounted.current) setError(cause instanceof Error ? cause.message : '検査を完了できませんでした。');
+      return false;
+    }
     finally { running.current = false; if (mounted.current) setBusy(false); }
   };
   return <Page header={<BackButton onPress={onBack} />}><ScreenHeading title="開発用・所有者の復旧確認" />

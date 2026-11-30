@@ -9,7 +9,10 @@ export function createSubscriptionHttp({ service, providers, verifyIdToken }) {
     service,
     async handle(request, response, url) {
       if (!url.pathname.startsWith('/api/subscriptions/')) return false;
-      const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); response.end(JSON.stringify(body)); };
+      const send = (status, body) => {
+        response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(JSON.stringify(body));
+      };
       const body = async () => {
         if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? '')) throw new SubscriptionError(415, 'INVALID_REQUEST', 'JSON形式で送信してください。');
         let length = 0; const chunks = [];
@@ -31,11 +34,15 @@ export function createSubscriptionHttp({ service, providers, verifyIdToken }) {
       }
       const readStatus = request.method === 'GET' && url.pathname === '/api/subscriptions/status';
       const verifyPurchase = request.method === 'POST' && url.pathname === '/api/subscriptions/verify';
-      if (!readStatus && !verifyPurchase) { send(404, { code: 'NOT_FOUND', message: '購入の確認先が見つかりません。' }); return true; }
+      if (!readStatus && !verifyPurchase) {
+        send(404, { code: 'NOT_FOUND', message: '購入の確認先が見つかりません。' });
+        return true;
+      }
       const { uid } = await authenticateFirebaseUser(request, verifyIdToken);
       if (!allowUser(uid)) throw new SubscriptionError(429, 'RATE_LIMITED', '契約の確認が多すぎます。少し待ってから再試行してください。');
       const value = readStatus ? await service.status(uid, url.searchParams.get('refresh') === 'true') : await service.verify(uid, await body());
-      send(200, readStatus ? { ...value, purchaseStores: { apple: Boolean(providers.apple), google: Boolean(providers.google) } } : value); return true;
+      send(200, readStatus ? { ...value, purchaseStores: { apple: Boolean(providers.apple), google: Boolean(providers.google) } } : value);
+      return true;
     },
   };
 }

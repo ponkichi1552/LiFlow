@@ -79,7 +79,8 @@ for (const phase of ['acknowledged', 'protected-restart']) test(`audit100 shared
 
 test('audit100 receipt-rejected future work never becomes a completed personal mirror or spent workload',async()=>{
   const {fixture:planFixture}=await import('./helpers/sharing-v2-plan-fixture.mjs');
-  const f=await planFixture();f.complete({actor:'owner',performedAt:'2026-10-27T12:00:00Z',recordedAt:'2026-10-27T12:00:00Z',receivedAt:'2026-10-27T10:00:00Z'});
+  const f=await planFixture();
+  f.complete({actor:'owner',performedAt:'2026-10-27T12:00:00Z',recordedAt:'2026-10-27T12:00:00Z',receivedAt:'2026-10-27T10:00:00Z'});
   const plan=f.plan({through:'2026-10-27'});
   assert.ok(plan.issues.some(issue=>issue.kind==='reportedTimeNeedsReview'));
   const mirror=v2CommonCompletionSource({viewerUserId:'owner',plan});

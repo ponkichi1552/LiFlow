@@ -10,7 +10,8 @@ export function guardV2GroupController(controller: V2GroupController, authorize:
   return { ...controller, actions, readCalendar: async () => {
     await authorize(false); return controller.readCalendar();
   }, readModel: async (range, readOptions) => {
-    const input = typeof range === 'function' ? range : captureV2Input(range); const options = captureV2Input(readOptions);
+    const input = typeof range === 'function' ? range : captureV2Input(range);
+    const options = captureV2Input(readOptions);
     await authorize(false); return controller.readModel(input, options);
   } };
 }

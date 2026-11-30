@@ -28,7 +28,8 @@ export function SettingsAudience({ groupName, chore, navigate }: {
           return current?.userId === group.userId && current.group?.userId === group.userId && current.group.groupId === group.groupId
             && ['active', 'creating'].includes(current.group.status);
         };
-        await navigate(() => { rememberChoreSource(choreSourceScope(group), audience === 'shared' ? 'group' : 'personal'); router.replace({ pathname: '/settings/chore/[id]', params: {
+        await navigate(() => { rememberChoreSource(choreSourceScope(group), audience === 'shared' ? 'group' : 'personal');
+          router.replace({ pathname: '/settings/chore/[id]', params: {
           ...target, source: audience, documentTransition: audience === 'personal' ? 'left' : 'right',
           ...(audience === 'shared' ? { groupId: group.groupId } : {}),
         } }); }, canNavigate);

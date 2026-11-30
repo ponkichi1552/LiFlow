@@ -9,7 +9,10 @@ export function createSharingAccountDevices({ firestore, userId, checkAccount }:
       const stop = onSnapshot(doc(firestore, 'sharingUsers', userId, 'deviceRestoreSignals', 'current'), { includeMetadataChanges: true }, snapshot => {
         if (stopped || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
         const revision = snapshot.data()?.revision;
-        try { checkAccount(); changed(Number.isSafeInteger(revision) && revision > 0 ? revision : 0); } catch (error) { failed(error); }
+        try {
+          checkAccount();
+          changed(Number.isSafeInteger(revision) && revision > 0 ? revision : 0);
+        } catch (error) { failed(error); }
       }, error => { if (!stopped) failed(error); });
       return () => { stopped = true; stop(); };
     },

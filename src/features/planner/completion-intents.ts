@@ -75,7 +75,10 @@ export function createCompletionIntents<T>(options: {
           || keys.has(value.key) || ids.has(value.id)) throw new Error('保存待ちの家事を確認できません。');
         keys.add(value.key); ids.add(value.id); return copy(value);
       });
-      for (const value of captured) if (!touched.has(value.key)) { requests.set(value.key, value); durable.add(value.id); }
+      for (const value of captured) if (!touched.has(value.key)) {
+        requests.set(value.key, value);
+        durable.add(value.id);
+      }
       touched.clear();
       state = { ...state, restored: true }; emit();
     });
@@ -171,10 +174,16 @@ export function createCompletionIntents<T>(options: {
         try {
           await options.apply(copy(item));
           applied = true;
-          if (requests.get(item.key)?.id === item.id) { requests.set(item.key, { ...item, status: 'committed' }); revision++; }
+          if (requests.get(item.key)?.id === item.id) {
+            requests.set(item.key, { ...item, status: 'committed' });
+            revision++;
+          }
           await persist(); emit();
         } catch {
-          if (requests.get(item.key)?.id === item.id) { requests.set(item.key, { ...item, status: applied ? 'committed' : 'failed' }); revision++; }
+          if (requests.get(item.key)?.id === item.id) {
+            requests.set(item.key, { ...item, status: applied ? 'committed' : 'failed' });
+            revision++;
+          }
           // Keep the failed request for inspection/retry; never pretend it was stored as history.
           try { await persist(); } catch { /* The previous protected request remains recoverable. */ }
           emit(applied ? '変更は保存済みです。'
@@ -193,7 +202,10 @@ export function createCompletionIntents<T>(options: {
   }
   return {
     getSnapshot: () => state,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     async activate() {
       active = true;
       try { await initialize(); if (current()) drain(); }
@@ -217,7 +229,10 @@ export function createCompletionIntents<T>(options: {
       const previous = requests.get(key); if (previous) durable.delete(previous.id);
       requests.set(key, item); revision++; emit(null);
       void persist().then(drain).catch(() => {
-        if (requests.get(key)?.id === item.id) { requests.set(key, { ...item, status: 'failed' }); revision++; }
+        if (requests.get(key)?.id === item.id) {
+          requests.set(key, { ...item, status: 'failed' });
+          revision++;
+        }
         emit('端末に保存できませんでした。もう一度お試しください。');
       });
       return true;

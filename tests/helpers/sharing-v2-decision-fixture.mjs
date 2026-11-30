@@ -12,9 +12,15 @@ export const range = { from: '2026-10-20', through: '2026-11-10', asOfDate: '202
 const day = (date) => ({ precision: 'date', date });
 export async function decisionFixture({ fixed = false, secondOwner = false, timeZone = 'Asia/Tokyo', intervalDays = 7, anchorDate = ref.anchorDate, cancellation = false } = {}) {
   const f = await fixture(); let extra;
-  if (secondOwner) { extra = await createDeviceIdentity(sharingTestCrypto); f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'owner', extra)); }
+  if (secondOwner) {
+    extra = await createDeviceIdentity(sharingTestCrypto);
+    f.archive.push(approveSharedDevice(f.archive.at(-1), f.owner, 'owner', extra));
+  }
   const owner = await f.device(); const member = await f.device('member', f.member); const owner2 = extra ? await f.device('owner', extra) : null;
-  const controller = (d) => { let id = 0; return createV2GroupController(d.repository, { makeId: () => `${d.options.identity.deviceId}-decision-form-${++id}`, now, sync: async () => {} }); };
+  const controller = (d) => {
+    let id = 0;
+    return createV2GroupController(d.repository, { makeId: () => `${d.options.identity.deviceId}-decision-form-${++id}`, now, sync: async () => {} });
+  };
   const a = controller(owner); const b = controller(member);
   let cursor = 0;
   const deliver = async (source, destinations = [owner, member]) => {
@@ -31,7 +37,8 @@ export async function decisionFixture({ fixed = false, secondOwner = false, time
   await deliver(owner);
   const round = (await b.readModel(range)).plan.occurrences[0];
   const [request] = cancellation ? await b.actions.cancelDates(ref, [source.operationId], { selector: { scope: 'once', occurrenceId: round.id, anchorDate: ref.anchorDate } })
-    : await b.actions.changeDate(ref, { mode: fixed ? 'fixed' : 'day', target: fixed ? interval('11:00', '11:30') : day('2026-10-31') }); await deliver(member);
+    : await b.actions.changeDate(ref, { mode: fixed ? 'fixed' : 'day', target: fixed ? interval('11:00', '11:30') : day('2026-10-31') });
+  await deliver(member);
   assert.equal((await a.readModel(range)).requests[0].kind, 'awaiting');
   if (owner2) await deliver(owner, [owner2]);
   return { ...f, owner, member, owner2, a, b, c: owner2 ? controller(owner2) : null, request, deliver,

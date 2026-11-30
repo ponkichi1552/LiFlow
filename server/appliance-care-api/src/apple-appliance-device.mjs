@@ -55,20 +55,41 @@ export function createAppleApplianceDevice({ firestore, teamIdentifier, deviceCh
   const root = firestore.collection('applianceApi').doc('v1');
   const collection = root.collection('appleAttestations');
   const enrollmentLock = root.collection('control').doc('appleEnrollment');
+  const lastMarkerWrite = root.collection('control').doc('appleEnrollmentMarker');
   const identity = { teamIdentifier, bundleIdentifier: iosStoreIdentity.bundleIdentifier };
   async function mark(ref, queryToken, updateToken, month, monthResetAt, newKey) {
     const lease = randomUUID();
-    const alreadyMarked = await firestore.runTransaction(async transaction => {
-      const [active, existing] = await transaction.getAll(enrollmentLock, ref);
+    const registration = await firestore.runTransaction(async transaction => {
+      const [active, existing, lastWrite] = await transaction.getAll(enrollmentLock, ref, lastMarkerWrite);
+      const locked = active.data();
       if (newKey && existing.exists) throw deviceProofRequired();
-      if (existing.data()?.markedMonth === month) return true;
-      if (active.data()?.expiresAt > now()) throw deviceProofTemporary(active.data().expiresAt);
-      transaction.set(enrollmentLock, { lease, expiresAt: now() + 30_000 });
-      return false;
+      if (existing.data()?.markedMonth === month) return { alreadyMarked: true };
+      if (locked?.expiresAt > now()) throw deviceProofTemporary(locked.expiresAt);
+      transaction.set(enrollmentLock, {
+        lease,
+        expiresAt: now() + 30_000,
+      });
+      const marker = lastWrite.data();
+      // Only the latest verified write can explain an ambiguous provider response.
+      // A lost response must not hold the enrollment lease for unrelated devices.
+      return { pending: marker?.key === ref.id && marker.month === month ? existing.data()?.pendingMarker : undefined };
     });
-    if (alreadyMarked) return;
+    if (registration.alreadyMarked) return;
     const marker = await deviceCheck.read(queryToken);
     if (now() >= monthResetAt) throw deviceProofRequired();
+    const pending = registration.pending;
+    const markObserved = pending?.month === month && typeof pending.bit0 === 'boolean'
+      && marker.month === month && marker.bit1 && marker.bit0 === pending.bit0;
+    const complete = () => firestore.runTransaction(async transaction => {
+      const active = (await transaction.get(enrollmentLock)).data();
+      if (active?.lease !== lease || active.expiresAt <= now() || now() >= monthResetAt) throw deviceProofUnavailable();
+      transaction.update(ref, { markedMonth: month, pendingMarker: null, expiresAt: new Date(monthResetAt + 90 * 86400_000) });
+      transaction.delete(enrollmentLock);
+    });
+    if (markObserved) {
+      await complete();
+      return;
+    }
     if (marker.bit1 && marker.month >= month) {
       await firestore.runTransaction(async transaction => {
         if ((await transaction.get(enrollmentLock)).data()?.lease === lease) transaction.delete(enrollmentLock);
@@ -80,15 +101,17 @@ export function createAppleApplianceDevice({ firestore, teamIdentifier, deviceCh
       const active = (await transaction.get(enrollmentLock)).data();
       if (active?.lease !== lease || active.expiresAt <= now()) throw deviceProofTemporary();
       transaction.update(enrollmentLock, { expiresAt: now() + 30_000 });
-      if (newKey) transaction.create(ref, { publicKey: newKey, signCount: 0, expiresAt: new Date(monthResetAt + 90 * 86400_000) });
+      transaction.set(lastMarkerWrite, { key: ref.id, month });
+      const pendingMarker = { month, bit0: !marker.bit0 };
+      // Save the exact expected provider observation before the external write.
+      if (newKey) {
+        transaction.create(ref, { publicKey: newKey, signCount: 0, pendingMarker, expiresAt: new Date(monthResetAt + 90 * 86400_000) });
+      } else {
+        transaction.update(ref, { pendingMarker });
+      }
     });
     await deviceCheck.mark(updateToken, marker);
-    await firestore.runTransaction(async transaction => {
-      const active = (await transaction.get(enrollmentLock)).data();
-      if (active?.lease !== lease || active.expiresAt <= now() || now() >= monthResetAt) throw deviceProofUnavailable();
-      transaction.update(ref, { markedMonth: month, expiresAt: new Date(monthResetAt + 90 * 86400_000) });
-      transaction.delete(enrollmentLock);
-    });
+    await complete();
   }
   return {
     async prepare(keyId) {

@@ -10,7 +10,10 @@ export function useCalendarHelp(allowed: boolean, binding = store) {
   const focused = useRef(false); const showing = useRef(false);
   const introduction = useRef<ReturnType<typeof store.claimIntroduction>>(null);
   const close = useCallback(() => {
-    showing.current = false; setOpen(false); introduction.current?.release(); introduction.current = null;
+    showing.current = false;
+    setOpen(false);
+    introduction.current?.release();
+    introduction.current = null;
   }, []);
   useFocusEffect(useCallback(() => {
     focused.current = true;

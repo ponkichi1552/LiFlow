@@ -5,7 +5,10 @@ import type { V2CompletionRecord } from '../v2/completion-history';
 const historyIndexes = new WeakMap<readonly V2CompletionRecord[], Map<string, { record: V2CompletionRecord; index: number }>>();
 function historyIndex(history: readonly V2CompletionRecord[]) {
   let work = historyIndexes.get(history);
-  if (!work) { work = new Map(history.map((record, index) => [record.operationId, { record, index }])); historyIndexes.set(history, work); }
+  if (!work) {
+    work = new Map(history.map((record, index) => [record.operationId, { record, index }]));
+    historyIndexes.set(history, work);
+  }
   return work;
 }
 
@@ -24,7 +27,10 @@ export function createV2RoundVisibility(model: V2GroupScreenModel) {
   return (round: V2PlannedOccurrence, subject: V2SubjectPlan) => {
     const owns = subject.subjectUserId === null ? round.assigneeIds.length === 0 || round.assigneeIds.includes(viewer) : subject.subjectUserId === viewer;
     const ids = new Set([...subject.completionOperationIds, ...subject.pendingCompletionIds]);
-    const relatedWork = [...ids].flatMap((id) => { const record = work.get(id); return record ? [record] : []; }).sort((a, b) => a.index - b.index).map((entry) => entry.record);
+    const relatedWork = [...ids].flatMap((id) => {
+      const record = work.get(id);
+      return record ? [record] : [];
+    }).sort((a, b) => a.index - b.index).map((entry) => entry.record);
     return { admin, owns, relatedWork, showStatus: owns || admin || model.plan.policy?.showCompletionStatus === true
       || subject.retainedCompletion?.recorderUserIds.includes(viewer) === true
       || relatedWork.some((record) => v2CanShowCompletion(model, record)) };

@@ -94,7 +94,10 @@ for (const platform of ['ios', 'android']) {
     list().props.onScrollBeginDrag(); list().props.onScroll({ nativeEvent: { contentOffset: { y: -40 } } }); screen.render();
     const earlier = first(); assert.notEqual(earlier, 'item-10');
     for (let index = 0; index < 2; index++) list().props.renderItem({ item: list().props.data[index], index }).props.onLayout({ nativeEvent: { layout: { height: 500 } } });
-    list().props.onStartReached(); list().props.onStartReached(); screen.render(); assert.equal(first(), earlier, 'repeated boundary callbacks cannot load over a pending anchor');
+    list().props.onStartReached();
+    list().props.onStartReached();
+    screen.render();
+    assert.equal(first(), earlier, 'repeated boundary callbacks cannot load over a pending anchor');
     frames.flush();
     list().props.onScroll({ nativeEvent: { contentOffset: { y: 1200 } } });
     list().props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }); screen.render();
@@ -171,7 +174,8 @@ for (const platform of ['ios', 'android']) {
     list().props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }); screen.render();
     assert.notEqual(list().props.data[0].id, earlier);
     measure(); props.selectedId = 'row-15'; screen.render(); screen.render(); frames.flush();
-    assert.equal(list().props.data[0].id, 'row-15'); assert.deepEqual(scrolls, [], 'a queued old-range correction cannot override an explicit chapter jump');
+    assert.equal(list().props.data[0].id, 'row-15');
+    assert.deepEqual(scrolls, [], 'a queued old-range correction cannot override an explicit chapter jump');
   });
 
   test(`${platform} retained guide chapters still update content and editing authority after heading changes`, t => {

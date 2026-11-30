@@ -24,7 +24,10 @@ async function until(testValue) {
 
 test('connection codes authorize one same-account device automatically without exporting private keys or a bearer secret to Cloud', async t => {
   const h = privateCalendarMemoryCloud(), a = device(t, h), b = device(t, h);
-  await a.session.initializeFirstDevice(); const stopA = a.session.observeConnections(), stopB = b.session.observeConnections(); t.after(stopA); t.after(stopB);
+  await a.session.initializeFirstDevice();
+  const stopA = a.session.observeConnections(), stopB = b.session.observeConnections();
+  t.after(stopA);
+  t.after(stopB);
   const text = await a.session.issueConnectionCode(), code = decodeConnectionCode(text);
   assert.equal(text.startsWith('LFS1.'), true); assert.equal(code.grant.body.expiresAt - code.grant.body.issuedAt, CONNECTION_CODE_LIFETIME_MS);
   assert.equal(JSON.stringify(h.codes.get(code.grant.body.codeId)).includes(code.secret), false);
@@ -41,7 +44,10 @@ test('a connection claim lost before transmission is sent by synchronization wit
   const h = privateCalendarMemoryCloud(), a = device(t, h), b = device(t, h);
   await a.session.initializeFirstDevice(); const codeText = await a.session.issueConnectionCode();
   const claim = h.connectionCloud.claim; let called = 0;
-  h.connectionCloud.claim = async (...args) => { if (called++ === 0) throw new Error('connection interrupted before sending'); return claim(...args); };
+  h.connectionCloud.claim = async (...args) => {
+    if (called++ === 0) throw new Error('connection interrupted before sending');
+    return claim(...args);
+  };
   await assert.rejects(b.session.connectWithCode(codeText), /interrupted/);
   const saved = (await b.connections.read()).state.joining;
   await b.reopen().synchronizeDevices();

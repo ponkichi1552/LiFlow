@@ -9,7 +9,9 @@ import { v2BacklogTarget } from './backlog-target.ts';
 
 export function v2CalendarMonth(day: LocalDate, offset = 0) {
   if (!Number.isSafeInteger(offset)) throw new RangeError('表示する月の移動量を確認してください。');
-  const first = parseLocalDate(day); first.setUTCDate(1); first.setUTCMonth(first.getUTCMonth() + offset);
+  const first = parseLocalDate(day);
+  first.setUTCDate(1);
+  first.setUTCMonth(first.getUTCMonth() + offset);
   const month = first.toISOString().slice(0, 10) as LocalDate; parseLocalDate(month);
   const dates = monthDates(first.getUTCFullYear(), first.getUTCMonth());
   const start = addDays(month, -(weekdayOf(month) % 7));

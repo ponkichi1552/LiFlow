@@ -20,11 +20,16 @@ export function SettingsHeader({ title, onBack = () => router.back(), appearance
   </View>;
 }
 function AppearanceButton() {
-  const scheme = useColorScheme(); const appearance = useAppAppearance(); const [error, setError] = useState<string | null>(null);
+  const scheme = useColorScheme();
+  const appearance = useAppAppearance();
+  const [error, setError] = useState<string | null>(null);
   const colors = plannerColorsForScheme(scheme);
   const dark = scheme === 'dark';
   return <View><Pressable accessibilityRole="button" accessibilityLabel={dark ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
-    onPress={() => { try { appearance.set(dark ? 'light' : 'dark'); setError(null); } catch { setError('表示設定を保存できませんでした。'); } }}
+    onPress={() => { try {
+      appearance.set(dark ? 'light' : 'dark');
+      setError(null);
+    } catch { setError('表示設定を保存できませんでした。'); } }}
     style={({ pressed }) => [styles.appearanceButton, { borderColor: colors.border, backgroundColor: pressed ? colors.accentSoft : colors.surface }]}>
     <Svg width={23} height={23} viewBox="0 0 24 24" fill="none" stroke={palette.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       {dark ? <><Circle cx={12} cy={12} r={4} /><Path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5" /></> : <Path d="M20.5 14.4A8.8 8.8 0 0 1 9.6 3.5a8.8 8.8 0 1 0 10.9 10.9Z" />}

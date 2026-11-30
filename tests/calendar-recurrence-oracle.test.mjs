@@ -12,12 +12,17 @@ function matches(e,date){
  const r=e.recurrence==='custom'?e.customRecurrence:{unit:({none:'once',daily:'day',weekly:'week',biweekly:'week',monthly:'month',yearly:'year'})[e.recurrence],interval:e.recurrence==='biweekly'?2:1};
  if(r.unit==='once')return elapsed===0;
  if(r.unit==='day')return elapsed%r.interval===0;
- if(r.unit==='week'){if(e.recurrence!=='custom')return elapsed%(7*r.interval)===0;const baseSunday=at(e.startDate)-b.getUTCDay()*day;return Math.floor((at(date)-baseSunday)/day/7)%r.interval===0&&r.weekdays.includes(d.getUTCDay())}
+ if(r.unit==='week'){
+   if(e.recurrence!=='custom')return elapsed%(7*r.interval)===0;
+   const baseSunday=at(e.startDate)-b.getUTCDay()*day;
+   return Math.floor((at(date)-baseSunday)/day/7)%r.interval===0&&r.weekdays.includes(d.getUTCDay())
+ }
  const months=(d.getUTCFullYear()-b.getUTCFullYear())*12+d.getUTCMonth()-b.getUTCMonth();
  if(r.unit==='year')return months%(r.interval*12)===0&&d.getUTCDate()===b.getUTCDate();
  if(months%r.interval!==0)return false;
  if(r.on!=='weekday')return d.getUTCDate()===b.getUTCDate();
- const next=new Date(at(date)+7*day);return d.getUTCDay()===r.weekday&&(r.ordinal===-1?next.getUTCMonth()!==d.getUTCMonth():Math.ceil(d.getUTCDate()/7)===r.ordinal);
+ const next=new Date(at(date)+7*day);
+ return d.getUTCDay()===r.weekday&&(r.ordinal===-1?next.getUTCMonth()!==d.getUTCMonth():Math.ceil(d.getUTCDate()/7)===r.ordinal);
 }
 let checked=0;
 

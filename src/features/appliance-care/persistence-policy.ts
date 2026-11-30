@@ -131,14 +131,17 @@ export function planReviewedApplianceSave(options: {
   const previous = allChores.filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && product.manufacturer && product.productName && product.modelNumber
     && chore.applianceCareSource?.manufacturer === product.manufacturer && chore.applianceCareSource.productName === product.productName
     && chore.applianceCareSource.modelNumber === product.modelNumber));
-  const matchedIds = new Set<string>(); const definitions = new Map<string, ChoreDefinition>(); const newChoreIds = new Set<string>();
+  const matchedIds = new Set<string>();
+  const definitions = new Map<string, ChoreDefinition>();
+  const newChoreIds = new Set<string>();
   const namesById = new Map(allChores.map(chore => [chore.id, chore.name]));
   const nameCounts = new Map<string, number>();
   for (const name of namesById.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   const retain = (definition: ChoreDefinition) => {
     const old = namesById.get(definition.id);
     if (old !== undefined) nameCounts.set(old, nameCounts.get(old)! - 1);
-    namesById.set(definition.id, definition.name); nameCounts.set(definition.name, (nameCounts.get(definition.name) ?? 0) + 1);
+    namesById.set(definition.id, definition.name);
+    nameCounts.set(definition.name, (nameCounts.get(definition.name) ?? 0) + 1);
     definitions.set(definition.id, definition);
   };
   const approvedByName = new Map(approvedTasks.map((item) => [item.task.name, item]));

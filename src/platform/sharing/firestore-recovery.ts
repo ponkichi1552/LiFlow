@@ -38,7 +38,8 @@ export function recoveryLockFields(input: SignedV2RecoveryLock) {
 export function parseFirestoreRecoveryLock(data: DocumentData): SignedV2RecoveryLock {
   if (Object.keys(data).sort().join(',') !== 'createdAt,keyVersion,lockId,lockJson,ownerDeviceId,ownerUserId,reviewDigest,rosterDigest,schemaVersion,throughSequence'
     || !(data.createdAt instanceof Timestamp) || typeof data.lockJson !== 'string' || data.lockJson.length > 12000) throw new Error('Invalid committed recovery lock');
-  const lock = validateV2RecoveryLock(JSON.parse(data.lockJson)); const { createdAt: _time, ...fields } = data;
+  const lock = validateV2RecoveryLock(JSON.parse(data.lockJson));
+  const { createdAt: _time, ...fields } = data;
   if (canonicalJson(fields) !== canonicalJson(recoveryLockFields(lock))) throw new Error('Recovery lock metadata differs from its signed proof');
   return lock;
 }
@@ -50,23 +51,30 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
     checkCurrentAccount();
   };
   const lockRef = (groupId: string) => doc(reference(groupId), 'recoveryLocks', 'current');
-  const cancelRef = (groupId: string, id: string) => { assertSharedIdentifier(id); return doc(reference(groupId), 'recoveryCancellations', id); };
+  const cancelRef = (groupId: string, id: string) => {
+    assertSharedIdentifier(id);
+    return doc(reference(groupId), 'recoveryCancellations', id);
+  };
   return {
     async readRawRecoveryPage(groupId: string, after: number, through: number, count = 20): Promise<RawV2RecoveryEvent[]> {
       if (![after, through, count].every(Number.isSafeInteger) || after < 0 || through < after || count < 1 || count > 100) throw new Error('Invalid recovery query window');
       checkAccount(); const { group } = await readGroup(groupId); checkAccount();
       if (group.schemaVersion !== 2 || group.ownerUserId !== userId) throw new SharingAccessError('復旧の検査は管理者の端末で行ってください。');
       const result = await getDocsFromServer(query(collection(reference(groupId), 'events'), where('uploadSequence', '>', after),
-        where('uploadSequence', '<=', through), orderBy('uploadSequence'), limit(count))); checkAccount();
+        where('uploadSequence', '<=', through), orderBy('uploadSequence'), limit(count)));
+      checkAccount();
       return result.docs.map(item => rawV2RecoveryEvent(item.data(), groupId, item.id));
     },
     async readRecoveryOriginals(groupId: string, operationIds: readonly string[], options: { deadlineAtMs?: number } = {}): Promise<RawV2RecoveryEvent[]> {
       if (operationIds.length > 256 || new Set(operationIds).size !== operationIds.length) throw new Error('Invalid original recovery query');
-      operationIds.forEach(assertSharedIdentifier); checkAccount(); const result: RawV2RecoveryEvent[] = [];
+      operationIds.forEach(assertSharedIdentifier);
+      checkAccount();
+      const result: RawV2RecoveryEvent[] = [];
       for (let offset = 0; offset < operationIds.length; offset += 30) {
         if (options.deadlineAtMs !== undefined && Date.now() >= options.deadlineAtMs) throw Object.assign(new Error('復旧証拠の取得は次の同期で続けます。'), { code: 'sharing/receipt-recovery-pending' });
         const page = await getDocsFromServer(query(collection(reference(groupId), 'events'), where(documentId(), 'in', operationIds.slice(offset, offset + 30))));
-        checkAccount(); result.push(...page.docs.map(item => rawV2RecoveryEvent(item.data(), groupId, item.id)));
+        checkAccount();
+        result.push(...page.docs.map(item => rawV2RecoveryEvent(item.data(), groupId, item.id)));
       }
       return result;
     },
@@ -100,7 +108,8 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
         checkAccount();
         if (current.group.ownerUserId !== userId) throw new SharingAccessError('復旧の中断は管理者が行ってください。');
         const stored = await transaction.get(lockRef(lock.body.groupId));
-        const cancellation = await transaction.get(cancelRef(lock.body.groupId, lock.body.id)); checkAccount();
+        const cancellation = await transaction.get(cancelRef(lock.body.groupId, lock.body.id));
+        checkAccount();
         if (sharedRosterDigest(current.roster) !== lock.body.rosterDigest) throw new SharingCloudChangedError('復旧の状態が変わりました。最新の状態を確認してください。');
         if (stored.exists() && canonicalJson(parseFirestoreRecoveryLock(stored.data())) !== canonicalJson(lock)) throw new SharingCloudChangedError('別の復旧が進行しています。');
         verifyV2RecoveryLock(lock, current.roster as Parameters<typeof verifyV2RecoveryLock>[1]);
@@ -112,7 +121,8 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
     },
     async readRecoveryRecord(groupId: string, snapshotId: string): Promise<V2RecoveryCloudRecord | null> {
       assertSharedIdentifier(snapshotId); checkAccount();
-      const result = await getDocFromServer(doc(reference(groupId), 'recoveries', snapshotId)); checkAccount();
+      const result = await getDocFromServer(doc(reference(groupId), 'recoveries', snapshotId));
+      checkAccount();
       if (!result.exists()) return null;
       const record = parseFirestoreRecoveryRecord(result.data(), groupId);
       if (record.snapshotId !== snapshotId) throw new Error('Recovery record path mismatch');

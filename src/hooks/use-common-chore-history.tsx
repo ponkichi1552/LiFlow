@@ -13,7 +13,9 @@ export function useCommonChoreHistory({ workspace, userId, shared, personal }: {
   workspace: SharedWorkspace | null; userId: string | null; shared: PlannerData; personal: PlannerData;
 }) {
   const [error, setError] = useState<string | null>(null);
-  const read = shared.readSnapshot; const personalDatabase = personal.database; const refreshPersonal = personal.refresh;
+  const read = shared.readSnapshot;
+  const personalDatabase = personal.database;
+  const refreshPersonal = personal.refresh;
   const readPersonalError = personal.readError;
   const bridge = useMemo(() => workspace ? createCommonChoreHistoryBridge({
     groupId: workspace.groupId,
@@ -24,7 +26,9 @@ export function useCommonChoreHistory({ workspace, userId, shared, personal }: {
     afterChange: async changed => {
       if (changed) syncGoogleTasksAfterLocalCompletion(personalDatabase);
       // A previous attempt may have committed before its read failed. Retry the read even for a no-op replay.
-      await refreshPersonal(); const failure = readPersonalError?.(); if (failure) throw new Error(failure);
+      await refreshPersonal();
+      const failure = readPersonalError?.();
+      if (failure) throw new Error(failure);
     },
   }) : inactiveBridge, [workspace, userId, read, personalDatabase, refreshPersonal, readPersonalError]);
   useLayoutEffect(() => { bridge.activate(); return bridge.deactivate; }, [bridge]);

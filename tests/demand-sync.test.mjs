@@ -18,7 +18,11 @@ test('settled synchronization makes no idle requests and only a new signal can s
 
 test('unfinished synchronization retries with backoff while settled work stops all retry traffic', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); let calls = 0;
-  const worker = createDemandWorker({ active: () => true, run: async () => { calls++; if (calls === 1) throw new Error('offline'); return calls === 2; } });
+  const worker = createDemandWorker({ active: () => true, run: async () => {
+    calls++;
+    if (calls === 1) throw new Error('offline');
+    return calls === 2;
+  } });
   try {
     worker.request(); await flush(); assert.equal(calls, 1);
     t.mock.timers.tick(29_999); await flush(); assert.equal(calls, 1);
@@ -52,7 +56,11 @@ test('synchronization honors an existing provider retry deadline instead of chec
 
 test('concurrent synchronization signals coalesce without losing a change that arrived during a pass', async () => {
   let finish; let calls = 0;
-  const worker = createDemandWorker({ active: () => true, run: async () => { calls++; if (calls === 1) await new Promise(resolve => { finish = resolve; }); return false; } });
+  const worker = createDemandWorker({ active: () => true, run: async () => {
+    calls++;
+    if (calls === 1) await new Promise(resolve => { finish = resolve; });
+    return false;
+  } });
   try {
     worker.request(); worker.request(); worker.request(); assert.equal(calls, 1);
     finish(); await flush(); assert.equal(calls, 2);

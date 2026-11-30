@@ -12,7 +12,11 @@ export function V2ConfigurationDates({ today, anchor, onAnchor, monthly = false,
   today: LocalDate; anchor: string; onAnchor(date: LocalDate): void; monthly?: boolean; disabled?: boolean; needsReview?: boolean; unfolded?: boolean;
 }) {
   const colors = plannerColorsForScheme(useColorScheme()); const [open, setOpen] = useState(false);
-  let value = today; try { parseLocalDate(anchor as LocalDate); value = anchor as LocalDate; } catch { /* A partial draft never creates an invalid calendar. */ }
+  let value = today;
+  try {
+    parseLocalDate(anchor as LocalDate);
+    value = anchor as LocalDate;
+  } catch { /* A partial draft never creates an invalid calendar. */ }
   if (unfolded) return <View style={{ minHeight: 58, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
     <Text style={[typography.body, { color: colors.ink }]}>開始日</Text><CalendarField borderless hideLabel commitOnDone label="共有家事の開始日" mode="date" minute={0} date={value} disabled={disabled} onDate={onAnchor} />
   </View>;

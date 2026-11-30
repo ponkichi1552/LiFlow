@@ -1,5 +1,6 @@
 import { getSharingServices } from './firebase-services';
 import { createPrivateCalendarCloud } from './private-calendar-cloud';
+import { nativePrivateCalendarAuthorityWriter } from './private-calendar-authority-api';
 import { createPrivateCalendarConnectionCloud } from './private-calendar-connection-cloud';
 import { nativePrivateCalendarCrypto } from './native-private-calendar-crypto';
 import { nativePrivateCalendarSecrets, nativePrivateCalendarRootSetup, nativePrivateCalendarAuthorityIntents,
@@ -19,7 +20,8 @@ export function openPrivateCalendarDevices(userId: string): PrivateCalendarDevic
     roots: nativePrivateCalendarRootSetup(userId), intents: nativePrivateCalendarAuthorityIntents(userId),
     candidates: nativePrivateCalendarPairing(userId), outbox: nativePrivateCalendarKeyOutbox(userId), cache: nativePrivateCalendarCache(userId),
     historyPrefix: nativePrivateCalendarHistoryPrefix(userId),
-    cloud: createPrivateCalendarCloud(firestore, userId, () => auth.currentUser?.uid ?? null, nativePrivateCalendarCrypto),
+    cloud: createPrivateCalendarCloud(firestore, userId, () => auth.currentUser?.uid ?? null, nativePrivateCalendarCrypto,
+      undefined, nativePrivateCalendarAuthorityWriter(auth, userId)),
     connections: { store: nativePrivateCalendarConnections(userId), crypto: nativePrivateCalendarCrypto,
       cloud: createPrivateCalendarConnectionCloud(firestore, userId, () => auth.currentUser?.uid ?? null) } });
   sessions.set(userId, session); return session;

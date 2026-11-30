@@ -21,7 +21,10 @@ async function fixture(t) {
   const f = await sharedFixture({ preset: 'assigned', members: ['a'], before: 0 }); f.make('chore', { load: 'heavy' }, { entityId: 'floor' });
   const model = () => ({ viewerUserId: 'a', plan: f.plan() });
   const localCalendar = {
-    readForPlan: async (range, timeZone) => { const value = await readLocalCalendar(h.database); return { ownerUserId: 'a', availability: createLocalCalendarAvailability(value.events, value.exceptions, range, timeZone) }; },
+    readForPlan: async (range, timeZone) => {
+      const value = await readLocalCalendar(h.database);
+      return { ownerUserId: 'a', availability: createLocalCalendarAvailability(value.events, value.exceptions, range, timeZone) };
+    },
     readOwnCalendar: async target => { const value = await readLocalCalendar(h.database); const range = localCalendarTargetRange(target, 'Asia/Tokyo');
       return range ? createLocalCalendarAvailability(value.events, value.exceptions, range, 'Asia/Tokyo')(target).conflict : { kind: 'unknown', reason: 'timeNotSpecified' }; },
   };
@@ -33,7 +36,11 @@ async function fixture(t) {
 }
 
 test('group app calendar SQLite biweekly end dates moved exceptions cancellation and deletion reallocate only personal suggestions', async t => {
-  const h = await fixture(t); const before = JSON.stringify(h.f.plan()); let changes = 0; const stop = subscribeLocalCalendar(h.database, () => { changes++; }); t.after(stop);
+  const h = await fixture(t);
+  const before = JSON.stringify(h.f.plan());
+  let changes = 0;
+  const stop = subscribeLocalCalendar(h.database, () => { changes++; });
+  t.after(stop);
   assert.equal((await h.recommendation('2026-10-27')).date, '2026-10-27');
   const id = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ recurrence: 'biweekly', untilDate: '2026-11-10', location: '非公開の場所', notes: '非公開のメモ' }) });
   assert.equal((await h.recommendation('2026-10-27')).date, '2026-10-28');
@@ -56,7 +63,10 @@ test('group fixed instructions report app calendar conflict without moving forma
   h.f.designation(target, { subjectUserId: null });
   await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ allDay: false, startMinute: 540, endMinute: 600 }) });
   const before = JSON.stringify(h.f.plan()); const row = await h.recommendation('2026-10-27');
-  assert.equal(row.state, 'manual'); assert.equal(row.date, '2026-10-27'); assert.equal(row.calendar.kind, 'conflict'); assert.ok(row.reasons.includes('calendarConflict'));
+  assert.equal(row.state, 'manual');
+  assert.equal(row.date, '2026-10-27');
+  assert.equal(row.calendar.kind, 'conflict');
+  assert.ok(row.reasons.includes('calendarConflict'));
   assert.deepEqual(await h.session.readOwnCalendar(target), { kind: 'conflict' });
   assert.deepEqual(await h.session.readOwnCalendar({ precision: 'date', date: '2026-10-27' }), { kind: 'unknown', reason: 'timeNotSpecified' });
   assert.equal(JSON.stringify(h.f.plan()), before);
@@ -113,6 +123,7 @@ test('shared general events move only local recommendations and fresh fixed-date
   assert.deepEqual(await session.readOwnCalendar(target), { kind: 'conflict' });
   f.make('calendarEvent', { eventId: event.operationId, scope: 'one', anchorDate: '2026-10-27', basisOperationIds: [], resetExceptionIds: [], value: null, category: null }, { actor: 'a' });
   assert.deepEqual(await session.readOwnCalendar(target), { kind: 'clear' }, 'review reads current records rather than the last screen cache');
-  assert.equal((await recommendation()).date, '2026-10-27'); assert.equal(JSON.stringify(f.plan().occurrences), before, 'shared formal dates and conditions remain unchanged');
+  assert.equal((await recommendation()).date, '2026-10-27');
+  assert.equal(JSON.stringify(f.plan().occurrences), before, 'shared formal dates and conditions remain unchanged');
   assert.deepEqual(await session.readOwnCalendar({ precision: 'date', date: '2026-10-27' }), { kind: 'unknown', reason: 'timeNotSpecified' });
 });

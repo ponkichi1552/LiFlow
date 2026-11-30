@@ -46,7 +46,11 @@ function GroupEntryReview({ scenario, onExit }: { scenario: string; onExit(): vo
       <SettingsStatus>グループを復元中です。以前の端末が接続すると自動で参加します。</SettingsStatus>
       <SettingsAction title="確認用データの復元を完了" onPress={() => setState('ready')} />
     </> : null}
-    {state === 'group-create' ? <GroupCreationForm protocol={2} busy={false} onCreate={async value => { setName(value); setState('ready'); return true; }} /> : null}
+    {state === 'group-create' ? <GroupCreationForm protocol={2} busy={false} onCreate={async value => {
+      setName(value);
+      setState('ready');
+      return true;
+    }} /> : null}
     {state === 'ready' ? <Card><Text style={{ ...typography.subheading, color: palette.ink }}>{name}</Text><SettingsStatus>参加中</SettingsStatus>
       <SettingsAction title="グループを管理" onPress={() => setState('managed')} />
     </Card> : null}

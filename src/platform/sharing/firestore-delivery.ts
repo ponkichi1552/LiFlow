@@ -64,7 +64,10 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
   const fingerprintOf = (request: Request) => `${request.createdAt.seconds}:${request.createdAt.nanoseconds}:${request.keyVersion}`;
   const deadlineOf = (request: Request) => Math.min(request.expiresAt.toMillis(), request.createdAt.toMillis() + TTL);
   function forgetRequest(id: string) {
-    knownRequests.delete(id); sentRequests.delete(id); receivedRequests.delete(id); delayedResponses.delete(id);
+    knownRequests.delete(id);
+    sentRequests.delete(id);
+    receivedRequests.delete(id);
+    delayedResponses.delete(id);
     responseObservers.get(id)?.(); responseObservers.delete(id); responsePresent.delete(id);
   }
   function archiveChanged() {
@@ -73,8 +76,16 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
     void serve(scope.id, scope.group, false).catch(error => failure?.(error));
   }
   const observedArchive: SharedDeliveryArchive<Artifact> = {
-    saveEvents: async events => { await archive.saveEvents(events); checkAccount(); archiveChanged(); },
-    saveChunk: async (id, value) => { await archive.saveChunk(id, value); checkAccount(); archiveChanged(); },
+    saveEvents: async events => {
+      await archive.saveEvents(events);
+      checkAccount();
+      archiveChanged();
+    },
+    saveChunk: async (id, value) => {
+      await archive.saveChunk(id, value);
+      checkAccount();
+      archiveChanged();
+    },
     events: (after, through) => archive.events(after, through), legacyEvents: archive.legacyEvents,
     chunk: id => archive.chunk(id), seedPosition: floor => archive.seedPosition(floor),
   };
@@ -86,7 +97,12 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
       const fingerprint = snapshot.docs.filter(item => item.id !== '_relay' && item.data().ready === true).map(item => `${item.id}:${item.data().digest}`).sort().join(',');
       responsePresent.set(target.id, Boolean(fingerprint));
       if (fingerprint && fingerprint !== last) { last = fingerprint; wake?.(); }
-    }, error => { responseObservers.get(target.id)?.(); responseObservers.delete(target.id); responsePresent.delete(target.id); failure?.(error); }));
+    }, error => {
+      responseObservers.get(target.id)?.();
+      responseObservers.delete(target.id);
+      responsePresent.delete(target.id);
+      failure?.(error);
+    }));
   }
   function scheduleRelay() {
     clearTimeout(relayTimer);
@@ -98,7 +114,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
     const result = await runTransaction(firestore, async transaction => {
       const stored = (await transaction.get(target)).data(); checkAccount();
       if (stored?.ready === true && stored.digest === digest && typeof stored.deviceId === 'string' && stored.deviceId && !stored.deviceId.includes('/')) {
-        const completed = (await transaction.get(doc(target.parent, stored.deviceId))).data(); checkAccount();
+        const completed = (await transaction.get(doc(target.parent, stored.deviceId))).data();
+        checkAccount();
         if (completed?.digest === digest && usableResponse(group, stored.deviceId, completed)) return { kind: 'ready' as const };
       }
       if (stored?.deviceId !== deviceId && (stored?.ready === false || stored?.digest === digest) && validTime(stored?.updatedAt)) {
@@ -132,7 +149,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
         return data.ready === true;
       }
       // The parent exists before any child is written, so interrupted uploads remain discoverable for deletion.
-      transaction.set(parent, { ...metadata, ready: false, createdAt: serverTimestamp() }); return false;
+      transaction.set(parent, { ...metadata, ready: false, createdAt: serverTimestamp() });
+      return false;
     }); checkAccount();
     if (!completed) {
       for (let offset = 0, index = 0; offset < bytes.length; offset += PART_BYTES, index++) {
@@ -230,7 +248,10 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
     checkAccount();
     for (const [id, pending] of receivedRequests) {
       if (pending.groupId !== groupId) continue;
-      if (scope?.id === groupId && pending.keyVersion !== scope.group.keyVersion) { forgetRequest(id); continue; }
+      if (scope?.id === groupId && pending.keyVersion !== scope.group.keyVersion) {
+        forgetRequest(id);
+        continue;
+      }
       if (responsePresent.get(id) === false && pending.kind === kind && pending.key === key && pending.after === after
         && pending.through === through && pending.deadline > Date.now() && scope?.id === groupId) throw new SharedDeliveryPendingError(pending.deadline);
     }
@@ -274,7 +295,10 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
     const { group, target } = state;
     if (scope?.id === groupId && scope.group.keyVersion <= group.keyVersion) updateScope(groupId, group);
     const requestId = target.id;
-    if (state.deadline <= Date.now()) { forgetRequest(requestId); throw new SharedDeliveryPendingError(); }
+    if (state.deadline <= Date.now()) {
+      forgetRequest(requestId);
+      throw new SharedDeliveryPendingError();
+    }
     const closed = state.closed && `${requestId}:${state.fingerprint}`;
     if (closed) {
       forgetRequest(requestId);
@@ -283,7 +307,8 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
       receivedRequests.set(requestId, { kind, key, after, through, groupId, keyVersion: group.keyVersion, deadline: state.deadline, fingerprint: state.fingerprint });
       observeResponse(target);
     }
-    const responses = await getDocsFromServer(query(collection(target, 'responses'), limit(65))); checkAccount();
+    const responses = await getDocsFromServer(query(collection(target, 'responses'), limit(65)));
+    checkAccount();
     for (const response of responses.docs) {
       if (state.deadline <= Date.now()) break;
       const metadata = response.data();
@@ -294,9 +319,19 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
       const bytes = new Uint8Array(metadata.size); let offset = 0; let valid = true;
       for (const [index, page] of pages.docs.entries()) {
         const part = page.data();
-        if (part.index !== index || typeof part.data !== 'string' || part.data.length > Math.ceil(PART_BYTES / 3) * 4) { valid = false; break; }
-        let decoded: Uint8Array; try { decoded = toByteArray(part.data); } catch { valid = false; break; }
-        if (decoded.length !== Math.min(PART_BYTES, bytes.length - offset) || fromByteArray(decoded) !== part.data) { valid = false; break; }
+        if (part.index !== index || typeof part.data !== 'string' || part.data.length > Math.ceil(PART_BYTES / 3) * 4) {
+          valid = false;
+          break;
+        }
+        let decoded: Uint8Array;
+        try { decoded = toByteArray(part.data); } catch {
+          valid = false;
+          break;
+        }
+        if (decoded.length !== Math.min(PART_BYTES, bytes.length - offset) || fromByteArray(decoded) !== part.data) {
+          valid = false;
+          break;
+        }
         bytes.set(decoded, offset); offset += decoded.length;
       }
       if (!valid || offset !== bytes.length) continue;
@@ -367,7 +402,10 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
                 || value.after !== expected.after || value.through !== expected.through) continue;
               // A new request first has a client deadline. The server timestamp becomes available on its first read.
               if (expected.fingerprint === null ? value.expiresAt.toMillis() !== expected.deadline : fingerprintOf(value) !== expected.fingerprint) continue;
-              if (value.schemaVersion === 1) { transaction.update(request.ref, { receivedAt: serverTimestamp() }); continue; }
+              if (value.schemaVersion === 1) {
+                transaction.update(request.ref, { receivedAt: serverTimestamp() });
+                continue;
+              }
               if (signed && proof && signed.keyVersion === value.keyVersion && deadlineOf(value) > Date.now()) {
                 const signature = await proof.sign(recoveryReceiptInput(signed, userId, deviceId, { id: request.id, kind: value.kind, key: value.key,
                   after: value.after, through: value.through, keyVersion: value.keyVersion, createdSeconds: value.createdAt.seconds, createdNanoseconds: value.createdAt.nanoseconds }));
@@ -387,10 +425,18 @@ export function createSharingDeliveryRelay<Artifact = EncryptedSharedSnapshotChu
       wake = changed; failure = failed;
       let latest: string | undefined;
       const unsubscribe = onSnapshot(query(requests(groupId), orderBy('createdAt', 'desc'), limit(1)), { includeMetadataChanges: true }, snapshot => {
-        try { checkAccount(); if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+        try { checkAccount();
+          if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
           const value = snapshot.docs[0]; const createdAt = value?.data().createdAt;
           const fingerprint = value && validTime(createdAt) ? `${value.id}:${createdAt.seconds}:${createdAt.nanoseconds}` : '';
-          if (fingerprint !== latest) { latest = fingerprint; if (fingerprint) { discoveryNeeded = true; if (serving) again = true; changed(); } }
+          if (fingerprint !== latest) {
+            latest = fingerprint;
+            if (fingerprint) {
+            discoveryNeeded = true;
+            if (serving) again = true;
+            changed();
+          }
+          }
         } } catch (error) { failed(error); }
       }, failed);
       let enrollment: string | null | undefined;

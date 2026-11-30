@@ -26,7 +26,8 @@ function ChoreDateEditor({ params }: { params: { choreId: string; entryId: strin
   const [captured, setCaptured] = useState<Awaited<ReturnType<typeof readPersonalChoreDate>> | null>(null);
   const [date, setDate] = useState<LocalDate | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [timed, setTimed] = useState<EventDraft | null>(null); const capturedDatabase = useRef(data.database);
+  const [timed, setTimed] = useState<EventDraft | null>(null);
+  const capturedDatabase = useRef(data.database);
   const [busy, setBusy] = useState(false); const lock = useRef(false);
   const [readAttempt, setReadAttempt] = useState(0);
   const [readState, setReadState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -55,7 +56,10 @@ function ChoreDateEditor({ params }: { params: { choreId: string; entryId: strin
         setTimed(current => kept && current ? current : kept?.date ? moveCalendarStart(latest, { startDate: kept.date }) : latest);
       }
     }).catch(cause => {
-      if (live) { setReadState('failed'); setError(cause instanceof Error ? cause.message : '家事を読み込めませんでした。'); }
+      if (live) {
+        setReadState('failed');
+        setError(cause instanceof Error ? cause.message : '家事を読み込めませんでした。');
+      }
     });
     return () => { live = false; };
   }, [data.database, params.choreId, params.entryId, readAttempt]);

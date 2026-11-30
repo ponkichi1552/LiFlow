@@ -14,13 +14,18 @@ const sameControl = (a: V2ReminderControl, b: V2ReminderControl) => a.revision =
 export function createV2ReminderRuntime(input: { userId: string; groupId: string; store: V2ReminderStore; gateway: LocalNotificationGateway;
   readModel(now: Date): Promise<V2ReminderModel>; assertAccess(): void | Promise<void>; now?: () => Date; budgetNow?: () => number;
   afterSynchronize?: (remainingMs: number) => Promise<void> }) {
-  let running: Promise<{ skippedDates: string[]; reservations: NotificationReconciliationResult }> | null = null; let requested = false;
+  let running: Promise<{ skippedDates: string[]; reservations: NotificationReconciliationResult }> | null = null;
+  let requested = false;
   const elapsed = input.budgetNow ?? Date.now; let deadline = 0;
   const prefix = v2NotificationPrefix(input.userId, input.groupId);
   async function execute() {
     const budget = () => { if (elapsed() >= deadline) throw new Error('共有通知の更新は次回の同期で続けます。'); };
     for (let pass = 0; pass < 3; pass++) {
-      requested = false; budget(); await input.assertAccess(); const before = await input.store.read(); budget();
+      requested = false;
+      budget();
+      await input.assertAccess();
+      const before = await input.store.read();
+      budget();
       const permitted = before.preferences.enabled && await input.gateway.hasPermission(); budget();
       const model = permitted ? await input.readModel((input.now ?? (() => new Date()))()) : null;
       try {
@@ -32,7 +37,8 @@ export function createV2ReminderRuntime(input: { userId: string; groupId: string
       try {
         reservations = await reconcileLocalNotifications(input.gateway, { prefix, enabled: before.preferences.enabled, desired: planned.requests,
           assertCurrent: async () => { budget(); await input.assertAccess(); if (!sameControl(before, await input.store.read())) throw new ReminderChanged();
-            try { await model?.assertPlanningCurrent?.(); } catch { throw new ReminderChanged(); } budget(); } });
+            try { await model?.assertPlanningCurrent?.(); } catch { throw new ReminderChanged(); }
+              budget(); } });
       } catch (error) { if (error instanceof ReminderChanged) continue; throw error; }
       const result = { skippedDates: planned.skippedDates, reservations };
       budget(); await input.afterSynchronize?.(Math.max(1, deadline - elapsed())); budget();
@@ -59,10 +65,15 @@ export function createV2ReminderRuntime(input: { userId: string; groupId: string
     },
     synchronize(budgetMs = 15_000) {
       if (!Number.isFinite(budgetMs) || budgetMs < 1 || budgetMs > 60_000) return Promise.reject(new Error('通知更新の時間枠を確認してください。'));
-      if (running) { requested = true; deadline = Math.min(deadline, elapsed() + budgetMs); return running; }
+      if (running) {
+        requested = true;
+        deadline = Math.min(deadline, elapsed() + budgetMs);
+        return running;
+      }
       deadline = elapsed() + budgetMs;
       const pending = execute(); running = pending;
-      void pending.finally(() => { if (running === pending) running = null; }).catch(() => undefined); return pending;
+      void pending.finally(() => { if (running === pending) running = null; }).catch(() => undefined);
+      return pending;
     },
     /** Removing scheduled reminders needs no group data or authority to edit the group. */
     clear: () => reconcileLocalNotifications(input.gateway, { prefix, enabled: false, desired: [] }),

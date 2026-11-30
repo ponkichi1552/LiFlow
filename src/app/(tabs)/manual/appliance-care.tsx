@@ -22,7 +22,9 @@ import { usePlannerData } from '@/hooks/use-planner-data';
 import { loadApplianceCareReviewContext, saveReviewedApplianceCare, saveReviewedApplianceCycles } from '@/platform/storage/repository';
 import type { ApplianceCareReviewContext } from '@/platform/storage/repository';
 import { applianceTaskCadenceKey, findApplianceTaskChore } from '@/features/appliance-care/persistence-policy';
-import { readApplianceManual } from '@/platform/storage/appliance-manuals';
+import { isCurrentManualViewer } from '@/platform/appliance-care/manual-viewer-access';
+import type { ManualReadScope } from '@/platform/storage/appliance-access';
+import { readScopedApplianceManual } from '@/platform/storage/appliance-manuals';
 import { deviceAnalysisWork } from '@/platform/storage/analysis-work';
 
 export default function ApplianceCareScreen() {
@@ -30,13 +32,14 @@ export default function ApplianceCareScreen() {
   const applianceId = Array.isArray(params.applianceId) ? params.applianceId[0] : params.applianceId;
   const workId = Array.isArray(params.workId) ? params.workId[0] : params.workId;
   const returnToParam = Array.isArray(params.returnTo) ? params.returnTo[0] : params.returnTo;
+  const { userId } = useWorkspace();
+  const owner = isCurrentManualViewer(userId) ? userId : null;
   const returnTo = returnToParam === '/chores' ? '/chores' : returnToParam === '/manual' ? '/manual' : undefined;
-  return <PrivateApplianceEditor key={JSON.stringify([applianceId, workId])} applianceId={applianceId} workId={workId} returnTo={returnTo} />;
+  return <PrivateApplianceEditor key={JSON.stringify([owner, applianceId, workId])} applianceId={applianceId} workId={workId} returnTo={returnTo} owner={owner} />;
 }
 
-function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, returnTo }: { applianceId?: string; workId?: string; returnTo?: '/chores' | '/manual' }) {
+function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, returnTo, owner }: { applianceId?: string; workId?: string; owner: string | null; returnTo?: '/chores' | '/manual' }) {
   const { database, refresh, readError } = usePlannerData({ personal: true });
-  const { userId: owner } = useWorkspace();
   const [applianceId, setApplianceId] = useState(initialApplianceId);
   const [selectedWorkId, setSelectedWorkId] = useState(workId);
   const { value: analysis, focused, failed: workReadFailed, retry: retryWorkRead } = useTargetAnalysisWork(database, owner, undefined, applianceId, selectedWorkId);
@@ -74,12 +77,12 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
 
   useEffect(() => {
     if (!applianceId) return;
-    return readWithDisplayRetry(() => loadApplianceCareReviewContext(database, applianceId), context => {
+    return readWithDisplayRetry(() => loadApplianceCareReviewContext(database, applianceId, owner), context => {
       setSavedContext(context);
       setTargetRead({ database, found: Boolean(context) });
       if (context) setCategory(context.appliance.category ?? '');
     }, () => setTargetRead(current => current && current.database === database && current.found ? current : { database, found: false }));
-  }, [applianceId, database, targetRetry]);
+  }, [applianceId, database, owner, targetRetry]);
 
   const verified = result?.status === 'verified' ? result : undefined;
   const invalidManual = result?.status === 'error' && result.code === 'INVALID_MANUAL';
@@ -90,8 +93,10 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   const modelPage = verified?.analysis.manualSource && (displayed
     ? manualModelPageLabel(displayed.modelNumber, displayed.analysis.modelPages)
     : manualModelPageLabel(verified.product.modelNumber, verified.product.modelPages));
-  const manualAccess = useLocalManualPages(analysisSaved && verified?.analysis.manualSource ? {
-    database, digest: verified.analysis.manualSource.sha256, label: primaryName, accessKey: `${owner}:${applianceId}`,
+  const savedId = savedContext?.appliance.id;
+  const manualAccess = useLocalManualPages(analysisSaved && savedId && verified?.analysis.manualSource ? {
+    database, digest: verified.analysis.manualSource.sha256, label: primaryName, accessKey: JSON.stringify([owner, savedId]),
+    readScope: { kind: 'appliance', id: savedId, owner },
   } : undefined);
   const cycleBaseline = verified && savedContext ? defaultApplianceCycles(verified.analysis, savedContext.chores) : null;
   const cyclesChanged = Boolean(cycleBaseline && verified?.analysis.tasks.some((_, index) => (cycleValues[index] ?? '').normalize('NFKC').trim() !== cycleBaseline[index]));
@@ -109,7 +114,10 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
     setDisplayError(false);
     try {
       const id = await trackSubmission(async () => {
-        const stored = !manualRef.current && retainedDigest ? await readApplianceManual(database, retainedDigest) : null;
+        const scope: ManualReadScope | undefined = previous ? { kind: 'analysis', id: previous.id, owner }
+          : savedId ? { kind: 'appliance', id: savedId, owner } : undefined;
+        const stored = !manualRef.current && retainedDigest && scope
+          ? await readScopedApplianceManual(database, retainedDigest, scope, () => isCurrentManualViewer(owner)) : null;
         const submitted = manualRef.current ?? (stored && { base64: stored, rightsConfirmed: true as const });
         if (!submitted) throw new Error('取扱説明書PDFを選んでください。');
         const reanalysis = applianceReanalysisOptions(applianceId ? savedContext?.appliance : undefined);
@@ -132,7 +140,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   const refreshSavedAppliance = useCallback(async (verifiedResult: ProductVerifiedResponse) => {
     if (!savedApplianceId.current) return;
     try {
-      const context = await loadApplianceCareReviewContext(database, savedApplianceId.current);
+      const context = await loadApplianceCareReviewContext(database, savedApplianceId.current, owner);
       if (!context) throw new Error('保存した家電を読み込めませんでした。');
       if (context.appliance.analysis.analyzedAt !== verifiedResult.analysis.analyzedAt
         || context.appliance.analysis.manualSource?.sha256 !== verifiedResult.analysis.manualSource?.sha256) {
@@ -145,7 +153,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       setDisplayError(false); setDisplayRetry(false);
       return true;
     } catch { return false; }
-  }, [database, refresh, readError]);
+  }, [database, owner, refresh, readError]);
   useEffect(() => {
     if (!displayRetry || !focused || !verified || !owner) return;
     return retryPlannerDisplayRead(async () => await refreshSavedAppliance(verified) ?? false, recovered => {
@@ -164,6 +172,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   const persistAnalysis = useCallback(async (verifiedResult: ProductVerifiedResponse, values?: Record<number, string>) => {
     const approvedTasks = values ? automaticApplianceTasks(verifiedResult.analysis, values) : verifiedResult.analysis.tasks.map(task => ({ task }));
     const modelPages = verifiedResult.analysis.manualSource && manualModelPages(verifiedResult.product.modelNumber, verifiedResult.product.modelPages);
+    if (!owner || !isCurrentManualViewer(owner)) throw new Error('解析結果を保存するアカウントを確認してください。');
     const saved = await saveReviewedApplianceCare(database, {
       ...(savedApplianceId.current ? { applianceId: savedApplianceId.current } : {}),
       manufacturer: verifiedResult.product.manufacturer,
@@ -172,12 +181,12 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       category: verifiedResult.product.category ?? category,
       officialProductUrl: verifiedResult.officialSources.productUrl,
       manualUrl: verifiedResult.officialSources.manualUrl,
-    }, { ...verifiedResult.analysis, ...(modelPages ? { modelPages } : {}) }, approvedTasks, undefined, expectedAnalysisUpdate.current);
+    }, { ...verifiedResult.analysis, ...(modelPages ? { modelPages } : {}) }, approvedTasks, undefined, expectedAnalysisUpdate.current, owner);
     savedApplianceId.current = saved.applianceId;
     setAnalysisSaved(true);
     setSavedNotice(`解析結果を保存しました${saved.scheduledTaskCount ? `・定期予定${saved.scheduledTaskCount}件` : ''}${saved.duplicateTaskCount ? `・同名の登録済み${saved.duplicateTaskCount}件` : ''}`);
     await recoverSavedDisplay(verifiedResult);
-  }, [database, category, recoverSavedDisplay]);
+  }, [database, category, owner, recoverSavedDisplay]);
 
   useEffect(() => {
     if (!focused || !owner || !applianceAvailable || !analysis?.result || appliedWork.current === analysis.id || savingRef.current || working) return;
@@ -192,7 +201,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       setMessage(null);
       setSavedNotice(null);
       savedApplianceId.current = applianceId ?? `appliance.analysis.${analysis.id}`;
-      const context = await loadApplianceCareReviewContext(database, savedApplianceId.current!);
+      const context = await loadApplianceCareReviewContext(database, savedApplianceId.current!, owner);
       if (applianceId && !context) throw new Error('登録した家電を読み込めませんでした。');
       const values = defaultApplianceCycles(output.analysis, context?.chores);
       setCycleValues(values);
@@ -228,7 +237,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
           const chore = findApplianceTaskChore(savedContext.appliance, savedContext.chores, task.name);
           return [{ taskName: task.name, expectedCadence: applianceTaskCadenceKey(chore), days: userIntervalDays }];
         });
-        await saveReviewedApplianceCycles(database, savedContext.appliance.id, savedContext.appliance.updatedAt, edits);
+        await saveReviewedApplianceCycles(database, savedContext.appliance.id, savedContext.appliance.updatedAt, edits, owner);
         await recoverSavedDisplay(verified);
         setSavedNotice('周期の変更を保存しました');
       } else await persistAnalysis(verified, cycleValues);
@@ -276,7 +285,10 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   return (
     <Page keyboardAware header={header}>
       {targetError ? <Card><Text accessibilityRole="alert" style={styles.message}>登録した家電を読み込めませんでした。</Text>
-        <AppButton title="家電を再読込" variant="secondary" onPress={() => { setTargetRead(null); setTargetRetry(before => before + 1); }} /></Card> : null}
+        <AppButton title="家電を再読込" variant="secondary" onPress={() => {
+          setTargetRead(null);
+          setTargetRetry(before => before + 1);
+        }} /></Card> : null}
       {loadingAppliance ? <Text style={styles.note}>家電を読み込んでいます。</Text> : null}
       {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
       {displayError ? <Card><Text accessibilityRole="alert" style={styles.message}>家電は保存済みです。</Text>

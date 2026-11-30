@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { before, after, beforeEach, test } from 'node:test';
@@ -24,14 +25,17 @@ import { addDays } from '../src/domain/scheduling/local-date.ts';
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Retention attacks are restricted to the local Firestore emulator.');
 let environment;
 before(async () => { environment = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await environment.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(environment));
 after(async () => { await environment?.cleanup(); });
 const groupId = 'retention-cloud';
 
 async function fixture(t) {
-  const identity = await createDeviceIdentity(crypto); const memberIdentity = await createDeviceIdentity(crypto); const key = await crypto.randomBytes(32);
+  const identity = await createDeviceIdentity(crypto);
+  const memberIdentity = await createDeviceIdentity(crypto);
+  const key = await crypto.randomBytes(32);
   const roster = createSharedRoster(groupId, 'owner', identity, { schemaVersion: 2 });
-  const store = uid => environment.authenticatedContext(uid).firestore(); const cloudFor = uid => createSharingCloud(store(uid), uid, () => uid, { ownerRecoveryEnabled: true });
+  const store = uid => environment.authenticatedContext(uid).firestore();
+  const cloudFor = uid => createSharingCloud(store(uid), uid, () => uid, { ownerRecoveryEnabled: true });
   const cloud = cloudFor('owner'); await cloud.createGroup(roster, await wrapGroupKey(crypto, groupId, 1, key, identity, identity, 'owner'));
   let ordinal = 0;
   async function device(uid, identity, cloud, initialKey) {
@@ -64,7 +68,9 @@ async function fixture(t) {
       originalAssigneeIds: [], ruleVersion: 1, outcome: 'completed', completionNote: 'alreadyDone' } }]);
   await owner.sync.sync({ force: true });
   const link = await owner.manager.createInvitation(); const request = createSharedJoinRequest(link, 'member', memberIdentity, Date.now());
-  const memberCloud = cloudFor('member'); await memberCloud.submitJoinRequest(link.invitation, request); await owner.manager.approve(link.invitation, request);
+  const memberCloud = cloudFor('member');
+  await memberCloud.submitJoinRequest(link.invitation, request);
+  await owner.manager.approve(link.invitation, request);
   const member = await device('member', memberIdentity, memberCloud); await member.sync.sync({ force: true });
   return { owner, member, device, memberIdentity, cloud, memberCloud, cloudFor, store, today, old };
 }
@@ -80,7 +86,11 @@ test('collective retention rotates keys and actually removes old cloud ciphertex
   assert.equal(current.retentionThroughSequence, body.throughSequence); assert.equal(current.retentionCutoff, body.cutoff);
   assert.equal(state.replica.operations.some(op => op.operationId === 'expired-original'), false);
   let deleted = 0;
-  for (let n = 0; n < 20; n++) { const r = await h.cloud.compactCertifiedHistory(groupId, body, new Set(state.replica.operations.map(op => op.operationId))); deleted += r.deleted; if (!r.pending) break; }
+  for (let n = 0; n < 20; n++) {
+    const r = await h.cloud.compactCertifiedHistory(groupId, body, new Set(state.replica.operations.map(op => op.operationId)));
+    deleted += r.deleted;
+    if (!r.pending) break;
+  }
   assert.ok(deleted > 0);
   assert.equal((await getDocFromServer(doc(root, 'receipts', 'expired-original'))).exists(), false);
   assert.ok((await getDocsFromServer(collection(root, 'events'))).docs.every(row => row.data().uploadSequence > body.throughSequence));
@@ -94,7 +104,8 @@ test('collective retention rotates keys and actually removes old cloud ciphertex
   await assertFails(deleteDoc(doc(root, 'receipts', latest.operationId)));
   await assertFails(updateDoc(root, { retentionThroughSequence: Math.max(0, body.throughSequence - 1), updatedAt: serverTimestamp() }));
   const fresh = await h.device('member', h.memberIdentity, h.memberCloud); await fresh.sync.sync({ force: true });
-  const restored = await fresh.repository.readState(); assert.equal(sharedDocumentDigest(restored.replica.retention), sharedDocumentDigest(state.replica.retention));
+  const restored = await fresh.repository.readState();
+  assert.equal(sharedDocumentDigest(restored.replica.retention), sharedDocumentDigest(state.replica.retention));
   assert.equal(restored.replica.operations.some(op => op.operationId === 'expired-original'), false);
   assert.equal(buildV2CommonPlan(restored, { from: h.today, through: addDays(h.today, 7), asOfDate: h.today }).history.length, 0);
   // A post-checkpoint operation gets independent server evidence and cannot be erased by the previous cut.

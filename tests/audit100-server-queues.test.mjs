@@ -40,9 +40,15 @@ test('audit100 repeated weather slot evaluations do not scan the whole nine hund
     precipitationMm: 0, precipitationProbability: 0, symbol: 'clearsky_day' }))).flat();
   const evaluator = createMetWeatherEvaluator({ transformVersion: 1, generatedAt: new Date(at).toISOString(), from: new Date(at).toISOString(), through: new Date(at + 311 * hour).toISOString(), intervals });
   assert.ok(evaluator); const filter = Array.prototype.filter; let scanned = 0;
-  Array.prototype.filter = function (predicate, thisArg) { if (this.length === 900 && this[0]?.precipitationMm === 0) scanned += this.length; return filter.call(this, predicate, thisArg); };
+  Array.prototype.filter = function (predicate, thisArg) {
+    if (this.length === 900 && this[0]?.precipitationMm === 0) scanned += this.length;
+    return filter.call(this, predicate, thisArg);
+  };
   try {
-    for (let i = 0; i < 1000; i++) { const start = at + 100 * hour + i * 60_000; assert.equal(evaluator.evaluate(start, start + 30 * 60_000).known, true); }
+    for (let i = 0; i < 1000; i++) {
+      const start = at + 100 * hour + i * 60_000;
+      assert.equal(evaluator.evaluate(start, start + 30 * 60_000).known, true);
+    }
     assert.ok(scanned < 50_000, `full forecast interval scans: ${scanned}`);
   } finally { Array.prototype.filter = filter; }
 });

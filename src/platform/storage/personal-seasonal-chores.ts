@@ -56,7 +56,8 @@ async function writeState(database: SQLiteDatabase, context: SeasonalContext, st
 
 /** Reuses the personal operation ledger and immutable plan versions; no duplicate learning history. */
 export async function synchronizePersonalSeasonalInside(database: SQLiteDatabase, context: SeasonalContext): Promise<PersonalSeasonalView | null> {
-  await requireTransaction(database); const previous = await readPersonalSeasonalInside(database, context.chore.id);
+  await requireTransaction(database);
+  const previous = await readPersonalSeasonalInside(database, context.chore.id);
   if (!previous && !context.chore.enabled) return null;
   const revision = context.fingerprint([context.chore.enabled, context.region, CLOTHING_SEASONAL_TABLE_VERSION]);
   if (previous?.sourceRevision === revision) return previous;

@@ -36,7 +36,8 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
   const viewRead = useRef(0);
   useEffect(() => {
     alive.current = true; session.current = null;
-    let current = true; let unsubscribe: (() => void) | undefined, stopConnections: (() => void) | undefined;
+    let current = true;
+    let unsubscribe: (() => void) | undefined, stopConnections: (() => void) | undefined;
     const stopRead = readWithDisplayRetry(async isCurrent => {
       const next = await loadSession();
       return isCurrent() ? { next, state: await next.read() } : null;
@@ -44,10 +45,20 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
       if (!result) return;
       const { next, state } = result;
       session.current = next; setView(state); setMessage(null); setBusy(false);
-      unsubscribe = next.subscribe?.(() => { const version = ++viewRead.current; void next.read().then(value => { if (current && version === viewRead.current) setView(value); }).catch(() => {}); });
+      unsubscribe = next.subscribe?.(() => {
+        const version = ++viewRead.current;
+        void next.read().then(value => { if (current && version === viewRead.current) setView(value); }).catch(() => {});
+      });
       stopConnections = next.observeConnections?.();
     }, () => { setMessage('同期する端末を読み込めませんでした。'); setBusy(false); });
-    return () => { current = false; alive.current = false; session.current = null; stopRead(); unsubscribe?.(); stopConnections?.(); };
+    return () => {
+      current = false;
+      alive.current = false;
+      session.current = null;
+      stopRead();
+      unsubscribe?.();
+      stopConnections?.();
+    };
   }, [loadSession]);
   async function run(work: (active: PrivateCalendarDeviceSession) => Promise<PrivateCalendarDeviceView>, syncAction = false) {
     if (!alive.current || running.current || operation && !operation.acquire()) return;
@@ -72,7 +83,11 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
     if (!review) return active.read();
     return review.kind === 'main' ? active.changeMain(review.deviceId, review.expectedDigest) : active.revokeDevice(review.deviceId, review.expectedDigest);
   });
-  const shareCode = () => run(async active => { const code = await active.issueConnectionCode(); await onShare(code); return active.read(); });
+  const shareCode = () => run(async active => {
+    const code = await active.issueConnectionCode();
+    await onShare(code);
+    return active.read();
+  });
   function receiveCode(value: string) {
     setText(value);
     try {

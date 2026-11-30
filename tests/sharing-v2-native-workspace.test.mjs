@@ -172,11 +172,14 @@ test('native v2 workspace factory chooses its isolated session and never registe
   try {
     const workspace = await h.api.openSharedWorkspace(h.record); assert.equal(workspace.protocol, 2);
     assert.equal('adapter' in workspace, false); assert.deepEqual(h.calls, [['v2-open', 'owner', h.record.groupId, undefined]]);
-    const overview = await workspace.readOverview(); assert.equal(overview.timeZone, 'Asia/Tokyo'); assert.equal(overview.chores.length, expectedSharedChoreCount);
+    const overview = await workspace.readOverview();
+    assert.equal(overview.timeZone, 'Asia/Tokyo');
+    assert.equal(overview.chores.length, expectedSharedChoreCount);
     assert.equal(overview.members[0].displayName, '自分');
     assert.equal(h.handles[1].connection.prepare('SELECT COUNT(*) AS n FROM households').get().n, 0, 'legacy materialized rows stay empty');
     assert.equal((await workspace.checkpoint()).pendingCount, expectedSharedBootstrapFactCount);
-    await h.api.saveSharingSelection(h.record); assert.deepEqual(JSON.parse(h.vault.get('active-workspace')), { userId: 'owner', groupId: h.record.groupId });
+    await h.api.saveSharingSelection(h.record);
+    assert.deepEqual(JSON.parse(h.vault.get('active-workspace')), { userId: 'owner', groupId: h.record.groupId });
     h.auth.uid = 'other'; await assert.rejects(workspace.readOverview(), /切り替わり/u);
   } finally { await h.close(); }
 });
@@ -308,7 +311,8 @@ test('v2 UI commands recheck a stored version or access failure while cached dat
     for (const code of ['sharing/scheduler-version-mismatch', 'permission-denied']) {
       await updateSharingWorkspace(h.index.database, 'owner', h.record.groupId, (record) => ({ ...record, lastErrorCode: code }));
       for (const command of Object.values(workspace.session.controller.actions)) await assert.rejects(command());
-      assert.equal((await workspace.checkpoint()).pendingCount, expectedSharedBootstrapFactCount); assert.equal((await workspace.readOverview()).chores.find((item) => item.id === chore.id).name, chore.name);
+      assert.equal((await workspace.checkpoint()).pendingCount, expectedSharedBootstrapFactCount);
+      assert.equal((await workspace.readOverview()).chores.find((item) => item.id === chore.id).name, chore.name);
     }
     await updateSharingWorkspace(h.index.database, 'owner', h.record.groupId, (record) => ({ ...record, lastErrorCode: null }));
     await workspace.session.controller.actions.patchChore(chore.id, { name: '所属を確認した後の変更' });
@@ -360,7 +364,11 @@ test('a bounded v2 worker does not launch an independent notification pass after
   const timers = createWorkspaceTestTimers(); const previousNow = Date.now; let now = previousNow();
   Date.now = () => now;
   let reads = 0;
-  const h = await workspaceHarness({ workspaceTimers: timers, cloud: { readGroup: async () => { reads++; now += 30_000; throw new Error('cloud unavailable after deadline'); } } });
+  const h = await workspaceHarness({ workspaceTimers: timers, cloud: { readGroup: async () => {
+    reads++;
+    now += 30_000;
+    throw new Error('cloud unavailable after deadline');
+  } } });
   try {
     const workspace = await h.api.openSharedWorkspace(h.record);
     const attempts = Array.from({ length: 100 }, () => workspace.sync({ budgetMs: 1_000 }));
@@ -450,7 +458,10 @@ for (const failure of ['shared', 'reminders', 'google-throw', 'retry', 'authRequ
       h.vault.set('sharing-enabled', 'true'); const calls = [];
       workspace.sync = async () => { calls.push('shared'); if (failure === 'shared') throw new Error('synthetic shared failure'); return {}; };
       workspace.maintainHistory = async () => { calls.push('history'); };
-      workspace.reminders = async () => ({ synchronize: async () => { calls.push('reminders'); if (failure === 'reminders') throw new Error('synthetic reminder failure'); } });
+      workspace.reminders = async () => ({ synchronize: async () => {
+        calls.push('reminders');
+        if (failure === 'reminders') throw new Error('synthetic reminder failure');
+      } });
       workspace.googleTasks = async () => ({ readControl: async () => ({ state: { enabled: true, disconnected: false } }), synchronize: async () => {
         calls.push('google'); if (failure === 'google-throw') throw new Error('synthetic Google failure');
         return { kind: ['retry', 'authRequired', 'error'].includes(failure) ? failure : 'success', code: 'synthetic', skipped: failure === 'success' };
@@ -558,9 +569,14 @@ test('a member-profile upload reuses only the original worker time left and pres
   const h = await workspaceHarness({ deferWorkspaceTimers: true });
   try {
     const workspace = await h.api.openSharedWorkspace(h.record); const budgets = [];
-    workspace.session.synchronizer.sync = async options => { budgets.push(options.budgetMs); if (budgets.length === 1) now += 16_000; return { complete: true }; };
+    workspace.session.synchronizer.sync = async options => {
+      budgets.push(options.budgetMs);
+      if (budgets.length === 1) now += 16_000;
+      return { complete: true };
+    };
     const repository = workspace.session.repository;
-    repository.commitCurrent = async () => { now += 3000; return repository.commit([{ operationId: 'member-profile-budget', entityType: 'member', entityId: h.record.userId,
+    repository.commitCurrent = async () => { now += 3000;
+        return repository.commit([{ operationId: 'member-profile-budget', entityType: 'member', entityId: h.record.userId,
       operationType: 'patch', payload: { userId: h.record.userId, displayName: '同期時間の検査' } }]); };
     const before = await workspace.checkpoint(); await workspace.sync({ budgetMs: 20_000 });
     assert.deepEqual(budgets, [20_000, 1000]);

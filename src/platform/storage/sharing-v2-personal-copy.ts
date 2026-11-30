@@ -65,14 +65,23 @@ export function createV2PersonalCopyStore(input: { repository: Repository; userI
     await input.assertAccess();
     await transaction.runAsync(`INSERT INTO sharing_v2_private_copy_review VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET
       revision=excluded.revision,status=excluded.status,review_json=excluded.review_json`, revision, status, review === null ? null : JSON.stringify(review));
-    await input.assertAccess(); return { revision, review, status, synchronization: status === 'committed' ? 'pending' as const : null };
+    await input.assertAccess();
+    return { revision, review, status, synchronization: status === 'committed' ? 'pending' as const : null };
   }
   const checkRevision = (revision: number) => { if (!Number.isSafeInteger(revision) || revision < 0) throw new Error('コピー確認の保存版を確認してください。'); };
-  const read = () => repository.readCurrent(async (state, transaction) => { await input.assertAccess(); return snapshot(await readInside(state, transaction)); });
+  const read = () => repository.readCurrent(async (state, transaction) => {
+    await input.assertAccess();
+    return snapshot(await readInside(state, transaction));
+  });
   return { scope: Object.freeze({ userId, groupId }), read,
-    readContext: () => repository.readCurrent(async state => { await input.assertAccess(); return context(state); }),
+    readContext: () => repository.readCurrent(async state => {
+      await input.assertAccess();
+      return context(state);
+    }),
     async prepare(expectedRevision: number, source: V2PersonalCopySource, ids: readonly string[], preset: 'common' | 'eachMember') {
-      checkRevision(expectedRevision); const captured = snapshot({ source, ids, preset }); let staged: V2PersonalCopyReview | undefined;
+      checkRevision(expectedRevision);
+      const captured = snapshot({ source, ids, preset });
+      let staged: V2PersonalCopyReview | undefined;
       try {
         return await repository.readCurrent(async (state, transaction) => {
           const before = await readInside(state, transaction);
@@ -87,7 +96,8 @@ export function createV2PersonalCopyStore(input: { repository: Repository; userI
       }
     },
     async confirm(reference: { id: string; digest: string }, source?: V2PersonalCopySource) {
-      const captured = snapshot({ reference, source }); let accepted: V2PersonalCopyControl | undefined;
+      const captured = snapshot({ reference, source });
+      let accepted: V2PersonalCopyControl | undefined;
       try {
         await repository.commitCurrent(async (state, transaction) => {
           const before = await readInside(state, transaction); const review = before.review;

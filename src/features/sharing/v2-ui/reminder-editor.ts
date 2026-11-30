@@ -35,12 +35,18 @@ export function createV2ReminderEditor(input: { store: V2ReminderStore; saved: V
   const navigation = createDraftNavigation({ flush: () => flush(), discard: discardDraft,
     invalid: () => view.validation !== null, failed: () => queue.getSnapshot().phase === 'error', publish: () => publish() });
   let view = snapshot();
-  function publish() { view = snapshot(); for (const listener of listeners) try { listener(); } catch { /* Keep saves independent of rendering. */ } }
+  function publish() {
+    view = snapshot();
+    for (const listener of listeners) try { listener(); } catch { /* Keep saves independent of rendering. */ }
+  }
   queue.subscribe(publish);
   async function flush() { const ok = await queue.flush(); publish(); return ok && !view.hasDraft; }
   return {
     setAfterSave(callback: () => void) { afterSave = callback; },
-    getSnapshot: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    getSnapshot: () => view, subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     change(patch: Partial<ReminderDraft>) {
       if (navigation.state().removalAllowed) return; raw = { ...raw, ...patch }; touched = true;
       try { queue.enqueue({ value: normalize(raw) }); } catch { queue.remove('value'); } publish();

@@ -7,8 +7,15 @@ for (const platform of ['ios', 'android']) test(`${platform} completion intents 
   const memory = new Map(); let ordinal = 0, fail = false;
   const native = {
     AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 4,
-    getItemAsync: async (key, options) => { assert.equal(options.keychainService, 'jp.jphacks.tkb2633.completion-intents'); return memory.get(key) ?? null; },
-    setItemAsync: async (key, value, options) => { assert.equal(options.keychainAccessible, 4); if (fail) throw new Error('protected storage unavailable'); memory.set(key, value); },
+    getItemAsync: async (key, options) => {
+      assert.equal(options.keychainService, 'jp.jphacks.tkb2633.completion-intents');
+      return memory.get(key) ?? null;
+    },
+    setItemAsync: async (key, value, options) => {
+      assert.equal(options.keychainAccessible, 4);
+      if (fail) throw new Error('protected storage unavailable');
+      memory.set(key, value);
+    },
     deleteItemAsync: async key => { memory.delete(key); },
   };
   const { protectedCompletionIntentStore } = loadNativeModule('src/platform/storage/completion-intent-store.ts', {

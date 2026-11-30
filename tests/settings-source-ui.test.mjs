@@ -27,7 +27,10 @@ async function legacyFixture() {
   const opened = await native.api.openSharedWorkspace(native.record);
   const record = { ...native.record, status: 'active', displayName: '家族', localGeneration: undefined };
   const scope = { userId: record.userId, groupId: record.groupId, householdId: 'shared-v2' };
-  const workspace = { ...opened, record: async () => { if (native.auth.uid !== scope.userId) throw new Error('account changed'); return { ...record }; } };
+  const workspace = { ...opened, record: async () => {
+    if (native.auth.uid !== scope.userId) throw new Error('account changed');
+    return { ...record };
+  } };
   const model = await opened.session.controller.readModel({ from: today, through: today, asOfDate: today });
   for (const chore of model.plan.chores) await opened.session.controller.actions.configureChore(chore.id, { policy: chorePolicyFromPreset('common'),
     anchorDate: today, effectiveFrom: today, intervalDays: 7, windowBeforeDays: 2, windowAfterDays: 2, active: false });
@@ -73,7 +76,8 @@ test('group management settings never load the full personal planner or offer it
         '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { userId: f.scope.userId, group: f.record } } },
         './use-group-chore-settings': { useGroupChoreSettings: () => ({ ...f.source.getSnapshot(), source: f.source }) },
       } });
-    assert.equal(screen.text().includes('個人用'), false); screen.button(`${choreDisplayCategory(f.source.getSnapshot().snapshot.model.plan.chores[0])}の家事を開く`);
+    assert.equal(screen.text().includes('個人用'), false);
+    screen.button(`${choreDisplayCategory(f.source.getSnapshot().snapshot.model.plan.chores[0])}の家事を開く`);
   } finally { await f.close(); }
 });
 
@@ -163,7 +167,8 @@ for (const platform of ['ios', 'android']) {
       layoutEffect: callback => effects.push(callback), props: { groups, category: '水回り', selectedId: 'chore-0', onSelect: id => selected.push(id), onScrubChange: active => states.push(active) } });
     effects.splice(0).forEach(callback => callback());
     const root = screen.nodes().find(node => node.type === 'View' && node.props.onPanResponderGrant);
-    screen.render(); assert.equal(screen.nodes().find(node => node.props.onPanResponderGrant).props.ref, root.props.ref, 'rerender must not detach the active native gesture');
+    screen.render();
+    assert.equal(screen.nodes().find(node => node.props.onPanResponderGrant).props.ref, root.props.ref, 'rerender must not detach the active native gesture');
     root.props.ref({ measureInWindow: callback => callback(10, 200, 40, 300) });
     assert.equal(screen.nodes().filter(node => node.props.accessibilityRole === 'button').length, 9, 'short chore ticks accompany category marks');
     assert.equal(root.props.onMoveShouldSetPanResponderCapture({}, { dy: 2, numberActiveTouches: 1 }), false);
@@ -199,7 +204,10 @@ test('group editor targets the current membership while keeping personal setting
     const context = { userId: f.scope.userId, active: f.workspace, group: f.record, switchTo: () => { selected++; } };
     const screen = screenHarness('src/app/sharing/chore-settings/[id].tsx', { params: { id: chore.id, groupId: f.scope.groupId }, effect: callback => effects.push(callback), mocks: {
       '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: context } },
-      '@/platform/sharing/workspaces': { openSharedWorkspace: async selection => { assert.equal(selection.groupId, f.scope.groupId); return f.workspace; } },
+      '@/platform/sharing/workspaces': { openSharedWorkspace: async selection => {
+        assert.equal(selection.groupId, f.scope.groupId);
+        return f.workspace;
+      } },
       '../sharing/v2-ui/group-screen': { V2GroupScreen: value => { props = value; return 'named-v2-editor'; } },
     } });
     effects.splice(0).forEach(callback => callback()); for (let i = 0; i < 4; i++) await screen.flush();
@@ -208,7 +216,8 @@ test('group editor targets the current membership while keeping personal setting
     assert.equal(model.plan.groupId, f.scope.groupId); assert.equal(model.personal, undefined);
     const configuration = model.configurations.find(row => row.choreId === chore.id).configuration;
     await session.controller.actions.patchChoreConfiguration(chore.id, configuration.ruleVersion, { intervalDays: 19 }, today);
-    const changed = await session.readModel(); assert.equal(changed.configurations.find(row => row.choreId === chore.id).configuration.intervalDays, 19);
+    const changed = await session.readModel();
+    assert.equal(changed.configurations.find(row => row.choreId === chore.id).configuration.intervalDays, 19);
     assert.deepEqual(definitions(f.personal), before); assert.equal(selected, 0);
   } finally { await f.close(); }
 });
@@ -227,7 +236,9 @@ test('settings omit history navigation while history remains scoped to the selec
         '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { userId: f.scope.userId, active: f.workspace, group: f.record } } },
         './group-chore-settings-screen': { SelectedGroupChoreSettings: props => { historyProps = props; return 'named-v2-history'; } },
       } });
-    assert.equal(historyProps.groupId, f.scope.groupId); assert.equal(historyProps.choreId, shared.id); assert.equal(historyProps.initialView, 'history');
+    assert.equal(historyProps.groupId, f.scope.groupId);
+    assert.equal(historyProps.choreId, shared.id);
+    assert.equal(historyProps.initialView, 'history');
     assert.equal(history.text().includes('別領域にある同じIDの個人家事'), false);
   } finally { await f.close(); }
 });
@@ -286,7 +297,8 @@ test('v2 Settings keeps both chore audiences and routes waste management to its 
         './use-group-chore-settings': { useGroupChoreSettings: () => ({ ...f.source.getSnapshot(), source: f.source }) },
       } });
     effects.splice(0).forEach(callback => callback()); for (let n = 0; n < 8; n++) await screen.flush();
-    await screen.press('共有グループ'); assert.deepEqual(navigation.at(-1), ['push', { pathname: '/sharing/group/[groupId]', params: { groupId: f.record.groupId } }]);
+    await screen.press('共有グループ');
+    assert.deepEqual(navigation.at(-1), ['push', { pathname: '/sharing/group/[groupId]', params: { groupId: f.record.groupId } }]);
     assert.ok(screen.button('家事ごとの設定'));
     const sources = screenHarness('src/app/settings.tsx', { params: { section: 'chores' }, database: f.personal.database, snapshot: () => f.personalData.snapshot,
       personalData: () => f.personalData, mocks: {
@@ -298,7 +310,8 @@ test('v2 Settings keeps both chore audiences and routes waste management to its 
         '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { active: { protocol: 2 }, userId: f.scope.userId, group: f.record } } },
         './use-group-chore-settings': { useGroupChoreSettings: () => ({ ...f.source.getSnapshot(), source: f.source }) },
       } });
-    assert.equal(sources.nodes().find(node => node.props.accessibilityLabel === '個人用の家事設定').props.accessibilityState.selected, true); sources.unmount();
+    assert.equal(sources.nodes().find(node => node.props.accessibilityLabel === '個人用の家事設定').props.accessibilityState.selected, true);
+    sources.unmount();
     assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '家事ごとの設定を開く'), false);
     await screen.press('ゴミ収集日'); assert.deepEqual(navigation.at(-1), ['push', '/group-v2/waste']);
   } finally { await f.close(); }
@@ -316,7 +329,11 @@ for (const platform of ['ios', 'android']) test(`${platform} early settings adds
     restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 2 }, allowedBands: [], dayOverrides: [] };
   let focus, delayedRead = Promise.resolve(), reads = 0;
   const store = { read: async () => { reads++; await delayedRead; return saved; }, readLocalProjection: async () => null,
-    save: async (expected, value) => { assert.equal(expected, saved.revision); saved = { ...saved, ...value, revision: expected + 1 }; return saved; } };
+    save: async (expected, value) => {
+      assert.equal(expected, saved.revision);
+      saved = { ...saved, ...value, revision: expected + 1 };
+      return saved;
+    } };
   const screen = screenHarness('src/app/settings.tsx', { params: { section: 'rhythm' }, platform, database: h.database, snapshot: () => metadata,
     effect: callback => effects.push(callback), effectDependencies: true, focusEffect: callback => { focus ??= callback; }, mocks: {
       '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { userId: 'owner', active: null } } },
@@ -387,7 +404,9 @@ for (const platform of ['ios', 'android']) test(`${platform} ordinary settings w
 test('v2 detached settings use management-only reads and existing single-chore authority without private services or category partial writes', async () => {
   const f = await workspaceHarness({ deferWorkspaceTimers: true });
   try {
-    const source = createGroupChoreSettingsSource(f.record, f.api.openSharedWorkspace); await source.refresh(); const value = source.getSnapshot().snapshot;
+    const source = createGroupChoreSettingsSource(f.record, f.api.openSharedWorkspace);
+    await source.refresh();
+    const value = source.getSnapshot().snapshot;
     assert.equal(value.protocol, 2); assert.equal(value.model.personal, undefined); assert.equal(value.model.privateOverlay, undefined);
     const initial = value.model.plan.chores[0];
     await value.workspace.session.controller.actions.configureChore(initial.id, { policy: chorePolicyFromPreset('common'), anchorDate: today, effectiveFrom: today,
@@ -402,7 +421,8 @@ test('v2 detached settings use management-only reads and existing single-chore a
     const outbox = await listSharingOutbox(value.workspace.database, f.record.groupId);
     const tasksAfterEdit = [...f.taskCalls], remindersAfterEdit = [...f.reminderCalls]; await source.refresh();
     assert.deepEqual(await listSharingOutbox(value.workspace.database, f.record.groupId), outbox);
-    assert.deepEqual(f.taskCalls, tasksAfterEdit); assert.deepEqual(f.reminderCalls, remindersAfterEdit, 'reading settings does not start another lifecycle worker');
+    assert.deepEqual(f.taskCalls, tasksAfterEdit);
+    assert.deepEqual(f.reminderCalls, remindersAfterEdit, 'reading settings does not start another lifecycle worker');
     f.auth.uid = 'another'; await assert.rejects(source.saveEnabled([chore.id], chore.enabled));
   } finally { await await f.close(); }
 });
@@ -421,8 +441,15 @@ for (const platform of ['ios','android']) test(`${platform} settings audience us
  const context={userId:'owner',group:{userId:'owner',groupId:'family',status:'active'}};const navigation=[];
  const props={chore:{id:'floor',name:'床掃除',category:'居室'},groupName:undefined,navigate:async(next,valid)=>{if(valid())next();}};
  const screen=screenHarness('src/components/settings-audience.tsx',{exportName:'SettingsAudience',platform,props,layoutEffect:fn=>fn(),navigate:(...args)=>navigation.push(args),mocks:{'../contexts/workspace-context':{WorkspaceContext:{_currentValue:context}}}});
- const select=async label=>{const node=screen.nodes().find(n=>n.props.accessibilityRole==='radio'&&n.props.accessibilityLabel===label);assert.ok(node);assert.equal(node.props.disabled,false);await node.props.onPress();await screen.flush();};
- await select('グループ用の家事設定');assert.deepEqual(navigation.at(-1),['replace',{pathname:'/settings/chore/[id]',params:{id:'floor',matchName:'床掃除',matchCategory:'居室',source:'shared',documentTransition:'right',groupId:'family'}}]);
+ const select=async label=>{
+   const node=screen.nodes().find(n=>n.props.accessibilityRole==='radio'&&n.props.accessibilityLabel===label);
+   assert.ok(node);
+   assert.equal(node.props.disabled,false);
+   await node.props.onPress();
+   await screen.flush();
+ };
+ await select('グループ用の家事設定');
+ assert.deepEqual(navigation.at(-1),['replace',{pathname:'/settings/chore/[id]',params:{id:'floor',matchName:'床掃除',matchCategory:'居室',source:'shared',documentTransition:'right',groupId:'family'}}]);
  props.groupName='家族';screen.render();await select('個人用の家事設定');
  assert.deepEqual(navigation.at(-1),['replace',{pathname:'/settings/chore/[id]',params:{id:'floor',matchName:'床掃除',matchCategory:'居室',source:'personal',documentTransition:'left'}}]);
  props.groupName=undefined;props.navigate=async(next,valid)=>{context.userId='different';if(valid())next();};screen.render();
@@ -431,6 +458,9 @@ for (const platform of ['ios','android']) test(`${platform} settings audience us
 
 test('the shared audience on the common chore route never loads the personal editor',()=>{
  let groups=0;
- const screen=screenHarness('src/app/settings/chore/[id].tsx',{params:{id:'floor',source:'shared',groupId:'family'},personalData:()=>{throw new Error('private planner must not load');},mocks:{'@/features/settings/group-chore-settings-screen':{GroupChoreSettingsScreen:()=>{groups++;return 'shared-editor';}}}});
+ const screen=screenHarness('src/app/settings/chore/[id].tsx',{params:{id:'floor',source:'shared',groupId:'family'},personalData:()=>{throw new Error('private planner must not load');},mocks:{'@/features/settings/group-chore-settings-screen':{GroupChoreSettingsScreen:()=>{
+   groups++;
+   return 'shared-editor';
+ }}}});
  assert.equal(groups,1);assert.equal(screen.text(),'shared-editor');screen.unmount();
 });

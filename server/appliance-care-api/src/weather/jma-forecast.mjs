@@ -82,7 +82,10 @@ export function retainJmaForecastDay(next, previous, now) {
     const present = new Set(rows.map(row => `${area(row)}:${stamp(row)}`));
     for (const row of saved ?? []) {
       const key = `${area(row)}:${stamp(row)}`;
-      if (stamp(row) >= start && through(row) <= now && !present.has(key)) { rows.push(row); present.add(key); }
+      if (stamp(row) >= start && through(row) <= now && !present.has(key)) {
+        rows.push(row);
+        present.add(key);
+      }
     }
     return rows.length === incoming.length && rows.every((row, index) => row === incoming[index]) ? incoming : rows;
   };

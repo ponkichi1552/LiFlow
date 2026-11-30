@@ -44,10 +44,16 @@ test('calendar title date grammar refuses conflicting invalid vague and duration
 test('calendar title automatic fields preserve duration restore removed expressions and respect manual date and clock choices', () => {
   const original = newEventDraft(selected, 'Asia/Tokyo'), input = createTitleDateTimeInput(original, today);
   let value = input.change(original, '来週の火曜日18時から友達と食事', true);
-  assert.equal(value.title, '来週の火曜日18時から友達と食事'); assert.equal(value.startDate, '2026-11-17'); assert.equal(value.startMinute, 1080); assert.equal(value.endMinute, 1140);
+  assert.equal(value.title, '来週の火曜日18時から友達と食事');
+  assert.equal(value.startDate, '2026-11-17');
+  assert.equal(value.startMinute, 1080);
+  assert.equal(value.endMinute, 1140);
   value = input.change(value, '友達と食事', true); assert.deepEqual(value, { ...original, title: '友達と食事' });
   input.manual('startDate'); value = { ...value, startDate: '2026-12-10', endDate: '2026-12-10' };
-  value = input.change(value, '明日11時に食事', true); assert.equal(value.startDate, '2026-12-10'); assert.equal(value.endDate, '2026-12-10'); assert.equal(value.startMinute, 660);
+  value = input.change(value, '明日11時に食事', true);
+  assert.equal(value.startDate, '2026-12-10');
+  assert.equal(value.endDate, '2026-12-10');
+  assert.equal(value.startMinute, 660);
   input.manual('startMinute'); value = { ...value, startMinute: 900, endMinute: 960 };
   value = input.change(value, '明日18時に食事', true); assert.equal(value.startMinute, 900); assert.equal(value.endMinute, 960);
   value = input.change(value, '食事', true); assert.equal(value.startDate, '2026-12-10'); assert.equal(value.startMinute, 900);

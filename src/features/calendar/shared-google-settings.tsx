@@ -10,7 +10,8 @@ import { plannerColorsForScheme } from '../../components/planner-theme';
 import { useGoogleConnection } from '../settings/google-connection';
 
 export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false }: { runtime: SharedGoogleCalendarExport; onBack: () => void; embedded?: boolean }) {
-  const accountOperation = useAccountOperation(); const colors = plannerColorsForScheme(useColorScheme());
+  const accountOperation = useAccountOperation();
+  const colors = plannerColorsForScheme(useColorScheme());
   const connection = useGoogleConnection();
   const [control, setControl] = useState<SharedCalendarExportControl | null>(null);
   const [review, setReview] = useState<Awaited<ReturnType<SharedGoogleCalendarExport['prepareConnection']>> | null>(null);
@@ -35,7 +36,12 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
     const version = ++actionVersion.current;
     const isCurrent = () => belongs() && version === actionVersion.current;
     lock.current = true; setBusy(true); setError(null);
-    try { await work(isCurrent); if (!isCurrent()) return; const next = await runtime.readControl(); if (isCurrent()) setControl(next); }
+    try {
+      await work(isCurrent);
+      if (!isCurrent()) return;
+      const next = await runtime.readControl();
+      if (isCurrent()) setControl(next);
+    }
     catch (cause) { if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Google接続を確認してください。'); }
     finally { accountOperation?.release(); if (isCurrent()) { lock.current = false; setBusy(false); } }
   };
@@ -45,7 +51,10 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
     void runtime.readControl().then(value => { if (isCurrent()) setControl(value); }).catch(() => { if (isCurrent()) setError('接続設定を読み込めませんでした。'); });
     return () => { active = false; };
   }, [runtime]);
-  const choose = (replaceAccount = false) => void run(async isCurrent => { const next = await runtime.prepareConnection({ replaceAccount }); if (isCurrent()) setReview(next); });
+  const choose = (replaceAccount = false) => void run(async isCurrent => {
+    const next = await runtime.prepareConnection({ replaceAccount });
+    if (isCurrent()) setReview(next);
+  });
   const backgroundSync = (isCurrent: () => boolean) => {
     void runtime.synchronize({ force: true, interactive: true }).then(async () => {
       if (!isCurrent()) return;
@@ -65,7 +74,10 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
     <Container style={{ gap: 10 }}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
       <Text style={{ ...typography.label, color: palette.ink, flex: 1 }}>{embedded ? '共有予定をGoogleに表示' : '共有予定をGoogleカレンダーに追加'}</Text>
       <SettingsCheckbox accessibilityLabel="共有予定をGoogleカレンダーに追加" value={control?.enabled === true} disabled={disabled || !control || Boolean(connection && !connection.ready && !control.enabled)}
-        onValueChange={enabled => enabled ? connection ? enable() : choose() : void run(async isCurrent => { await runtime.disable(control!.revision); if (isCurrent()) setReview(null); })} />
+        onValueChange={enabled => enabled ? connection ? enable() : choose() : void run(async isCurrent => {
+          await runtime.disable(control!.revision);
+          if (isCurrent()) setReview(null);
+        })} />
     </View><Text style={{ ...typography.caption, color: palette.muted }}>{embedded ? 'Googleでの変更は、グループに反映しません。' : '初期状態はオフです。この端末で選んだGoogleカレンダーへ、グループ共通の予定を追加・更新します。Google側の変更はグループへ取り込みません。'}</Text>
     {!embedded || control?.subject ? <Text style={{ ...typography.caption, color: palette.muted }}>{embedded ? 'オフにしても追加済みの予定は残ります。' : 'オフにしても、Googleへ追加済みの予定は削除しません。再びオンにすると、同じ予定との紐付けを使って続けます。'}</Text> : null}
     {control?.calendarId ? <Text style={{ ...typography.caption, color: palette.muted }}>{connection ? control.calendarLabel : `${control.accountLabel} · ${control.calendarLabel}`}</Text> : null}
@@ -73,7 +85,12 @@ export function SharedGoogleCalendarSettings({ runtime, onBack, embedded = false
     </Container>
     {review ? <Card><Text style={{ ...typography.label, color: palette.ink }}>追加先を選択</Text><Text style={{ ...typography.caption, color: palette.muted }}>{review.account.label}</Text>
       {review.calendars.map(calendar => <SettingsAction placement={embedded ? 'panel' : 'page'} key={calendar.id} title={calendar.summary || 'カレンダー'} disabled={disabled}
-        onPress={() => void run(async isCurrent => { await runtime.connect(review, calendar.id); if (!isCurrent()) return; setReview(null); await runtime.synchronize({ force: true, interactive: true }); })} />)}
+        onPress={() => void run(async isCurrent => {
+          await runtime.connect(review, calendar.id);
+          if (!isCurrent()) return;
+          setReview(null);
+          await runtime.synchronize({ force: true, interactive: true });
+        })} />)}
       {!review.calendars.length ? <Text style={{ ...typography.caption, color: palette.muted }}>書き込み可能なカレンダーがありません。</Text> : null}
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="キャンセル" disabled={disabled} onPress={() => setReview(null)} />
     </Card> : null}

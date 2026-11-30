@@ -11,10 +11,17 @@ import { createV2RecoveryStore } from '../src/platform/storage/sharing-v2-recove
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 
 test('recovery digests retain existing small-history proofs and bind the order count and every page of large histories', () => {
-  for (const count of [0, 1, 4096]) { const rows = Array.from({ length: count }, (_, n) => `${n}`); assert.equal(recoveryArrayDigest(rows), sharedDocumentDigest(rows)); }
+  for (const count of [0, 1, 4096]) {
+    const rows = Array.from({ length: count }, (_, n) => `${n}`);
+    assert.equal(recoveryArrayDigest(rows), sharedDocumentDigest(rows));
+  }
   const rows = Array.from({ length: 10000 }, (_, n) => `${n}`); const original = recoveryArrayDigest(rows);
   assert.equal(recoveryArrayContent(rows).pages.length, 10);
-  for (const offset of [0, 999, 1000, 4096, 9999]) { const changed = [...rows]; changed[offset] = 'changed'; assert.notEqual(recoveryArrayDigest(changed), original); }
+  for (const offset of [0, 999, 1000, 4096, 9999]) {
+    const changed = [...rows];
+    changed[offset] = 'changed';
+    assert.notEqual(recoveryArrayDigest(changed), original);
+  }
   assert.notEqual(recoveryArrayDigest([...rows].reverse()), original); assert.notEqual(recoveryArrayDigest(rows.slice(0, -1)), original);
   assert.throws(() => recoveryArrayContent(Array(512001)), /capacity/u);
 });
@@ -27,7 +34,8 @@ test('recovery analysis and private restart preserve a valid 4104-receipt baseli
   const baseline = buildSharedReplica(groupId, operations); const base = compactSharedReplica(baseline);
   const analyzed = await analyzeV2Recovery({ crypto, key: await crypto.randomBytes(32), archive: f.archive, baseline, baselineSequence: 4104,
     throughSequence: 4104, events: [], originals: [], receipts: new Map() });
-  assert.equal(analyzed.baselineIndexDigest, recoveryArrayDigest(base.operationIndex)); assert.equal(analyzed.retainedIndexDigest, analyzed.baselineIndexDigest);
+  assert.equal(analyzed.baselineIndexDigest, recoveryArrayDigest(base.operationIndex));
+  assert.equal(analyzed.retainedIndexDigest, analyzed.baselineIndexDigest);
   const raw = { schemaVersion: 2, groupId, operationId: 'corrupt-after-large-baseline', authorUserId: 'member', authorDeviceId: f.member.deviceId,
     keyVersion: 2, uploadSequence: 4105, envelopeJson: '{broken', authorProofDigest: 'a'.repeat(64), receivedAtMs: 1000 };
   const entry = { operationId: raw.operationId, authorUserId: raw.authorUserId, authorDeviceId: raw.authorDeviceId, keyVersion: 2,

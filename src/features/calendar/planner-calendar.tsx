@@ -134,7 +134,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const view = display.view;
   const weatherByDay = useMemo(() => new Map(props.weatherDays?.flatMap(({ date, condition }) => condition ? [[date, condition] as const] : [])), [props.weatherDays]);
   const setView = display.select;
-  const [viewMenu, setViewMenu] = useState(false); const [date, setDate] = useState(props.selectedDate ?? today);
+  const [viewMenu, setViewMenu] = useState(false);
+  const [date, setDate] = useState(props.selectedDate ?? today);
   const [detailRangeStart, setDetailRangeStart] = useState(date);
   const [weekRangeStart, setWeekRangeStart] = useState<LocalDate | null>(null);
   const detailDays = view === 'three' ? 3 : view === 'two' ? 2 : 1;
@@ -181,17 +182,33 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const helpAdd = useRef<ComponentRef<typeof View>>(null), helpMode = useRef<ComponentRef<typeof View>>(null), helpSearch = useRef<ComponentRef<typeof View>>(null);
   const helpEventHosts = useRef(new Map<string, CalendarHelpHost>()), helpTargetListeners = useRef(new Set<() => void>());
   const refreshHelpTargets = useCallback(() => { for (const listener of helpTargetListeners.current) listener(); }, []);
-  const registerHelpTarget = useCallback((key: string, host: CalendarHelpHost | null) => { if (host) helpEventHosts.current.set(key, host); else helpEventHosts.current.delete(key); refreshHelpTargets(); }, [refreshHelpTargets]);
+  const registerHelpTarget = useCallback((key: string, host: CalendarHelpHost | null) => {
+    if (host) helpEventHosts.current.set(key, host); else helpEventHosts.current.delete(key);
+    refreshHelpTargets();
+  }, [refreshHelpTargets]);
   const measureHelpTargets = useCallback((done: (targets: CalendarHelpTargets) => void) => {
     let stopped = false, timer: ReturnType<typeof setTimeout> | undefined; let cancel = () => {};
-    const measure = () => { if (stopped) return; timer = undefined; cancel(); cancel = measureCalendarHelpTargets({ add: helpAdd.current, mode: helpMode.current, search: helpSearch.current, calendar: viewportHost.current }, helpEventHosts.current, done); };
+    const measure = () => {
+      if (stopped) return;
+      timer = undefined;
+      cancel();
+      cancel = measureCalendarHelpTargets({ add: helpAdd.current, mode: helpMode.current, search: helpSearch.current, calendar: viewportHost.current }, helpEventHosts.current, done);
+    };
     const changed = () => { if (timer === undefined && !stopped) timer = setTimeout(measure, 16); };
     helpTargetListeners.current.add(changed); measure();
-    return () => { stopped = true; clearTimeout(timer); cancel(); helpTargetListeners.current.delete(changed); };
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      cancel();
+      helpTargetListeners.current.delete(changed);
+    };
   }, []);
   const dragDay = useRef<LocalDate | null>(null);
   const [activeDragDay, setActiveDragDay] = useState<LocalDate | null>(null);
-  const setDragDay = useCallback((day: LocalDate | null) => { dragDay.current = day; setActiveDragDay(day); }, []);
+  const setDragDay = useCallback((day: LocalDate | null) => {
+    dragDay.current = day;
+    setActiveDragDay(day);
+  }, []);
   const moveLock = useRef(false); const [moveError, setMoveError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -204,9 +221,25 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const [moveScopeEvent, setMoveScopeEvent] = useState<{ futureDisabled: boolean; seriesDisabled: boolean; notice?: string } | null>(null);
   const moveScopeOpen = moveScopeEvent !== null;
   const moveScopeAnswer = useRef<((scope: CalendarEditScope | null) => void) | null>(null);
-  const answerMoveScope = (scope: CalendarEditScope | null) => { const answer = moveScopeAnswer.current; moveScopeAnswer.current = null; setMoveScopeEvent(null); answer?.(scope); };
-  useFocusEffect(useCallback(() => () => { setSearchOpen(false); setDraftsOpen(false); setSaveNotice(null); moveScopeAnswer.current?.(null); moveScopeAnswer.current = null; setMoveScopeEvent(null); }, [setSearchOpen, setDraftsOpen, setSaveNotice]));
-  useEffect(() => () => { moveScopeAnswer.current?.(null); moveScopeAnswer.current = null; setMoveScopeEvent(null); }, [local?.database, local?.shared?.groupId, timeZone]);
+  const answerMoveScope = (scope: CalendarEditScope | null) => {
+    const answer = moveScopeAnswer.current;
+    moveScopeAnswer.current = null;
+    setMoveScopeEvent(null);
+    answer?.(scope);
+  };
+  useFocusEffect(useCallback(() => () => {
+    setSearchOpen(false);
+    setDraftsOpen(false);
+    setSaveNotice(null);
+    moveScopeAnswer.current?.(null);
+    moveScopeAnswer.current = null;
+    setMoveScopeEvent(null);
+  }, [setSearchOpen, setDraftsOpen, setSaveNotice]));
+  useEffect(() => () => {
+    moveScopeAnswer.current?.(null);
+    moveScopeAnswer.current = null;
+    setMoveScopeEvent(null);
+  }, [local?.database, local?.shared?.groupId, timeZone]);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(undoTimer.current), []);
   const [editor, setRawEditor] = useState<CalendarEditorDraft | null>(null);
@@ -220,7 +253,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     ? (source.drafts ?? (source.draft ? [source.draft] : [])).find(row => calendarDraftKey(row) === routeParams.calendarDraft && calendarDraftVersion(row) === routeParams.calendarDraftVersion) : undefined;
   const activeEditor = editor ?? returnedDraft;
   const calendarHelp = useCalendarHelp(!activeEditor && !searchOpen && !draftsOpen && !monthPicker && !viewMenu && !activeDragDay && !moveScopeOpen, preferences?.help);
-  const closeEditor = () => { setEditor(null); if (routeParams.calendarDraft) router.setParams({ calendarDraft: undefined, calendarDraftVersion: undefined }); };
+  const closeEditor = () => {
+    setEditor(null);
+    if (routeParams.calendarDraft) router.setParams({ calendarDraft: undefined, calendarDraftVersion: undefined });
+  };
   const scroll = useAnimatedRef<FlatList<{ key: string }>>();
   const timelineTop = useRef<number | null>(null);
   const timelineViewport = useRef(0);
@@ -240,7 +276,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const weekScroll = useRef<WeekRecenter | null>(null);
   const weekReady = useCallback((recenter: WeekRecenter | null) => { weekScroll.current = recenter; }, []);
   const yearTarget = useRef<string | null>(null);
-  useEffect(() => () => { clearTimeout(todayTimer.current); clearTimeout(searchFocusTimer.current); }, []);
+  useEffect(() => () => {
+    clearTimeout(todayTimer.current);
+    clearTimeout(searchFocusTimer.current);
+  }, []);
   const selection = useRef({ date, visibleStart, visibleEnd });
   useLayoutEffect(() => { selection.current = { date, visibleStart, visibleEnd }; }, [date, visibleStart, visibleEnd]);
   const requestedMonth = useRef<LocalDate | null>(null);
@@ -357,7 +396,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     setTarget(nextTarget); setAnchor(weekStart(nextTarget)); setBounds({ from: -260, through: 260 });
   };
   const dateLabel = (day: LocalDate, dateWaste: ReturnType<typeof wasteForDate>, events: readonly CalendarOccurrence[], eventError: string | null, info: CalendarDayInfo | undefined, holiday: ReturnType<typeof japanesePublicHoliday>) => {
-    const labels = dateWaste?.byDate.get(day) ?? []; const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
+    const labels = dateWaste?.byDate.get(day) ?? [];
+    const hidden = dateWaste?.hiddenWeeklyByDate.get(day) ?? [];
     const appointments = events.reduce((total, event) => total + Number(!event.holiday), 0);
     return `${formatJapaneseDate(day, { year: true })}${holiday ? `、祝日：${holiday}` : ''}${info ? `、${info.accessibilityCountLabel ?? `家事${info.loaded ? `${info.total ?? info.pending ?? 0}件、未完了${info.pending ?? 0}件${info.partial ? '、一部は未取得' : ''}` : busy ? '家事は読み込み中' : '家事は未取得'}`}` : ''}${labels.length ? `、${labels.join('・')}` : ''}${hidden.length ? `、非表示の収集：${hidden.join('・')}` : ''}${eventError ? `、${eventError}` : appointments ? `、予定${appointments}件` : ''}`;
   };
@@ -384,12 +424,17 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     setDate(chosen);
     setDetailRangeStart(chosen);
     setWeekRangeStart(null);
-    positioned.current = ''; timelineTop.current = null; props.onSelectDate?.(chosen); applyView(destination);
+    positioned.current = '';
+    timelineTop.current = null;
+    props.onSelectDate?.(chosen);
+    applyView(destination);
     if (destination === 'year') { yearTarget.current = next.slice(0, 7); positionYear(); }
   };
   const chooseDate = (next: LocalDate, rangeStart = next) => {
     searchPosition.current = null; setDate(next); setDetailRangeStart(rangeStart);
-    preferred.current = Number(next.slice(-2)); setMonth(calendarMonth(next)); props.onSelectDate?.(next);
+    preferred.current = Number(next.slice(-2));
+    setMonth(calendarMonth(next));
+    props.onSelectDate?.(next);
   };
   const shiftWeek = (offset: number) => {
     chooseDate(addDays(date, offset));
@@ -435,8 +480,20 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     if (view === 'year') chooseDate(dateInMonth(`${year}-${month.slice(5, 7)}-01` as LocalDate, preferred.current));
     positioned.current = ''; timelineTop.current = null; setView(next);
   };
-  const back = () => { if (view === 'year') props.onNavigate?.('home'); else if (view === 'month') { setYear(Number(month.slice(0, 4))); setView('year'); }
-    else { monthDragged.current = false; setBrowsingMonth(false); monthPositioned.current = ''; setTarget(date); setAnchor(weekStart(date)); setBounds({ from: -260, through: 260 }); setWeekRangeStart(null); setView('month'); } };
+  const back = () => { if (view === 'year') props.onNavigate?.('home'); else if (view === 'month') {
+    setYear(Number(month.slice(0, 4)));
+    setView('year');
+  }
+    else {
+      monthDragged.current = false;
+      setBrowsingMonth(false);
+      monthPositioned.current = '';
+      setTarget(date);
+      setAnchor(weekStart(date));
+      setBounds({ from: -260, through: 260 });
+      setWeekRangeStart(null);
+      setView('month');
+    } };
   const timelineView = view === 'day' || view === 'two' || view === 'three' || view === 'week' ? view : null;
   const swipeBlocked = Boolean(activeEditor || searchOpen || draftsOpen || calendarHelp.open || monthPicker || viewMenu || overlap || moveScopeOpen);
   const horizontal = useMemo(() => createCalendarGesture(), []);
@@ -488,7 +545,9 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       const minute = timelineTop.current !== null && timelineViewport.current > 0
         ? Math.max(0, Math.min(1440, (timelineOffset.current + (timelineViewport.current + panelHeight) / 2
           - timelineTop.current - calendarTimelineInset(panelHeight, timelineOffset.current, hourHeight)) / hourHeight * 60)) : null;
-      positioned.current = ''; timelineTop.current = null; chooseDate(next, addDays(start.rangeStart, direction));
+      positioned.current = '';
+      timelineTop.current = null;
+      chooseDate(next, addDays(start.rangeStart, direction));
       if (minute !== null) searchPosition.current = { date: next, minute };
     },
     onFinalize: () => { detailSwipeSession.current = null; },
@@ -512,7 +571,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const savedDraft = selected && (source.drafts ?? (source.draft ? [source.draft] : []))
       .find(draft => draft.eventId === selected.eventId && (draft.scope === 'series' || draft.anchorDate === selected.anchorDate));
     if (savedDraft) { setEditor(savedDraft); return; }
-    if (event?.birthday) { setEditor({ eventId: event.eventId, anchorDate: event.anchorDate, revision: event.eventRevision, exceptionRevision: event.exceptionRevision, scope: 'series', value: source.events.find(row => row.id === event.eventId)! }); return; }
+    if (event?.birthday) {
+      setEditor({ eventId: event.eventId, anchorDate: event.anchorDate, revision: event.eventRevision, exceptionRevision: event.exceptionRevision, scope: 'series', value: source.events.find(row => row.id === event.eventId)! });
+      return;
+    }
     const addDate = view === 'list' ? agendaDate : view === 'year' ? dateInMonth(`${year}-${month.slice(5, 7)}-01` as LocalDate, preferred.current)
       : date.slice(0, 7) === month.slice(0, 7) ? date : dateInMonth(month, preferred.current);
     if (event) setEditor(calendarOccurrenceDraft(event, source.events.find(row => row.id === event.eventId)?.recurrence !== 'none'));
@@ -566,8 +628,14 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         draft = selected;
       }
       const currentLocal = currentContext.current.local;
-      if (!currentLocal?.database || capture.database !== currentLocal.database || capture.groupId !== currentLocal.shared?.groupId || capture.timeZone !== currentContext.current.timeZone) { setMoveError('表示先が変わりました。'); return; }
-      if (currentLocal.canEditEvent?.(capture.event.eventId, capture.event.anchorDate) === false) { setMoveError('この予定を変更する権限がありません。'); return; }
+      if (!currentLocal?.database || capture.database !== currentLocal.database || capture.groupId !== currentLocal.shared?.groupId || capture.timeZone !== currentContext.current.timeZone) {
+        setMoveError('表示先が変わりました。');
+        return;
+      }
+      if (currentLocal.canEditEvent?.(capture.event.eventId, capture.event.anchorDate) === false) {
+        setMoveError('この予定を変更する権限がありません。');
+        return;
+      }
       const row = { ...capture.event, ...moveCalendarStart(calendarEventValue(capture.event), { startDate: target.day, startMinute: target.minute }) };
       setPendingMove({ capture: { ...capture, draft }, row, settled: false });
       let result: void | import('../../platform/storage/calendar-events').CalendarFutureSave = undefined;
@@ -597,13 +665,23 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       const { capture, saved } = undo;
       if (!local?.database || capture.database !== local.database || capture.groupId !== local.shared?.groupId || capture.timeZone !== timeZone) throw new Error('表示先が変わりました。');
       if (local.canEditEvent?.(saved.eventId!, saved.anchorDate) === false) throw new Error('この予定を変更する権限がありません。');
-      if (undo.undoFuture) { await undo.undoFuture(); clearTimeout(undoTimer.current); setUndoMove(null); setPendingMove(null); await local.refresh(); return; }
+      if (undo.undoFuture) {
+        await undo.undoFuture();
+        clearTimeout(undoTimer.current);
+        setUndoMove(null);
+        setPendingMove(null);
+        await local.refresh();
+        return;
+      }
       if (saved.scope === 'future') throw new Error('移動した予定を読み直してください。');
       const series = source.events.find(row => row.id === saved.eventId);
       const exception = source.exceptions.find(row => row.eventId === saved.eventId && row.anchorDate === saved.anchorDate);
       const current = saved.scope === 'one' ? exception?.override : series;
       const same = (a: CalendarEvent | import('./events').EventDraft | undefined | null, b: import('./events').EventDraft) => Boolean(a && JSON.stringify(calendarEventValue(a)) === JSON.stringify(calendarEventValue(b)));
-      if (!series || !same(current, saved.value) || saved.scope === 'one' && !same(series, capture.series)) { setMoveError('予定が更新されたため、元に戻せません。'); return; }
+      if (!series || !same(current, saved.value) || saved.scope === 'one' && !same(series, capture.series)) {
+        setMoveError('予定が更新されたため、元に戻せません。');
+        return;
+      }
       const value = saved.scope === 'one' ? capture.draft.value : calendarEventValue(capture.series);
       const base: CalendarEditorDraft = { eventId: saved.eventId, scope: saved.scope, anchorDate: saved.anchorDate, revision: series.revision, exceptionRevision: exception?.revision ?? 0, value };
       const draft = local.prepareDraft?.(base) ?? base;
@@ -624,8 +702,15 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     viewport: () => monthViewport.current, offset: () => monthScrollOffset.current,
     limit: () => Math.max(0, (monthRows.at(-1)?.offset ?? 0) + (monthRows.at(-1)?.height ?? 0) + 76 - (monthViewport.current?.height ?? height)),
     resolve: (start, point) => calendarMonthDragTarget(start.event, start.day, monthRows, monthViewport.current, monthScrollOffset.current, point.x, point.y),
-    scroll: offset => { monthScrollOffset.current = offset; list.current?.scrollToOffset({ offset, animated: false }); },
-    begin: day => { monthDragged.current = true; setBrowsingMonth(true); setDragDay(day); }, end: () => setDragDay(null), commit: commitMove,
+    scroll: offset => {
+      monthScrollOffset.current = offset;
+      list.current?.scrollToOffset({ offset, animated: false });
+    },
+    begin: day => {
+      monthDragged.current = true;
+      setBrowsingMonth(true);
+      setDragDay(day);
+    }, end: () => setDragDay(null), commit: commitMove,
   });
   const dayList = useMemo(() => Array.from({ length: detailDays }, (_, i) => addDays(visibleStart, i)), [visibleStart, detailDays]);
   const weekDays = useMemo(() => view === 'week' ? calendarWeekDays(visibleStart, visibleStart) : [], [view, visibleStart]);
@@ -670,7 +755,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const eventRow = (event: CalendarOccurrence, day: LocalDate) => <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${calendarDisplayedTitle(event)}を編集`}
     accessibilityValue={{ text: `${formatJapaneseDate(day)}、${event.allDay ? '終日' : event.startDate < day ? '前日から継続' : minuteLabel(event.startMinute)}${event.location ? `、${event.location}` : ''}` }}
     accessibilityState={{ selected: searchFocus?.eventId === event.eventId && searchFocus.anchorDate === event.anchorDate && searchFocus.date === day }} onPress={() => openEvent(event)} onLayout={eventLayout => {
-      const y = eventLayout.nativeEvent.layout.y; agendaEventOffsets.current.set(`${event.id}:${day}`, y);
+      const y = eventLayout.nativeEvent.layout.y;
+      agendaEventOffsets.current.set(`${event.id}:${day}`, y);
       if (view === 'list' && searchFocus?.eventId === event.eventId && searchFocus.anchorDate === event.anchorDate && searchFocus.date === day) agenda.current?.scrollToOffset({ offset: y, animated: false });
     }} style={({ pressed }) => [styles.eventRow, (pressed || focusedEvent(event, day)) && { backgroundColor: palette.accentSoft }]}>
     <Text numberOfLines={1} style={styles.eventTime}>{event.allDay ? '終日' : event.startDate < day ? '継続' : minuteLabel(event.startMinute)}</Text><View style={[styles.eventStripe, { backgroundColor: colors.get(event.categoryId) ?? palette.muted }]} />
@@ -1040,12 +1126,17 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const row = monthRows[monthStartIndex];
     const currentList = list.current;
     if (!row || !currentList) return;
-    const key = `${anchor}:${row.offset}:${row.height}:${height}`; if (monthPositioned.current === key) return;
+    const key = `${anchor}:${row.offset}:${row.height}:${height}`;
+    if (monthPositioned.current === key) return;
     monthPositioned.current = key;
     monthScrollOffset.current = row.offset;
     currentList.scrollToOffset({ offset: row.offset, animated: false });
   };
-  useLayoutEffect(() => { recenter.current = () => { if (view === 'month') positionMonth(); else if (view === 'year') positionYear(); else if (view === 'day' || view === 'two' || view === 'three') positionTime(); else if (view === 'week') { const selected = searchPosition.current; searchPosition.current = null; weekScroll.current?.(selected?.minute); } else if (view === 'list') {
+  useLayoutEffect(() => { recenter.current = () => { if (view === 'month') positionMonth(); else if (view === 'year') positionYear(); else if (view === 'day' || view === 'two' || view === 'three') positionTime(); else if (view === 'week') {
+    const selected = searchPosition.current;
+    searchPosition.current = null;
+    weekScroll.current?.(selected?.minute);
+  } else if (view === 'list') {
       const match = searchFocus?.date === date ? eventsOn(date).find(event => event.eventId === searchFocus.eventId && event.anchorDate === searchFocus.anchorDate && (searchFocus.minute === null || event.startMinute === searchFocus.minute)) : undefined;
       agenda.current?.scrollToOffset({ offset: match ? agendaEventOffsets.current.get(`${match.id}:${date}`) ?? 0 : 0, animated: false });
     } }; });
@@ -1067,7 +1158,13 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const holiday = japanesePublicHoliday(day);
     const weather = weatherByDay.get(day);
     const ordinaryEvents = dailyEvents.filter(event => !event.holiday && !(event.eventId === OWN_BIRTHDAY_EVENT_ID && event.birthday));
-    const openDay = () => { chooseDate(day); setWeekRangeStart(null); positioned.current = ''; timelineTop.current = null; setView(display.detail); };
+    const openDay = () => {
+      chooseDate(day);
+      setWeekRangeStart(null);
+      positioned.current = '';
+      timelineTop.current = null;
+      setView(display.detail);
+    };
     return <View key={day} style={[styles.monthColumn, styles.dayCell, (column === 0 || item.days[column - 1] === null) && styles.firstDayCell, hidden.length > 0 && styles.hiddenDay, activeDragDay === day && { zIndex: 1, overflow: 'visible' }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${dateLabel(day, dateWaste, dailyEvents, eventError, info, holiday)}${ownBirthday ? '、自分の誕生日' : ''}${weather ? `、天気 ${weather}` : ''}`}
         accessibilityState={{ selected: day === date }} onPress={openDay} style={StyleSheet.absoluteFill} />
@@ -1144,7 +1241,11 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     }}>
       {view === 'year' ? yearBody : view === 'month' ? <CalendarMonthList key={`${anchor}:${monthDetail.value}:${monthJump}`} ref={list} testID="calendar-weeks" data={monthRows} renderItem={renderWeek} keyExtractor={row => row.id}
         scrollEnabled={!activeDragDay} decelerationRate="fast"
-        onScroll={event => { monthScrollOffset.current = event.nativeEvent.contentOffset.y; monthDrag.observedScroll(); refreshHelpTargets(); }} scrollEventThrottle={16}
+        onScroll={event => {
+          monthScrollOffset.current = event.nativeEvent.contentOffset.y;
+          monthDrag.observedScroll();
+          refreshHelpTargets();
+        }} scrollEventThrottle={16}
         initialScrollIndex={monthStartIndex} initialNumToRender={9} maxToRenderPerBatch={8} windowSize={7}
         getItemLayout={(_data, index) => ({ length: monthRows[index].height, offset: monthRows[index].offset, index })}
         onLayout={positionMonth} onContentSizeChange={positionMonth}
@@ -1184,8 +1285,14 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
           <View style={styles.timelineScroll}>
           {detailPanels ? <CalendarDayPanels layout={detailPanels} gutter={timeGutter + 1} dragging={Boolean(activeDragDay)} renderChores={renderChorePanel} renderSummary={summaryToggle} /> : null}
           <GestureFlatList key={`timeline:${view}:${visibleStart}`} ref={scroll} simultaneousWith={detailSwipe} disallowInterruption={false} enabled={!activeDragDay} scrollEnabled={!activeDragDay} bounces={false} overScrollMode="never" style={styles.timelineScroll} testID="calendar-timeline" data={[{ key: 'top' }, { key: 'timeline' }]} keyExtractor={item => item.key} initialNumToRender={2}
-          onScroll={event => { timelineOffset.current = event.nativeEvent.contentOffset.y; refreshHelpTargets(); }} scrollEventThrottle={16}
-          onLayout={event => { timelineViewport.current = event.nativeEvent.layout.height; positionTime(); }} onContentSizeChange={positionTime} contentContainerStyle={styles.timelineBody} renderItem={({ item: section }) => section.key === 'top' ?
+          onScroll={event => {
+            timelineOffset.current = event.nativeEvent.contentOffset.y;
+            refreshHelpTargets();
+          }} scrollEventThrottle={16}
+          onLayout={event => {
+            timelineViewport.current = event.nativeEvent.layout.height;
+            positionTime();
+          }} onContentSizeChange={positionTime} contentContainerStyle={styles.timelineBody} renderItem={({ item: section }) => section.key === 'top' ?
           <View testID="calendar-timeline-days" onLayout={event => {
             timelineTop.current = event.nativeEvent.layout.height + timelineTopPadding;
             setTimeout(positionTime, 0);
@@ -1236,13 +1343,19 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       searchPosition.current = display.detail === 'list' ? null : destination;
       clearTimeout(todayTimer.current); todayTimer.current = setTimeout(() => recenter.current(), 0);
     }} /> : null}
-    {draftsOpen && local ? <View style={StyleSheet.absoluteFill}><CalendarDraftList drafts={drafts} local={local} onClose={() => setDraftsOpen(false)} onSelect={draft => { setDraftsOpen(false); setEditor(draft); }} /></View> : null}
+    {draftsOpen && local ? <View style={StyleSheet.absoluteFill}><CalendarDraftList drafts={drafts} local={local} onClose={() => setDraftsOpen(false)} onSelect={draft => {
+      setDraftsOpen(false);
+      setEditor(draft);
+    }} /></View> : null}
     </View>{props.footer}
     {viewMenu ? <CalendarViewMenu value={display.detail} overview={overview} {...(view === 'month' ? { monthDetail: monthDetail.value, onMonthDetail: selectMonthDetail } : {})} onSelect={chooseView} onClose={() => setViewMenu(false)} /> : null}
     {monthPicker ? <CalendarMonthPicker month={view === 'year' ? `${year}-${month.slice(5, 7)}-01` as LocalDate : headerMonth}
       onSelect={next => navigateMonth(next, preferred.current, view)} onClose={() => setMonthPicker(false)} /> : null}
     {activeEditor && local ? <CalendarEditor key={`${calendarDraftKey(activeEditor)}:${activeEditor.anchorDate ?? ''}:${returnedDraft ? routeParams.calendarDraftVersion : ''}`} initial={activeEditor} local={local} chores={props.existingChores} onDuplicate={openNewEditor} renderChoreRegistration={sheet => sheet.audience === 'group' && props.renderChoreRegistration ? props.renderChoreRegistration(sheet) : <PersonalCalendarChoreRegistration {...sheet} local={local} />} repeatReturnTo={props.repeatReturnTo} displayTimeZone={timeZone} onClose={closeEditor}
-      hiddenForChore={checkingChore} onPreviewChore={open => { setCheckingChore(true); open(); }} onSaved={(day, notice, keepDateRange) => {
+      hiddenForChore={checkingChore} onPreviewChore={open => {
+        setCheckingChore(true);
+        open();
+      }} onSaved={(day, notice, keepDateRange) => {
       setSaveNotice(notice ?? null);
       closeEditor();
       if (view === 'month' || view === 'year') navigateMonth(calendarMonth(day), Number(day.slice(-2)));

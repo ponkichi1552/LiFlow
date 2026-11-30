@@ -50,14 +50,22 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} a guide checkbox preserves the setting after a failed save and submits only one in-flight change`, async t => {
     const saved = []; let release;
-    const props = { name: '部屋の清掃', enabled: false, save: value => { saved.push(value); return new Promise((resolve, reject) => { release = { resolve, reject }; }); } };
-    const screen = screenHarness('src/features/chores/chore-plan-toggle.tsx', { exportName: 'ChorePlanToggle', platform, props }); t.after(() => screen.unmount());
+    const props = { name: '部屋の清掃', enabled: false, save: value => {
+      saved.push(value);
+      return new Promise((resolve, reject) => { release = { resolve, reject }; });
+    } };
+    const screen = screenHarness('src/features/chores/chore-plan-toggle.tsx', { exportName: 'ChorePlanToggle', platform, props });
+    t.after(() => screen.unmount());
     const control = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox');
     const initial = control(); initial.props.onPress(); initial.props.onPress(); await screen.flush();
     assert.deepEqual(saved, [true]); assert.equal(control().props.accessibilityState.disabled, true);
     release.reject(new Error('保存に失敗')); await screen.flush();
-    assert.equal(control().props.accessibilityState.checked, false); assert.equal(control().props.accessibilityState.disabled, false); assert.ok(screen.text().includes('予定の設定を保存できませんでした'));
+    assert.equal(control().props.accessibilityState.checked, false);
+    assert.equal(control().props.accessibilityState.disabled, false);
+    assert.ok(screen.text().includes('予定の設定を保存できませんでした'));
     control().props.onPress(); await screen.flush(); props.enabled = true; release.resolve(); await screen.flush();
-    assert.deepEqual(saved, [true, true]); assert.equal(control().props.accessibilityState.checked, true); assert.equal(control().props.accessibilityState.disabled, false);
+    assert.deepEqual(saved, [true, true]);
+    assert.equal(control().props.accessibilityState.checked, true);
+    assert.equal(control().props.accessibilityState.disabled, false);
   });
 }

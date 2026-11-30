@@ -43,7 +43,13 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
       setError(false); setBusy(false);
       stop = value.subscribe?.(() => { void read(value).catch(() => {}); });
     }, () => { setError(true); setBusy(false); });
-    return () => { current = false; alive.current = false; runtime.current = null; cancel(); stop?.(); };
+    return () => {
+      current = false;
+      alive.current = false;
+      runtime.current = null;
+      cancel();
+      stop?.();
+    };
   }, [loadRuntime]);
   async function run(work: (value: PrivateCalendarRuntime) => Promise<void>) {
     if (!alive.current || running.current || operation && !operation.acquire()) return;
@@ -61,7 +67,10 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     } catch {
       if (alive.current) {
         setError(true);
-        try { const next = await active?.readSettings(); if (next && alive.current && runtime.current === active) setView(next); } catch { /* Preserve the prepared change; the account may have changed. */ }
+        try {
+          const next = await active?.readSettings();
+          if (next && alive.current && runtime.current === active) setView(next);
+        } catch { /* Preserve the prepared change; the account may have changed. */ }
       }
     } finally { operation?.release(); running.current = false; if (alive.current) setBusy(false); }
   }
@@ -103,7 +112,11 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
         <Text accessibilityRole="header" style={{ ...typography.label, color: palette.ink, fontWeight: '700', flex: 1 }}>空き時間の端末間同期</Text>
         <SettingsCheckbox accessibilityLabel="空き時間を端末間で同期" value={view.connected}
           disabled={disabled || !connection.ready && !view.connected} onValueChange={enabled => void run(async value => {
-            if (!enabled) { const result = await value.disableSource(view.device.authorityDigest!); if (alive.current && result.kind === 'review') setReview(result); return; }
+            if (!enabled) {
+              const result = await value.disableSource(view.device.authorityDigest!);
+              if (alive.current && result.kind === 'review') setReview(result);
+              return;
+            }
             const selected = await value.checkGoogleAccount();
             if (!selected || selected.subject !== connection.account?.subject) throw new Error('Googleアカウントが変わりました。');
             const result = await value.connectCurrentSource(selected.subject, view.device.authorityDigest!);
@@ -124,7 +137,11 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
         {account ? <><Text style={typography.label}>{account.label}</Text>
           <SettingsAction placement={embedded ? 'panel' : 'page'} title="このアカウントで接続" compact disabled={disabled} onPress={() => run(async value => {
             const result = await value.connectCurrentSource(account.subject, view.device.authorityDigest!);
-            if (result.kind === 'review') { if (alive.current) setReview(result); return; } showResult(await value.refreshData());
+            if (result.kind === 'review') {
+              if (alive.current) setReview(result);
+              return;
+            }
+            showResult(await value.refreshData());
           })} /></> : null}
       </> : <View style={{ flexDirection: 'row', gap: 10 }}>
         <SettingsAction placement={embedded ? 'panel' : 'page'} title="更新" accessibilityLabel="最新の時間帯を取得・同期" compact disabled={disabled}
@@ -135,7 +152,10 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     {view?.pendingTargetDigest ? <View style={{ gap: 10 }}><SectionHeading title="接続変更の確認待ち" level="subsection" />
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="再試行" accessibilityLabel="保存した変更の受付を確認・再開" compact disabled={disabled} onPress={() => run(async value => {
         const result = await value.resumeSource();
-        if (alive.current) { setReview(result.kind === 'review' ? result : null); setNotice(result.kind === 'review' ? '別の端末の変更を確認してください。' : '接続設定を確認しました。'); }
+        if (alive.current) {
+          setReview(result.kind === 'review' ? result : null);
+          setNotice(result.kind === 'review' ? '別の端末の変更を確認してください。' : '接続設定を確認しました。');
+        }
       })} />
       {review ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="現在の設定を使う" accessibilityLabel="確認した現在設定を採用して元の案を取り下げる" compact disabled={disabled} onPress={() => run(async value => {
         await value.dismissSource(review.targetDigest, review.observedCurrentDigest);
@@ -145,7 +165,11 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
     {stopReview ? <View style={{ gap: 10 }}><SectionHeading title="空き時間の同期を止めますか？" level="subsection" />
       <SettingsAction intent="destructive" placement={embedded ? 'panel' : 'page'} title="同期を止める" accessibilityLabel="確認して取得を停止" compact disabled={disabled} onPress={() => run(async value => {
         const result = await value.disableSource(view!.device.authorityDigest!);
-        if (alive.current) { setStopReview(false); setAccount(null); setNotice(result.kind === 'ready' ? '時間帯の取得を停止しました。' : '接続変更の確認待ちです。'); }
+        if (alive.current) {
+          setStopReview(false);
+          setAccount(null);
+          setNotice(result.kind === 'ready' ? '時間帯の取得を停止しました。' : '接続変更の確認待ちです。');
+        }
       })} /><SettingsAction placement={embedded ? 'panel' : 'page'} title="キャンセル" accessibilityLabel="取得を続ける" compact disabled={disabled} onPress={() => setStopReview(false)} />
     </View> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={typography.caption}>{notice}</Text> : null}

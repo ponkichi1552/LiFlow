@@ -94,7 +94,8 @@ export function createPrivateCalendarPairingController(port: { userId: string; s
     },
     async join(control: PrivateCalendarWorkControl = {}) {
       assertPrivateCalendarWork(control);
-      const candidate = await candidates.read(); if (!candidate) throw new Error('確認した本人端末の情報を先に準備してください。');
+      const candidate = await candidates.read();
+      if (!candidate) throw new Error('確認した本人端末の情報を先に準備してください。');
       const body = candidate.request.body;
       const reference = snapshotPrivateCalendarPairingReference({ anchor: { ownerUserId: body.ownerUserId, accountGeneration: body.accountGeneration, rootDigest: body.rootDigest },
         authorityDigest: body.authorityDigest, authorityRevision: body.authorityRevision });
@@ -110,11 +111,15 @@ export function createPrivateCalendarPairingController(port: { userId: string; s
       try {
         if (!key) {
           // Only the generation's signed issuer may create it; other devices remain awaiting delivery.
-          await delivery.queueApprovedDevices(control); key = await secrets.currentKey(userId, current);
+          await delivery.queueApprovedDevices(control);
+          key = await secrets.currentKey(userId, current);
         }
         if (!key) {
           const wrapped = await privateCalendarWork(() => cloud.readKey(current, body.device.deviceId, control.assertBudget), control);
-          if (wrapped) { await secrets.receiveCurrentKey(userId, current, wrapped); key = await secrets.currentKey(userId, current); }
+          if (wrapped) {
+            await secrets.receiveCurrentKey(userId, current, wrapped);
+            key = await secrets.currentKey(userId, current);
+          }
         }
         return { kind: key ? 'ready' as const : 'awaitingKey' as const, deviceId: body.device.deviceId, authorityDigest: current.digest };
       } finally { key?.fill(0); }

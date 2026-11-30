@@ -8,7 +8,8 @@ import { retainCalendarInputs } from '../src/features/calendar/observed-snapshot
 test('committed changes cross connections of the same SQLite file and never different files or anonymous databases', () => {
   const a = { databasePath: '/app/current/housework.db' }, b = { databasePath: '/app/current/housework.db' };
   const other = { databasePath: '/app/other/housework.db' }, memory = {}, memory2 = {};
-  const seen = []; const stops = [[a,'a'],[other,'other'],[memory,'memory']].map(([db,label]) => subscribeLocalCalendar(db, kind => seen.push([label,kind])));
+  const seen = [];
+  const stops = [[a,'a'],[other,'other'],[memory,'memory']].map(([db,label]) => subscribeLocalCalendar(db, kind => seen.push([label,kind])));
   try { notifyCalendarSyncChanged(b); assert.deepEqual(seen, [['a','sync']]); notifyCalendarSyncChanged(memory2); assert.equal(seen.length,1); }
   finally { stops.forEach(stop => stop()); }
   notifyCalendarSyncChanged(b); assert.equal(seen.length,1);
@@ -45,14 +46,24 @@ test('a queued full refresh survives a failed read and persistent failure cannot
   let reads = 0, rejectFirst, changed; const empty = { events: [], categories: [], exceptions: [], draft: null, drafts: [] };
   const options = { database: {}, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
     '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
-      readLocalCalendar: async () => { if (++reads === 1) return new Promise((_,reject) => { rejectFirst=reject; }); return { ...empty, events: [{ title:'Recovered' }] }; },
+      readLocalCalendar: async () => {
+        if (++reads === 1) return new Promise((_,reject) => { rejectFirst=reject; });
+        return { ...empty, events: [{ title:'Recovered' }] };
+      },
       readLocalCalendarDrafts: async () => assert.fail('queued full refresh cannot become draft-only'),
       subscribeLocalCalendar: (_db,fn) => { changed=fn; return () => {}; } },
     './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
     '@/hooks/use-planner-data': { usePlannerData: () => ({ waitForInitialRead: async () => {} }) },
   } };
   const screen = screenHarness('tests/fixtures/calendar-observer-screen.tsx', options);
-  try { await screen.flush(); changed('events'); rejectFirst(new Error('temporary failure')); await screen.flush(); assert.equal(reads,2); assert.match(screen.text(),/Recovered/); }
+  try {
+    await screen.flush();
+    changed('events');
+    rejectFirst(new Error('temporary failure'));
+    await screen.flush();
+    assert.equal(reads,2);
+    assert.match(screen.text(),/Recovered/);
+  }
   finally { screen.unmount(); }
 });
 
@@ -189,7 +200,10 @@ test('changing group-draft visibility projects retained drafts immediately witho
       '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { ready: true, userId, active: { protocol: 2, groupId, userId }, group: { groupId, userId, status: 'active' } } } },
       '@/platform/sharing/firebase-services': { isSharingConfigured: () => true, getSharingServices: () => ({ auth }) },
       '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
-        readLocalCalendar: async () => { reads++; return { ...empty, drafts: [{ audience: 'group', groupId, ownerScope, value: { title: 'Shared draft' } }] }; },
+        readLocalCalendar: async () => {
+          reads++;
+          return { ...empty, drafts: [{ audience: 'group', groupId, ownerScope, value: { title: 'Shared draft' } }] };
+        },
         readLocalCalendarDrafts: async () => empty, subscribeLocalCalendar: () => () => {} },
       './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
     } });

@@ -15,7 +15,9 @@ import { V2DateRightsEditor } from './date-rights-editor';
 export function V2ChoreAdvancedSettings({ model: source, controller, choreId, onSaved, onBack, development = false, header }: {
   model: V2GroupScreenModel; controller: V2GroupController; choreId: string; onSaved(): Promise<void>; onBack(): void; development?: boolean; header?: ReactNode;
 }) {
-  const drafts = useMemo(() => new Map<string, RetainedV2Draft>(), []); const pending = useRef(false); const allow = useRef(() => {});
+  const drafts = useMemo(() => new Map<string, RetainedV2Draft>(), []);
+  const pending = useRef(false);
+  const allow = useRef(() => {});
   const [error, setError] = useState<string | null>(null);
   const leave = async (navigate: () => void) => {
     if (pending.current) return; pending.current = true; let departed = false; setError(null);

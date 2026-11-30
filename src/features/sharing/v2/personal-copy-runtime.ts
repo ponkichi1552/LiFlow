@@ -47,7 +47,8 @@ export function createV2PersonalCopyRuntime(input: { userId: string; groupId: st
         if (!current.review || current.review.id !== captured.id || current.review.digest !== captured.digest) throw new Error('確認したコピー内容を読み直してください。');
         if (current.status === 'committed') return input.store.confirm(captured);
         administrator(await input.store.readContext()); await guard();
-        const source = await input.readSource(current.review.records.map(record => record.personalChoreId)); await guard();
+        const source = await input.readSource(current.review.records.map(record => record.personalChoreId));
+        await guard();
         return input.store.confirm(captured, source);
       });
     },

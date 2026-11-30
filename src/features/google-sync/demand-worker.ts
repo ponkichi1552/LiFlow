@@ -34,7 +34,11 @@ export function createDemandWorker(input: { run(): Promise<boolean | { retryAt: 
     }
   };
   return {
-    request() { if (!live()) return; cancelRetry(); if (running) changed = true; else void execute(); },
+    request() {
+      if (!live()) return;
+      cancelRetry();
+      if (running) changed = true; else void execute();
+    },
     stop() { stopped = true; changed = false; cancelRetry(); },
   };
 }

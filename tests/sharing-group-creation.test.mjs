@@ -50,7 +50,11 @@ for (const [kind, name] of [
 
 test('group creation keeps the same inputs across false results and thrown failures and submits once per pending commit', async () => {
   const calls = []; let resolve; let mode = 'pending';
-  const ui = form({ onCreate: async (...args) => { calls.push(args); if (mode === 'throw') throw new Error('offline'); return new Promise(done => { resolve = done; }); } });
+  const ui = form({ onCreate: async (...args) => {
+    calls.push(args);
+    if (mode === 'throw') throw new Error('offline');
+    return new Promise(done => { resolve = done; });
+  } });
   await ui.change('グループ名', '家族'); await choose(ui, '家族');
   const submit = ui.button('グループを作成').props.onPress;
   const pending = submit(); await submit(); assert.equal(calls.length, 1); await ui.flush();

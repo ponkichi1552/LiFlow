@@ -1,8 +1,15 @@
 import { SubscriptionError } from './subscription-service.mjs';
 
 function invalid() { return new SubscriptionError(403, 'PURCHASE_NOT_OWNED', '購入元・商品・購入したアカウントを確認できません。'); }
-function milliseconds(value) { const at = typeof value === 'number' ? value : Date.parse(value); if (!Number.isSafeInteger(at) || at < 0) throw invalid(); return at; }
-function id(value) { if (typeof value !== 'string' || !/^[0-9]{1,100}$/u.test(value)) throw invalid(); return value; }
+function milliseconds(value) {
+  const at = typeof value === 'number' ? value : Date.parse(value);
+  if (!Number.isSafeInteger(at) || at < 0) throw invalid();
+  return at;
+}
+function id(value) {
+  if (typeof value !== 'string' || !/^[0-9]{1,100}$/u.test(value)) throw invalid();
+  return value;
+}
 
 /** Uses Apple's official SignedDataVerifier and Server API client. No unverified JWS decoding grants access. */
 export function createAppleSubscriptionProvider({ client, verifier, bundleId, productId, environment }) {
@@ -56,7 +63,10 @@ export function createAppleSubscriptionProvider({ client, verifier, bundleId, pr
 export function createGoogleSubscriptionProvider({ request, packageName, productId, basePlanId, allowTestPurchases = false, verifyPushIdentity }) {
   const base = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(packageName)}`;
   // Purchase tokens are opaque. Encode their path component; do not restrict legitimate base64 punctuation.
-  function token(value) { if (typeof value !== 'string' || !/^[\x21-\x7e]{8,4096}$/u.test(value)) throw invalid(); return value; }
+  function token(value) {
+    if (typeof value !== 'string' || !/^[\x21-\x7e]{8,4096}$/u.test(value)) throw invalid();
+    return value;
+  }
   async function latest(proof, account) {
     token(proof);
     const { data } = await request({ url: `${base}/purchases/subscriptionsv2/tokens/${encodeURIComponent(proof)}`, method: 'GET', timeout: 10_000 });
@@ -101,7 +111,8 @@ export function createGoogleSubscriptionProvider({ request, packageName, product
       if (!verifyPushIdentity) throw new SubscriptionError(503, 'PUSH_NOT_CONFIGURED', '通知の認証が設定されていません。');
       await verifyPushIdentity(headers.authorization);
       if (typeof body?.message?.data !== 'string' || body.message.data.length > 20_000) throw invalid();
-      let data; try { data = JSON.parse(Buffer.from(body.message.data, 'base64').toString()); } catch { throw invalid(); }
+      let data;
+      try { data = JSON.parse(Buffer.from(body.message.data, 'base64').toString()); } catch { throw invalid(); }
       if (data.packageName !== packageName) throw invalid();
       if (data.testNotification) return null;
       return token(data.subscriptionNotification?.purchaseToken);

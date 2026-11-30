@@ -1,3 +1,4 @@
+import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -50,19 +51,22 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run v2 cloud tests on
 let environment;
 before(async () => { environment = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing',
   firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(async () => { await environment.clearFirestore(); });
+beforeEach(() => resetSharingCloudFixture(environment));
 after(async () => { await environment?.cleanup(); });
 const groupId = 'v2-cloud-group';
 async function fixture(schemaVersion = 2, schedulerVersion, paid = false) {
   if (paid) await environment.withSecurityRulesDisabled(async context => {
     const db = context.firestore(); await setDoc(doc(db, 'serviceConfiguration/billing'), { enforced: true });
-    await setDoc(doc(db, 'billingEntitlements/owner'), { userId: 'owner', status: 'active', validUntil: Date.now() + 3600_000, expiresAt: Date.now() + 86400_000 });
+    await setDoc(doc(db, 'billingEntitlements/owner'), { schemaVersion: 1, userId: 'owner', status: 'active', validUntil: Date.now() + 3600_000, expiresAt: Date.now() + 86400_000 });
   });
   const identity = await createDeviceIdentity(crypto); const key = await crypto.randomBytes(32);
   const store = environment.authenticatedContext('owner').firestore(); let active = 'owner';
   const cloud = createSharingCloud(store, 'owner', () => active);
   const roster = createSharedRoster(groupId, 'owner', identity, { schemaVersion });
-  if (schedulerVersion) { roster.body.schedulerVersion = schedulerVersion; roster.signature = signSharedDocument({ domain: 'liflow-shared-roster-v1', body: roster.body }, identity); }
+  if (schedulerVersion) {
+    roster.body.schedulerVersion = schedulerVersion;
+    roster.signature = signSharedDocument({ domain: 'liflow-shared-roster-v1', body: roster.body }, identity);
+  }
   const wrapped = await wrapGroupKey(crypto, groupId, 1, key, identity, identity, 'owner');
   await cloud.createGroup(roster, wrapped);
   const make = async (sequence, patch = {}) => {
@@ -88,7 +92,7 @@ test('paid v2 groups create and commit encrypted receipts within Rules limits an
   await environment.withSecurityRulesDisabled(async context => {
     assert.equal((await getDocFromServer(doc(context.firestore(), 'sharingGroups', groupId))).data().headSequence, 1);
     await setDoc(doc(context.firestore(), 'billingEntitlements/owner'), {
-      userId: 'owner', status: 'active', validUntil: Date.now() + 3600_000, expiresAt: Date.now() + 86400_000,
+      schemaVersion: 1, userId: 'owner', status: 'active', validUntil: Date.now() + 3600_000, expiresAt: Date.now() + 86400_000,
     });
   });
   const retried = await f.cloud.upload(next.envelope, { authorProofDigest: next.authorProofDigest });
@@ -263,14 +267,21 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
       const [copyCompleted] = await member.controller.actions.complete({ choreId: sharedCopy.sharedChoreId, anchorDate: sharedCopy.configuration.anchorDate, ruleVersion: 1, subjectUserId: 'member' });
       assert.equal(await notices.collect(true, new Date()), null, 'unreceived work is not notified');
       await member.synchronizer.sync({ force: true }); await owner.synchronizer.sync({ force: true });
-      const receivedNotice = await notices.collect(true, new Date()); assert.equal(receivedNotice.keys.length, 1); assert.deepEqual(receivedNotice.names, [privateData.chore.name]);
+      const receivedNotice = await notices.collect(true, new Date());
+      assert.equal(receivedNotice.keys.length, 1);
+      assert.deepEqual(receivedNotice.names, [privateData.chore.name]);
       const afterNotice = await f.cloud.readGroup(groupId); const restoredNotices = createV2CompletionNoticeStore(noticeInput);
       const stillPending = await restoredNotices.collect(true, new Date()); assert.deepEqual(stillPending.keys,receivedNotice.keys);
       assert.equal(await restoredNotices.issue(stillPending,async()=>{}),true); await restoredNotices.settled(stillPending);
-      assert.equal(await restoredNotices.collect(true, new Date()), null); assert.equal((await f.cloud.readGroup(groupId)).group.headSequence, afterNotice.group.headSequence);
-      await member.controller.actions.undo(copyCompleted.operationId); await member.synchronizer.sync({ force: true }); await owner.synchronizer.sync({ force: true });
+      assert.equal(await restoredNotices.collect(true, new Date()), null);
+      assert.equal((await f.cloud.readGroup(groupId)).group.headSequence, afterNotice.group.headSequence);
+      await member.controller.actions.undo(copyCompleted.operationId);
+      await member.synchronizer.sync({ force: true });
+      await owner.synchronizer.sync({ force: true });
       assert.equal(await notices.collect(true, new Date()), null);
-      await owner.controller.actions.patchGroupPolicy({ completionPushEnabled: false }); await owner.synchronizer.sync({ force: true }); await member.synchronizer.sync({ force: true });
+      await owner.controller.actions.patchGroupPolicy({ completionPushEnabled: false });
+      await owner.synchronizer.sync({ force: true });
+      await member.synchronizer.sync({ force: true });
       assert.deepEqual(privateRows(), beforePrivate, 'received-completion metadata remains outside the original personal database');
     } finally { privateData.connection.close(); }
     const chore = initial.plan.chores[0];
@@ -288,7 +299,8 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
     await owner.synchronizer.sync({ force: true }); await restart.synchronizer.sync({ force: true }); await owner.synchronizer.sync({ force: true });
     const conflict = await field(restart); assert.equal(conflict.kind, 'conflict'); assert.equal(conflict.candidates.length, 2);
     assert.deepEqual(await field(owner), conflict);
-    const observed = conflict.candidates.map((source) => source.operationId); const beforeResolution = (await f.cloud.readGroup(groupId)).group.headSequence;
+    const observed = conflict.candidates.map((source) => source.operationId);
+    const beforeResolution = (await f.cloud.readGroup(groupId)).group.headSequence;
     await assert.rejects(restart.controller.actions.patchChoreDetails(chore.id, [{ field: 'name', value: '黙った上書き', basisOperationIds: observed }]), { code: 'sharing/v2-stale-settings' });
     assert.equal((await f.cloud.readGroup(groupId)).group.headSequence, beforeResolution);
     await restart.controller.actions.patchChoreDetails(chore.id, [{ field: 'name', value: '両方を確認した名前', basisOperationIds: observed, resolveOperationIds: observed }]);
@@ -299,7 +311,8 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
     const basisOperationIds = policy.candidates.map(source => source.operationId);
     const headBeforePolicy = (await f.cloud.readGroup(groupId)).group.headSequence;
     await assert.rejects(restart.controller.actions.editGroupPolicy({ value: { ...policy.value, delegationEnabled: true }, basisOperationIds }), { code: 'sharing/v2-authority-denied' });
-    assert.equal((await listSharingOutbox(memberDb.database, groupId)).length, 0); assert.equal((await f.cloud.readGroup(groupId)).group.headSequence, headBeforePolicy);
+    assert.equal((await listSharingOutbox(memberDb.database, groupId)).length, 0);
+    assert.equal((await f.cloud.readGroup(groupId)).group.headSequence, headBeforePolicy);
     const updatedPolicy = { ...policy.value, kind: 'family', delegationEnabled: true };
     await owner.controller.actions.editGroupPolicy({ value: updatedPolicy, basisOperationIds });
     await owner.synchronizer.sync({ force: true }); await restart.synchronizer.sync({ force: true });
@@ -346,7 +359,9 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
     const hiddenWaste = await wasteRead(restart); assert.equal(hiddenWaste.occurrences[0].hidden, true);
     await restart.controller.actions.setWasteOccurrenceHidden(hiddenWaste.occurrences[0].selection, false);
     await restart.synchronizer.sync({ force: true }); await owner.synchronizer.sync({ force: true });
-    const expectedWaste = await wasteRead(owner); assert.equal(expectedWaste.occurrences[0].hidden, false); assert.deepEqual(expectedWaste, await wasteRead(restart));
+    const expectedWaste = await wasteRead(owner);
+    assert.equal(expectedWaste.occurrences[0].hidden, false);
+    assert.deepEqual(expectedWaste, await wasteRead(restart));
     const encryptedWaste = (await getDocFromServer(doc(f.root, 'events', wasteCreated[0].operationId))).data();
     assert.equal(JSON.stringify(encryptedWaste).includes('秘密の共有収集日'), false); assert.equal(JSON.stringify(encryptedWaste).includes('秘密の資源ごみ'), false);
     const reviewedAppliance = applianceResult(); reviewedAppliance.product.productName = '秘密の共有家電';
@@ -370,7 +385,8 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
     const expectedAppliances = await applianceRead(owner); assert.equal(expectedAppliances.detail.row.deleted, true);
     assert.equal((await owner.controller.readModel(range)).plan.chores.some(item => item.id === linked.id), true);
     await owner.manager.removeMembers(['member']); await assertFails(memberCloud.readGroup(groupId));
-    const rejoinInvite = await owner.manager.createInvitation(); const rejoinRequest = createSharedJoinRequest(rejoinInvite, 'member', memberIdentity, Date.now());
+    const rejoinInvite = await owner.manager.createInvitation();
+    const rejoinRequest = createSharedJoinRequest(rejoinInvite, 'member', memberIdentity, Date.now());
     await memberCloud.submitJoinRequest(rejoinInvite.invitation, rejoinRequest); await owner.manager.approve(rejoinInvite.invitation, rejoinRequest);
     const rejoinRecord = { userId: 'member', groupId, status: 'joining', anchor: rejoinInvite.invitation.body.pin, rosterArchive: [], join: { invitation: rejoinInvite.invitation, request: rejoinRequest } };
     let rejoinArchive = await readCloudWorkspaceArchive(rejoinRecord, (await memberCloud.readGroup(groupId)).roster, memberCloud.readRoster);
@@ -380,7 +396,9 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
     await rejoined.synchronizer.sync({ force: true });
     assert.deepEqual(await wasteRead(rejoined), expectedWaste);
     assert.deepEqual(await applianceRead(rejoined), expectedAppliances);
-    const fresh = await rightsSource(rejoined); assert.equal(fresh.dateRights.membershipStarts.member, 4); assert.equal(fresh.dateRights.fields.member.kind, 'missing');
+    const fresh = await rightsSource(rejoined);
+    assert.equal(fresh.dateRights.membershipStarts.member, 4);
+    assert.equal(fresh.dateRights.fields.member.kind, 'missing');
     assert.ok((await rejoined.repository.readState()).assessment.view.ofType('datePermission').length > 0, 'historical grants stay in the authenticated snapshot');
     const ownerFresh = await rightsSource(owner);
     await assert.rejects(owner.controller.actions.editDateRights(chore.id, [{ userId: 'member', value: grantedRights, expectedMembershipStart: 2, basisOperationIds: [] }], ownerFresh.groupPolicy.candidates.map(source => source.operationId)), { code: 'sharing/v2-stale-settings' });
@@ -400,13 +418,19 @@ test('normal v2 workspace creation uses the real gateway and Rules and a no-chan
   try {
     const workspace = await h.api.createV2SharingWorkspace('新しい家族', 'family', { userId: h.record.userId, timeZone: 'Asia/Tokyo' });
     const result = await workspace.sync({ force: true, budgetMs: 120_000 }); assert.equal(result.complete, true); assert.equal(result.pending, 0);
-    const record = await workspace.record(); assert.equal(record.status, 'active'); assert.ok(record.lastSuccessfulSyncAt); assert.equal(record.lastErrorCode, null);
-    assert.equal((await f.cloud.readGroup(workspace.groupId)).group.headSequence, expectedSharedBootstrapFactCount); assert.equal((await workspace.checkpoint()).pendingCount, 0);
+    const record = await workspace.record();
+    assert.equal(record.status, 'active');
+    assert.ok(record.lastSuccessfulSyncAt);
+    assert.equal(record.lastErrorCode, null);
+    assert.equal((await f.cloud.readGroup(workspace.groupId)).group.headSequence, expectedSharedBootstrapFactCount);
+    assert.equal((await workspace.checkpoint()).pendingCount, 0);
     const state = await workspace.session.repository.readState(); const at = v2ReadPoint(state.assessment.view, state.archive.at(-1));
     assert.equal(state.assessment.view.field('groupPolicy', 'policy', 'configuration', at).value.kind, 'family');
     assert.equal((await workspace.readOverview()).chores.length, expectedSharedChoreCount);
-    await workspace.sync({ force: true }); assert.equal((await f.cloud.readGroup(workspace.groupId)).group.headSequence, expectedSharedBootstrapFactCount);
-    await h.api.saveSharingSelection(record); assert.deepEqual(JSON.parse(h.vault.get('active-workspace')), { groupId: workspace.groupId, userId: 'owner' });
+    await workspace.sync({ force: true });
+    assert.equal((await f.cloud.readGroup(workspace.groupId)).group.headSequence, expectedSharedBootstrapFactCount);
+    await h.api.saveSharingSelection(record);
+    assert.deepEqual(JSON.parse(h.vault.get('active-workspace')), { groupId: workspace.groupId, userId: 'owner' });
     h.auth.uid = 'another-user'; await assert.rejects(workspace.session.controller.actions.addChore('拒否される追加'));
     assert.equal((await workspace.checkpoint()).pendingCount, 0);
   } finally { await h.close(); }
@@ -460,7 +484,9 @@ test('v2 Rules deny forged receipt clocks, missing or mismatched paired receipts
   await assertFails(setDoc(doc(f.root, 'receipts', 'unpaired'), { ...(await getDocFromServer(ref)).data(), createdAt: serverTimestamp() }));
 });
 test('v2 compacted events retain their original server receipt and retry requests a verified snapshot rather than recreating an acceptance time', async () => {
-  const f = await fixture(); const item = await f.make(1); const accepted = await f.cloud.upload(item.envelope, { authorProofDigest: item.authorProofDigest });
+  const f = await fixture();
+  const item = await f.make(1);
+  const accepted = await f.cloud.upload(item.envelope, { authorProofDigest: item.authorProofDigest });
   const replica = buildSharedReplica(groupId, [item.fact.operation]);
   const snapshot = await createEncryptedSharedSnapshot(crypto, replica, [item.fact], f.roster, f.identity, f.key, 'v2-compact', 1,
     (uid, device, version) => sharedAuthorIdentity(f.roster, uid, device, version));
@@ -484,7 +510,8 @@ test('v2 Rules require an explicit owner-preserving protocol upgrade snapshot an
   await assertFails(mutate());
   await assertFails(mutate({ ownerUserId: 'outsider', memberIds: ['outsider'], deviceOwners: { [f.identity.deviceId]: 'outsider' } }, true));
   await mutate({}, true);
-  const batch = writeBatch(f.store); batch.update(f.root, { schemaVersion: 1, keyVersion: 3, rosterRevision: 3, rosterJson: 'downgrade', updatedAt: serverTimestamp() });
+  const batch = writeBatch(f.store);
+  batch.update(f.root, { schemaVersion: 1, keyVersion: 3, rosterRevision: 3, rosterJson: 'downgrade', updatedAt: serverTimestamp() });
   batch.set(doc(f.root, 'rosters', '3'), { rosterJson: 'downgrade', createdAt: serverTimestamp() });
   await assertFails(batch.commit());
 });
@@ -577,9 +604,12 @@ test('v2 real gateway and Rules synchronize isolated SQLite users through key ro
     assert.equal(requests(owner)[0].formalOptions.allowDuringCooldown, true);
     assert.deepEqual(requests(owner), requests(member)); assert.equal(hash(owner), hash(member));
     let actionId = 0; const actionOptions = { makeId: () => `assignment-action-${++actionId}`, now: () => new Date() };
-    const ownerActions = createV2PlannerActions(owner.repository, actionOptions); const memberActions = createV2PlannerActions(member.repository, actionOptions);
+    const ownerActions = createV2PlannerActions(owner.repository, actionOptions);
+    const memberActions = createV2PlannerActions(member.repository, actionOptions);
     const assignmentRef = { choreId: 'approval-floor', anchorDate, ruleVersion: 1, subjectUserId: null };
-    await ownerActions.assign(assignmentRef, ['member'], 'this', true); await owner.sync.sync({ force: true }); await member.sync.sync({ force: true });
+    await ownerActions.assign(assignmentRef, ['member'], 'this', true);
+    await owner.sync.sync({ force: true });
+    await member.sync.sync({ force: true });
     const [assignmentRequest] = await memberActions.requestAssignment(assignmentRef, { memberIds: [], start: 'this', scope: 'once', fixed: false });
     assert.equal((await member.repository.readState()).assessment.assignmentRequests[0].kind, 'pendingDelivery');
     await member.sync.sync({ force: true }); await owner.sync.sync({ force: true });
@@ -626,7 +656,8 @@ test('v2 real gateway and Rules synchronize isolated SQLite users through key ro
     await owner.sync.sync({ force: true }); await member.sync.sync({ force: true }); assert.equal(hash(owner), hash(member));
     const cancellationPlan = async (repository) => buildV2CommonPlan(await repository.readState(), { from: anchorDate, through: addLocalDays(anchorDate, 7), asOfDate: anchorDate })
       .occurrences.filter((round) => round.choreId === 'partial-cancel');
-    const expectedCancellation = await cancellationPlan(owner.repository); assert.deepEqual(await cancellationPlan(member.repository), expectedCancellation);
+    const expectedCancellation = await cancellationPlan(owner.repository);
+    assert.deepEqual(await cancellationPlan(member.repository), expectedCancellation);
     assert.deepEqual(expectedCancellation.map((round) => round.subjects[0].formalDate.kind), ['manual', 'manual', 'automatic', 'automatic', 'automatic', 'manual', 'manual', 'manual']);
     await owner.repository.commit([
       change('removal-request-chore', 'chore', 'removal-request', { name: '固定指定の解除申請検査', enabled: true }),
@@ -642,7 +673,9 @@ test('v2 real gateway and Rules synchronize isolated SQLite users through key ro
     });
     const removalState = async (repository) => (await repository.readState()).assessment.requestStates.find((state) => state.requestId === removalRequest.operationId);
     assert.equal((await removalState(member.repository)).kind, 'pendingDelivery');
-    await member.sync.sync({ force: true }); await owner.sync.sync({ force: true }); assert.equal((await removalState(owner.repository)).kind, 'awaiting');
+    await member.sync.sync({ force: true });
+    await owner.sync.sync({ force: true });
+    assert.equal((await removalState(owner.repository)).kind, 'awaiting');
     await ownerActions.decide(removalRequest.operationId, 'approve'); assert.equal((await removalState(owner.repository)).kind, 'awaiting');
     await owner.sync.sync({ force: true }); await member.sync.sync({ force: true });
     assert.equal((await removalState(member.repository)).formalAction, 'cancel'); assert.equal(hash(owner), hash(member));
@@ -666,7 +699,8 @@ test('v2 real gateway and Rules synchronize isolated SQLite users through key ro
     assert.equal(restoredAssignment.payload.fromAnchorDate, nextAnchor); assert.equal(restoredAssignment.payload.ruleVersion, 2);
     assert.deepEqual(await historicalRound(restored.repository), await historicalRound(owner.repository));
     assert.deepEqual(await cancellationPlan(restored.repository), expectedCancellation);
-    assert.deepEqual(await removalPlan(restored.repository), expectedRemoval); assert.equal((await removalState(restored.repository)).formalAction, 'cancel');
+    assert.deepEqual(await removalPlan(restored.repository), expectedRemoval);
+    assert.equal((await removalState(restored.repository)).formalAction, 'cancel');
     await member.repository.commit([change('next-date-request', 'changeRequest', 'next-date-request', {
       requesterUserId: 'member', choreId: 'approval-floor', anchorDate, occurrenceId: requestOccurrence, subjectUserId: null,
       originalDesignationId: firstRule.operationId, original: firstRule.rule.target, proposed: day(addLocalDays(anchorDate, 5)), proposedMode: 'day',
@@ -707,9 +741,13 @@ test('v2 real gateway and Rules synchronize isolated SQLite users through key ro
     await owner.sync.sync({ force: true }); await member.sync.sync({ force: true }); await restored.sync.sync({ force: true });
     const regionPlan = await ownerActions.readPlan(planRange);
     for (const d of [owner, member, restored]) {
-      const plan = buildV2CommonPlan(await d.repository.readState(), planRange); assert.deepEqual(plan, regionPlan); assert.equal(plan.commonSettings.name, '地域変更後の共有名');
+      const plan = buildV2CommonPlan(await d.repository.readState(), planRange);
+      assert.deepEqual(plan, regionPlan);
+      assert.equal(plan.commonSettings.name, '地域変更後の共有名');
       const old = plan.occurrences.find((entry) => entry.choreId === 'region-clock' && entry.anchorDate === anchorDate).subjects[0];
-      assert.equal(old.formalDate.kind, 'manual'); assert.equal(old.formalDate.timeZone, 'Asia/Tokyo'); assert.deepEqual(old.formalDate.target, regionTarget);
+      assert.equal(old.formalDate.kind, 'manual');
+      assert.equal(old.formalDate.timeZone, 'Asia/Tokyo');
+      assert.deepEqual(old.formalDate.target, regionTarget);
       assert.deepEqual((await loadSharedFacts(d.database, groupId)).find((fact) => fact.operation.operationId === regionRule.operationId), originalRegionFact);
     }
     const [newRegionRule] = await ownerActions.changeDate(regionRef, { mode: 'day', target: day(addLocalDays(anchorDate, 1)) });
@@ -745,7 +783,10 @@ test('native pair harness uses real encrypted v2 sessions with approval cold res
     await assert.rejects(member.pair.ui(), /permission|アクセス|権限|insufficient/iu);
     await owner.pair.approve(); await member.pair.synchronize(); await owner.pair.prepareChores(); await member.pair.synchronize();
     const ready = await owner.pair.proof(); const other = await member.pair.proof();
-    assert.equal(ready.sourceHash, other.sourceHash); assert.equal(ready.planHash, other.planHash); assert.equal(ready.members, 2); assert.equal(ready.keyVersion, 2);
+    assert.equal(ready.sourceHash, other.sourceHash);
+    assert.equal(ready.planHash, other.planHash);
+    assert.equal(ready.members, 2);
+    assert.equal(ready.keyVersion, 2);
     const ui = await member.pair.ui(); const model = await ui.readModel();
     const chore = model.plan.chores.find(row => row.id.endsWith('.liflow-catalog-6.001'));
     assert.ok(chore, 'the configured current catalog chore must exist after encrypted bootstrap');
@@ -791,12 +832,18 @@ test('real encrypted calendar replicas converge after offline recurrence edits r
     const ids = [];
     for (let i = 0; i < 12; i++) {
       const controller = i % 2 ? other.controller : ui.controller;
-      const [fact] = await controller.actions.saveCalendarEvent({ scope: 'series', anchorDate: null, value: value(i), category }); ids.push(fact.operationId);
+      const [fact] = await controller.actions.saveCalendarEvent({ scope: 'series', anchorDate: null, value: value(i), category });
+      ids.push(fact.operationId);
     }
     assert.equal((await member.pair.proof()).outbox, 6);
     member.pair.close(); member.pair = await createV2NativePair(member.deps);
     assert.equal((await member.pair.proof()).outbox, 6);
-    const sync = async () => { await owner.pair.synchronize(); await member.pair.synchronize(); await owner.pair.synchronize(); await member.pair.synchronize(); };
+    const sync = async () => {
+      await owner.pair.synchronize();
+      await member.pair.synchronize();
+      await owner.pair.synchronize();
+      await member.pair.synchronize();
+    };
     await sync();
     const records = async device => (await (await device.pair.ui()).controller.readCalendar()).records;
     const assertConverged = async () => {

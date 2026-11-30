@@ -38,7 +38,10 @@ function items(text, numbered = false) {
   const marker = numbered ? /^\d+\.\s+/u : /^-\s+/u; const result = [];
   for (const line of text.split('\n')) {
     if (/^参考[：:]/u.test(line.trim()) || !line.trim()) continue;
-    if (marker.test(line)) { const value = plain(line.replace(marker, '')); if (value) result.push(value); }
+    if (marker.test(line)) {
+      const value = plain(line.replace(marker, ''));
+      if (value) result.push(value);
+    }
     else if (result.length) result[result.length - 1] += `\n${plain(line)}`;
     else throw new Error(`Unstructured guide content: ${line}`);
   }
@@ -64,10 +67,15 @@ const integrated = {
 };
 const ids = new Map(rows.map(({ cells }, i) => [cells[0], `liflow-catalog-6.${String(i + 1).padStart(3, '0')}`]));
 for (const name of [...Object.keys(splitParents), ...Object.keys(integrated)]) if (!ids.has(name)) throw new Error(`Relationship names an undefined recipe: ${name}`);
-function refs(names = []) { return names.map(name => { const id = ids.get(name); if (!id) throw new Error(`Missing named recipe: ${name}`); return id; }); }
+function refs(names = []) { return names.map(name => {
+  const id = ids.get(name);
+  if (!id) throw new Error(`Missing named recipe: ${name}`);
+  return id;
+}); }
 const recipes = rows.map(({ tableGroup, cells }, index) => {
   const [name, frequent, balanced, relaxed, minutes, scope] = cells;
-  const guide = guides.find(value => value.name === name); if (!guide) throw new Error(`Missing guide: ${name}`);
+  const guide = guides.find(value => value.name === name);
+  if (!guide) throw new Error(`Missing guide: ${name}`);
   const match = /^\*\*負荷の目安：(軽い|普通|重い)\*\*[^\n]*実作業の目安：(\d+)分\s*\n([\s\S]*?)\*\*必要な道具\*\*([\s\S]*?)\*\*手順\*\*([\s\S]*?)\*\*注意事項\*\*([\s\S]*)$/u.exec(guide.body.trim());
   if (!match || Number(match[2]) !== Number(minutes.replace('分', ''))) throw new Error(`Incomplete guide or conflicting work time: ${name}`);
   const end = match[6].split('**豆知識・手入れのコツ**');

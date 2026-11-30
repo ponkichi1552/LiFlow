@@ -13,6 +13,37 @@ test('bound Google accounts reject a different subject before any lookup or pers
   assert.equal(classifyGoogleSyncFailure({ code: 'google_account_mismatch' }, new Date()).kind, 'authRequired');
 });
 
+test('Google Calendar owner scope hides imported data after a LiFlow account switch and permits standalone Google use', async () => {
+  const names = ['API_KEY', 'AUTH_DOMAIN', 'APP_ID', 'PROJECT_ID'].map(name => `EXPO_PUBLIC_FIREBASE_${name}`);
+  const previous = names.map(name => process.env[name]);
+  for (const name of names) process.env[name] = 'synthetic-test-value';
+  try {
+    let current = { uid: 'owner-a' };
+    let changed;
+    const auth = { get currentUser() { return current; }, authStateReady: async () => {}, onAuthStateChanged: notify => { changed = notify; } };
+    const calendar = loadNativeModule('src/platform/storage/google-calendar-owner.ts', {
+      '../sharing/firebase-services': { getSharingServices: () => ({ auth }) },
+    });
+    const observed = [];
+    const unsubscribe = calendar.subscribeGoogleCalendarOwner(() => observed.push(calendar.readGoogleCalendarOwnerScope()));
+    const saved = { subject: 'google-calendar-a', ownerUid: 'owner-a' };
+    assert.equal(await calendar.canReadGoogleCalendarConnection(saved), true);
+    assert.equal(await calendar.canReadGoogleCalendarConnection({ subject: saved.subject }), false);
+    current = { uid: 'owner-b' }; changed();
+    assert.deepEqual(observed, ['owner-b']);
+    assert.equal(await calendar.canReadGoogleCalendarConnection(saved), false);
+    current = null; changed();
+    assert.equal(await calendar.canReadGoogleCalendarConnection(saved), false);
+    assert.equal(await calendar.canReadGoogleCalendarConnection({ subject: 'standalone-google', ownerUid: null }), true);
+    unsubscribe();
+  } finally {
+    names.forEach((name, index) => {
+      if (previous[index] === undefined) delete process.env[name];
+      else process.env[name] = previous[index];
+    });
+  }
+});
+
 test('legacy Google mappings bind only after every saved list is confirmed to belong to that account', async () => {
   const saved = [];
   const port = { currentSubject: 'account-a', legacyTaskListIds: ['list-a', 'list-b'],
@@ -58,7 +89,7 @@ test('schema 18 adds a nullable local Google subject without replacing task mapp
     const { account_subject, ...after } = h.connection.prepare('SELECT * FROM google_sync_state').get();
     assert.equal(account_subject, null); assert.deepEqual(after, { ...before });
     assert.deepEqual(h.connection.prepare('SELECT * FROM household_settings').all(), settings);
-    assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 34);
+    assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 35);
   } finally { h.connection.close(); }
 });
 

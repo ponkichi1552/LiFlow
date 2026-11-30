@@ -18,8 +18,16 @@ test('a replacement expiring before native scheduling cancels the superseded rem
 test('a reminder expiring during the final native deadline read is never passed to the OS as an immediate request',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-07T08:59:59Z')});let sent=0;
   const {ExpoLocalNotificationGateway}=loadNativeModule('src/platform/notifications/expo-local-notification-gateway.ts',{
-    'react-native':{Platform:{OS:'ios'}},'expo-notifications':{SchedulableTriggerInputTypes:{DATE:'date'},scheduleNotificationAsync:async()=>{sent++;return'id';}},
+    'react-native':{Platform:{OS:'ios'}},'expo-notifications':{SchedulableTriggerInputTypes:{DATE:'date'},scheduleNotificationAsync:async()=>{
+      sent++;
+      return'id';
+    }},
   });
-  const gateway=new ExpoLocalNotificationGateway();gateway.schedulingDeadline=async()=>{t.mock.timers.setTime(Date.parse('2026-11-07T09:00:01Z'));return Infinity;};
-  await assert.rejects(gateway.schedule({key:'notice',title:'Housework',body:'Today',fireAt:'2026-11-07T09:00:00Z'}),{name:'ExpiredNotificationRequestError'});assert.equal(sent,0);
+  const gateway=new ExpoLocalNotificationGateway();
+  gateway.schedulingDeadline=async()=>{
+    t.mock.timers.setTime(Date.parse('2026-11-07T09:00:01Z'));
+    return Infinity;
+  };
+  await assert.rejects(gateway.schedule({key:'notice',title:'Housework',body:'Today',fireAt:'2026-11-07T09:00:00Z'}),{name:'ExpiredNotificationRequestError'});
+  assert.equal(sent,0);
 });

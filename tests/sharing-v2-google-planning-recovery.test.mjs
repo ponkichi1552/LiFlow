@@ -49,7 +49,10 @@ async function fixture(options = {}) {
     'expo-sqlite': { openDatabaseAsync: async () => personal.database },
     '../storage/repository': { readPersonalPlannerOverlaySnapshot },
     './private-calendar-runtime': { openPrivateCalendarRuntime: () => ({ subscribe: () => () => {},
-      readPlannerPreferences: async () => null, readForPlan: async () => { await options.duringCalendarRead?.(context); return null; }, readOwnCalendar: async () => null }) },
+      readPlannerPreferences: async () => null, readForPlan: async () => {
+        await options.duringCalendarRead?.(context);
+        return null;
+      }, readOwnCalendar: async () => null }) },
   });
   await h.connect(); await h.sync(); instant += 1000;
   const item = (await h.entries())[0]; const original = (await h.links()).find(row => row.scheduleEntryId === item.entry.id);
@@ -81,7 +84,15 @@ async function fixture(options = {}) {
   return { ...context, runtime, item, original, clock,
     async target() { return (await h.links()).find(row => row.scheduleEntryId === original.scheduleEntryId); },
     async newOperations() { return (await h.d.repository.readState()).assessment.view.ready.filter(row => !initialOps.has(row.operationId)); },
-    async close() { h.d.options.afterCommit = undefined; await withGoogleSyncOperation(async () => {}); local?.dispose?.(); h.close(); writer.close(); personal.connection.close(); rmSync(directory, { recursive: true }); },
+    async close() {
+      h.d.options.afterCommit = undefined;
+      await withGoogleSyncOperation(async () => {});
+      local?.dispose?.();
+      h.close();
+      writer.close();
+      personal.connection.close();
+      rmSync(directory, { recursive: true });
+    },
   };
 }
 
@@ -211,7 +222,9 @@ test('a planning recovery still refuses a changed Google account before another 
       if (afterImport) Object.assign(f.h.tasks.get(f.original.googleTaskId), { status: 'completed', completed: f.clock().toISOString() });
       assert.deepEqual(await f.runtime.synchronize({ force: true }), { kind: 'authRequired', code: 'google_account_mismatch' });
       assert.equal(f.counts.preparations, afterImport ? 3 : 2); assert.equal(f.counts.taskInventories, afterImport ? 1 : 0);
-      const state = (await f.runtime.readControl()).state; assert.equal(state.status, 'authRequired'); assert.equal(state.accountSubject, 'synthetic-google-subject');
+      const state = (await f.runtime.readControl()).state;
+      assert.equal(state.status, 'authRequired');
+      assert.equal(state.accountSubject, 'synthetic-google-subject');
       assert.equal((await f.newOperations()).length, afterImport ? 1 : 0);
     } finally { await f.close(); }
   }

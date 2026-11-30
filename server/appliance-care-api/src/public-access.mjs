@@ -5,7 +5,12 @@ export const PUBLIC_API_POLICY = Object.freeze({ monthlyLimit: 5, dailyGlobalLim
   jobTimeoutMs: ANALYSIS_TIMEOUT_MS, retentionMs: 24 * 60 * 60_000 });
 
 export class PublicApiError extends Error {
-  constructor(status, code, message, details = {}) { super(message); this.status = status; this.code = code; this.details = details; }
+  constructor(status, code, message, details = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
 }
 
 /** UTC month boundaries are exactly 09:00 Japan time on the first day. The device clock is never trusted. */
@@ -44,7 +49,11 @@ export async function authenticateFirebaseUser(request, verifyIdToken) {
     || !['google.com', 'apple.com'].includes(decoded?.firebase?.sign_in_provider)) {
     throw new PublicApiError(403, 'ACCESS_DENIED', 'GoogleまたはAppleでログインしてください。');
   }
-  return Object.freeze({ uid: decoded.uid });
+  const authTimeMs = decoded.auth_time * 1000;
+  return Object.freeze({
+    uid: decoded.uid,
+    ...(Number.isSafeInteger(decoded.auth_time) && authTimeMs > 0 && Number.isSafeInteger(authTimeMs) ? { authTimeMs } : {}),
+  });
 }
 
 export function createPublicApiAccess({ verifyIdToken, verifyDevice, store, subscriptions }) {
@@ -66,6 +75,7 @@ export function createPublicApiAccess({ verifyIdToken, verifyDevice, store, subs
       }
       if (proof.deviceVerifiedUntil !== undefined && !Number.isSafeInteger(proof.deviceVerifiedUntil)) throw new PublicApiError(403, 'DEVICE_VERIFICATION_REQUIRED', '端末の確認情報が正しくありません。');
       return Object.freeze({ uid: decoded.uid, anonymous: false, deviceId: proof.deviceId, installationId: proof.installationId,
+        ...(decoded.authTimeMs !== undefined ? { authTimeMs: decoded.authTimeMs } : {}),
         ...(proof.deviceVerifiedUntil !== undefined ? { deviceVerifiedUntil: proof.deviceVerifiedUntil } : {}) });
     },
   });

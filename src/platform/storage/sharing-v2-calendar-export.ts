@@ -43,7 +43,8 @@ export function createSharedCalendarExportStore(repository: ReturnType<typeof cr
     readControl: () => repository.withPrivateStorage(tx => control(tx)),
     configure: (patch: Pick<SharedCalendarExportControl, 'enabled'> & Partial<Pick<SharedCalendarExportControl, 'subject' | 'accountLabel' | 'calendarId' | 'calendarLabel'>>, revision: number) => repository.withPrivateStorage(async tx => {
       if (!patch || typeof patch !== 'object' || Object.keys(patch).some(key => !['enabled', 'subject', 'accountLabel', 'calendarId', 'calendarLabel'].includes(key))) throw new Error('Google接続の保存項目が無効です。');
-      const old = await control(tx); if (old.revision !== revision) throw new Error('接続設定が変わりました。読み直してください。');
+      const old = await control(tx);
+      if (old.revision !== revision) throw new Error('接続設定が変わりました。読み直してください。');
       const value = { ...old, ...patch, revision: old.revision + 1, error: null, retryAt: null, retryCount: 0 };
       if (typeof value.enabled !== 'boolean' || [value.subject, value.calendarId].some(id => id !== null && !text(id)) || value.enabled && (!text(value.subject) || !text(value.calendarId))
         || [value.accountLabel, value.calendarLabel].some(label => label !== null && !text(label, 320))) throw new Error('Googleアカウントと追加先カレンダーを選んでください。');
@@ -53,7 +54,8 @@ export function createSharedCalendarExportStore(repository: ReturnType<typeof cr
       if (Object.keys(patch).some(key => !['error', 'retryAt', 'retryCount', 'lastSyncAt', 'pending'].includes(key)) || patch.error !== null && !text(patch.error, 1000)
         || patch.pending !== undefined && typeof patch.pending !== 'boolean'
         || !Number.isSafeInteger(patch.retryCount) || patch.retryCount < 0 || [patch.retryAt, patch.lastSyncAt].some(value => value != null && (!Number.isSafeInteger(value) || value < 0))) throw new Error('Google同期状態が無効です。');
-      const old = await control(tx); if (old.revision === revision) await write(tx, { ...old, ...patch });
+      const old = await control(tx);
+      if (old.revision === revision) await write(tx, { ...old, ...patch });
     }),
     readLinks: (subject: string, calendarId: string) => repository.withPrivateStorage(async tx => {
       await initialize(tx);
@@ -136,7 +138,8 @@ export function createSharedCalendarExportStore(repository: ReturnType<typeof cr
         const resetDates = new Set<LocalDate>();
         const activeDates = new Set(record.exceptions.map(row => row.anchorDate));
         for (const id of resetByEvent.get(record.id) ?? []) {
-          const old = state.assessment.view.byId(id); if (!old || old.entityType !== 'calendarEvent') continue;
+          const old = state.assessment.view.byId(id);
+          if (!old || old.entityType !== 'calendarEvent') continue;
           const anchorDate = sharedCalendarPayload(old).anchorDate!;
           if (activeDates.has(anchorDate) || resetDates.has(anchorDate)) continue;
           resetDates.add(anchorDate);

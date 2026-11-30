@@ -150,7 +150,8 @@ test('signature verification cache evicts old successes and never turns a read r
   const signatures = values.map(value => crypto.signSharedDocument(value, author));
   values.forEach((value, index) => crypto.verifySharedDocument(value, signatures[index], author));
   assert.equal(checks, values.length);
-  crypto.verifySharedDocument(values[0], signatures[0], author); assert.equal(checks, values.length + 1, 'the oldest signature is verified again after eviction');
+  crypto.verifySharedDocument(values[0], signatures[0], author);
+  assert.equal(checks, values.length + 1, 'the oldest signature is verified again after eviction');
   const unauthorized = { ...author, agreementPublicKey: '00'.repeat(32) };
   assert.throws(() => crypto.verifySharedDocument(values[0], signatures[0], unauthorized), /fingerprint/);
 });

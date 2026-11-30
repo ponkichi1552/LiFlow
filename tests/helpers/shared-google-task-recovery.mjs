@@ -26,7 +26,8 @@ export function transport({ clock = () => new Date(), listId = 'planner-list', i
   const token = subject => `synthetic-${subject}`;
   const requestSubject = headers => {
     const value = new Headers(headers).get('authorization') ?? '';
-    assert.ok(value.startsWith('Bearer synthetic-'), 'Only synthetic credentials may reach this transport'); return value.slice('Bearer synthetic-'.length);
+    assert.ok(value.startsWith('Bearer synthetic-'), 'Only synthetic credentials may reach this transport');
+    return value.slice('Bearer synthetic-'.length);
   };
   function error(status) { return { status, body: { error: { code: status, message: 'synthetic provider rejection', errors: [{ reason: status === 429 ? 'rateLimitExceeded' : status === 401 ? 'authError' : 'synthetic' }] } } }; }
   async function dispatch(subject, path, method, query, body, headers = {}) {
@@ -39,7 +40,11 @@ export function transport({ clock = () => new Date(), listId = 'planner-list', i
     if (state.failure && (!state.failure.method || state.failure.method === method) && (!state.failure.route || state.failure.route === route)) return error(state.failure.status);
     if (path === listCollection) {
       if (method === 'GET') return { status: 200, body: { items: [...remote.lists.values()] } };
-      if (method === 'POST') { const value = { id: `synthetic-list-${++ordinal}`, title: body.title }; remote.lists.set(value.id, value); return { status: 201, body: value }; }
+      if (method === 'POST') {
+        const value = { id: `synthetic-list-${++ordinal}`, title: body.title };
+        remote.lists.set(value.id, value);
+        return { status: 201, body: value };
+      }
     }
     if (listItem) {
       if (!remote.lists.has(listItem)) return error(404);
@@ -85,11 +90,15 @@ export function transport({ clock = () => new Date(), listId = 'planner-list', i
         const headerEnd = part.indexOf('\r\n\r\n'), id = part.slice(0, headerEnd).match(/^Content-ID:\s*<([^>]+)>/im)?.[1]; assert.ok(id);
         const inner = part.slice(headerEnd + 4), match = /^(POST|PATCH|DELETE)\s+(\S+)\s+HTTP\/1\.1/.exec(inner); assert.ok(match);
         const target = new URL(match[2], 'https://tasks.googleapis.com'), bodyStart = inner.indexOf('\r\n\r\n');
-        const headers = Object.fromEntries(inner.slice(0, bodyStart).split('\r\n').slice(1).filter(Boolean).map(line => { const colon = line.indexOf(':'); return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()]; }));
+        const headers = Object.fromEntries(inner.slice(0, bodyStart).split('\r\n').slice(1).filter(Boolean).map(line => {
+          const colon = line.indexOf(':');
+          return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+        }));
         const body = inner.slice(bodyStart + 4).trim(), result = await dispatch(subject, target.pathname, match[1], target.searchParams, body ? JSON.parse(body) : undefined, headers);
         out.push([`--${responseBoundary}`, 'Content-Type: application/http', `Content-ID: <response-${id}>`, '', `HTTP/1.1 ${result.status} Synthetic`, ...(result.body ? ['Content-Type: application/json', '', JSON.stringify(result.body)] : ['', ''])].join('\r\n'));
       }
-      out.push(`--${responseBoundary}--`, ''); response = new Response(out.join('\r\n'), { status: 200, headers: { 'Content-Type': `multipart/mixed; boundary=${responseBoundary}`, Date: clock().toUTCString() } });
+      out.push(`--${responseBoundary}--`, '');
+      response = new Response(out.join('\r\n'), { status: 200, headers: { 'Content-Type': `multipart/mixed; boundary=${responseBoundary}`, Date: clock().toUTCString() } });
     } else {
       const result = await dispatch(subject, parsed.pathname, method, parsed.searchParams, init.body ? JSON.parse(init.body) : undefined, init.headers);
       response = result.status === 204 ? new Response(null, { status: 204, headers: { Date: clock().toUTCString() } }) : Response.json(result.body, { status: result.status, headers: { Date: clock().toUTCString() } });
@@ -99,7 +108,8 @@ export function transport({ clock = () => new Date(), listId = 'planner-list', i
   function api(options = {}) {
     const raw = createGoogleTasksApi(fetcher, undefined, options);
     return Object.fromEntries(Object.entries(raw).map(([name, work]) => [name, async (...args) => {
-      apiCalls.push({ method: name, operations: name === 'createTasksBatch' || name === 'patchTasksBatch' ? args[2].length : 1 }); return work(...args);
+      apiCalls.push({ method: name, operations: name === 'createTasksBatch' || name === 'patchTasksBatch' ? args[2].length : 1 });
+      return work(...args);
     }]));
   }
   const mark = () => ({ requests: requests.length, apiCalls: apiCalls.length });
@@ -110,7 +120,12 @@ export function transport({ clock = () => new Date(), listId = 'planner-list', i
       deltaPages: operations.filter(x => x.method === 'GET' && x.route === 'task-page' && x.delta).length, fullPages: operations.filter(x => x.method === 'GET' && x.route === 'task-page' && !x.delta).length,
       apiPorts: methodCounts(ports), batchSizes: ports.filter(x => x.method.endsWith('Batch')).map(x => x.operations) };
   }
-  function touch(subject, id, change) { const task = account(subject).tasks.get(id); assert.ok(task); Object.assign(task, change, { updated: clock().toISOString(), etag: `"synthetic-${++version}"` }); return task; }
+  function touch(subject, id, change) {
+    const task = account(subject).tasks.get(id);
+    assert.ok(task);
+    Object.assign(task, change, { updated: clock().toISOString(), etag: `"synthetic-${++version}"` });
+    return task;
+  }
   return { api, token, account, touch, state, mark, counts, digest: subject => digest([...account(subject).tasks.values()]), requests, apiCalls };
 }
 
@@ -152,10 +167,18 @@ export async function recoveryFixture(t, { multiple = false } = {}) {
   return { server, cloud, hooks, subject, namespace, databasePath,
     get device() { return device; }, get store() { return store; }, get runtime() { return runtime; },
     factsDigest: () => digest(rows()), originals, intents,
-    async run(options = {}) { const result = await runtime.synchronize({ force: true, ...options }); await withGoogleSyncOperation(async () => {}); return result; },
+    async run(options = {}) {
+      const result = await runtime.synchronize({ force: true, ...options });
+      await withGoogleSyncOperation(async () => {});
+      return result;
+    },
     async restart() { await withGoogleSyncOperation(async () => {}); device.connection.close(); await open(false); },
     async loseCreateReply() {
-      let lost = false; server.state.afterResponse = async event => { if (event.batch && !lost) { lost = true; throw new TypeError('synthetic reply lost after provider commit'); } };
+      let lost = false;
+      server.state.afterResponse = async event => { if (event.batch && !lost) {
+        lost = true;
+        throw new TypeError('synthetic reply lost after provider commit');
+      } };
       const result = await this.run(); server.state.afterResponse = null; assert.equal(result.kind, 'retry');
       assert.ok(server.account(subject).tasks.size > 0); assert.equal((await store.readSavedLinks()).length, 0); return result;
     },

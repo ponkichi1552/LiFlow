@@ -29,7 +29,8 @@ test('v2 event allowlists retain explicit versions and original times while sche
   const value = operation(policyDraft());
   assert.deepEqual(validateSharedOperation(value), value);
   assert.throws(() => validateSharedOperation({ ...value, schemaVersion: 1 }));
-  const confirmed = { ...value, receiptContext: { ...value.context } }; assert.deepEqual(validateSharedOperation(confirmed).receiptContext, value.context);
+  const confirmed = { ...value, receiptContext: { ...value.context } };
+  assert.deepEqual(validateSharedOperation(confirmed).receiptContext, value.context);
   assert.throws(() => validateSharedOperation({ ...value, receiptContext: { [value.authorDeviceId]: value.deviceSequence } }));
   assert.throws(() => validateSharedOperation({ ...value, receiptContext: { invented: 1 } }));
   assert.throws(() => validateSharedOperation({ ...value, receiptContext: null }));

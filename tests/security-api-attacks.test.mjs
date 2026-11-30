@@ -52,7 +52,10 @@ test('API attack: bounded malformed official HTML cannot trap the process in rep
 });
 async function fixture(options = {}) {
   let analyses = 0;
-  const server = createApplianceCareHttpServer({ dependencies: { resolveProduct: async () => { analyses++; return { status: 'not_found' }; } }, ...options });
+  const server = createApplianceCareHttpServer({ dependencies: { resolveProduct: async () => {
+    analyses++;
+    return { status: 'not_found' };
+  } }, ...options });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
   return { server, base, analyses: () => analyses, post: (body, headers = {}) => fetch(`${base}/api/appliance-care/jobs`, {
@@ -64,7 +67,10 @@ test('API attack: prototype property manufacturers cannot escape the official-do
   let calls = 0;
   for (const name of new Set([...Object.getOwnPropertyNames(Object.prototype), 'constructor', '__proto__', ' Constructor ', 'ＣＯＮＳＴＲＵＣＴＯＲ'])) {
     assert.deepEqual(officialDomainsForManufacturer(name), [], name);
-    assert.deepEqual(await resolveProduct({ ...request(0), manufacturer: name }, { ai: { createStructured: async () => { calls++; throw new Error('unapproved AI request'); } } }), { status: 'not_found' });
+    assert.deepEqual(await resolveProduct({ ...request(0), manufacturer: name }, { ai: { createStructured: async () => {
+      calls++;
+      throw new Error('unapproved AI request');
+    } } }), { status: 'not_found' });
   }
   assert.equal(calls, 0); assert.deepEqual(officialDomainsForManufacturer('ダイソン'), ['dyson.co.jp']);
 });
@@ -121,7 +127,9 @@ test('API attack: spoofed forwarding addresses do not bypass admission limits an
   const f = await fixture({ aiConfigured: false, allowedOrigins: ['https://allowed.example'] });
   try {
     for (const origin of ['https://allowed.example.attacker.example', 'https://attacker.example', 'null', 'http://allowed.example']) {
-      const response = await f.post(request(origin), { origin }); assert.equal(response.status, 403); assert.equal(response.headers.has('access-control-allow-origin'), false);
+      const response = await f.post(request(origin), { origin });
+      assert.equal(response.status, 403);
+      assert.equal(response.headers.has('access-control-allow-origin'), false);
     }
     const allowed = await f.post(request('allowed'), { origin: 'https://allowed.example' });
     assert.equal(allowed.status, 503); assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://allowed.example');
@@ -136,7 +144,10 @@ test('API attack: ambiguous content-length and transfer-encoding is rejected by 
   try {
     const reply = new Promise(resolve => {
       socket = net.connect(f.server.address().port, '127.0.0.1', () => socket.write('POST /api/appliance-care/jobs HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n'));
-      let data = ''; socket.on('data', chunk => { data += chunk.toString(); }); socket.on('end', () => resolve(data)); socket.on('error', () => resolve(data));
+      let data = '';
+      socket.on('data', chunk => { data += chunk.toString(); });
+      socket.on('end', () => resolve(data));
+      socket.on('error', () => resolve(data));
     });
     const result = await Promise.race([reply, delay(750).then(() => '')]); assert.match(result, /^HTTP\/1\.1 400/u); assert.equal(f.analyses(), 0);
   } finally { socket?.destroy(); await f.close(); }

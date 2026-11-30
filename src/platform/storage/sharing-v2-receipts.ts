@@ -13,7 +13,8 @@ export async function persistV2ServerReceiptsInside(transaction: SQLiteDatabase,
   if (input.length > 10_000) throw new Error('Receipt page exceeds the local recovery budget');
   const unique = new Map<string, string>();
   for (const raw of input) {
-    const receipt = validateV2ServerReceipt(raw); if (receipt.groupId !== groupId) throw new Error('Foreign receipt');
+    const receipt = validateV2ServerReceipt(raw);
+    if (receipt.groupId !== groupId) throw new Error('Foreign receipt');
     const encoded = canonicalJson(receipt);
     if (unique.has(receipt.operationId) && unique.get(receipt.operationId) !== encoded) throw new Error('An immutable server receipt changed');
     unique.set(receipt.operationId, encoded);
@@ -26,7 +27,8 @@ export async function persistV2ServerReceiptsInside(transaction: SQLiteDatabase,
       .map(row => [row.operation_id, row.receipt_json]));
     const missing = batch.filter(([id, encoded]) => {
       if (!stored.has(id)) return true;
-      if (stored.get(id) !== encoded) throw new Error('An immutable server receipt changed'); return false;
+      if (stored.get(id) !== encoded) throw new Error('An immutable server receipt changed');
+      return false;
     });
     if (!missing.length) continue;
     await transaction.runAsync(`INSERT INTO sharing_v2_server_receipts VALUES ${missing.map(() => '(?,?,?)').join(',')}`,

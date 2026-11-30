@@ -19,7 +19,12 @@ async function personalReminderDatabase(database: SQLiteDatabase) {
 const listeners = new WeakMap<SQLiteDatabase, Set<() => void>>();
 export function notifyCalendarRemindersChanged(database: SQLiteDatabase) { for (const fn of listeners.get(database) ?? []) try { fn(); } catch { /* Saved preferences remain committed. */ } }
 export function subscribeCalendarReminders(database: SQLiteDatabase, fn: () => void) {
-  let set = listeners.get(database); if (!set) { set = new Set(); listeners.set(database, set); } set.add(fn);
+  let set = listeners.get(database);
+  if (!set) {
+    set = new Set();
+    listeners.set(database, set);
+  }
+  set.add(fn);
   return () => { set!.delete(fn); };
 }
 export function readCalendarReminders(database: SQLiteDatabase): Promise<CalendarReminderSettings> {
@@ -39,7 +44,10 @@ export async function saveCalendarReminderInside(database: SQLiteDatabase, rule:
   await database.runAsync('INSERT INTO calendar_notification_rules(scope,event_id,anchor_date,minutes) VALUES(?,?,?,?) ON CONFLICT(scope,event_id,anchor_date) DO UPDATE SET minutes=excluded.minutes', rule.scope, rule.eventId, rule.anchorDate ?? '', minutes);
 }
 export async function saveCalendarReminder(database: SQLiteDatabase, rule: CalendarReminderRule) {
-  await withPlannerDatabaseOperation(database, async () => { await personalReminderDatabase(database); await withIsolatedSqliteTransaction(database, tx => saveCalendarReminderInside(tx, rule)); });
+  await withPlannerDatabaseOperation(database, async () => {
+    await personalReminderDatabase(database);
+    await withIsolatedSqliteTransaction(database, tx => saveCalendarReminderInside(tx, rule));
+  });
   notifyCalendarRemindersChanged(database);
 }
 type StoredRule = { event_id: string; anchor_date: string; minutes: number | null };
@@ -161,7 +169,10 @@ export async function forkCalendarReminders(database: SQLiteDatabase, input: { s
   if (receipt.changed) notifyCalendarRemindersChanged(database);
   const assertCurrent = async (tx: SQLiteDatabase) => { if (JSON.stringify(await read(tx)) !== receipt.expected) throw new Error('通知設定が更新されています。上書きせずに停止しました。'); };
   return {
-    assertCurrent: () => withPlannerDatabaseOperation(database, async () => { await personalReminderDatabase(database); await assertCurrent(database); }),
+    assertCurrent: () => withPlannerDatabaseOperation(database, async () => {
+      await personalReminderDatabase(database);
+      await assertCurrent(database);
+    }),
     async undo(commitSharedUndo?: () => Promise<unknown>, proof?: CalendarReminderUndoProof) {
       if (proof && proof.sourceId !== input.sourceId) throw new Error('通知の復元元を確認してください。');
       await withPlannerDatabaseOperation(database, async () => {
@@ -193,7 +204,11 @@ export async function forkCalendarReminders(database: SQLiteDatabase, input: { s
 }
 export async function setCalendarNotificationsEnabled(database: SQLiteDatabase, enabled: boolean) {
   if (typeof enabled !== 'boolean') throw new Error('通知設定を確認してください。');
-  await withPlannerDatabaseOperation(database, async () => { await personalReminderDatabase(database); await migrateLocalDatabase(database); await database.runAsync('UPDATE calendar_notification_settings SET enabled=? WHERE singleton=1', enabled ? 1 : 0); });
+  await withPlannerDatabaseOperation(database, async () => {
+    await personalReminderDatabase(database);
+    await migrateLocalDatabase(database);
+    await database.runAsync('UPDATE calendar_notification_settings SET enabled=? WHERE singleton=1', enabled ? 1 : 0);
+  });
   notifyCalendarRemindersChanged(database);
 }
 

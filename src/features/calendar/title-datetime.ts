@@ -14,7 +14,9 @@ const civil = (year: number, month: number, day: number): LocalDate | null => {
   return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day ? iso(value.getTime()) : null;
 };
 function shiftMonths(date: LocalDate, months: number, explicitDay?: number) {
-  const value = new Date(stamp(date)); value.setUTCDate(1); value.setUTCMonth(value.getUTCMonth() + months);
+  const value = new Date(stamp(date));
+  value.setUTCDate(1);
+  value.setUTCMonth(value.getUTCMonth() + months);
   const year = value.getUTCFullYear(), month = value.getUTCMonth() + 1;
   const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return civil(year, month, explicitDay ?? Math.min(Number(date.slice(-2)), last));
@@ -83,7 +85,10 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
   collect(new RegExp(`(\\d+)週間後(?:の)?([月火水木金土日])${weekdaySuffix}`, 'g'), m => Number(m[1]) <= 5200 ? add(monday, Number(m[1]) * 7 + weekday(m[2])) : null);
   collect(/(今年|来年|再来年)(?:の)?(?:年末|末)/g, m => civil(Number(today.slice(0, 4)) + ({ 今年: 0, 来年: 1, 再来年: 2 }[m[1]] ?? 0), 12, 31));
   collect(/(今年|来年|再来年)(?:の)?(\d{1,2})月(\d{1,2})日/g, m => civil(Number(today.slice(0, 4)) + ({ 今年: 0, 来年: 1, 再来年: 2 }[m[1]] ?? 0), Number(m[2]), Number(m[3])));
-  collect(/(今月|来月|再来月)(?:の)?末(?:日)?/g, m => { const shifted = shiftMonths(today, ({ 今月: 0, 来月: 1, 再来月: 2 }[m[1]] ?? 0)); return shifted ? iso(Date.UTC(Number(shifted.slice(0, 4)), Number(shifted.slice(5, 7)), 0)) : null; });
+  collect(/(今月|来月|再来月)(?:の)?末(?:日)?/g, m => {
+    const shifted = shiftMonths(today, ({ 今月: 0, 来月: 1, 再来月: 2 }[m[1]] ?? 0));
+    return shifted ? iso(Date.UTC(Number(shifted.slice(0, 4)), Number(shifted.slice(5, 7)), 0)) : null;
+  });
   collect(/(?<!\d)(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日/g, m => m[1] ? civil(Number(m[1]), Number(m[2]), Number(m[3])) : nextMonthDay(today, Number(m[2]), Number(m[3])));
   collect(/(?<![\d/.])(?:(\d{4})\s*(?:\/|年)\s*)?(\d{1,2})\s*\/\s*(\d{1,2})(?![\d/])/g, m => m[1] ? civil(Number(m[1]), Number(m[2]), Number(m[3])) : nextMonthDay(today, Number(m[2]), Number(m[3])));
   collect(/(来月|再来月)(?:の)?(?:(\d{1,2})日)?/g, m => shiftMonths(today, m[1] === '来月' ? 1 : 2, m[2] === undefined ? undefined : Number(m[2])));
@@ -105,7 +110,11 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
     if (repeatUnit === 'year') {
       const [month, day] = repeat[3].match(/\d+/g)!.map(Number);
       if (dates.length) { if (Number(dates[0].slice(5, 7)) !== month || Number(dates[0].slice(-2)) !== day) return null; }
-      else { const first = nextMonthDay(today, month, day); if (!first) return null; dates.push(first); }
+      else {
+        const first = nextMonthDay(today, month, day);
+        if (!first) return null;
+        dates.push(first);
+      }
     } else if (dates.length) {
       if (!repeatDays.includes(repeatUnit === 'week' ? new Date(stamp(dates[0])).getUTCDay() : Number(dates[0].slice(-2)))) return null;
     } else if (repeatUnit === 'week') {
@@ -115,7 +124,10 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
     } else {
       let first: LocalDate | null = null;
       for (let offset = 0; offset <= 12 && !first; offset++) {
-        for (const day of repeatDays) { const next = shiftMonths(today, offset, day); if (next && next >= today && (!first || next < first)) first = next; }
+        for (const day of repeatDays) {
+          const next = shiftMonths(today, offset, day);
+          if (next && next >= today && (!first || next < first)) first = next;
+        }
       }
       if (!first) return null;
       dates.push(first);
@@ -164,7 +176,10 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
   if (customRecurrence?.unit === 'week' && clocks[0]?.nextDay) customRecurrence = { ...customRecurrence, weekdays: customRecurrence.weekdays.map(day => (day + 1) % 7).sort((a, b) => a - b) };
   if (!dates.length && !clocks.length && !allDay) return null;
   const result: TitleDateTime = { ...(dates.length ? { date: dates[0] } : {}), ...(allDay ? { allDay: true } : {}), ...(recurrence ? { recurrence } : {}), ...(customRecurrence ? { customRecurrence } : {}) };
-  if (durationDays !== undefined) { result.durationDays = durationDays; result.allDay = clocks.length === 0; }
+  if (durationDays !== undefined) {
+    result.durationDays = durationDays;
+    result.allDay = clocks.length === 0;
+  }
   if (clocks.length) {
     result.minute = clocks[0].minute; result.allDay = false;
     if (clocks[0].nextDay) result.date = add(result.date ?? selectedDate, 1);
@@ -202,7 +217,8 @@ export function calendarTitleLabel(title: string, referenceDate: LocalDate, shor
 type InferredField = 'startDate' | 'endDate' | 'startMinute' | 'endMinute' | 'allDay' | 'recurrence';
 /** Keep the title verbatim, restore removed automatic fields, and honor manual fields. */
 export function createTitleDateTimeInput(initial: EventDraft, today: LocalDate | ((timeZone: string) => LocalDate)) {
-  const locked = new Set<InferredField>(initial.recurrence !== 'none' ? ['recurrence'] : []); let applied = false;
+  const locked = new Set<InferredField>(initial.recurrence !== 'none' ? ['recurrence'] : []);
+  let applied = false;
   const duration = Math.max(1, (stamp(initial.endDate) - stamp(initial.startDate)) / 60000 + initial.endMinute - initial.startMinute);
   return {
     manual(field: InferredField) { locked.add(field); },

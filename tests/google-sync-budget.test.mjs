@@ -68,7 +68,10 @@ test('an expired queued Google sync returns on time and never starts OAuth or ch
   await flush();
   const budget = createGoogleOperationBudget(1_000);
   try {
-    const result = syncGoogleTasksWithDependencies({ budget, loadState: async () => { reads++; throw new Error('must not read'); } }, { now, force: true });
+    const result = syncGoogleTasksWithDependencies({ budget, loadState: async () => {
+      reads++;
+      throw new Error('must not read');
+    } }, { now, force: true });
     context.mock.timers.tick(1_000); assert.deepEqual(await result, { kind: 'retry', code: 'timeout' });
     unblock(); await preceding; await flush(); assert.equal(reads, 0);
   } finally { budget.close(); unblock?.(); }
@@ -112,7 +115,8 @@ for (const blocked of ['credentials', 'FreeBusy']) test(`an expired Calendar ${b
 for (const blocked of ['fetch', 'body']) test(`FreeBusy stops even when its native ${blocked} ignores abort`, async context => {
   context.mock.timers.enable({ apis: ['setTimeout'] }); let finish; let bodyReads = 0; let requests = 0;
   const response = { ok: true, status: 200, headers: new Headers(), text: () => {
-    bodyReads++; return blocked === 'body' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(JSON.stringify({ calendars: { primary: { busy: [] } } }));
+    bodyReads++;
+    return blocked === 'body' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(JSON.stringify({ calendars: { primary: { busy: [] } } }));
   } };
   const client = createCalendarFreeBusyClient(async () => {
     requests++; return blocked === 'fetch' ? new Promise(resolve => { finish = resolve; }) : response;

@@ -44,7 +44,8 @@ export function V2GroupPolicyEditor(props: { model: V2GroupScreenModel; controll
 function Editor({ model, source, controller, onSaved, onBack, header }: Parameters<typeof V2GroupPolicyEditor>[0] & { source: NonNullable<V2GroupScreenModel['groupPolicy']> }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const colors = plannerColorsForScheme(useColorScheme());
-  const admin = model.viewerUserId === model.adminUserId; const nameOf = v2MemberLabels(model.plan.members);
+  const admin = model.viewerUserId === model.adminUserId;
+  const nameOf = v2MemberLabels(model.plan.members);
   const autosave = useV2FieldAutosave({ fields: { ...model.groupSettings, configuration: source },
     codecs: { name: groupNameCodec, timeZone: groupRegionCodec, configuration: policyCodec },
     save: edits => controller.actions.editGroupOptions(edits), onSaved });

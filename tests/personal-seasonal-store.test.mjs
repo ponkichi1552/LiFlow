@@ -42,7 +42,9 @@ test('a late winter-storage completion and exact receipt replay never complete a
     const initial = await h.sync(); const result = await h.complete('winterStorage', '2026-08-01');
     assert.equal(result.view.state.pending.winterStorage.date, '2027-05-15');
     assert.deepEqual(result.view.state.pending.summerStorage, initial.state.pending.summerStorage);
-    const before = h.connection.serialize(); assert.deepEqual(await h.apply(result.operation), result.receipt); assert.deepEqual(h.connection.serialize(), before);
+    const before = h.connection.serialize();
+    assert.deepEqual(await h.apply(result.operation), result.receipt);
+    assert.deepEqual(h.connection.serialize(), before);
     assert.equal(h.connection.prepare("SELECT count(*) n FROM personal_adaptive_actions WHERE action_type='complete'").get().n, 1);
     assert.equal(h.connection.prepare('SELECT count(*) n FROM personal_adaptive_forecasts').get().n, 0);
   } finally { h.connection.close(); }
@@ -79,7 +81,10 @@ test('a failed seasonal final journal write rolls back both pending work states 
   const h = await fixture();
   try {
     await h.sync(); const before = h.connection.serialize(); const run = h.database.runAsync;
-    h.database.runAsync = async (sql, ...args) => { if (sql.includes('INSERT INTO personal_adaptive_actions')) throw new Error('disk full'); return run(sql, ...args); };
+    h.database.runAsync = async (sql, ...args) => {
+      if (sql.includes('INSERT INTO personal_adaptive_actions')) throw new Error('disk full');
+      return run(sql, ...args);
+    };
     await assert.rejects(h.complete('winterStorage', '2026-08-01'), /disk full/); assert.deepEqual(h.connection.serialize(), before);
   } finally { h.connection.close(); }
 });

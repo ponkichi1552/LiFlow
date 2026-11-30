@@ -60,7 +60,9 @@ test('the oldest overdue backlog completion and targeted Undo retain their Googl
   assert.equal(done.some(item => item.entry.cycleBaseDate === '2026-09-29'), false, 'covered automatic slots cannot create fake Google completions');
   f.make('completion', { targetOperationId: work.operationId }, { actor: 'owner', entityId: work.entityId, operationType: 'undo' });
   const restored = project().find(item => item.entry.id === initial.entry.id);
-  assert.equal(restored.completedAt, undefined); assert.equal(restored.locallyIncomplete, true); assert.equal(restored.synchronizationBlocked, undefined);
+  assert.equal(restored.completedAt, undefined);
+  assert.equal(restored.locallyIncomplete, true);
+  assert.equal(restored.synchronizationBlocked, undefined);
 });
 
 test('recurring backlog separates per-member work and never consumes a manually designated round', async () => {
@@ -81,7 +83,10 @@ test('recurring backlog separates per-member work and never consumes a manually 
 test('recurring backlog preserves explicit assignments and keeps distinct chores separate even when names match', async () => {
   const f = await init(); const plan = f.plan(range);
   const first = rows(plan).find(row => row.subject.automaticBacklog === 'pending');
-  const assigned = structuredClone(first.round); assigned.anchorDate = '2026-09-29'; assigned.id = 'assigned'; assigned.assignmentOperationIds = ['explicit-assignment'];
+  const assigned = structuredClone(first.round);
+  assigned.anchorDate = '2026-09-29';
+  assigned.id = 'assigned';
+  assigned.assignmentOperationIds = ['explicit-assignment'];
   assigned.subjects = [{ ...structuredClone(first.subject), id: 'assigned-subject', automaticBacklog: undefined }];
   const other = structuredClone(first.round); other.choreId = 'another-chore'; other.id = 'another-round'; other.subjects[0].id = 'another-subject';
   applyV2AutomaticBacklog([first.round, assigned, other], new Map(), range.asOfDate);

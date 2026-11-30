@@ -182,7 +182,10 @@ for (const platform of ['ios', 'android']) test(`${platform} common home uses on
     let snapshot = await shared.read(); let personalSnapshot = await repository.loadPlannerSnapshot(h.database, today);
     const definitions = h.connection.prepare('SELECT id,enabled,definition_json FROM chore_definitions ORDER BY id').all();
     const personalData = { database: h.database, readSnapshot: () => personalSnapshot, snapshot: personalSnapshot, loading: false, error: null,
-      readError: () => null, refresh: async () => { personalSnapshot = await repository.loadPlannerSnapshot(h.database, today); personalData.snapshot = personalSnapshot; } };
+      readError: () => null, refresh: async () => {
+        personalSnapshot = await repository.loadPlannerSnapshot(h.database, today);
+        personalData.snapshot = personalSnapshot;
+      } };
     const active = { protocol: 1, ...shared.scope, database: shared.database, record: async () => ({ status: 'active' }) };
     const context = { active, userId: 'owner', group: { ...shared.scope, displayName: '家族' } };
     const screen = screenHarness('src/app/(tabs)/index.tsx', { platform, database: shared.database, snapshot: () => snapshot,
@@ -267,17 +270,33 @@ for (const platform of ['ios', 'android']) test(`${platform} home list has a lea
 });
 
 test('audit100 mirrored RFC3339 offset completions respect an instant-based history cutoff before and after an upgrade and store new projections in UTC',async()=>{
- const h=await fixture();try{const source={...h.input,completions:[{...h.fact,id:'before-cutoff',scheduleEntryId:'before',completedAt:'2026-10-07T16:00:00+14:00',scheduledDate:'2026-10-07',scheduledWindowStart:'2026-10-07',scheduledWindowEnd:'2026-10-07'},{...h.fact,id:'after-cutoff',scheduleEntryId:'after',completedAt:'2026-10-07T00:30:00-04:00',scheduledDate:'2026-10-07',scheduledWindowStart:'2026-10-07',scheduledWindowEnd:'2026-10-07'}]};
- assert.equal(await h.apply(source),2);const at=new Date('2026-11-07T16:00:00Z');let view=await repository.loadPlannerSnapshot(h.database,'2026-11-07',at,'America/New_York');assert.equal(view.completions.length,1);assert.equal(parseSharedMirrorEntryId(view.completions[0].scheduleEntryId).occurrenceId,'after');
+ const h=await fixture();
+ try{const source={...h.input,completions:[{...h.fact,id:'before-cutoff',scheduleEntryId:'before',completedAt:'2026-10-07T16:00:00+14:00',scheduledDate:'2026-10-07',scheduledWindowStart:'2026-10-07',scheduledWindowEnd:'2026-10-07'},{...h.fact,id:'after-cutoff',scheduleEntryId:'after',completedAt:'2026-10-07T00:30:00-04:00',scheduledDate:'2026-10-07',scheduledWindowStart:'2026-10-07',scheduledWindowEnd:'2026-10-07'}]};
+ assert.equal(await h.apply(source),2);
+   const at=new Date('2026-11-07T16:00:00Z');
+   let view=await repository.loadPlannerSnapshot(h.database,'2026-11-07',at,'America/New_York');
+   assert.equal(view.completions.length,1);
+   assert.equal(parseSharedMirrorEntryId(view.completions[0].scheduleEntryId).occurrenceId,'after');
  const all=h.connection.prepare('SELECT * FROM chore_completions').all();assert.ok(all.every(row=>row.completed_at.endsWith('.000Z')));
- for(const row of all){const occurrence=parseSharedMirrorEntryId(row.schedule_entry_id).occurrenceId;h.connection.prepare('UPDATE chore_completions SET completed_at=? WHERE id=?').run(source.completions.find(item=>item.scheduleEntryId===occurrence).completedAt,row.id);}
- view=await repository.loadPlannerSnapshot(h.database,'2026-11-07',at,'America/New_York');assert.equal(view.completions.length,1);assert.equal(parseSharedMirrorEntryId(view.completions[0].scheduleEntryId).occurrenceId,'after');assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n,2);
+ for(const row of all){
+   const occurrence=parseSharedMirrorEntryId(row.schedule_entry_id).occurrenceId;
+   h.connection.prepare('UPDATE chore_completions SET completed_at=? WHERE id=?').run(source.completions.find(item=>item.scheduleEntryId===occurrence).completedAt,row.id);
+ }
+ view=await repository.loadPlannerSnapshot(h.database,'2026-11-07',at,'America/New_York');
+   assert.equal(view.completions.length,1);
+   assert.equal(parseSharedMirrorEntryId(view.completions[0].scheduleEntryId).occurrenceId,'after');
+   assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n,2);
  }finally{h.connection.close();}
 });
 
 test('audit100 an old same-name mirror can still undo or redo its exact occurrence after renaming without linking new unrelated rounds',async()=>{
- const h=await fixture();try{await h.apply();const renamed={...h.input,chores:[{...h.shared,name:'an unrelated different chore'}],completions:[{...h.fact,outcome:'incomplete'},{...h.fact,id:'new-completion',scheduleEntryId:'new-unrelated-round'}]};
- assert.equal(await h.apply(renamed),1);assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n,1);assert.equal(h.connection.prepare('SELECT outcome FROM chore_completions').get().outcome,'incomplete');
- assert.equal(await h.apply({...renamed,completions:[h.fact]}),1);assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n,1);assert.equal(h.connection.prepare('SELECT outcome FROM chore_completions').get().outcome,'completed');
+ const h=await fixture();
+ try{await h.apply();const renamed={...h.input,chores:[{...h.shared,name:'an unrelated different chore'}],completions:[{...h.fact,outcome:'incomplete'},{...h.fact,id:'new-completion',scheduleEntryId:'new-unrelated-round'}]};
+ assert.equal(await h.apply(renamed),1);
+   assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n,1);
+   assert.equal(h.connection.prepare('SELECT outcome FROM chore_completions').get().outcome,'incomplete');
+ assert.equal(await h.apply({...renamed,completions:[h.fact]}),1);
+   assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_completions').get().n,1);
+   assert.equal(h.connection.prepare('SELECT outcome FROM chore_completions').get().outcome,'completed');
  }finally{h.connection.close();}
 });

@@ -8,8 +8,10 @@ export async function createPrivateCalendarPairAuditContext(platform: string, ho
   if (!__DEV__) throw new Error('端末間の検査は開発ビルドだけで使用できます。');
   const base = await createPrivateCalendarRootAuditContext(platform, host, port, 'pairing');
   try {
-    const { userId, secrets, cloud } = base; const intents = developmentPrivateCalendarAuthorityIntents(userId);
-    const outbox = developmentPrivateCalendarKeyOutbox(userId); const candidates = developmentPrivateCalendarPairing(userId);
+    const { userId, secrets, cloud } = base;
+    const intents = developmentPrivateCalendarAuthorityIntents(userId);
+    const outbox = developmentPrivateCalendarKeyOutbox(userId);
+    const candidates = developmentPrivateCalendarPairing(userId);
     const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets, intents, cloud });
     const delivery = createPrivateCalendarKeyDelivery({ userId, secrets, outbox, cloud });
     const pair = createPrivateCalendarPairingController({ userId, secrets, candidates, intents, authoritySync, delivery, cloud });

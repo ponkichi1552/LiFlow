@@ -22,20 +22,32 @@ const acceptanceQueues = new Map<string, Promise<void>>();
 const acceptedProofs = new Map<string, SignedSubscriptionEntitlement>();
 let selecting: { userId: string | null; promise: Promise<void> } | undefined;
 export const subscriptionSnapshot = () => snapshot;
-export function subscribeSubscription(listener: () => void) { observers.add(listener); return () => { observers.delete(listener); }; }
-function publish(next: SubscriptionSnapshot) { snapshot = next; for (const observer of observers) { try { observer(); } catch { /* A disposed view cannot interrupt grant persistence or expiry. */ } } }
+export function subscribeSubscription(listener: () => void) {
+  observers.add(listener);
+  return () => { observers.delete(listener); };
+}
+function publish(next: SubscriptionSnapshot) {
+  snapshot = next;
+  for (const observer of observers) { try { observer(); } catch { /* A disposed view cannot interrupt grant persistence or expiry. */ } }
+}
 /** Abort also bounds identity-provider promises, which do not accept fetch's AbortSignal themselves. */
 function bounded<T>(operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(new Error('契約の確認がタイムアウトしました。'));
   return new Promise((resolve, reject) => {
     const abort = () => reject(new Error('契約の確認がタイムアウトしました。'));
     signal.addEventListener('abort', abort, { once: true });
-    Promise.resolve().then(operation).then(value => { signal.removeEventListener('abort', abort); resolve(value); },
+    Promise.resolve().then(operation).then(value => {
+      signal.removeEventListener('abort', abort);
+      resolve(value);
+    },
       error => { signal.removeEventListener('abort', abort); reject(error); });
   });
 }
 function serverNow() { return serverClock && serverClock.at + Math.max(0, performance.now() - serverClock.monotonicAt); }
-function now() { lastWall = Math.max(Math.floor(serverNow() ?? Date.now()), lastWall); return lastWall; }
+function now() {
+  lastWall = Math.max(Math.floor(serverNow() ?? Date.now()), lastWall);
+  return lastWall;
+}
 export const subscriptionCurrentTime = () => now();
 function acceptServerTime(entitlement: SignedSubscriptionEntitlement) {
   // Only a fresh response from the authenticated HTTPS request may repair an
@@ -43,7 +55,10 @@ function acceptServerTime(entitlement: SignedSubscriptionEntitlement) {
   const at = Math.max(entitlement.body.checkedAt, Math.floor(serverNow() ?? 0));
   serverClock = { at, monotonicAt: performance.now() }; lastWall = at;
 }
-function key(userId: string) { if (!/^[A-Za-z0-9_.:@-]{1,128}$/u.test(userId)) throw new Error('利用者を確認できません。'); return `subscription-certificate:${userId}`; }
+function key(userId: string) {
+  if (!/^[A-Za-z0-9_.:@-]{1,128}$/u.test(userId)) throw new Error('利用者を確認できません。');
+  return `subscription-certificate:${userId}`;
+}
 function configuration() {
   const base = process.env.EXPO_PUBLIC_APPLIANCE_CARE_API_URL?.trim().replace(/\/+$/, '');
   const publicKey = process.env.EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY;
@@ -58,7 +73,8 @@ export async function startSubscriptions(): Promise<void> {
   const attempt = ++initializationGeneration;
   let unsubscribe: (() => void) | undefined;
   const work = (async () => {
-    const services = await import('../sharing/firebase-services'); const secure = await import('../sharing/secure-store');
+    const services = await import('../sharing/firebase-services');
+    const secure = await import('../sharing/secure-store');
     auth = services.getSharingServices().auth; vault = secure.sharingSecureVault;
     const { onIdTokenChanged } = await import('firebase/auth');
     unsubscribe = onIdTokenChanged(auth, user => { if (attempt === initializationGeneration) void selectAccount(user && !user.isAnonymous ? user.uid : null); });
@@ -99,7 +115,9 @@ async function selectAccountImpl(userId: string | null) {
 }
 function apply(entitlement: SignedSubscriptionEntitlement) {
   clearTimeout(timer);
-  const active = hasSubscriptionAccess(entitlement.body, now());
+  // The saved signature proves the grant and its deadline, but after a
+  // process restart there is no trusted elapsed time for that deadline.
+  const active = Boolean(serverClock) && hasSubscriptionAccess(entitlement.body, now());
   publish({ ...snapshot, phase: active ? 'active' : 'locked', entitlement, error: null });
   const current = generation;
   if (active) timer = setTimeout(() => {
@@ -146,7 +164,8 @@ export function acceptSubscription(input: unknown): Promise<void> {
 export async function subscriptionRequest(path: 'status' | 'verify', evidence?: { store: 'apple' | 'google'; proof: string }, force = false) {
   const user = auth?.currentUser; const current = generation;
   if (!user || user.uid !== snapshot.userId) throw new Error('GoogleまたはAppleでログインしてください。');
-  const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 15_000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
     const token = await bounded(() => user.getIdToken(), controller.signal);
     if (current !== generation || auth?.currentUser?.uid !== user.uid) throw new Error('ログインしているアカウントが変わりました。');
@@ -182,15 +201,41 @@ export function refreshSubscription(options: { force?: boolean } = {}): Promise<
     if (current === generation) publish({ ...snapshot, error: '契約状態を確認できませんでした。' });
   });
   refreshPending = work; forcedRefresh = options.force === true;
-  void work.finally(() => { if (refreshPending === work) { refreshPending = undefined; forcedRefresh = false; } }); return work;
+  void work.finally(() => { if (refreshPending === work) {
+    refreshPending = undefined;
+    forcedRefresh = false;
+  } });
+  return work;
 }
 export async function subscriptionAccessDeadline(): Promise<number> {
   if (!subscriptionRequired) return Infinity;
   await startSubscriptions();
-  if (snapshot.userId && !hasSubscriptionAccess(snapshot.entitlement?.body ?? null, now())) await refreshSubscription();
-  if (auth?.currentUser?.uid !== snapshot.userId || !hasSubscriptionAccess(snapshot.entitlement?.body ?? null, now())) return 0;
+  if (snapshot.userId && snapshot.phase !== 'active') await refreshSubscription();
+  if (auth?.currentUser?.uid !== snapshot.userId || snapshot.phase !== 'active'
+    || !hasSubscriptionAccess(snapshot.entitlement?.body ?? null, now())) return 0;
   return snapshot.entitlement!.body.validUntil;
 }
 export async function assertSubscriptionAccess(): Promise<void> {
   if (await subscriptionAccessDeadline() <= now()) throw new Error('有効なLiFlowの契約が必要です。購入・復元画面で確認してください。');
+}
+
+/** A network pass belongs to the current account for its entire lifetime. */
+export function captureSubscriptionAccess(): () => void {
+  if (!subscriptionRequired) return () => {};
+  const owner = snapshot.userId;
+  const startedIn = generation;
+  return () => {
+    if (startedIn !== generation || !owner || auth?.currentUser?.uid !== owner
+      || snapshot.phase !== 'active' || !hasSubscriptionAccess(snapshot.entitlement?.body ?? null, now())) {
+      throw Object.assign(new Error('契約状態が変わったため同期を中断しました。'), { name: 'AbortError' });
+    }
+  };
+}
+
+export function bindSubscriptionToOperation(operation: { cancel(): void; onClose(work: () => void): void }) {
+  if (!subscriptionRequired) return;
+  const assertAccess = captureSubscriptionAccess();
+  const check = () => { try { assertAccess(); } catch { operation.cancel(); } };
+  operation.onClose(subscribeSubscription(check));
+  check();
 }

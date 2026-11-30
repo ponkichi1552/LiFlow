@@ -62,8 +62,12 @@ test('v2 administrator requirements retain third-party consent while explicit or
       const permission = evaluateDateChangePermission({ ...base, ...condition, grants });
       assert.equal(permission.kind, 'approvalRequired'); assert.equal(permission.approver, 'adminAndAssignee');
     }
-    const plain = evaluateDateChangePermission({ ...base, grants }); const earlier = evaluateDateChangePermission({ ...base, grants, adminLocked: true, movingEarlier: true });
-    if (grants.length) { assert.equal(plain.kind, 'allowed'); assert.deepEqual(earlier, { kind: 'allowed', needsRequest: true, automaticallyApproved: true }); }
+    const plain = evaluateDateChangePermission({ ...base, grants });
+    const earlier = evaluateDateChangePermission({ ...base, grants, adminLocked: true, movingEarlier: true });
+    if (grants.length) {
+      assert.equal(plain.kind, 'allowed');
+      assert.deepEqual(earlier, { kind: 'allowed', needsRequest: true, automaticallyApproved: true });
+    }
     else { assert.equal(plain.approver, 'assignee'); assert.equal(earlier.approver, 'assignee'); }
   }
   const own = { ...base, assigneeIds: ['member-a'] };
@@ -124,7 +128,9 @@ test('v2 completion undo is recorder-or-admin, observed and targeted without rem
   const undo = { ...stamp('undo-a', 'undo-a', { 'done-a': 1 }), targetOperationId: 'done-a', authorUserId: 'member-a' };
   const input = completionInput([a, b]);
   const state = deriveOccurrenceCompletion({ ...input, undos: [undo, structuredClone(undo)] });
-  assert.equal(state.completed, true); assert.deepEqual(state.active.map((fact) => fact.operationId), ['done-b']); assert.equal(state.history.length, 2);
+  assert.equal(state.completed, true);
+  assert.deepEqual(state.active.map((fact) => fact.operationId), ['done-b']);
+  assert.equal(state.history.length, 2);
   assert.throws(() => deriveOccurrenceCompletion({ ...input, undos: [{ ...undo, authorUserId: 'member-c' }] }));
   assert.throws(() => deriveOccurrenceCompletion({ ...input, undos: [{ ...undo, context: {} }] }));
   assert.equal(deriveOccurrenceCompletion({ ...input, undos: [{ ...undo, authorUserId: 'owner' }] }).completed, true);

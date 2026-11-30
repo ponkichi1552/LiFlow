@@ -40,7 +40,8 @@ export function NotificationPermissionRecovery({ onGranted, disabled = false, sc
   onAutomaticOpen?(): void;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
-  const [error, setError] = useState<string | null>(null); const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const latest = useRef({ onGranted, checkPermission, disabled, scope });
   useLayoutEffect(() => { latest.current = { onGranted, checkPermission, disabled, scope }; }, [onGranted, checkPermission, disabled, scope]);
   const alive = useRef(true);
@@ -67,7 +68,10 @@ export function NotificationPermissionRecovery({ onGranted, disabled = false, sc
       waiting.current = Boolean(latest.current.onGranted);
       setOpening(true);
       setError(null);
-      void Promise.resolve().then(openSettings).catch(() => { waiting.current = false; if (alive.current) setError('端末の設定を開けませんでした。もう一度お試しください。'); })
+      void Promise.resolve().then(openSettings).catch(() => {
+        waiting.current = false;
+        if (alive.current) setError('端末の設定を開けませんでした。もう一度お試しください。');
+      })
         .finally(() => { openingLock.current = false; if (alive.current) setOpening(false); });
   }, [openSettings]);
   useEffect(() => {

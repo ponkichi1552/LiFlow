@@ -6,7 +6,8 @@ import { loadNativeModule } from './helpers/native-module.mjs';
 function fixture(platform = 'android') {
   const events = []; const identityOptions = []; let rejectCredential = false; let blockedIdentity; let rejectIdentity = false;
   let beforeChange; let failClear = false;
-  const user = { uid: 'firebase-uid', providerData: [{ providerId: 'apple.com' }] }; const auth = { name: 'isolated-sharing-auth', currentUser: user, authStateReady: async () => {},
+  const user = { uid: 'firebase-uid', providerData: [{ providerId: 'apple.com' }] };
+  const auth = { name: 'isolated-sharing-auth', currentUser: user, authStateReady: async () => {},
     beforeAuthStateChanged: handler => { beforeChange = handler; return () => { beforeChange = undefined; }; } };
   let credentialUser = user;
   const anonymous = { uid: 'guest-uid', isAnonymous: true, providerData: [] };
@@ -18,7 +19,12 @@ function fixture(platform = 'android') {
         assert.equal(target, auth.currentUser); events.push(['link-provider', credential]); if (linkError) throw linkError;
         target.providerData.push({ providerId: 'google.com' }); target.isAnonymous = false; return { user: target };
       },
-      async signInAnonymously(target) { assert.equal(target, auth); events.push(['start-device-session']); auth.currentUser = anonymous; return { user: anonymous }; },
+      async signInAnonymously(target) {
+        assert.equal(target, auth);
+        events.push(['start-device-session']);
+        auth.currentUser = anonymous;
+        return { user: anonymous };
+      },
       async signInWithCredential(target, credential) {
         assert.equal(target, auth); events.push(['credential', credential]); if (rejectCredential) throw new Error('synthetic auth failure');
         await beforeChange?.(credentialUser); auth.currentUser = credentialUser; return { user: credentialUser };
@@ -39,7 +45,11 @@ function fixture(platform = 'android') {
     './workspaces.ts': { notifySharingWorkspaceChanged: () => {} },
     './secure-store.ts': { sharingSecureVault: {
       async setItem(key, value) { assert.equal(key, 'sharing-enabled'); assert.equal(value, 'true'); events.push(['enable-account-restore']); },
-      async removeItem(key) { assert.equal(key, 'active-workspace'); events.push(['clear-saved-home']); if (failClear) throw new Error('synthetic vault failure'); } },
+      async removeItem(key) {
+        assert.equal(key, 'active-workspace');
+        events.push(['clear-saved-home']);
+        if (failClear) throw new Error('synthetic vault failure');
+      } },
       async loadOrCreateSharingDeviceIdentity(uid) { assert.equal(uid, auth.currentUser.uid); events.push(['protected-device-identity', uid]); } },
   });
   return { module, events, user, auth, identityOptions, resultUser: value => { credentialUser = value; }, failClear: () => { failClear = true; }, failIdentity: value => { rejectIdentity = value; }, fail: (value) => { rejectCredential = value; }, block: (value) => { blockedIdentity = value; }, linkError: value => { linkError = value; } };

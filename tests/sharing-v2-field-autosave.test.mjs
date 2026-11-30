@@ -56,7 +56,14 @@ test('v2 field autosave preserves raw newlines and advances its own causal base 
   try {
     const entered = deferred(); const release = deferred(); let first = true; let store;
     const options = { fields: await d.fields(), codecs, delayMs: 60000, onSaved: async () => store.updateInput({ ...options, fields: await d.fields() }),
-      save: async (edits) => { if (first) { first = false; entered.resolve(); await release.promise; } return d.c.actions.patchChoreDetails('floor', edits); } };
+      save: async (edits) => {
+        if (first) {
+        first = false;
+        entered.resolve();
+        await release.promise;
+      }
+        return d.c.actions.patchChoreDetails('floor', edits);
+      } };
     store = createV2FieldEditorState(options); store.change('instructions', '手順1\n'); const running = store.flush(); await entered.promise;
     store.change('instructions', '手順1\n手順2\n'); release.resolve(); assert.equal(await running, true);
     assert.deepEqual((await d.fields()).instructions.value, ['手順1', '手順2']);
@@ -70,7 +77,14 @@ test('v2 field autosave keeps a queued field base after another field saved and 
   try {
     const entered = deferred(); const release = deferred(); let first = true; let store;
     const options = { fields: await d.fields(), codecs, delayMs: 60000, onSaved: async () => store.updateInput({ ...options, fields: await d.fields() }),
-      save: async (edits) => { if (first) { first = false; entered.resolve(); await release.promise; } return d.c.actions.patchChoreDetails('floor', edits); } };
+      save: async (edits) => {
+        if (first) {
+        first = false;
+        entered.resolve();
+        await release.promise;
+      }
+        return d.c.actions.patchChoreDetails('floor', edits);
+      } };
     store = createV2FieldEditorState(options); store.change('name', '自分の名前変更'); const running = store.flush(); await entered.promise;
     store.change('instructions', '自分が入力中の手順');
     await d.c.actions.patchChoreDetails('floor', [{ field: 'instructions', value: ['別端末の変更'], basisOperationIds: [] }]);
@@ -89,7 +103,9 @@ test('v2 field autosave ignores older refreshes and does not replay durable edit
     const store = createV2FieldEditorState(options); store.change('name', '保存した名前'); assert.equal(await store.flush(), true);
     assert.match(store.getSnapshot().refreshError, /保存済み/u); assert.equal(store.getSnapshot().status.phase, 'saved');
     store.updateInput({ ...options, fields: old }); assert.equal(store.getSnapshot().raw.name, '保存した名前');
-    const before = await listSharingOutbox(d.database, groupId); assert.equal(await store.flush(), true); assert.deepEqual(await listSharingOutbox(d.database, groupId), before);
+    const before = await listSharingOutbox(d.database, groupId);
+    assert.equal(await store.flush(), true);
+    assert.deepEqual(await listSharingOutbox(d.database, groupId), before);
     store.change('name', '次に保存する名前'); assert.equal(await store.flush(), true);
     assert.equal((await d.fields()).name.value, '次に保存する名前');
   } finally { d.connection.close(); }
@@ -119,7 +135,10 @@ test('v2 field input binds the value actually rendered when a remote store updat
     store.change('name', '古い画面で入力した名前', displayed.name);
     assert.equal(await store.flush(), false); assert.equal((await d.fields()).name.value, 'まだ画面には描画されていない変更');
     assert.equal(store.getSnapshot().raw.name, '古い画面で入力した名前');
-    store.discard(); const rendered = store.getSnapshot().fields.name; store.change('name', '確認後の入力', rendered); assert.equal(await store.flush(), true);
+    store.discard();
+    const rendered = store.getSnapshot().fields.name;
+    store.change('name', '確認後の入力', rendered);
+    assert.equal(await store.flush(), true);
     // Its own acknowledged write may complete before React paints its next source ID; continued typing still uses that acknowledgement.
     store.change('name', '確認後の入力を続ける', rendered); assert.equal(await store.flush(), true);
     assert.equal((await d.fields()).name.value, '確認後の入力を続ける');

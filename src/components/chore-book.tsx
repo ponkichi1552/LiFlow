@@ -55,12 +55,19 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   const [expandedSplits, setExpandedSplits] = useState(() => new Set(selectedId ? [selectedId] : []));
   const collapsing = useRef(new Set<string>());
   const toggleSplit = useCallback(async (chore: T) => {
-    if (!expandedSplits.has(chore.id)) { setExpandedSplits(current => new Set(current).add(chore.id)); return; }
+    if (!expandedSplits.has(chore.id)) {
+      setExpandedSplits(current => new Set(current).add(chore.id));
+      return;
+    }
     if (collapsing.current.has(chore.id)) return;
     collapsing.current.add(chore.id);
     try {
       if (beforeCollapse && !await beforeCollapse(chore)) return;
-      setExpandedSplits(current => { const next = new Set(current); next.delete(chore.id); return next; });
+      setExpandedSplits(current => {
+        const next = new Set(current);
+        next.delete(chore.id);
+        return next;
+      });
     } finally { collapsing.current.delete(chore.id); }
   }, [beforeCollapse, expandedSplits]);
   const [initialId] = useState(selectedId);
@@ -98,7 +105,10 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
     clearTimeout(hideIndicator.current);
     hideIndicator.current = setTimeout(() => { indicatorOpacity.set(withTiming(0, { duration: 200, reduceMotion: ReduceMotion.System })); }, 250);
   }, [indicatorOpacity]);
-  useEffect(() => () => { clearTimeout(hideIndicator.current); if (restoreFrame.current !== null) cancelAnimationFrame(restoreFrame.current); }, []);
+  useEffect(() => () => {
+    clearTimeout(hideIndicator.current);
+    if (restoreFrame.current !== null) cancelAnimationFrame(restoreFrame.current);
+  }, []);
   const [category, setCategory] = useState(displayCategories.get(selectedId ?? '') ?? groups[0]?.[0] ?? '');
   const [visibleId, setVisibleId] = useState(selectedId ?? ordered[0]?.id);
   const scrubbing = useRef(false);
@@ -123,7 +133,10 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
     prepended.current = false;
     backwards.current = false;
     prependAnchor.current = null; restoringFrom.current = null;
-    if (restoreFrame.current !== null) { cancelAnimationFrame(restoreFrame.current); restoreFrame.current = null; }
+    if (restoreFrame.current !== null) {
+      cancelAnimationFrame(restoreFrame.current);
+      restoreFrame.current = null;
+    }
     currentEpoch.current++; setListEpoch(currentEpoch.current);
     setCategory(index < 0 ? '' : latestCategories.current.get(id) ?? '');
     setVisibleId(id);
@@ -182,7 +195,13 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} contentContainerStyle={[styles.content, !showIndex && styles.withoutIndex, collapseSplits && styles.settingsContent, { paddingTop: hasCategory ? categoryInset : 8, paddingBottom: documentBottomPadding }]} ListHeaderComponent={header ? <>{header}</> : undefined}
         ListFooterComponent={footer ? <>{footer}</> : undefined}
         onViewableItemsChanged={visible} viewabilityConfig={{ itemVisiblePercentThreshold: 0 }}
-        onTouchStart={event => { touch.current = { y: event.nativeEvent.pageY, nearStart: offset.current < 4, active: true }; browsing.current = true; prepended.current = false; backwards.current = false; restoringFrom.current = null; }}
+        onTouchStart={event => {
+          touch.current = { y: event.nativeEvent.pageY, nearStart: offset.current < 4, active: true };
+          browsing.current = true;
+          prepended.current = false;
+          backwards.current = false;
+          restoringFrom.current = null;
+        }}
         onTouchMove={event => {
           const distance = event.nativeEvent.pageY - touch.current.y;
           if (!missingStart && touch.current.nearStart && distance > 10) {
@@ -193,13 +212,19 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
         }}
         onTouchEnd={() => { touch.current.active = false; browsing.current = false; }}
         onTouchCancel={() => { touch.current.active = false; browsing.current = false; }}
-        onLayout={event => { viewport.current = event.nativeEvent.layout.height; publishPosition(position.scroll(offset.current, viewport.current)); }}
+        onLayout={event => {
+          viewport.current = event.nativeEvent.layout.height;
+          publishPosition(position.scroll(offset.current, viewport.current));
+        }}
         onScroll={event => { const previous = offset.current; offset.current = Math.max(0, event.nativeEvent.contentOffset.y);
           const anchor = prependAnchor.current;
           if (anchor && offset.current > anchor.originOffset + 4) anchor.nativeShifted = true;
           // Once the restored native position is observed, another preceding
           // range may load during this same drag or momentum scroll.
-          if (restoringFrom.current !== null && offset.current > restoringFrom.current + 4) { restoringFrom.current = null; prepended.current = false; }
+          if (restoringFrom.current !== null && offset.current > restoringFrom.current + 4) {
+            restoringFrom.current = null;
+            prepended.current = false;
+          }
           if (browsing.current) backwards.current = event.nativeEvent.contentOffset.y < previous;
           if (!missingStart && offset.current < 4 && event.nativeEvent.contentOffset.y < previous) prependEarlier(event.nativeEvent.contentOffset.y);
           publishPosition(position.scroll(offset.current, event.nativeEvent.layoutMeasurement.height)); }} scrollEventThrottle={32}
@@ -209,11 +234,18 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
           if (event?.nativeEvent?.contentOffset) offset.current = Math.max(0, event.nativeEvent.contentOffset.y);
           browsing.current = true;
           if (touch.current.active) touch.current.nearStart = offset.current < 4;
-          if (!touch.current.active) { prepended.current = false; backwards.current = false; restoringFrom.current = null; }
+          if (!touch.current.active) {
+            prepended.current = false;
+            backwards.current = false;
+            restoringFrom.current = null;
+          }
           beginScroll();
           // Use the scroll gesture rather than raw touch movement: wheel, trackpad and
           // assistive scrolling must be able to reach chapters before the selected one.
-        }} onScrollEndDrag={event => { if (!event.nativeEvent.velocity?.y) browsing.current = false; endScroll(); }}
+        }} onScrollEndDrag={event => {
+          if (!event.nativeEvent.velocity?.y) browsing.current = false;
+          endScroll();
+        }}
         onMomentumScrollBegin={() => { browsing.current = true; beginScroll(); }}
         onStartReached={() => { if (!missingStart && offset.current < Math.max(4, viewport.current)) prependEarlier(); }} onStartReachedThreshold={1}
         onMomentumScrollEnd={() => { browsing.current = false; endScroll(); }}

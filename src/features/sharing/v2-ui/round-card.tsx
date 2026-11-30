@@ -38,7 +38,8 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
   const ref: V2RoundReference = { choreId: round.choreId, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: subject.subjectUserId,
     expectedConfigurationIds: model.configurations.find((entry) => entry.choreId === round.choreId)?.candidates.map((entry) => entry.operationId), expectedTimeZone: model.plan.timeZone };
   // Dependencies guide scheduling. Completion records work the member already did.
-  const canComplete = owns && round.activeInPeriod && !subject.pendingCompletionIds.length && !round.assignmentConflictIds.length;
+  const canSubstitute = home && !owns && subject.subjectUserId === null && model.plan.policy?.allowSubstitution === true;
+  const canComplete = (owns || canSubstitute) && round.activeInPeriod && !subject.pendingCompletionIds.length && !round.assignmentConflictIds.length;
   const key = `shared:${subject.id}`;
   const work = subject.completed ? undo.length || retainedUndo ? () => actions.undoMany(undo, retainedUndo) : undefined
     : canComplete ? async () => {
@@ -60,7 +61,7 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
   const formal = subject.formalDate;
   const schedules = relatedWork.filter((record) => record.active && record.schedule).map((record) => record.schedule!);
   const recordedWindow = subject.completed && schedules.length && schedules.every((schedule) => schedule.windowStart === schedules[0].windowStart && schedule.windowEnd === schedules[0].windowEnd) ? schedules[0] : null;
-  const displayCompleted = showStatus && displayedValue;
+  const displayCompleted = (showStatus || feedback?.values.has(key) === true) && displayedValue;
   const recommendedDate = recommendation?.date ?? subject.suggestedDate;
   const assignmentPending = model.assignmentRequests.some((request) => !request.cancelled && request.proposal.occurrenceId === round.id && request.proposal.requesterUserId === viewer
     && ['pendingDelivery', 'awaiting'].includes(request.kind));
@@ -94,7 +95,8 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
         {showActions && canRelease
           ? <AppButton title="担当を外す" compact variant="quiet" disabled={busy} onPress={() => run(() => actions.releaseClaim(ref))} /> : null}
         {showActions && !admin && round.assignmentFixed && owns && !subject.completed ? <AppButton title={assignmentPending ? '担当変更を申請中' : onAssignmentRequest ? '担当の変更を申請' : '自分の担当解除を申請'} compact variant="quiet" disabled={busy || assignmentPending}
-          onPress={onAssignmentRequest ?? (() => run(() => { const remaining = round.assigneeIds.filter((uid) => uid !== viewer); return actions.requestAssignment(ref,
+          onPress={onAssignmentRequest ?? (() => run(() => { const remaining = round.assigneeIds.filter((uid) => uid !== viewer);
+                return actions.requestAssignment(ref,
             { memberIds: remaining, start: 'this', scope: 'once', fixed: remaining.length > 0 && round.assignmentFixed,
               expectedAssignmentIds: round.assignmentOperationIds, expectedConflictIds: round.assignmentConflictIds }); }))} /> : null}
       </View>

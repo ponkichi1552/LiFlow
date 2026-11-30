@@ -45,7 +45,8 @@ test('weekly move acceptance agrees with independently translated occurrence dat
     const context = JSON.stringify({ startDate, interval, weekdays, shift, until });
     if (JSON.stringify(actual) === JSON.stringify(expected)) {
       const moved = calendarSeriesMovedDraft(draft, series, target, 'Asia/Tokyo');
-      assert.deepEqual(calendarEventAnchors({ ...moved.value, id: series.id, revision: 2 }, moved.value.startDate, addDays(through, shift)), expected, context); accepted++;
+      assert.deepEqual(calendarEventAnchors({ ...moved.value, id: series.id, revision: 2 }, moved.value.startDate, addDays(through, shift)), expected, context);
+      accepted++;
     } else { assert.throws(() => calendarSeriesMovedDraft(draft, series, target, 'Asia/Tokyo'), error, context); refused++; }
   }
   assert.ok(accepted > 1000 && refused > 1000, 'the matrix must cover safe and unrepresentable shifts');
@@ -71,7 +72,12 @@ test('finite weekly series and safe whole week clock and timezone moves keep the
 
 const find = (ui, id) => { const node = ui.nodes().find(row => row.props.testID === id); assert.ok(node, id); return node; };
 async function dragEarlierDay(ui, mode, date) {
-  if (mode === 'month') { await scrollCalendarToDate(ui, date); ui.button(`会議、${date}の予定`).props.onAccessibilityAction({ nativeEvent: { actionName: 'movePreviousDay' } }); await ui.flush(); return; }
+  if (mode === 'month') {
+    await scrollCalendarToDate(ui, date);
+    ui.button(`会議、${date}の予定`).props.onAccessibilityAction({ nativeEvent: { actionName: 'movePreviousDay' } });
+    await ui.flush();
+    return;
+  }
   await selectCalendarView(ui, mode);
   if (mode === '7日表示') { find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 350 } } }); await ui.flush(); }
   let card = find(ui, `calendar-movable-series:${date}`);
@@ -120,7 +126,9 @@ for (const platform of ['ios', 'android']) {
     const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, layoutEffect: effect => effect(), props: {
       today: '2026-11-18', selectedDate: '2026-11-18', timeZone: 'Asia/Tokyo', local, dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null,
     } }); t.after(() => ui.unmount());
-    await selectCalendarView(ui, '1日表示'); ui.button('会議を編集').props.onAccessibilityAction({ nativeEvent: { actionName: 'moveLater' } }); await ui.flush();
+    await selectCalendarView(ui, '1日表示');
+    ui.button('会議を編集').props.onAccessibilityAction({ nativeEvent: { actionName: 'moveLater' } });
+    await ui.flush();
     await ui.press('繰り返し全体'); for (let i = 0; i < 12; i++) await ui.flush();
     assert.equal(local.snapshot.events[0].startMinute, 545); assert.deepEqual(local.snapshot.events[0].customRecurrence, value.customRecurrence);
     assert.deepEqual(local.snapshot.exceptions.map(row => ({ anchorDate: row.anchorDate, override: row.override })), exceptionBodies);

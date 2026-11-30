@@ -31,7 +31,8 @@ function nativeStore(development: boolean) {
   async function exclusive<T>(userId: string, work: (transaction: SQLiteDatabase) => Promise<T>): Promise<T> {
     assertOwner(userId); let pending = stores.get(userId);
     if (!pending) {
-      pending = openPrivateCalendarDatabase(userId, development).then(createPrivateCalendarExclusiveStorage); stores.set(userId, pending);
+      pending = openPrivateCalendarDatabase(userId, development).then(createPrivateCalendarExclusiveStorage);
+      stores.set(userId, pending);
       void pending.catch(() => { if (stores.get(userId) === pending) stores.delete(userId); });
     }
     const store = await pending; assertOwner(userId); return store.exclusive(userId, work);
@@ -72,13 +73,20 @@ function nativeStore(development: boolean) {
     const listeners = new Set<() => void>();
     const store = createPrivatePlannerPreferenceStore({ ownerUserId: userId, vault, assertOwner,
       afterSave: () => { for (const listener of listeners) try { listener(); } catch { /* Published private data remains valid. */ } },
-      subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      subscribe: listener => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
       exclusive: (owner, work) => exclusive(owner, () => work()) });
     preferencesByOwner.set(userId, store); return store;
   }
-  const connections = (userId: string) => { assertOwner(userId); return createPrivateCalendarConnectionStorage({ ownerUserId: userId, assertOwner, exclusive, vault }); };
+  const connections = (userId: string) => {
+    assertOwner(userId);
+    return createPrivateCalendarConnectionStorage({ ownerUserId: userId, assertOwner, exclusive, vault });
+  };
   async function deliveryArchive(userId: string) {
-    assertOwner(userId); const { createPrivateDeliveryArchive } = await import('../storage/private-delivery-archive');
+    assertOwner(userId);
+    const { createPrivateDeliveryArchive } = await import('../storage/private-delivery-archive');
     return createPrivateDeliveryArchive({ ownerUserId: userId, exclusive, assertOwner: () => assertOwner(userId) });
   }
   return { secrets, cache, rootSetup, authorityIntents, keyOutbox, pairing, connections, source, preferences, deliveryArchive };

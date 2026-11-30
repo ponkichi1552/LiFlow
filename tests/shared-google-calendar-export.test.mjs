@@ -18,26 +18,56 @@ function fixture(count = 1, options = {}) {
       await options.authorize?.(); if (expected && subject !== expected) throw new GoogleAccountMismatchError(); return { subject, label: '検査アカウント' };
     },
     store: {
-      readControl: async () => ({ ...control }), configure: async (patch, revision) => { assert.equal(revision, control.revision); control = { ...control, ...patch, revision: revision + 1 }; return { ...control }; },
+      readControl: async () => ({ ...control }), configure: async (patch, revision) => {
+        assert.equal(revision, control.revision);
+        control = { ...control, ...patch, revision: revision + 1 };
+        return { ...control };
+      },
       saveStatus: async (revision, patch) => { if (revision === control.revision) control = { ...control, ...patch }; },
-      readItems: async () => { await options.readItems?.(); return items; }, readLinks: async (sub, cal) => [...links.values()].filter(row => row.subject === sub && row.calendar === cal).map(row => row.value),
+      readItems: async () => {
+        await options.readItems?.();
+        return items;
+      }, readLinks: async (sub, cal) => [...links.values()].filter(row => row.subject === sub && row.calendar === cal).map(row => row.value),
       saveLink: async (sub, cal, value) => { links.set(`${sub}:${cal}:${value.sourceId}`, { subject: sub, calendar: cal, value: { ...value } }); },
       ...options.store,
     }, createApi: context => ({
-      calendars: async () => { await context.assertCurrent(); calls.push('calendars'); return { items: options.calendars ?? [{ id: 'cal', summary: '個人', accessRole: 'owner' }, { id: 'readonly', summary: '祝日', accessRole: 'reader' }] }; },
+      calendars: async () => {
+        await context.assertCurrent();
+        calls.push('calendars');
+        return { items: options.calendars ?? [{ id: 'cal', summary: '個人', accessRole: 'owner' }, { id: 'readonly', summary: '祝日', accessRole: 'reader' }] };
+      },
       insert: async (_cal, body) => { await context.assertCurrent(); calls.push('insert'); if (remote.has(body.id)) throw new GoogleCalendarHttpError(409);
         const row = { ...structuredClone(body), etag: 'etag1' }; remote.set(body.id, row); await afterInsert(); return structuredClone(row); },
-      get: async (_cal, id) => { await context.assertCurrent(); calls.push('get'); if (!remote.has(id)) throw new GoogleCalendarHttpError(404); return structuredClone(remote.get(id)); },
+      get: async (_cal, id) => {
+        await context.assertCurrent();
+        calls.push('get');
+        if (!remote.has(id)) throw new GoogleCalendarHttpError(404);
+        return structuredClone(remote.get(id));
+      },
       patch: async (_cal, id, body, etag) => { await context.assertCurrent(); calls.push('patch'); const old = remote.get(id); if (!old || old.etag !== etag) throw new GoogleCalendarHttpError(412);
-        const row = { ...old, ...structuredClone(body), etag: old.etag + 'x' }; remote.set(id, row); await options.afterPatch?.(row); return structuredClone(row); },
+        const row = { ...old, ...structuredClone(body), etag: old.etag + 'x' };
+          remote.set(id, row);
+          await options.afterPatch?.(row);
+          return structuredClone(row); },
       remove: async (_cal, id, etag) => { await context.assertCurrent(); calls.push('delete'); if (remote.get(id)?.etag !== etag) throw new GoogleCalendarHttpError(412);
-        if (options.tombstones) { const old = remote.get(id); remote.set(id, { id, status: 'cancelled', etag: old.etag + '-deleted', recurringEventId: old.recurringEventId, originalStartTime: old.originalStartTime }); }
+        if (options.tombstones) {
+          const old = remote.get(id);
+          remote.set(id, { id, status: 'cancelled', etag: old.etag + '-deleted', recurringEventId: old.recurringEventId, originalStartTime: old.originalStartTime });
+        }
         else remote.delete(id); },
-      instances: async (_cal, id, range) => { await context.assertCurrent(); calls.push('instances'); return options.instances?.({ id, range, remote }) ?? { items: [] }; },
+      instances: async (_cal, id, range) => {
+        await context.assertCurrent();
+        calls.push('instances');
+        return options.instances?.({ id, range, remote }) ?? { items: [] };
+      },
     }),
   };
   const runtime = createSharedGoogleCalendarExport(runtimeInput);
-  const connect = async () => { const review = await runtime.prepareConnection(); assert.equal(review.calendars.length, 1); return runtime.connect(review, 'cal'); };
+  const connect = async () => {
+    const review = await runtime.prepareConnection();
+    assert.equal(review.calendars.length, 1);
+    return runtime.connect(review, 'cal');
+  };
   return { runtime, restart: () => createSharedGoogleCalendarExport(runtimeInput), items, calls, links, remote, connect, control: () => control, setSubject: value => { subject = value; }, afterInsert: work => { afterInsert = work; } };
 }
 
@@ -75,9 +105,18 @@ test('a second installation with an old Google ETag can advance a verified inter
 test('an older pending shared export never rolls a verified newer Google copy back before adopting its receipt', async () => {
   const known = new Map(); let currentRevision = 'one';
   const f = fixture(1, { store: { knownSeriesRevision: async (_source, revision) => known.has(revision) ? { currentRevision, fields: known.get(revision) } : null } });
-  await f.connect(); await f.runtime.synchronize(); const [id] = f.remote.keys(); const key = [...f.links.keys()][0]; const old = structuredClone(f.links.get(key));
-  f.items[0] = { ...f.items[0], revision: 'two', value: { ...f.items[0].value, title: '版2' } }; currentRevision = 'two'; await f.runtime.synchronize(); const second = structuredClone(f.remote.get(id));
-  f.items[0] = { ...f.items[0], revision: 'three', value: { ...f.items[0].value, title: '版3' } }; currentRevision = 'three'; await f.runtime.synchronize();
+  await f.connect();
+  await f.runtime.synchronize();
+  const [id] = f.remote.keys();
+  const key = [...f.links.keys()][0];
+  const old = structuredClone(f.links.get(key));
+  f.items[0] = { ...f.items[0], revision: 'two', value: { ...f.items[0].value, title: '版2' } };
+  currentRevision = 'two';
+  await f.runtime.synchronize();
+  const second = structuredClone(f.remote.get(id));
+  f.items[0] = { ...f.items[0], revision: 'three', value: { ...f.items[0].value, title: '版3' } };
+  currentRevision = 'three';
+  await f.runtime.synchronize();
   known.set('three', googleOwnedFields(f.remote.get(id))); const etag = f.remote.get(id).etag;
   f.links.set(key, { ...old, value: { ...old.value, pending: { method: 'patch', googleId: id, etag: old.value.etag, revision: 'two', payload: second } } });
   f.calls.length = 0; assert.deepEqual(await f.runtime.synchronize(), { kind: 'success', sent: 1 });
@@ -89,7 +128,11 @@ test('a rebased shared export survives a lost successful PATCH reply and recover
   const known = new Map(); let currentRevision = 'one'; let lose = false;
   const f = fixture(1, { store: { knownSeriesRevision: async (_source, revision) => known.has(revision) ? { currentRevision, fields: known.get(revision) } : null },
     afterPatch: async () => { if (lose) { lose = false; throw new TypeError('lost rebased reply'); } } });
-  await f.connect(); await f.runtime.synchronize(); const [id] = f.remote.keys(); const key = [...f.links.keys()][0]; const first = structuredClone(f.links.get(key));
+  await f.connect();
+  await f.runtime.synchronize();
+  const [id] = f.remote.keys();
+  const key = [...f.links.keys()][0];
+  const first = structuredClone(f.links.get(key));
   f.items[0] = { ...f.items[0], revision: 'two', value: { ...f.items[0].value, title: '版2' } }; currentRevision = 'two'; await f.runtime.synchronize();
   known.set('two', googleOwnedFields(f.remote.get(id))); f.links.set(key, first);
   f.items[0] = { ...f.items[0], revision: 'three', value: { ...f.items[0].value, title: '版3' } }; currentRevision = 'three'; lose = true;
@@ -102,7 +145,11 @@ test('a rebased shared export survives a lost successful PATCH reply and recover
 test('a newer shared source found during conflict recovery defers its stale captured payload and resumes from the new source', async () => {
   const known = new Map(); let currentRevision = 'one';
   const f = fixture(1, { store: { knownSeriesRevision: async (_source, revision) => known.has(revision) ? { currentRevision, fields: known.get(revision) } : null } });
-  await f.connect(); await f.runtime.synchronize(); const [id] = f.remote.keys(); const key = [...f.links.keys()][0]; const first = structuredClone(f.links.get(key));
+  await f.connect();
+  await f.runtime.synchronize();
+  const [id] = f.remote.keys();
+  const key = [...f.links.keys()][0];
+  const first = structuredClone(f.links.get(key));
   f.items[0] = { ...f.items[0], revision: 'two', value: { ...f.items[0].value, title: '版2' } }; currentRevision = 'two'; await f.runtime.synchronize();
   known.set('two', googleOwnedFields(f.remote.get(id))); f.links.set(key, first); const second = structuredClone(f.remote.get(id));
   f.items[0] = { ...f.items[0], revision: 'three', value: { ...f.items[0].value, title: '古い表示の版3' } }; currentRevision = 'four';
@@ -114,7 +161,11 @@ test('a newer shared source found during conflict recovery defers its stale capt
 test('a stale shared delete can rebase only a verified prior LiFlow series before using the new conditional ETag', async () => {
   const known = new Map(); let currentRevision = 'one';
   const f = fixture(1, { store: { knownSeriesRevision: async (_source, revision) => known.has(revision) ? { currentRevision, fields: known.get(revision) } : null } });
-  await f.connect(); await f.runtime.synchronize(); const [id] = f.remote.keys(); const key = [...f.links.keys()][0]; const first = structuredClone(f.links.get(key));
+  await f.connect();
+  await f.runtime.synchronize();
+  const [id] = f.remote.keys();
+  const key = [...f.links.keys()][0];
+  const first = structuredClone(f.links.get(key));
   f.items[0] = { ...f.items[0], revision: 'two', value: { ...f.items[0].value, title: '版2' } }; currentRevision = 'two'; await f.runtime.synchronize();
   known.set('two', googleOwnedFields(f.remote.get(id))); f.links.set(key, first);
   f.items[0] = { ...f.items[0], revision: 'deleted', value: null }; currentRevision = 'deleted'; f.calls.length = 0;
@@ -146,12 +197,16 @@ test('shared Calendar account reconnection is explicit and reviewed while OFF ON
   await assert.rejects(f.runtime.prepareConnection(), GoogleAccountMismatchError);
   assert.deepEqual(await f.runtime.synchronize(), { kind: 'skipped', sent: 0 }); assert.deepEqual(f.calls, []);
   const discarded = await f.runtime.prepareConnection({ replaceAccount: true });
-  assert.equal(discarded.account.subject, 'new-google-user'); assert.equal(f.control().subject, 'google-user'); assert.equal(f.control().enabled, false);
+  assert.equal(discarded.account.subject, 'new-google-user');
+  assert.equal(f.control().subject, 'google-user');
+  assert.equal(f.control().enabled, false);
   f.setSubject('third-google-user'); await assert.rejects(f.runtime.connect(discarded, 'cal'), GoogleAccountMismatchError);
   f.setSubject('new-google-user'); const review = await f.runtime.prepareConnection({ replaceAccount: true });
   await f.runtime.connect(review, 'cal'); assert.equal(f.control().subject, 'new-google-user');
   assert.equal((await f.runtime.synchronize()).sent, 1); assert.equal(f.links.size, 2); assert.ok(f.remote.has(originalIds[0]));
-  f.setSubject('google-user'); const returning = await f.runtime.prepareConnection({ replaceAccount: true }); await f.runtime.connect(returning, 'cal');
+  f.setSubject('google-user');
+  const returning = await f.runtime.prepareConnection({ replaceAccount: true });
+  await f.runtime.connect(returning, 'cal');
   f.calls.length = 0; assert.deepEqual(await f.runtime.synchronize(), { kind: 'success', sent: 0 }); assert.deepEqual(f.calls, []);
   assert.equal(f.links.size, 2); assert.equal(f.remote.size, 2);
 });
@@ -179,7 +234,11 @@ test('shared Google export keeps links across OFF ON and sends at most 100 recor
   assert.deepEqual(await f.runtime.synchronize(), { kind: 'success', sent: 50 }); assert.equal(f.remote.size, 150);
   const oldIds = [...f.remote.keys()]; await f.runtime.disable(f.control().revision); f.calls.length = 0;
   assert.deepEqual(await f.runtime.synchronize(), { kind: 'skipped', sent: 0 }); assert.deepEqual(f.calls, []); assert.equal(f.remote.size, 150);
-  await f.connect(); f.calls.length = 0; assert.deepEqual(await f.runtime.synchronize(), { kind: 'success', sent: 0 }); assert.deepEqual(f.calls, []); assert.deepEqual([...f.remote.keys()], oldIds);
+  await f.connect();
+  f.calls.length = 0;
+  assert.deepEqual(await f.runtime.synchronize(), { kind: 'success', sent: 0 });
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual([...f.remote.keys()], oldIds);
 });
 
 test('shared Google export retries a lost insert reply using the same ID and cannot duplicate the event', async () => {
@@ -187,19 +246,32 @@ test('shared Google export retries a lost insert reply using the same ID and can
   assert.equal((await f.runtime.synchronize()).kind, 'error'); assert.equal(f.remote.size, 1); assert.equal(f.links.size, 1);
   assert.ok([...f.links.values()][0].value.pending, 'the sent request is durable before HTTP');
   assert.equal([...f.links.values()][0].value.revision, '', 'unconfirmed output is not acknowledged');
-  f.afterInsert(async () => {}); assert.deepEqual(await f.runtime.synchronize({ force: true }), { kind: 'success', sent: 1 }); assert.equal(f.remote.size, 1); assert.equal(f.links.size, 1);
+  f.afterInsert(async () => {});
+  assert.deepEqual(await f.runtime.synchronize({ force: true }), { kind: 'success', sent: 1 });
+  assert.equal(f.remote.size, 1);
+  assert.equal(f.links.size, 1);
 });
 
 test('Google edits cannot update the shared source and an etag conflict retains the unsent group update', async () => {
-  const f = fixture(); await f.connect(); await f.runtime.synchronize(); const old = [...f.remote.values()][0]; old.summary = 'Googleだけの変更'; old.etag = 'changed';
+  const f = fixture();
+  await f.connect();
+  await f.runtime.synchronize();
+  const old = [...f.remote.values()][0];
+  old.summary = 'Googleだけの変更';
+  old.etag = 'changed';
   f.items[0] = { ...f.items[0], revision: 'two', value: { ...f.items[0].value, title: 'グループの新しい内容' } };
   const result = await f.runtime.synchronize({ force: true }); assert.equal(result.kind, 'error'); assert.equal(f.items[0].value.title, 'グループの新しい内容');
-  assert.equal([...f.remote.values()][0].summary, 'Googleだけの変更'); assert.equal([...f.links.values()][0].value.revision, 'one'); assert.match(f.control().error, /変更/u);
+  assert.equal([...f.remote.values()][0].summary, 'Googleだけの変更');
+  assert.equal([...f.links.values()][0].value.revision, 'one');
+  assert.match(f.control().error, /変更/u);
 });
 
 test('shared Google export rejects a changed native account and an altered calendar choice', async () => {
   const f = fixture(); const review = await f.runtime.prepareConnection();
-  await assert.rejects(f.runtime.connect(review, 'readonly')); f.setSubject('another'); await assert.rejects(f.runtime.connect(review, 'cal')); assert.equal(f.control().enabled, false);
+  await assert.rejects(f.runtime.connect(review, 'readonly'));
+  f.setSubject('another');
+  await assert.rejects(f.runtime.connect(review, 'cal'));
+  assert.equal(f.control().enabled, false);
   f.setSubject('google-user'); await f.runtime.connect(review, 'cal'); f.setSubject('another'); f.calls.length = 0;
   assert.equal((await f.runtime.synchronize({ force: true })).kind, 'error'); assert.deepEqual(f.calls, []); assert.equal(f.remote.size, 0);
 });
@@ -207,7 +279,12 @@ test('shared Google export rejects a changed native account and an altered calen
 test('shared Calendar retries normalized Google responses after lost insert and patch acknowledgements without duplicates', async () => {
   for (const allDay of [false, true]) {
     const f = fixture(); f.items[0].value.allDay = allDay; await f.connect();
-    const normalize = row => { delete row.location; delete row.description; delete row.transparency; if (!row.recurrence?.length) delete row.recurrence; };
+    const normalize = row => {
+      delete row.location;
+      delete row.description;
+      delete row.transparency;
+      if (!row.recurrence?.length) delete row.recurrence;
+    };
     f.afterInsert(async () => { normalize([...f.remote.values()][0]); throw new TypeError('lost acknowledgement'); });
     assert.equal((await f.runtime.synchronize()).kind, 'error'); assert.equal(f.remote.size, 1);
     f.afterInsert(async () => {});
@@ -252,7 +329,10 @@ test('a short joining shared-export worker shortens the existing pass and aborts
     assertAccess: async () => {}, currentSubject: async () => 'synthetic', authorize: async () => ({ subject: 'synthetic', label: 'test' }),
     store: { readControl: async () => control, readItems: async () => [{ sourceId: 'event', revision: 'one', value: { ...newEventDraft('2026-11-01', 'UTC'), title: 'Synthetic' } }],
       readLinks: async () => [], saveStatus: async (_revision, patch) => { control = { ...control, ...patch }; }, saveLink: async (_subject, _calendar, link) => { assert.ok(link.pending, 'an aborted request is not acknowledged'); } },
-    createApi: ({ signal }) => ({ insert: async () => { started(); return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('budget'), { name: 'AbortError' })), { once: true })); } }),
+    createApi: ({ signal }) => ({ insert: async () => {
+      started();
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('budget'), { name: 'AbortError' })), { once: true }));
+    } }),
   });
   const original = runtime.synchronize(); await began;
   assert.equal(runtime.synchronize({ budgetMs: 10 }), original);
@@ -274,7 +354,11 @@ test('explicit manual Calendar sync gets a separate bounded foreground budget wi
 
 test('a manual Calendar request behind a running worker starts its own fresh pass without extending that worker', async () => {
   const original = Date.now; let clock = original(); Date.now = () => clock;
-  let release; let began; const started = new Promise(resolve => { began = resolve; }); const held = new Promise(resolve => { release = resolve; }); let reads = 0;
+  let release;
+  let began;
+  const started = new Promise(resolve => { began = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  let reads = 0;
   try {
     const f = fixture(1, { readItems: async () => { if (++reads === 1) { began(); await held; } clock += 30_000; } }); await f.connect();
     const worker = f.runtime.synchronize(); await started;
@@ -306,8 +390,20 @@ for (const platform of ['ios', 'android']) test(`${platform} shared Calendar set
   let control = { enabled: true, revision: 1, subject: 'synthetic', calendarId: 'calendar', pending: false, lastSyncAt: null };
   const calls = []; const review = { account: { subject: 'synthetic', label: 'Synthetic' }, calendars: [{ id: 'calendar', summary: 'QA Calendar' }] };
   const runtime = { readControl: async () => ({ ...control }), synchronize: async options => { calls.push(['sync', options]); },
-    disable: async revision => { assert.equal(revision, control.revision); calls.push(['off']); control = { ...control, enabled: false, revision: revision + 1 }; },
-    prepareConnection: async options => { calls.push(['prepare', options]); return review; }, connect: async (current, id) => { assert.equal(current, review); assert.equal(id, 'calendar'); calls.push(['connect']); control = { ...control, enabled: true, revision: control.revision + 1 }; } };
+    disable: async revision => {
+      assert.equal(revision, control.revision);
+      calls.push(['off']);
+      control = { ...control, enabled: false, revision: revision + 1 };
+    },
+    prepareConnection: async options => {
+      calls.push(['prepare', options]);
+      return review;
+    }, connect: async (current, id) => {
+      assert.equal(current, review);
+      assert.equal(id, 'calendar');
+      calls.push(['connect']);
+      control = { ...control, enabled: true, revision: control.revision + 1 };
+    } };
   const screen = screenHarness('src/features/calendar/shared-google-settings.tsx', { exportName: 'SharedGoogleCalendarSettings', platform, effectDependencies: true, effect: callback => callback(), props: { runtime, onBack() {} } });
   try {
     await screen.flush(); assert.deepEqual(calls, [], 'mounting never authorizes or synchronizes Google');
@@ -372,7 +468,9 @@ test('shared Calendar accepts permitted writerWithoutPrivateAccess targets witho
 
 for (const externalEdit of [false, true]) test(`restoring a deleted recurring copy ${externalEdit ? 'preserves a later external edit' : 'uses the verified current tombstone ETag'}`, async () => {
   const f = fixture(1, { tombstones: true, instances: ({ id, remote }) => {
-    const row = { id: 'instance', recurringEventId: id, originalStartTime: { date: '2026-11-07' }, etag: 'before-delete' }; remote.set(row.id, row); return { items: [row] };
+    const row = { id: 'instance', recurringEventId: id, originalStartTime: { date: '2026-11-07' }, etag: 'before-delete' };
+    remote.set(row.id, row);
+    return { items: [row] };
   } });
   f.items[0].value = { ...f.items[0].value, allDay: true, recurrence: 'weekly' };
   f.items.push({ sourceId: 'exception', parentId: 'event-0', anchorDate: '2026-11-07', value: { ...f.items[0].value,
@@ -414,7 +512,8 @@ test('a changed shared event requested during an export receives one trailing pa
 
 test('audit100 restoring an exported recurring series rebinds its exceptions to the new parent without touching old instances',async()=>{
  const f=fixture(1,{tombstones:true,instances:({id,range,remote})=>{
-   const key=`instance-${id}`;if(!remote.has(key))remote.set(key,{id:key,recurringEventId:id,originalStartTime:{date:range.originalStart},etag:'instance-etag',summary:'original'});
+   const key=`instance-${id}`;
+   if(!remote.has(key))remote.set(key,{id:key,recurringEventId:id,originalStartTime:{date:range.originalStart},etag:'instance-etag',summary:'original'});
    return{items:[structuredClone(remote.get(key))]};
  }});
  const series={...f.items[0].value,allDay:true,recurrence:'daily'};f.items[0].value=series;

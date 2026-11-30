@@ -22,7 +22,11 @@ test('unchanged Calendar rows avoid repeated timezone validation while raw edits
     moment.tz.zone = function (...args) { validations++; return nativeZone.apply(this, args); };
     const first = await readLocalCalendar(h.database); assert.equal(validations, 1000); validations = 0;
     first.events[0].customRecurrence.weekdays.push(6); first.events[0].title = 'mutable caller';
-    for (let n = 0; n < 5; n++) { const next = await readLocalCalendar(h.database); assert.equal(next.events[0].title, value.title); assert.deepEqual(next.events[0].customRecurrence.weekdays, [0, 1]); }
+    for (let n = 0; n < 5; n++) {
+      const next = await readLocalCalendar(h.database);
+      assert.equal(next.events[0].title, value.title);
+      assert.deepEqual(next.events[0].customRecurrence.weekdays, [0, 1]);
+    }
     assert.equal(validations, 0);
     h.connection.prepare('UPDATE calendar_events SET definition_json=? WHERE id=?').run(JSON.stringify({ ...value, title: 'same revision edit' }), 'event.0');
     assert.equal((await readLocalCalendar(h.database)).events[0].title, 'same revision edit'); assert.equal(validations, 1);
@@ -32,14 +36,18 @@ test('unchanged Calendar rows avoid repeated timezone validation while raw edits
     assert.equal((await readLocalCalendar(h.database)).events[0].title, value.title);
     other.connection.prepare('INSERT INTO calendar_events(id,definition_json,revision,deleted) VALUES(?,?,1,0)').run('event.0', JSON.stringify({ ...value, title: 'other database' }));
     assert.equal((await readLocalCalendar(other.database)).events[0].title, 'other database');
-    h.connection.prepare('UPDATE calendar_events SET deleted=1 WHERE id=?').run('event.0'); assert.equal((await readLocalCalendar(h.database)).events.length, 999);
+    h.connection.prepare('UPDATE calendar_events SET deleted=1 WHERE id=?').run('event.0');
+    assert.equal((await readLocalCalendar(h.database)).events.length, 999);
   } finally { moment.tz.zone = nativeZone; h.connection.close(); other.connection.close(); }
 });
 
 test('calendar projection indexes unrelated exceptions once and preserves moved anchors at high volume', () => {
   let reads = 0;
   const events = Array.from({ length: 1000 }, (_, i) => ({ ...newEventDraft('2026-11-01', 'UTC'), title: 'Synthetic', allDay: true, id: `event.${i}`, revision: 1 }));
-  const exceptions = Array.from({ length: 20000 }, (_, i) => ({ get eventId() { reads++; return `unrelated.${i}`; }, anchorDate: '2026-11-01', override: null, revision: 1 }));
+  const exceptions = Array.from({ length: 20000 }, (_, i) => ({ get eventId() {
+    reads++;
+    return `unrelated.${i}`;
+  }, anchorDate: '2026-11-01', override: null, revision: 1 }));
   exceptions.push({ eventId: 'event.0', anchorDate: '2026-11-01', override: { ...events[0], startDate: '2026-11-02', endDate: '2026-11-02' }, revision: 1 });
   const rows = projectCalendarEvents(events, exceptions, '2026-11-01', '2026-11-03');
   assert.equal(rows.length, 1000); assert.equal(rows.find(row => row.eventId === 'event.0').startDate, '2026-11-02');
@@ -68,7 +76,10 @@ test('shared calendar reuses collation within each projection while preserving n
     for (let run = 1; run <= 2; run++) {
       const value = v2CalendarProjection(model);
       assert.equal(value.byDate.size, 180);
-      for (const [date, rows] of value.byDate) { assert.deepEqual(rows.map(row => row.id), expected); assert.equal(value.counts.get(date), ids.length); }
+      for (const [date, rows] of value.byDate) {
+        assert.deepEqual(rows.map(row => row.id), expected);
+        assert.equal(value.counts.get(date), ids.length);
+      }
       assert.equal(constructions, run, 'a synchronous projection reuses its comparator without retaining the previous invocation locale');
     }
     assert.equal(individualComparisons, 0, 'native localeCompare must not construct a collator for each ID comparison');

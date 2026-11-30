@@ -50,7 +50,11 @@ test('audit50 saving one existing calendar draft does not load and validate the 
   const insert = h.connection.prepare('INSERT INTO calendar_drafts(slot,draft_json) VALUES(?,?)');
   for (const row of drafts) insert.run(`event:${row.eventId}:series:`, JSON.stringify(row));
   let loaded = 0; const read = h.database.getAllAsync;
-  h.database.getAllAsync = async (sql, ...args) => { const rows = await read(sql, ...args); if (sql.includes('FROM calendar_drafts')) loaded += rows.length; return rows; };
+  h.database.getAllAsync = async (sql, ...args) => {
+    const rows = await read(sql, ...args);
+    if (sql.includes('FROM calendar_drafts')) loaded += rows.length;
+    return rows;
+  };
   await saveCalendarDraft(h.database, { ...drafts[20], value: { ...drafts[20].value, title: 'new text' } });
   assert.ok(loaded <= 1, `full draft bodies loaded while saving one: ${loaded}`);
   assert.equal(h.connection.prepare('SELECT count(*) AS n FROM calendar_drafts').get().n, 50);

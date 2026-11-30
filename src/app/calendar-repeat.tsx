@@ -10,11 +10,14 @@ import type { CalendarEditorDraft } from '@/platform/storage/calendar-events';
 
 export default function CalendarRepeatRoute() {
   const params = useLocalSearchParams<{ draft?: string; returnTo?: string }>();
-  const { database } = usePlannerData({ personal: true }); const local = useLocalCalendar(database, true);
+  const { database } = usePlannerData({ personal: true });
+  const local = useLocalCalendar(database, true);
   const key = typeof params.draft === 'string' && params.draft.length <= 240 ? params.draft : undefined;
   const draft = (local.snapshot.drafts ?? (local.snapshot.draft ? [local.snapshot.draft] : [])).find(row => calendarDraftKey(row) === key
     && (row.audience !== 'group' || Boolean(local.draftOwnerScope && row.ownerScope === local.draftOwnerScope)));
-  const [leaving, setLeaving] = useState(false); const leaveLock = useRef(false); const saving = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const leaveLock = useRef(false);
+  const saving = useRef(false);
   const disableNavigationGuard = useRef<() => void>(() => {});
   const leave = (returned = draft) => {
     if (leaveLock.current || saving.current) return; leaveLock.current = true;
@@ -28,7 +31,9 @@ export default function CalendarRepeatRoute() {
   if (!draft) return <Page header={<BackButton accessibilityLabel="予定の入力に戻る" onPress={back} />}><Text style={{ ...typography.body, color: palette.muted }}>{local.error ?? (local.loading ? '入力内容を読み込んでいます。' : '下書きが見つかりません。')}</Text></Page>;
   if (draft.value.birthday || draft.scope === 'one') return <Page header={<BackButton accessibilityLabel="予定の入力に戻る" onPress={back} />}><Text style={{ ...typography.body, color: palette.muted }}>{draft.value.birthday ? '誕生日は毎年の繰り返しです。' : '繰り返し全体を選んでから設定してください。'}</Text></Page>;
   return <CustomRecurrenceScreen key={key} date={draft.value.startDate} initial={draft.value.customRecurrence} onBack={back} onSave={async rule => {
-    if (!database) throw new Error('入力内容の保存先を確認してください。'); if (saving.current) return; saving.current = true;
+    if (!database) throw new Error('入力内容の保存先を確認してください。');
+    if (saving.current) return;
+    saving.current = true;
     const next: CalendarEditorDraft = { ...draft, value: { ...draft.value, recurrence: 'custom', customRecurrence: rule } };
     try {
       local.assertDraftAccess?.(next);

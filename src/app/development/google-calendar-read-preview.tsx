@@ -26,7 +26,13 @@ function Audit() {
   const [failed, setFailed] = useState(false);
   const [proof, setProof] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; value.current = null; }; }, []);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+    alive.current = false;
+    value.current = null;
+  };
+  }, []);
   async function run(work: (audit: ReturnType<typeof openGoogleCalendarReadAudit>) => Promise<void>) {
     if (!alive.current || running.current) return;
     running.current = true;
@@ -40,9 +46,18 @@ function Audit() {
   }
   return <Page header={<BackButton onPress={() => router.back()} />}><ScreenHeading title="実Google Calendarの読取検査" />
     <Card><Text style={typography.body}>この端末で選択中の本人の時間帯だけを読み取ります。予定・Tasksを書き換えず、時間帯をSQLite・Firebase・共有グループへ保存しません。画面には検査の件数だけを表示します。</Text>
-      <AppButton title="この端末のGoogleログインを確認" disabled={busy} onPress={() => run(async audit => { const result = await audit.checkAccount(); if (alive.current) { setReady(result.ready); setChecked(true); } })} />
+      <AppButton title="この端末のGoogleログインを確認" disabled={busy} onPress={() => run(async audit => {
+        const result = await audit.checkAccount();
+        if (alive.current) {
+        setReady(result.ready);
+        setChecked(true);
+      }
+      })} />
       {checked ? <Text testID="google-read-session" style={typography.label}>{ready ? 'Googleログインを確認済み' : 'Googleログインが見つかりません'}</Text> : null}
-      {checked && !ready ? <AppButton title="明示してGoogleログインを復帰" disabled={busy} onPress={() => run(async audit => { const result = await audit.restoreAccount(); if (alive.current) setReady(result.ready); })} /> : null}
+      {checked && !ready ? <AppButton title="明示してGoogleログインを復帰" disabled={busy} onPress={() => run(async audit => {
+        const result = await audit.restoreAccount();
+        if (alive.current) setReady(result.ready);
+      })} /> : null}
     </Card>
     {ready ? <Card><AppButton title="実Googleの181日分を読取検査" disabled={busy} onPress={() => run(async audit => {
       const result = await audit.read();

@@ -76,13 +76,16 @@ function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
   const anchor = view.state.lastPlanCompletion?.date ?? view.state.policy.planningAnchorDate;
   const period = anchor ? adaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : adaptiveRepresentativeDays(view.state.model);
   const radius = chore.userWindowRadiusDays ?? adaptiveWindowRadius(period);
-  const width = radius * 2 + 1; const extent = radius + Math.floor(width * 1.2) + (radius ? Math.floor(width * 1.5) - width : 0);
-  const from = addDays(view.plan.originalBaseDate, -extent); const through = addDays(view.plan.originalBaseDate, extent);
+  const width = radius * 2 + 1;
+  const extent = radius + Math.floor(width * 1.2) + (radius ? Math.floor(width * 1.5) - width : 0);
+  const from = addDays(view.plan.originalBaseDate, -extent);
+  const through = addDays(view.plan.originalBaseDate, extent);
   return { from: from < view.plan.recommendedDate ? from : view.plan.recommendedDate,
     through: through > view.plan.recommendedDate ? through : view.plan.recommendedDate };
 }
 function changedGeometryDates(before: Geometry | null, after: Geometry, fingerprint: Fingerprint): Set<LocalDate> {
-  const result = new Set<LocalDate>(); const priorDays = new Map(before?.days.map(day => [day.date, day]) ?? []);
+  const result = new Set<LocalDate>();
+  const priorDays = new Map(before?.days.map(day => [day.date, day]) ?? []);
   const nextDays = new Map(after.days.map(day => [day.date, day]));
   const previousBusy = new Set(before?.busy.map(span => JSON.stringify(span)) ?? []);
   const nextBusy = new Set(after.busy.map(span => JSON.stringify(span)));
@@ -91,7 +94,10 @@ function changedGeometryDates(before: Geometry | null, after: Geometry, fingerpr
   let position = 0;
   const days = [...new Map([...priorDays, ...nextDays]).values()].sort((a, b) => a.date.localeCompare(b.date));
   for (const day of days) {
-    if (fingerprint(priorDays.get(day.date) ?? null) !== fingerprint(nextDays.get(day.date) ?? null)) { result.add(day.date); continue; }
+    if (fingerprint(priorDays.get(day.date) ?? null) !== fingerprint(nextDays.get(day.date) ?? null)) {
+      result.add(day.date);
+      continue;
+    }
     while (position < changed.length && changed[position].end <= day.bounds.start) position++;
     if (changed[position]?.start < day.bounds.end) result.add(day.date);
   }
@@ -130,7 +136,8 @@ async function requireTransaction(database: SQLiteDatabase) {
 }
 async function savedInput(database: SQLiteDatabase, householdId: string): Promise<SavedInput | null> {
   const row = await database.getFirstAsync<{ source_revision: string; geometry_json: string }>('SELECT source_revision,geometry_json FROM personal_adaptive_inputs WHERE household_id=?', householdId);
-  if (!row) return null; const parsed = JSON.parse(row.geometry_json) as Omit<SavedInput, 'sourceRevision'>;
+  if (!row) return null;
+  const parsed = JSON.parse(row.geometry_json) as Omit<SavedInput, 'sourceRevision'>;
   if (!parsed.geometry || !parsed.definitions) throw new Error('保存された個人予定の計算版を確認してください。');
   return { ...parsed, sourceRevision: row.source_revision };
 }
@@ -174,20 +181,23 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   });
   const initialPlans = allocate(input, geometry, views, initialRequests);
   for (const chore of missing) {
-    const policy = personalChoreHistoryPolicy(chore, input.mode); if (policy.kind !== 'personal') continue;
+    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    if (policy.kind !== 'personal') continue;
     const anchor = input.states.find(state => state.choreId === chore.id)?.lastCompletedDate;
     if (anchor) policy.planningAnchorDate = anchor;
     const view = await initializeAdaptivePersonalChoreInside(database, policy, planning(input, geometry, views, 'initial', initialPlans), input.fingerprint);
     views.set(chore.id, view);
   }
   for (const chore of policyChanged) {
-    const current = views.get(chore.id)!; const globalModeChange = current.state.policy.mode !== input.mode;
+    const current = views.get(chore.id)!;
+    const globalModeChange = current.state.policy.mode !== input.mode;
     const policy = personalChoreHistoryPolicy(chore, input.mode);
     const operation: AdaptivePersonalOperation = { operationId: `adaptive-settings.${input.fingerprint([chore.id, current.revision, policy])}`,
       type: 'settings', recordedAt: input.now, mode: input.mode, enabled: policy.enabled, fixedDays: policy.fixedDays,
       initialDays: policy.initialDays, policyVersion: policy.version, schedule: policy.schedule ?? null };
     await applyAdaptivePersonalOperationInside(database, chore.id, operation, planning(input, geometry, views, operation.operationId, undefined, globalModeChange), input.fingerprint);
-    views.set(chore.id, (await readAdaptivePersonalInside(database, chore.id))!); changedIds.add(chore.id);
+    views.set(chore.id, (await readAdaptivePersonalInside(database, chore.id))!);
+    changedIds.add(chore.id);
   }
   const targets = affected(input, views, previous, geometry, changedIds);
   // An initial plan is already globally allocated. Do not immediately replace

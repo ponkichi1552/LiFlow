@@ -24,7 +24,9 @@ export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, r
   const colors = plannerColorsForScheme(useColorScheme());
   const groups = useMemo(() => groupChores(chores).map(([category, rows]) => ({ category, rows, families: choreFamilies(rows) })), [chores]);
   const [splitExpansion, setSplitExpansion] = useState(new Map<string, boolean>());
-  const running = useRef(false); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [values, setValues] = useState(new Map<string, boolean>());
   const [recovering, setRecovering] = useState(false);
   const read = useRef(retryRead);
@@ -78,7 +80,11 @@ export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, r
   return <View>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {groups.map(({ category, rows, families }) => {
     const open = expanded.has(category); const enabledCount = rows.filter(isEnabled).length;
-    const toggleCategory = () => setExpanded(current => { const next = new Set(current); if (open) next.delete(category); else next.add(category); return next; });
+    const toggleCategory = () => setExpanded(current => {
+      const next = new Set(current);
+      if (open) next.delete(category); else next.add(category);
+      return next;
+    });
     return <View key={category} style={[styles.group, { borderTopColor: colors.border }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${category}の家事を${open ? '閉じる' : '開く'}`} accessibilityState={{ expanded: open }}
         onPress={toggleCategory} style={styles.heading}><Text style={styles.title}>{category}</Text>

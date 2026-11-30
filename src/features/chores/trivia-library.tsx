@@ -30,7 +30,8 @@ export function TriviaLibrary({ items, onOpen, onBack, notice, state: supplied, 
   state?: ReturnType<typeof useTriviaLibraryState>; backAccessibilityLabel?: string;
 }) {
   const local = useTriviaLibraryState(), state = supplied ?? local;
-  const styles = usePlannerBorderStyles(baseStyles); const list = useRef<FlatList<TriviaLibraryItem>>(null);
+  const styles = usePlannerBorderStyles(baseStyles);
+  const list = useRef<FlatList<TriviaLibraryItem>>(null);
   const index = useMemo(() => items.map(item => ({ item, text: normalizeSearchText(`${item.trivia.title}\n${item.chore.name}\n${item.trivia.body}`) })), [items]);
   const terms = useMemo(() => searchTerms(state.query), [state.query]);
   const rows = useMemo(() => index.filter(row => terms.every(term => row.text.includes(term))).map(row => row.item), [index, terms]);

@@ -43,7 +43,10 @@ export function CalendarYear({ initialYear, today, editorOpen = false, onMonth, 
     tracking.current = true;
     list.current?.scrollToIndex({ index: (year - 1900) * 5 + 1 + Math.floor((ordinal - 1) / 3), viewPosition: .5, animated: false });
   }, []);
-  useLayoutEffect(() => { onReady(scrollToMonth); return () => onReady(null); }, [onReady, scrollToMonth]);
+  useLayoutEffect(() => {
+    onReady(scrollToMonth);
+    return () => onReady(null);
+  }, [onReady, scrollToMonth]);
   const scrolled = useCallback<NonNullable<FlatListProps<YearRow>['onScroll']>>(event => {
     const offset = event.nativeEvent.contentOffset.y;
     if (editorOpen || !Number.isFinite(offset)) return;
@@ -66,7 +69,10 @@ export function CalendarYear({ initialYear, today, editorOpen = false, onMonth, 
   }, [editorOpen, initial, onYear, yearHeight]);
   return <FlatList ref={list} testID="calendar-year" data={rows} keyExtractor={row => row.key} initialScrollIndex={initialIndex} scrollEnabled={!editorOpen}
     getItemLayout={layout} initialNumToRender={6} maxToRenderPerBatch={5} windowSize={5} contentContainerStyle={{ paddingBottom: 76 }}
-    onScrollBeginDrag={() => { editorOffset.current = null; tracking.current = true; }} onScroll={scrolled} scrollEventThrottle={16}
+    onScrollBeginDrag={() => {
+      editorOffset.current = null;
+      tracking.current = true;
+    }} onScroll={scrolled} scrollEventThrottle={16}
     renderItem={({ item }) => item.quarter === null
       ? <View style={[styles.yearHeading, { height: headingHeight }]}><Text accessibilityRole="header" style={styles.yearTitle}>{item.year}年</Text></View>
       : <View style={[styles.monthRow, { height: rowHeight }]}>{Array.from({ length: 3 }, (_, column) => {

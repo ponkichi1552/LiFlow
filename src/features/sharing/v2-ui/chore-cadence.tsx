@@ -15,7 +15,8 @@ export function V2ChoreCadence({ anchor, interval, monthly, onInterval, onMonthl
   disabled?: boolean; dateDisabled?: boolean; modeSelection?: boolean;
   once?: boolean; onMode?(mode: 'once' | 'interval' | 'monthly'): void;
 }) {
-  const colors = plannerColorsForScheme(useColorScheme()); const [choosingDay, setChoosingDay] = useState(false);
+  const colors = plannerColorsForScheme(useColorScheme());
+  const [choosingDay, setChoosingDay] = useState(false);
   const day = Number(anchor.slice(8));
   return <>
     <View style={[styles.row, { borderBottomColor: colors.border }]}>
@@ -23,7 +24,10 @@ export function V2ChoreCadence({ anchor, interval, monthly, onInterval, onMonthl
       <View style={styles.controls}>
         {modeSelection ? <SettingsSegments compact value={once ? 'once' : monthly ? 'monthly' : 'interval'} disabled={dateDisabled}
           options={[...(onMode ? [{ id: 'once', label: '単発' }] : []), { id: 'interval', label: '日数' }, { id: 'monthly', label: '毎月' }]}
-          onValueChange={mode => { if (onMode) onMode(mode as 'once' | 'interval' | 'monthly'); else onMonthly(mode === 'monthly'); setChoosingDay(false); }} /> : null}
+          onValueChange={mode => {
+            if (onMode) onMode(mode as 'once' | 'interval' | 'monthly'); else onMonthly(mode === 'monthly');
+            setChoosingDay(false);
+          }} /> : null}
         {once ? !modeSelection ? <Text style={[typography.body, { color: colors.ink }]}>繰り返さない</Text> : null : monthly && !modeSelection ? <Text style={[typography.body, { color: colors.ink }]}>{`毎月${day}日`}</Text> : monthly ? <Pressable accessibilityRole="button" accessibilityLabel="毎月の日付を変更" accessibilityValue={{ text: `毎月${day}日` }}
           accessibilityState={{ expanded: choosingDay, disabled: dateDisabled }} disabled={dateDisabled} onPress={() => setChoosingDay(value => !value)}
           style={({ pressed }) => [styles.monthDay, { backgroundColor: colors.background }, pressed && { opacity: 0.7 }]}>
@@ -38,7 +42,10 @@ export function V2ChoreCadence({ anchor, interval, monthly, onInterval, onMonthl
       <View accessibilityRole="radiogroup" accessibilityLabel="毎月の日付" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
         {Array.from({ length: 31 }, (_, index) => index + 1).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityLabel={`毎月${value}日にする`}
           accessibilityState={{ checked: value === day, disabled: dateDisabled }} disabled={dateDisabled}
-          onPress={() => { if (!dateDisabled) { onAnchor(anchorForMonthlyDay(anchor, value)); setChoosingDay(false); } }}
+          onPress={() => { if (!dateDisabled) {
+            onAnchor(anchorForMonthlyDay(anchor, value));
+            setChoosingDay(false);
+          } }}
           style={{ width: '13%', minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: value === day ? colors.accentSoft : colors.background }}>
           <Text style={[typography.body, { color: dateDisabled ? colors.disabled : colors.accent }]}>{value}</Text>
         </Pressable>)}

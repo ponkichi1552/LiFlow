@@ -42,7 +42,10 @@ export function AccountConnections({ database, settings, personalTasks, calendar
 
 function AccountCalendarSource({ userId }: { userId: string }) {
   const workspace = useContext(WorkspaceContext), current = useRef(workspace?.userId);
-  useLayoutEffect(() => { current.current = workspace?.userId; return () => { current.current = undefined; }; }, [workspace?.userId]);
+  useLayoutEffect(() => {
+    current.current = workspace?.userId;
+    return () => { current.current = undefined; };
+  }, [workspace?.userId]);
   const load = useCallback(async () => {
     const guard = () => { if (current.current !== userId) throw new Error('設定を開くアカウントが変わりました。'); };
     guard();
@@ -89,7 +92,9 @@ function AccountDeviceSync({ userId, settings }: {
       ...(runtime.plannerSync ? { sync: { engine: runtime.plannerSync, synchronize: runtime.syncPlannerPreferences } } : {}) };
   }, [guard, userId]);
   const share = useCallback(async (value: PrivateCalendarPairingReference | PrivateCalendarPairingRequest | string) => {
-    guard(); await Share.share({ message: typeof value === 'string' ? value : JSON.stringify(value) }); guard();
+    guard();
+    await Share.share({ message: typeof value === 'string' ? value : JSON.stringify(value) });
+    guard();
   }, [guard]);
   return <PrivateCalendarDeviceScreen embedded loadSession={loadDevices} onBack={() => {}} onShare={share}
     synchronization={<PrivatePreferenceScreen syncOnly embedded load={load} onBack={() => {}} />} />;

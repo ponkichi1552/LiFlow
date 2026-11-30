@@ -110,7 +110,12 @@ export function createAndroidApplianceDevice({ firestore, playIntegrity, signing
         }
         if (matches && known.marked && known.markedAt + PROPAGATION_MS > now()) throw deviceProofTemporary(known.markedAt + PROPAGATION_MS);
         if (matches && known.marked) throw deviceProofUnavailable();
-        // A device-wide bit does not identify which pending registration wrote it.
+        if (matches && known.marked === false && known.pendingHardwareKey === hardwareKeyId && written === currentMonth) {
+          // Recover only the installation and hardware key recorded before this provider write.
+          transaction.update(ref, { marked: true, markedAt: at, pendingHardwareKey: null });
+          return 'known';
+        }
+        // A device-wide bit cannot identify a different installation's registration.
         if (written >= currentMonth || !matches && known?.month === month) {
           throw new PublicApiError(403, 'REINSTALL_ACCOUNT_LOCKED', '以前の端末鍵を確認できないため、次の受付は翌月1日9時（日本時間）からです。',
             { retryAt: new Date(monthResetAt).toISOString() });
@@ -120,7 +125,8 @@ export function createAndroidApplianceDevice({ firestore, playIntegrity, signing
           if (active?.lease !== claims.lease || active.installation !== installation || active.writing || active.expiresAt <= at) throw deviceProofRequired();
           // The client obtains this second verdict only after rewarming Play Integrity under the lease.
           transaction.update(lock, { writing: true, expiresAt: at + 60_000 });
-          transaction.set(ref, { installation, month, marked: false, expiresAt: new Date(monthResetAt + 90 * 86400_000) });
+          transaction.set(ref, { installation, month, marked: false, pendingHardwareKey: hardwareKeyId,
+            expiresAt: new Date(monthResetAt + 90 * 86400_000) });
           return 'write';
         }
         if (active?.expiresAt > at) throw deviceProofTemporary(active.expiresAt);
@@ -135,7 +141,7 @@ export function createAndroidApplianceDevice({ firestore, playIntegrity, signing
         await firestore.runTransaction(async transaction => {
           const active = (await transaction.get(lock)).data();
           if (active?.lease !== claims.lease || active.expiresAt <= now() || now() >= monthResetAt) throw deviceProofUnavailable();
-          transaction.update(ref, { marked: true, markedAt: now() });
+          transaction.update(ref, { marked: true, markedAt: now(), pendingHardwareKey: null });
           transaction.update(lock, { expiresAt: now() + PROPAGATION_MS });
         });
       }

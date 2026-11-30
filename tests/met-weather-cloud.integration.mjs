@@ -31,7 +31,8 @@ test('real Firestore coalesces a first regional weather reference across clients
   stamp += 1000;
   const restarted = createFirestoreRegionalWeatherStore({ firestore, now: () => stamp }); const value = await restarted.reference(id);
   assert.equal(value.cache.forecast.intervals[0].precipitationMm, 0); assert.equal(value.cache.body.synthetic, 'public weather');
-  assert.equal(await restarted.claim(), null); assert.equal((await firestore.doc('serverWeatherControlV1/met').get()).data().leases[value.key], undefined);
+  assert.equal(await restarted.claim(), null);
+  assert.equal((await firestore.doc('serverWeatherControlV1/met').get()).data().leases[value.key], undefined);
 });
 test('real Firestore enforces one global two-starts-per-second four-lease budget for independent weather workers', async () => {
   let stamp = now; const stores = Array.from({ length: 8 }, () => createFirestoreRegionalWeatherStore({ firestore, now: () => stamp }));
@@ -45,8 +46,15 @@ test('real Firestore enforces one global two-starts-per-second four-lease budget
   const later = await stores[0].claim(); assert.ok(later); assert.ok([...first, ...next].every(claim => claim.key !== later.key));
 });
 test('real Firestore rejects stale weather worker results after lease takeover and suspends unreferenced regions without starving new work', async () => {
-  let stamp = now; const a = createFirestoreRegionalWeatherStore({ firestore, now: () => stamp }); const b = createFirestoreRegionalWeatherStore({ firestore, now: () => stamp });
-  await a.reference(id); const old = await a.claim(); stamp += 61_000; const fresh = await b.claim(); assert.ok(fresh); assert.notEqual(fresh.leaseToken, old.leaseToken);
+  let stamp = now;
+  const a = createFirestoreRegionalWeatherStore({ firestore, now: () => stamp });
+  const b = createFirestoreRegionalWeatherStore({ firestore, now: () => stamp });
+  await a.reference(id);
+  const old = await a.claim();
+  stamp += 61_000;
+  const fresh = await b.claim();
+  assert.ok(fresh);
+  assert.notEqual(fresh.leaseToken, old.leaseToken);
   assert.equal(await b.finish(fresh, { cache: makeCache(stamp) }), true); assert.equal(await a.finish(old, { cache: makeCache(now) }), false);
   assert.equal((await a.reference(id)).cache.fetchedAt, new Date(stamp).toISOString());
   stamp += 8 * 86400_000; assert.equal(await a.claim(), null);
@@ -63,6 +71,9 @@ test('weather service cannot leak or alter its server-only cache or global budge
     }
   }
   const service = createMetWeatherService({ store, now: () => now, userAgent: 'LiFlow/unit-test https://weather.liflow.app/contact', fetcher: async () => { throw new Error('No external request in Cloud tests'); } });
-  const payload = (await service.read(id)).value; assert.equal(payload.regionId, id); assert.equal(payload.body, undefined); assert.equal(payload.leaseToken, undefined);
+  const payload = (await service.read(id)).value;
+  assert.equal(payload.regionId, id);
+  assert.equal(payload.body, undefined);
+  assert.equal(payload.leaseToken, undefined);
   assert.equal(payload.nextAttemptAt, undefined); assert.equal(payload.forecast.intervals[0].precipitationMm, 0);
 });

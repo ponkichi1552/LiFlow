@@ -45,19 +45,25 @@ export function nextLongCalendarRounds(input: {
         // Missing a deadline never creates a completion. Query the next genuine
         // frame with the full authority, dependency and date-rule inputs intact.
         for (let attempt = 0; attempt < (cfg.once ? 1 : 32); attempt++, index++) {
-          let anchor: LocalDate; try { anchor = cfg.once ? cfg.anchorDate : addDays(cfg.anchorDate, index * cfg.intervalDays); } catch { break; }
+          let anchor: LocalDate;
+          try { anchor = cfg.once ? cfg.anchorDate : addDays(cfg.anchorDate, index * cfg.intervalDays); } catch { break; }
           if (search.through && anchor > search.through || slice.through && anchor > slice.through || anchor < slice.from) break;
           const identity = key(chore.id, anchor, cfg.ruleVersion);
           let round = current.get(identity);
           if (!round) {
-            let plan = cache.get(anchor); if (!plan) { plan = indexPlan(input.readAt(anchor)); cache.set(anchor, plan); }
+            let plan = cache.get(anchor);
+            if (!plan) {
+              plan = indexPlan(input.readAt(anchor));
+              cache.set(anchor, plan);
+            }
             round = plan.get(identity);
           }
           if (!round || !round.activeInPeriod) continue;
           const available = round.subjects.filter(subject => (subject.subjectUserId === null || subject.subjectUserId === input.viewerUserId)
             && subject.required && !subject.completed && subject.executionWindowEnd >= today);
           if (!available.length) continue;
-          choices.push({ round, date: available.map(subject => subject.suggestedDate).sort()[0] }); break;
+          choices.push({ round, date: available.map(subject => subject.suggestedDate).sort()[0] });
+          break;
         }
       }
     }

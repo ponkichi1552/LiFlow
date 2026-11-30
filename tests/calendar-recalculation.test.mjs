@@ -12,7 +12,10 @@ test('draft and category observation preserves event inputs but actual edits and
   const previous = { events: [{ id: 'one', title: 'Lesson' }], exceptions: [{ eventId: 'one', anchorDate: '2026-10-31', override: null }], categories: [{ id: 'school', color: '#123456' }], draft: null };
   const draft = { value: { title: 'Unfinished' } };
   const observed = retainCalendarInputs(previous, { ...structuredClone(previous), draft });
-  assert.equal(observed.events, previous.events); assert.equal(observed.exceptions, previous.exceptions); assert.equal(observed.categories, previous.categories); assert.equal(observed.draft, draft);
+  assert.equal(observed.events, previous.events);
+  assert.equal(observed.exceptions, previous.exceptions);
+  assert.equal(observed.categories, previous.categories);
+  assert.equal(observed.draft, draft);
   const edit = retainCalendarInputs(observed, { ...observed, events: [{ ...previous.events[0], title: 'Changed' }] });
   assert.notEqual(edit.events, observed.events); assert.equal(edit.exceptions, observed.exceptions);
   const exception = retainCalendarInputs(edit, { ...edit, exceptions: [] }); assert.notEqual(exception.exceptions, edit.exceptions);
@@ -23,9 +26,12 @@ test('SQLite draft and category notifications update observers without invalidat
   await readLocalCalendar(h.database); const before = await loadPlannerSnapshot(h.database);
   const changes = []; const stop = subscribeLocalCalendar(h.database, kind => changes.push(kind)); t.after(stop);
   const draft = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft('2026-10-31', 'Asia/Tokyo'), title: 'Test' } };
-  await saveCalendarDraft(h.database, draft); assert.equal(readCachedPlannerSnapshot(h.database), before); assert.equal((await readLocalCalendar(h.database)).draft.value.title, 'Test');
+  await saveCalendarDraft(h.database, draft);
+  assert.equal(readCachedPlannerSnapshot(h.database), before);
+  assert.equal((await readLocalCalendar(h.database)).draft.value.title, 'Test');
   await clearCalendarEditorDraft(h.database, draft); assert.equal((await readLocalCalendar(h.database)).draft, null);
-  await saveCalendarCategory(h.database, { expectedRevision: 0, name: 'Test category', color: '#123456' }); assert.equal(readCachedPlannerSnapshot(h.database), before);
+  await saveCalendarCategory(h.database, { expectedRevision: 0, name: 'Test category', color: '#123456' });
+  assert.equal(readCachedPlannerSnapshot(h.database), before);
   await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft.value }); assert.equal(readCachedPlannerSnapshot(h.database), null);
   assert.deepEqual(changes, ['drafts', 'drafts', 'categories', 'events']);
 });
@@ -126,10 +132,13 @@ for (const platform of ['ios', 'android']) {
     const initial = value.snapshot;
     for (let i = 0; i < 30; i++) {
       props.local = { ...props.local, refresh: async () => {} }; screen.render();
-      assert.equal(value.snapshot, initial); assert.equal(value.snapshot.events, initial.events); assert.equal(value.snapshot.exceptions, initial.exceptions);
+      assert.equal(value.snapshot, initial);
+      assert.equal(value.snapshot.events, initial.events);
+      assert.equal(value.snapshot.exceptions, initial.exceptions);
     }
     props.local = { ...props.local, snapshot: { ...snapshot, drafts: [{ audience: 'personal', value: {} }] } }; screen.render();
-    assert.equal(value.snapshot.events, initial.events); assert.equal(value.snapshot.exceptions, initial.exceptions, 'draft-only updates retain recurrence inputs');
+    assert.equal(value.snapshot.events, initial.events);
+    assert.equal(value.snapshot.exceptions, initial.exceptions, 'draft-only updates retain recurrence inputs');
     props.local = { ...props.local, snapshot: { ...snapshot, events: [{ id: 'new-event' }] } }; screen.render();
     assert.notEqual(value.snapshot, initial); assert.equal(value.snapshot.events[0].id, 'new-event');
     const personalChanged = value.snapshot; props.model = { ...props.model, calendar: [] }; screen.render();

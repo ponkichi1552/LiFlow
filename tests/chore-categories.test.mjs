@@ -91,13 +91,18 @@ for (const platform of ['ios', 'android']) test(`${platform} nested split contro
   let reject; const saved = []; const pending = [];
   const screen = screenHarness('src/features/settings/chore-toggle-list.tsx', { exportName: 'ChoreToggleList', platform, props: {
     chores: [parent, child, sibling], personalSelection: true, expanded: new Set(['浴室・トイレ']), setExpanded() {}, onOpen() {},
-    onPendingChange: value => pending.push(value), save: async (ids, enabled) => { saved.push({ ids, enabled }); await new Promise((_, fail) => { reject = fail; }); },
+    onPendingChange: value => pending.push(value), save: async (ids, enabled) => {
+      saved.push({ ids, enabled });
+      await new Promise((_, fail) => { reject = fail; });
+    },
   } });
   const toggle = name => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === `${name}を有効にする`);
   assert.equal(toggle(child.name), undefined);
   await screen.press(`${parent.name}の細かな家事を開く`);
   toggle(child.name).props.onPress(); await screen.flush();
-  assert.equal(toggle(parent.name).props.accessibilityState.checked, false); assert.equal(toggle(child.name).props.accessibilityState.checked, true); assert.equal(toggle(sibling.name).props.accessibilityState.checked, false);
+  assert.equal(toggle(parent.name).props.accessibilityState.checked, false);
+  assert.equal(toggle(child.name).props.accessibilityState.checked, true);
+  assert.equal(toggle(sibling.name).props.accessibilityState.checked, false);
   assert.deepEqual(saved, [{ ids: [child.id], enabled: true }]); assert.deepEqual(pending, [true]);
   reject(new Error('保存失敗')); await screen.flush();
   assert.equal(toggle(parent.name).props.accessibilityState.checked, true); assert.equal(toggle(child.name).props.accessibilityState.checked, false);

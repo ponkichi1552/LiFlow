@@ -12,7 +12,10 @@ const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27
 const ref = { choreId: 'floor', anchorDate: '2026-10-27', ruleVersion: 1, subjectUserId: null };
 const rights = { enabled: true, rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } };
 const ids = field => field.candidates.map(candidate => candidate.operationId);
-function controller(d) { let n = 0; return createV2GroupController(d.repository, { makeId: () => `membership-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} }); }
+function controller(d) {
+  let n = 0;
+  return createV2GroupController(d.repository, { makeId: () => `membership-${d.options.identity.deviceId}-${++n}`, now, sync: async () => {} });
+}
 const source = c => c.readModel(range, { permissionsChoreId: 'floor' });
 async function receive(d, facts) { const checkpoint = await readSharingCheckpoint(d.database, groupId);
   await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); }
@@ -47,7 +50,9 @@ test('v2 rejoining does not resurrect old delegated rights and a new grant prese
     assert.equal(original[0].entityType, 'designation'); await receive(f.owner, await loadSharedFacts(f.member.database, groupId));
     f.f.archive.push(removeSharedMembers(f.f.archive.at(-1), f.f.owner, ['member']));
     f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'member', f.f.member));
-    let current = await source(f.a); assert.equal(current.dateRights.membershipStarts.member, 4); assert.equal(current.dateRights.fields.member.kind, 'missing');
+    let current = await source(f.a);
+    assert.equal(current.dateRights.membershipStarts.member, 4);
+    assert.equal(current.dateRights.fields.member.kind, 'missing');
     assert.ok((await f.owner.repository.readState()).assessment.view.ready.some(operation => operation.operationId === original[0].operationId));
     const after = await f.b.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-29' } });
     assert.equal(after[0].entityType, 'changeRequest');
@@ -69,7 +74,8 @@ test('v2 another device and another member do not revoke an uninterrupted user d
     f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'new-member', newcomer));
     const current = await source(f.a); assert.equal(current.dateRights.membershipStarts.member, 2);
     assert.deepEqual(current.dateRights.fields.member, original.dateRights.fields.member);
-    const changed = await f.b.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-28' } }); assert.equal(changed[0].entityType, 'designation');
+    const changed = await f.b.actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-28' } });
+    assert.equal(changed[0].entityType, 'designation');
     added = await f.f.device('member', extra); await receive(added, await loadSharedFacts(f.owner.database, groupId));
     const fromAddedDevice = await controller(added).actions.changeDate(ref, { mode: 'day', target: { precision: 'date', date: '2026-10-28' } });
     assert.equal(fromAddedDevice[0].entityType, 'designation'); assert.equal(fromAddedDevice[0].authorDeviceId, extra.deviceId);
@@ -82,10 +88,12 @@ test('v2 a permission editor from a former membership cannot grant even with an 
   const f = await setup();
   try {
     const old = await source(f.a); f.f.archive.push(removeSharedMembers(f.f.archive.at(-1), f.f.owner, ['member']));
-    f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'member', f.f.member)); const before = await listSharingOutbox(f.owner.database, groupId);
+    f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'member', f.f.member));
+    const before = await listSharingOutbox(f.owner.database, groupId);
     for (const basisOperationIds of [[], ids(old.dateRights.fields.member)]) {
       await assert.rejects(f.a.actions.editDateRights('floor', [{ userId: 'member', value: rights, basisOperationIds, expectedMembershipStart: old.dateRights.membershipStarts.member }], ids(old.groupPolicy)), { code: 'sharing/v2-stale-settings' });
     }
-    assert.deepEqual(await listSharingOutbox(f.owner.database, groupId), before); assert.equal((await source(f.a)).dateRights.fields.member.kind, 'missing');
+    assert.deepEqual(await listSharingOutbox(f.owner.database, groupId), before);
+    assert.equal((await source(f.a)).dateRights.fields.member.kind, 'missing');
   } finally { f.close(); }
 });

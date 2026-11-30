@@ -33,9 +33,11 @@ test('v2 a counteroffers new day and its affected members consent both require l
   try {
     await highLoad(f, '2026-11-01');
     await assert.rejects(f.a.actions.decide(f.request.operationId, 'counteroffer', day('2026-11-01')), (error) => error.reason === 'highLoad');
-    const [offer] = await f.a.actions.decide(f.request.operationId, 'counteroffer', day('2026-11-01'), null, { confirmHighLoad: true }); await f.deliver(f.owner);
+    const [offer] = await f.a.actions.decide(f.request.operationId, 'counteroffer', day('2026-11-01'), null, { confirmHighLoad: true });
+    await f.deliver(f.owner);
     await assert.rejects(f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId), (error) => error.reason === 'highLoad');
-    await f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId, { confirmHighLoad: true }); await f.deliver(f.member);
+    await f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId, { confirmHighLoad: true });
+    await f.deliver(f.member);
     assert.equal((await f.a.readModel(range)).requests[0].kind, 'approved');
   } finally { f.close(); }
 });
@@ -80,7 +82,8 @@ test('v2 an explicitly confirmed recent-work counteroffer preserves its override
     assert.equal(offer.payload.allowDuringCooldown, true);
     assert.equal(Object.hasOwn(offer.payload, 'confirmRecentWork'), false);
     await f.deliver(f.owner);
-    await f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId, { confirmRecentWork: true }); await f.deliver(f.member);
+    await f.b.actions.decide(f.request.operationId, 'acceptCounteroffer', null, offer.operationId, { confirmRecentWork: true });
+    await f.deliver(f.member);
     for (const controller of [f.a, f.b]) {
       const model = await controller.readModel(range); assert.equal(model.requests[0].kind, 'approved');
       const subject = model.plan.occurrences.find((entry) => entry.anchorDate === ref.anchorDate && entry.choreId === 'floor').subjects[0];

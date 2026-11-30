@@ -42,7 +42,10 @@ function requests(platform, { reader } = {}) {
       '@/features/sharing/v2-ui/workspace-data': { useOptionalWorkspaceDisplay: () => null },
       '@/platform/sharing/workspaces': { subscribeSharingChanges: callback => { changed = callback; return () => { stops++; }; } },
     } });
-  return { screen, workspace, model, routes, reads: () => reads, stops: () => stops, changed: value => changed?.(value), account: value => { owner = value; screen.render(); } };
+  return { screen, workspace, model, routes, reads: () => reads, stops: () => stops, changed: value => changed?.(value), account: value => {
+    owner = value;
+    screen.render();
+  } };
 }
 
 for (const platform of ['ios', 'android']) {
@@ -88,7 +91,11 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} inline request read errors retain an explicit retry without sending a request`, async () => {
-    let failed = true; const ui = requests(platform, { reader: async model => { if (failed) throw new Error('synthetic local read failure'); return model; } });
+    let failed = true;
+    const ui = requests(platform, { reader: async model => {
+      if (failed) throw new Error('synthetic local read failure');
+      return model;
+    } });
     try {
       await ui.screen.flush();
       assert.ok(ui.screen.nodes().some(node => node.props.accessibilityRole === 'alert')); assert.equal(ui.reads(), 1);

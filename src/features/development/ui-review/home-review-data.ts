@@ -250,7 +250,10 @@ export function homeReviewData(id: string, edits: HomeReviewEdits = noEdits, rec
     key: occurrence.scheduleId, occurrence, hidden: false, selection: { groupId, scheduleId: occurrence.scheduleId, date: occurrence.date,
       scheduleRevision: 'review', visibilityRevision: 'review' } })) };
   snapshot.upcomingWasteDates = shared ? [] : waste;
-  if (scenario === 'weather') { snapshot.weatherOutcome = 'adjusted'; snapshot.weatherAdjustmentCount = 2; }
+  if (scenario === 'weather') {
+    snapshot.weatherOutcome = 'adjusted';
+    snapshot.weatherAdjustmentCount = 2;
+  }
   if (scenario === 'weather-unavailable') snapshot.weatherOutcome = 'unavailable';
   return { scenario, model, overlay, personal, snapshot, shared, waste, birthday: scenario === 'birthday' };
 }

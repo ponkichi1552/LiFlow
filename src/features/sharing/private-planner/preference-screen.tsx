@@ -55,7 +55,8 @@ function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, foo
   useEffect(() => {
     if (!session.sync) return;
     let live = true; let generation = 0; const engine = session.sync.engine;
-    const read = () => { const attempt = ++generation; void engine.readStatus().then(value => { if (live && attempt === generation) setSyncStatus(value); })
+    const read = () => { const attempt = ++generation;
+        void engine.readStatus().then(value => { if (live && attempt === generation) setSyncStatus(value); })
       .catch(() => { if (live && attempt === generation) setSyncError(true); }); };
     const stop = session.store.subscribe(read); read(); return () => { live = false; stop(); };
   }, [session]);
@@ -126,7 +127,10 @@ function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, foo
     </Card> : null}
     {!embedded ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="保存済みの本人設定を再読込" disabled={disabled} onPress={() => state.hasDraft ? setReloadReview(true) : onReload()} /> : null}
     {reloadReview ? <Card><Text style={typography.body}>未保存の入力を破棄して、保存済みの設定を読み込みますか？</Text>
-      <SettingsAction placement={embedded ? 'panel' : 'page'} title="未保存の入力を破棄して再読込" onPress={() => { store.discardDraft(); void store.flush().then(success => { if (success) onReload(); }); }} />
+      <SettingsAction placement={embedded ? 'panel' : 'page'} title="未保存の入力を破棄して再読込" onPress={() => {
+        store.discardDraft();
+        void store.flush().then(success => { if (success) onReload(); });
+      }} />
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="編集を続ける" onPress={() => setReloadReview(false)} /></Card> : null}
     {footer}
   </>;

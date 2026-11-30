@@ -27,7 +27,10 @@ function ReminderLoader({ load, onBack, reload, notice, embedded, devicePermissi
   const [value, setValue] = useState<{ runtime: V2ReminderRuntime; saved: V2ReminderControl } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    return readWithDisplayRetry(async isCurrent => { const runtime = await load(); return isCurrent() ? { runtime, saved: await runtime.store.read() } : null; },
+    return readWithDisplayRetry(async isCurrent => {
+      const runtime = await load();
+      return isCurrent() ? { runtime, saved: await runtime.store.read() } : null;
+    },
       setValue, () => setFailed(true));
   }, [load]);
   if (value) return <ReminderEditor {...value} onBack={onBack} notice={notice} embedded={embedded} devicePermissionNoticeShown={devicePermissionNoticeShown} />;
@@ -92,7 +95,10 @@ function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermis
         return;
       }
       if (alive.current) setPermissionDenied(false);
-      if (!alive.current) return; store.resumeNavigation(); store.change({ enabled }); await store.flush();
+      if (!alive.current) return;
+      store.resumeNavigation();
+      store.change({ enabled });
+      await store.flush();
     } catch { if (alive.current) setMessage('通知の許可を確認できませんでした。'); }
     finally { store.resumeNavigation(); working.current = false; if (alive.current) setBusy(false); }
   }
@@ -111,7 +117,10 @@ function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermis
       {!embedded ? <Text style={typography.caption}>時刻未設定の家事は日ごとの負荷だけを確認し、上限以上で通知します。</Text> : null}
       {state.raw.enabled ? <>
         <CalendarField label="共有家事の通知時刻" mode="time" date={localDateFromDate(new Date())} minute={Number(state.raw.hour) * 60 + Number(state.raw.minute)}
-          disabled={busy} borderless commitOnDone="or-backdrop" onMinute={value => { change({ hour: String(Math.floor(value / 60)), minute: String(value % 60) }); void store.flush(); }} />
+          disabled={busy} borderless commitOnDone="or-backdrop" onMinute={value => {
+            change({ hour: String(Math.floor(value / 60)), minute: String(value % 60) });
+            void store.flush();
+          }} />
         <Text style={typography.caption}>グループの地域の時刻です。</Text>
       </> : null}
     </Container>

@@ -19,7 +19,8 @@ import { createGroupPolicy } from '../src/features/sharing/v2/model.ts';
 const groupId = 'receipt-group'; const operationId = 'operation-one'; const serverTime = Date.parse('2026-10-27T01:00:00Z');
 async function fixture() {
   const owner = await createDeviceIdentity(crypto); const member = await createDeviceIdentity(crypto);
-  const archive = [createSharedRoster(groupId, 'owner', owner, { schemaVersion: 2 })]; archive.push(approveSharedDevice(archive[0], owner, 'member', member));
+  const archive = [createSharedRoster(groupId, 'owner', owner, { schemaVersion: 2 })];
+  archive.push(approveSharedDevice(archive[0], owner, 'member', member));
   const fact = signSharedOperation({ schemaVersion: 2, recordedAt: '2030-01-01T00:00:00Z', groupId, operationId, authorUserId: 'member', authorDeviceId: member.deviceId,
     keyVersion: 2, deviceSequence: 1, logicalClock: 1, context: {}, receiptContext: {}, entityType: 'member', entityId: 'member', operationType: 'patch', payload: { displayName: '検査' } }, member);
   const raw = { schemaVersion: 2, authorUserId: 'member', authorDeviceId: member.deviceId, keyVersion: 2, uploadSequence: 1,

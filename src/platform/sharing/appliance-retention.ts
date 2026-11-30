@@ -31,10 +31,14 @@ export function createNativeApplianceRetention(input: { database: SQLiteDatabase
     const requestedDeadline = budgetMs === undefined ? Infinity : Date.now() + budgetMs;
     if (running) { deadline = Math.min(deadline, requestedDeadline); again = true; return running; }
     deadline = requestedDeadline;
-    const guard = async () => { await input.assertAccess(); if (Date.now() >= deadline) throw new Error('家電の保存は次回同期で続けます。'); };
+    const guard = async () => {
+      await input.assertAccess();
+      if (Date.now() >= deadline) throw new Error('家電の保存は次回同期で続けます。');
+    };
     const work = async () => {
       do {
-        again = false; await guard();
+        again = false;
+        await guard();
         const rows = await input.database.getAllAsync<{ operation_id: string }>("SELECT operation_id FROM sharing_operations WHERE group_id=? AND CASE WHEN json_valid(operation_json) THEN json_extract(operation_json, '$.entityType') ELSE NULL END IN (?, ?, ?) ORDER BY operation_id", input.repository.scope.groupId, 'appliance', 'manualDocument', 'manualChunk');
         const snapshot = await input.database.getFirstAsync<{ snapshot_id: string }>('SELECT snapshot_id FROM sharing_snapshot_state WHERE group_id=?', input.repository.scope.groupId);
         if (!rows.length && !snapshot) { completed = '[]'; continue; }
@@ -43,26 +47,33 @@ export function createNativeApplianceRetention(input: { database: SQLiteDatabase
         const token = JSON.stringify([snapshot?.snapshot_id ?? null, rows.filter(row => accepted.has(row.operation_id)).map(row => row.operation_id)]);
         if (token === completed) continue;
         const copies = await input.repository.readCurrent(async state => {
-          const view = state.assessment.view; const at = v2ReadPoint(view, state.archive.at(-1)!);
+          const view = state.assessment.view;
+          const at = v2ReadPoint(view, state.archive.at(-1)!);
           return [...new Set(view.ofType('appliance').map(op => op.entityId))].flatMap(id => {
-            const { appliance } = readV2Appliance(view, at, id); if (!appliance) return [];
+            const { appliance } = readV2Appliance(view, at, id);
+            if (!appliance) return [];
             const digest = appliance.analysis.manualSource?.sha256;
-            return [{ appliance, manual: digest ? readV2ManualDocument(view, at, digest) : null }];
+            return [{ appliance, manual: digest ? () => readV2ManualDocument(view, at, digest) : null }];
           });
         });
         await guard();
         if (copies.length) {
           const personal = await openDatabaseAsync('housework.db', { useNewConnection: true });
           try {
-            await guard(); await initializeLocalDatabase(personal); await guard();
-            if (await retainSharedApplianceCopies(personal, input.repository.scope.groupId, copies, guard)) notifyApplianceLibraryChanges();
+            await guard();
+            await initializeLocalDatabase(personal);
+            await guard();
+            if (await retainSharedApplianceCopies(personal, input.repository.scope, copies, guard)) notifyApplianceLibraryChanges();
           } finally { await personal.closeAsync(); }
         }
         completed = token;
       } while (again);
     };
     const task = work(); running = task;
-    void task.finally(() => { if (running === task) { running = undefined; deadline = Infinity; } }).catch(() => undefined);
+    void task.finally(() => { if (running === task) {
+      running = undefined;
+      deadline = Infinity;
+    } }).catch(() => undefined);
     return task;
   };
   return { refresh };

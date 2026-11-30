@@ -7,7 +7,10 @@ export function GeneralGroupNotifications({ devicePermissionNoticeShown }: { dev
   const context = useContext(WorkspaceContext);
   const active = context?.active?.protocol === 2 && context.active.userId === context.userId ? context.active : null;
   const latest = useRef(active);
-  useLayoutEffect(() => { latest.current = active; return () => { latest.current = null; }; }, [active]);
+  useLayoutEffect(() => {
+    latest.current = active;
+    return () => { latest.current = null; };
+  }, [active]);
   const load = useCallback(async () => {
     const guard = () => { if (!active || latest.current !== active) throw new Error('共有グループの参加状態が変わりました。'); };
     guard(); const runtime = await active!.reminders(); guard();

@@ -12,7 +12,10 @@ import type { Weekday } from '../../domain/shared/types';
 import { openPrivateCalendarRuntime } from '../../platform/sharing/private-calendar-runtime';
 
 export default function PersonalPreferencesRoute() {
-  const { ready, userId } = useWorkspace(); const { snapshot } = usePlannerData({ personal: true }); const router = useRouter(); const latest = useRef(snapshot?.settings);
+  const { ready, userId } = useWorkspace();
+  const { snapshot } = usePlannerData({ personal: true });
+  const router = useRouter();
+  const latest = useRef(snapshot?.settings);
   useLayoutEffect(() => { latest.current = snapshot?.settings; }, [snapshot]);
   const load = useCallback(async () => {
     if (!userId) throw new Error('本人用アカウントを確認してください。'); const settings = latest.current;

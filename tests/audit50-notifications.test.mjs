@@ -10,7 +10,12 @@ test('audit50 a reminder expiring in the native queue releases its slot for the 
   const stored = new Map([[future.key, future]]); const calls = [];
   const gateway = { maximumScheduledRequests: 1, hasPermission: async () => true,
     getScheduledRequests: async () => [...stored.values()], cancel: async key => { calls.push(['cancel', key]); stored.delete(key); },
-    schedule: async request => { calls.push(['schedule', request.key]); if (request.key === expired.key) throw new ExpiredNotificationRequestError(); stored.set(request.key, request); return request.key; } };
+    schedule: async request => {
+      calls.push(['schedule', request.key]);
+      if (request.key === expired.key) throw new ExpiredNotificationRequestError();
+      stored.set(request.key, request);
+      return request.key;
+    } };
   const result = await reconcileLocalNotifications(gateway, { prefix: 'reminder.', enabled: true, desired: [future, expired] });
   assert.deepEqual([...stored.keys()], [future.key]);
   assert.equal(result.scheduled, 1); assert.equal(result.unchanged, 0);

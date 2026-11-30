@@ -53,7 +53,9 @@ export async function persistSharedScheduleRows(database: SQLiteDatabase, snapsh
   const householdId = snapshot.household.id;
   const previous = new Map((await database.getAllAsync<{ id: string; entry_json: string }>('SELECT id, entry_json FROM chore_schedule_entries WHERE household_id = ?', householdId)).map((row) => [row.id, row.entry_json]));
   for (const entry of snapshot.scheduleEntries) {
-    const encoded = JSON.stringify(entry); const existing = previous.get(entry.id); previous.delete(entry.id);
+    const encoded = JSON.stringify(entry);
+    const existing = previous.get(entry.id);
+    previous.delete(entry.id);
     if (existing === encoded) continue;
     await database.runAsync(`INSERT INTO chore_schedule_entries (id, household_id, chore_id, window_start, window_end, suggested_date, status, entry_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET window_start=excluded.window_start, window_end=excluded.window_end,
@@ -87,7 +89,9 @@ export async function persistSharedProjection(database: SQLiteDatabase, replica:
     ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name`, member.id, householdId, member.displayName);
   const definitions = new Map((await database.getAllAsync<{ id: string; definition_json: string }>('SELECT id, definition_json FROM chore_definitions WHERE household_id = ?', householdId)).map((row) => [row.id, row.definition_json]));
   for (const chore of snapshot.chores) {
-    const encoded = JSON.stringify(chore); const old = definitions.get(chore.id); definitions.delete(chore.id);
+    const encoded = JSON.stringify(chore);
+    const old = definitions.get(chore.id);
+    definitions.delete(chore.id);
     if (old === encoded) continue;
     await database.runAsync(`INSERT INTO chore_definitions (id, household_id, name, enabled, definition_json) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled, definition_json=excluded.definition_json`, chore.id, householdId, chore.name, chore.enabled ? 1 : 0, encoded);
@@ -115,7 +119,10 @@ export async function persistSharedProjection(database: SQLiteDatabase, replica:
     const key = JSON.stringify([assignment.choreId, member]);
     if (!priorAssignments.delete(key)) await database.runAsync('INSERT INTO chore_assignments (chore_id, member_id) VALUES (?, ?)', assignment.choreId, member);
   }
-  for (const key of priorAssignments) { const [chore, member] = JSON.parse(key); await database.runAsync('DELETE FROM chore_assignments WHERE chore_id=? AND member_id=?', chore, member); }
+  for (const key of priorAssignments) {
+    const [chore, member] = JSON.parse(key);
+    await database.runAsync('DELETE FROM chore_assignments WHERE chore_id=? AND member_id=?', chore, member);
+  }
   const dependencies = new Map((await database.getAllAsync<{ id: string; predecessor_chore_id: string; successor_chore_id: string; policy_json: string | null }>('SELECT id, predecessor_chore_id, successor_chore_id, policy_json FROM chore_dependencies WHERE household_id=?', householdId))
     .map((row) => [row.id, JSON.stringify([row.predecessor_chore_id, row.successor_chore_id, row.policy_json])]));
   for (const dependency of snapshot.dependencies) {

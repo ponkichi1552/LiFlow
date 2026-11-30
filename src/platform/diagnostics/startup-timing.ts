@@ -13,14 +13,17 @@ export async function traceStartup<T>(phase: string, work: () => T | Promise<T>)
   const start = performance.now();
   try { return await work(); }
   finally {
-    const atMs = Math.round(performance.now()); const durationMs = Math.round(performance.now() - start);
+    const atMs = Math.round(performance.now());
+    const durationMs = Math.round(performance.now() - start);
     console.info(`[LiFlow startup] ${phase}: ${durationMs}ms (at ${atMs}ms)`);
     if (/^[a-zA-Z.]{1,60}$/u.test(phase)) {
       timings.push({ phase, durationMs, atMs }); if (timings.length > 256) timings.shift();
       const content = JSON.stringify(timings);
       persistence = persistence.then(async () => {
         const { File, Paths } = await import('expo-file-system');
-        const file = new File(Paths.cache, 'liflow-startup-metrics.json'); file.create({ overwrite: true }); file.write(content);
+        const file = new File(Paths.cache, 'liflow-startup-metrics.json');
+        file.create({ overwrite: true });
+        file.write(content);
       }).catch(() => undefined);
     }
   }

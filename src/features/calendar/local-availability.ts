@@ -29,7 +29,8 @@ export function localCalendarIntervals(events: readonly CalendarEvent[], excepti
       intervals.push({ start: Date.parse(range.timeMin), end: Date.parse(range.timeMax) });
     } else {
       const instant = (date: LocalDate, minute: number) => v2WallTimeCandidates({ date, hour: Math.floor(minute / 60), minute: minute % 60, timeZone: row.timeZone });
-      const start = instant(row.startDate, row.startMinute); const end = instant(row.endDate, row.endMinute);
+      const start = instant(row.startDate, row.startMinute);
+      const end = instant(row.endDate, row.endMinute);
       if (start.length !== 1 || end.length !== 1) continue;
       intervals.push({ start: start[0], end: end[0] });
     }

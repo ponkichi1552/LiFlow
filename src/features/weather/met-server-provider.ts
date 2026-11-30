@@ -8,6 +8,7 @@ import type { JmaForecast } from '../../../server/appliance-care-api/src/weather
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { MetForecast } from '../../../server/appliance-care-api/src/weather/forecast.mjs';
+import { openMeteoDetailsExpires } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
 import { openMeteoRainExpires, validOpenMeteoRain, type OpenMeteoRain } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
 
 export interface RegionalWeatherCache {
@@ -43,7 +44,10 @@ function copyCache(value: RegionalWeatherCache | null): RegionalWeatherCache | n
   return value ? { schemaVersion: 1, regionId: value.regionId, revision: value.revision, fetchedAt: value.fetchedAt, checkedAt: value.checkedAt,
     expiresAt: value.expiresAt, lastModified: value.lastModified,
     ...(value.jma ? { jma: JSON.parse(JSON.stringify(value.jma)) as JmaForecast } : {}),
-    ...(value.openMeteo ? { openMeteo: { ...value.openMeteo, values: [...value.openMeteo.values] } } : {}),
+    ...(value.openMeteo ? { openMeteo: { ...value.openMeteo, values: [...value.openMeteo.values],
+      ...(value.openMeteo.details ? { details: { ...value.openMeteo.details, series: Object.fromEntries(
+        Object.entries(value.openMeteo.details.series).map(([metric, samples]) => [metric, [...samples]])) } } : {}),
+    } } : {}),
     ...(value.metRevision ? { metRevision: value.metRevision } : {}),
     ...(value.metAvailable === false ? { metAvailable: false } : {}), forecast: { transformVersion: value.forecast.transformVersion,
       generatedAt: value.forecast.generatedAt, from: value.forecast.from, through: value.forecast.through,
@@ -101,14 +105,17 @@ const DAY = 86_400_000;
 export function weatherDisplaySources(cache: RegionalWeatherCache, now: number) {
   const met = cache.metAvailable !== false && weatherCacheFreshness(cache, now).display ? cache.forecast : null;
   const { short, weekly } = jmaBulletins(cache.jma, now);
-  const openMeteo = cache.openMeteo && cache.openMeteo.checked <= now && openMeteoRainExpires(cache.openMeteo) > now ? cache.openMeteo : null;
+  const openMeteo = cache.openMeteo?.values.length && cache.openMeteo.checked <= now && openMeteoRainExpires(cache.openMeteo) > now ? cache.openMeteo : null;
+  const detail = cache.openMeteo?.details;
+  const openMeteoDetails = detail && detail.checked <= now && openMeteoDetailsExpires(detail) > now ? detail : null;
   const expires = Math.min(
     met ? Math.min(Date.parse(cache.checkedAt), Date.parse(met.generatedAt)) + 3 * DAY + 1 : Infinity,
     short ? short.issued + DAY + 1 : Infinity,
     weekly ? weekly.issued + 1.5 * DAY + 1 : Infinity,
     openMeteo ? openMeteoRainExpires(openMeteo) : Infinity,
+    openMeteoDetails ? openMeteoDetailsExpires(openMeteoDetails) : Infinity,
   );
-  return { met, short, weekly, openMeteo, expires };
+  return { met, short, weekly, openMeteo, openMeteoDetails, expires };
 }
 
 function officialRainHasGap(forecast: JmaForecast | null, now: number) {
@@ -131,7 +138,7 @@ export class MetServerForecastProvider {
   private readonly options: ProviderOptions;
   constructor(options: ProviderOptions = {}) { this.options = options; }
   /** Called by the existing lifecycle refresh, never by a display/cache read. */
-  async refresh(location: WeatherLocation, cached: RegionalWeatherCache | null): Promise<RegionalWeatherCache | null> {
+  async refresh(location: WeatherLocation, cached: RegionalWeatherCache | null, includeDetails = false): Promise<RegionalWeatherCache | null> {
     const region = resolveWeatherMunicipality(location); if (!region) return null;
     const saved = cached && isRegionalWeatherCache(cached, region.id) ? copyCache(cached) : null;
     const now = this.options.now?.() ?? Date.now();
@@ -141,22 +148,23 @@ export class MetServerForecastProvider {
     try { base = new URL(configured?.trim() ?? ''); } catch { return saved; }
     if (base.protocol !== 'https:' || GOOGLE_WEATHER_HOST.test(base.hostname) || base.username || base.password || base.search || base.hash) return saved;
     if (supabase && (!/^[a-z0-9]{20}\.supabase\.co$/u.test(base.hostname) || base.port || base.pathname !== '/')) return saved;
-    const key = `${base.href}:${region.id}`;
+    const key = `${base.href}:${region.id}:${includeDetails ? 'details' : 'summary'}`;
     const prior = this.attempts.get(key);
     if (prior && now >= prior.at && now < prior.retryAt) return newestCache(prior.value, saved);
     const existing = this.pending.get(key); if (existing) return newestCache(await existing, saved);
     const endpoint = new URL(base);
     endpoint.pathname = `${base.pathname.replace(/\/+$/u, '')}/v1/weather/regions/${region.id}`;
-    const fetching = supabase ? this.requestSupabase(base, region, saved, now) : this.request(endpoint.href, region.id, saved);
+    const fetching = supabase ? this.requestSupabase(base, region, saved, now, includeDetails) : this.request(endpoint.href, region.id, saved);
     const request = fetching.then(value => {
       const stamp = this.options.now?.() ?? Date.now();
-      this.attempts.set(key, { at: stamp, retryAt: stamp + (value && weatherCacheFreshness(value, stamp).placement ? 15 * 60_000 : 60_000), value });
+      this.attempts.set(key, { at: stamp, retryAt: stamp + (value && weatherCacheFreshness(value, stamp).placement
+        && (!supabase || !includeDetails || weatherDisplaySources(value, stamp).openMeteoDetails) ? 15 * 60_000 : 60_000), value });
       if (this.attempts.size > 8) this.attempts.delete(this.attempts.keys().next().value!);
       return value;
     }).finally(() => { if (this.pending.get(key) === request) this.pending.delete(key); });
     this.pending.set(key, request); return copyCache(await request);
   }
-  private async requestSupabase(base: URL, region: { id: string; name: string }, cached: RegionalWeatherCache | null, now: number) {
+  private async requestSupabase(base: URL, region: { id: string; name: string }, cached: RegionalWeatherCache | null, now: number, includeDetails: boolean) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 15_000);
     const getJson = async (path: string, method = 'GET'): Promise<unknown> => {
@@ -194,17 +202,26 @@ export class MetServerForecastProvider {
       const selectedShort = keepLatest(newShort, cached?.jma?.short ?? null);
       const selectedWeekly = keepLatest(newWeekly, cached?.jma?.weekly ?? null);
       const jma = selectedShort || selectedWeekly ? { office, short: selectedShort, weekly: selectedWeekly } : null;
-      let openMeteo: OpenMeteoRain | null = null;
-      if (officialRainHasGap(jma, now)) {
-        const saved = cached?.openMeteo;
-        if (saved && openMeteoRainExpires(saved) > now) openMeteo = saved;
-        else {
-          const snapshot = await getJson(`${prefix}/open-meteo/${region.id}.json`);
-          if (validOpenMeteoRain(snapshot, region.id) && openMeteoRainExpires(snapshot) > now) openMeteo = snapshot;
-          else {
-            const current = await getJson(`/functions/v1/weather-refresh?region=${encodeURIComponent(region.id)}&source=open-meteo`, 'POST');
-            if (validOpenMeteoRain(current, region.id) && openMeteoRainExpires(current) > now) openMeteo = current;
+      const wantsRain = officialRainHasGap(jma, now);
+      let openMeteo = cached?.openMeteo ?? null;
+      if (wantsRain || includeDetails) {
+        const hasRain = (value: OpenMeteoRain) => value.values.length > 0 && value.checked <= now && openMeteoRainExpires(value) > now;
+        const hasDetails = (value: OpenMeteoRain) => value.details && value.details.checked <= now && openMeteoDetailsExpires(value.details) > now;
+        const sufficient = (value: OpenMeteoRain | null) => value && (!wantsRain || hasRain(value)) && (!includeDetails || hasDetails(value));
+        const adopt = (value: unknown) => {
+          if (!validOpenMeteoRain(value, region.id)) return;
+          if (sufficient(value) || !openMeteo || (!hasRain(openMeteo) && hasRain(value)) || (!hasDetails(openMeteo) && hasDetails(value))) {
+            const freshDetails = hasDetails(value) ? value.details : openMeteo?.details;
+            const rain = hasRain(value) || !openMeteo ? value : openMeteo;
+            openMeteo = { ...rain, ...(freshDetails ? { details: freshDetails } : {}) };
           }
+        };
+        if (!sufficient(openMeteo)) adopt(await getJson(`${prefix}/open-meteo/${region.id}.json`));
+        if (!sufficient(openMeteo)) {
+          const query = new URLSearchParams({ region: region.id, source: 'open-meteo' });
+          if (includeDetails && (!openMeteo || !hasDetails(openMeteo))) query.set('details', '1');
+          if (!wantsRain) query.set('rain', '0');
+          adopt(await getJson(`/functions/v1/weather-refresh?${query}`, 'POST'));
         }
       }
       const receivedAt = this.options.now?.() ?? Date.now();
@@ -237,7 +254,10 @@ export class MetServerForecastProvider {
       if (controller.signal.aborted || !isRegionalWeatherCache(value, regionId)) return cached;
       return newestCache(value, cached);
     })();
-    const deadline = new Promise<RegionalWeatherCache | null>(resolve => { timer = setTimeout(() => { controller.abort(); resolve(cached); }, this.options.timeoutMs ?? 15_000); });
+    const deadline = new Promise<RegionalWeatherCache | null>(resolve => { timer = setTimeout(() => {
+      controller.abort();
+      resolve(cached);
+    }, this.options.timeoutMs ?? 15_000); });
     try { return await Promise.race([work.catch(() => cached), deadline]); }
     finally { clearTimeout(timer); }
   }

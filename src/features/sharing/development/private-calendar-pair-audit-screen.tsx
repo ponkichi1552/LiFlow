@@ -31,7 +31,10 @@ export function PrivateCalendarPairAuditScreen(props: { host: unknown; port: unk
       if (alive.current) setResult(value);
     } catch { if (alive.current) setFailed(true); }
     finally {
-      try { await context?.close(); } catch { if (alive.current) { setResult(null); setFailed(true); } }
+      try { await context?.close(); } catch { if (alive.current) {
+        setResult(null);
+        setFailed(true);
+      } }
       finally { running.current = false; if (alive.current) setBusy(false); }
     }
   };

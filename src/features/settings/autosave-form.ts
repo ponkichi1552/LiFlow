@@ -20,11 +20,19 @@ export function createAutosaveForm<Draft extends object, Value extends object, E
     return { ...input.extra?.() as Extra, raw, status: queue.getSnapshot(), validation: touched ? validation : null, ...navigation.state(),
       hasDraft: touched && (validation !== null || JSON.stringify(normalized) !== JSON.stringify(base)) };
   }
-  const discardDraft = () => { queue.remove('value'); raw = input.draft(base); touched = false; publish(); };
+  const discardDraft = () => {
+    queue.remove('value');
+    raw = input.draft(base);
+    touched = false;
+    publish();
+  };
   const navigation = createDraftNavigation({ flush: () => flush(), discard: discardDraft,
     invalid: () => view.validation !== null, failed: () => queue.getSnapshot().phase === 'error', publish: () => publish() });
   let view = snapshot();
-  const publish = () => { view = snapshot(); for (const listener of listeners) try { listener(); } catch { /* Observers cannot discard queued writes. */ } };
+  const publish = () => {
+    view = snapshot();
+    for (const listener of listeners) try { listener(); } catch { /* Observers cannot discard queued writes. */ }
+  };
   queue.subscribe(publish);
   const change = (update: (value: Draft) => Draft) => {
     if (navigation.state().removalAllowed) return;
@@ -36,8 +44,15 @@ export function createAutosaveForm<Draft extends object, Value extends object, E
     } catch { queue.remove('value'); }
     publish();
   };
-  const flush = async () => { const success = await queue.flush(); publish(); return success && !view.hasDraft; };
-  return { change, flush, getSnapshot: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  const flush = async () => {
+    const success = await queue.flush();
+    publish();
+    return success && !view.hasDraft;
+  };
+  return { change, flush, getSnapshot: () => view, subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
     resumeNavigation: navigation.resumeNavigation, discardDraft, navigateAfterSave: navigation.navigateAfterSave,
   };
 }

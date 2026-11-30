@@ -54,7 +54,8 @@ export function initializeV2EventStore(database: SQLiteDatabase, scope: V2StoreS
   const captured = { userId: scope.userId, groupId: scope.groupId, householdId: scope.householdId };
   const existing = initializations.get(database);
   if (existing) return existing.then(() => assertV2Binding(database, captured));
-  const pending = initializeV2EventStoreImpl(database, captured); initializations.set(database, pending);
+  const pending = initializeV2EventStoreImpl(database, captured);
+  initializations.set(database, pending);
   void pending.catch(() => { if (initializations.get(database) === pending) initializations.delete(database); });
   return pending;
 }

@@ -20,7 +20,8 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
   const key = `private-calendar-pairing:${ownerUserId}`;
   function decode(raw: string, state: ProtectedPrivateCalendarDeviceState): PairingCandidate {
     if (raw.length > 16_000) throw new Error('保存した本人端末の確認依頼が大きすぎます。');
-    const value = JSON.parse(raw) as PairingCandidate; exactRecord(value, ['schemaVersion', 'request', 'status']);
+    const value = JSON.parse(raw) as PairingCandidate;
+    exactRecord(value, ['schemaVersion', 'request', 'status']);
     if (value.schemaVersion !== 1 || !['prepared', 'approved'].includes(value.status)) throw new Error('保存した本人端末の確認依頼を確認してください。');
     const request = verifyPrivateCalendarPairingRequest(value.request);
     if (request.body.ownerUserId !== ownerUserId || canonicalJson(request.body.device) !== canonicalJson(state.identity)
@@ -31,7 +32,9 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
   async function locked<T>(work: (raw: string | null, state: ProtectedPrivateCalendarDeviceState | null) => Promise<T>): Promise<T> {
     await assertOwner(ownerUserId);
     const result = await exclusive(ownerUserId, async () => {
-      await assertOwner(ownerUserId); const raw = await vault.getItem(key); await assertOwner(ownerUserId);
+      await assertOwner(ownerUserId);
+      const raw = await vault.getItem(key);
+      await assertOwner(ownerUserId);
       const state = raw ? await readProtected() : null; await assertOwner(ownerUserId);
       const value = await work(raw, state); await assertOwner(ownerUserId); return value;
     });

@@ -15,9 +15,13 @@ import { verifySubscriptionEntitlement, hasSubscriptionAccess } from '../src/fea
 import { createSubscriptionPurchaseFlow } from '../src/features/subscription/purchase-flow.ts';
 
 const at = Date.UTC(2026, 10, 1); const month = 30 * 24 * 60 * 60_000;
-function signer() { const { privateKey } = generateKeyPairSync('ed25519'); return createSubscriptionSigner(privateKey.export({ type: 'pkcs8', format: 'pem' })); }
+function signer() {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  return createSubscriptionSigner(privateKey.export({ type: 'pkcs8', format: 'pem' }));
+}
 function setup() {
-  const fixture = publicStoreFixture(); const store = createFirestoreSubscriptionStore({ firestore: fixture.firestore, tokenKey: Buffer.alloc(32, 7) });
+  const fixture = publicStoreFixture();
+  const store = createFirestoreSubscriptionStore({ firestore: fixture.firestore, tokenKey: Buffer.alloc(32, 7) });
   const signing = signer(); let clock = at; let providerStatus = 'active'; let acknowledgements = 0;
   const providers = Object.fromEntries(['apple', 'google'].map(name => [name, {
     verify: async proof => ({ store: name, purchaseId: proof, proof, productId: 'liflow.monthly', status: providerStatus, expiresAt: at + month, autoRenew: false }),
@@ -34,7 +38,10 @@ test('recent server subscription reads reuse verified state without extending ex
   assert.equal(reads, 0);
   h.clock(at + 5 * 60_000); const renewed = await h.service.status('person-a'); assert.equal(reads, 1);
   assert.equal(renewed.entitlement.body.expiresAt, first.entitlement.body.expiresAt);
-  h.status('revoked'); const revoked = await h.service.status('person-a', true); assert.equal(reads, 2); assert.equal(revoked.entitlement.body.status, 'revoked');
+  h.status('revoked');
+  const revoked = await h.service.status('person-a', true);
+  assert.equal(reads, 2);
+  assert.equal(revoked.entitlement.body.status, 'revoked');
   assert.equal((await h.service.status('person-a')).entitlement.body.status, 'revoked'); assert.equal(reads, 2);
 });
 
@@ -94,7 +101,8 @@ test('stored subscription proofs reject shortened GCM tags even when the shorten
   const [path, saved] = [...h.fixture.records].find(([path]) => path.startsWith('billingPurchases/'));
   const original = structuredClone(saved); const tag = Buffer.from(original.encryptedProof.tag, 'base64'); assert.equal(tag.length, 16);
   for (const length of [4, 8, 12, 13, 14, 15, 17]) {
-    const changed = structuredClone(original); changed.encryptedProof.tag = (length <= 16 ? tag.subarray(0, length) : Buffer.concat([tag, Buffer.alloc(1)])).toString('base64');
+    const changed = structuredClone(original);
+    changed.encryptedProof.tag = (length <= 16 ? tag.subarray(0, length) : Buffer.concat([tag, Buffer.alloc(1)])).toString('base64');
     h.fixture.records.set(path, changed); await assert.rejects(h.store.purchases('person-a'));
   }
   h.fixture.records.set(path, original); assert.equal((await h.store.purchases('person-a'))[0].proof, 'synthetic-private-purchase-token');
@@ -138,6 +146,26 @@ test('a permanently expired Google token cannot block a fresh verified purchase 
   await assert.rejects(h.service.verify('person-b', { store: 'google', proof: oldToken }), error => error.code === 'PURCHASE_ALREADY_BOUND');
 });
 
+test('a notification stays pending when its exact purchase cannot be refreshed', async () => {
+  const h = setup();
+  const oldGoogle = 'old-expired-google-purchase';
+  const apple = 'notified-apple-purchase';
+  h.status('expired');
+  await h.service.verify('person-a', { store: 'google', proof: oldGoogle });
+  h.status('active');
+  await h.service.verify('person-a', { store: 'apple', proof: apple });
+  h.clock(at + month + 61 * 86400_000);
+  const key = (await h.store.purchases('person-a')).find(row => row.store === 'apple').key;
+  const event = 'a'.repeat(64);
+  const provider = h.providers.apple.refresh;
+  h.providers.apple.refresh = async () => { throw new Error('notified provider temporarily unavailable'); };
+  await assert.rejects(h.service.reconcile('apple', apple, event), /temporarily unavailable/);
+  assert.equal(await h.store.pendingNotification(key, at + month + 61 * 86400_000), event);
+  h.providers.apple.refresh = provider;
+  await h.service.reconcile('apple', apple, event);
+  assert.equal(await h.store.pendingNotification(key, at + month + 61 * 86400_000), null);
+});
+
 test('invalid purchase evidence is rejected before changing a durable subscription verification generation', async () => {
   const h = setup(); await h.service.verify('person-a', { store: 'google', proof: 'synthetic-private-purchase-token' });
   const before = await h.store.account('person-a');
@@ -168,8 +196,12 @@ test('signed Apple TEST notifications need no transaction but never change an en
       verifyAndDecodeTransaction: async () => { transactionReads++; assert.fail('TEST does not carry a purchase'); } } });
   assert.equal(await provider.notification({ signedPayload: 'signed-test' }), null); assert.equal(transactionReads, 0);
   fail = true; await assert.rejects(provider.notification({ signedPayload: 'forged-test' })); fail = false;
-  event.data.environment = 'Sandbox'; await assert.rejects(provider.notification({ signedPayload: 'signed-test' })); event.data.environment = 'Production';
-  event.data.bundleId = 'another.app'; await assert.rejects(provider.notification({ signedPayload: 'signed-test' })); event.data.bundleId = 'jp.jphacks.tkb2633';
+  event.data.environment = 'Sandbox';
+  await assert.rejects(provider.notification({ signedPayload: 'signed-test' }));
+  event.data.environment = 'Production';
+  event.data.bundleId = 'another.app';
+  await assert.rejects(provider.notification({ signedPayload: 'signed-test' }));
+  event.data.bundleId = 'jp.jphacks.tkb2633';
   event.notificationType = 'REFUND'; await assert.rejects(provider.notification({ signedPayload: 'signed-refund' }));
 });
 
@@ -178,7 +210,10 @@ test('Google subscription adapter uses authoritative v2 expiry account and base 
   const data = { externalAccountIdentifiers: { obfuscatedExternalAccountId: account.obfuscatedAccountId },
     subscriptionState: 'SUBSCRIPTION_STATE_CANCELED', acknowledgementState: 'ACKNOWLEDGEMENT_STATE_PENDING',
     lineItems: [{ productId: 'monthly', expiryTime: new Date(at + month).toISOString(), offerDetails: { basePlanId: 'month' }, autoRenewingPlan: { autoRenewEnabled: false } }] };
-  const provider = createGoogleSubscriptionProvider({ packageName: 'jp.jphacks.tkb2633', productId: 'monthly', basePlanId: 'month', request: async request => { calls.push(request); return { data }; } });
+  const provider = createGoogleSubscriptionProvider({ packageName: 'jp.jphacks.tkb2633', productId: 'monthly', basePlanId: 'month', request: async request => {
+    calls.push(request);
+    return { data };
+  } });
   const result = await provider.verify('synthetic-token', account); assert.equal(result.status, 'active'); assert.equal(result.autoRenew, false);
   assert.equal(result.expiresAt, at + month); assert.match(calls[0].url, /subscriptionsv2\/tokens\//); assert.equal(calls.length, 1);
   await provider.acknowledge(result); assert.match(calls[1].url, /:acknowledge$/);
@@ -215,10 +250,18 @@ test('Apple subscription adapter verifies current signed transactions account bu
   const renewal = { originalTransactionId: '1234', productId: 'monthly', environment: 'Production', gracePeriodExpiresDate: at + month, autoRenewStatus: 1 };
   let calls = 0;
   const provider = createAppleSubscriptionProvider({ bundleId: transaction.bundleId, productId: 'monthly', environment: 'Production',
-    verifier: { verifyAndDecodeTransaction: async value => { assert.ok(['client-jws', 'current-jws'].includes(value)); return transaction; }, verifyAndDecodeRenewalInfo: async () => renewal },
-    client: { getAllSubscriptionStatuses: async original => { assert.equal(original, '1234'); calls++; return { bundleId: transaction.bundleId, environment: transaction.environment,
+    verifier: { verifyAndDecodeTransaction: async value => {
+      assert.ok(['client-jws', 'current-jws'].includes(value));
+      return transaction;
+    }, verifyAndDecodeRenewalInfo: async () => renewal },
+    client: { getAllSubscriptionStatuses: async original => { assert.equal(original, '1234');
+        calls++;
+        return { bundleId: transaction.bundleId, environment: transaction.environment,
       data: [{ lastTransactions: [{ originalTransactionId: '1234', status, signedTransactionInfo: 'current-jws', signedRenewalInfo: 'renewal-jws' }] }] }; } } });
-  const active = await provider.verify('client-jws', account); assert.equal(active.status, 'grace'); assert.equal(active.expiresAt, at + month); assert.equal(calls, 1);
+  const active = await provider.verify('client-jws', account);
+  assert.equal(active.status, 'grace');
+  assert.equal(active.expiresAt, at + month);
+  assert.equal(calls, 1);
   status = 5; assert.equal((await provider.refresh(active, account)).status, 'revoked');
   await assert.rejects(provider.verify('client-jws', newSubscriptionAccount('person-b')));
   transaction.environment = 'Sandbox'; await assert.rejects(provider.verify('client-jws', account));
@@ -250,7 +293,11 @@ test('mobile subscription flow deduplicates callbacks keeps pending unfinished r
 test('subscription HTTP requires provider identity rejects body UID and never spends AI quota when no entitlement exists', async () => {
   const h = setup(); let admission = 0; let revokedCheck;
   const subscriptions = createSubscriptionHttp({ service: h.service, providers: h.providers,
-    verifyIdToken: async (token, revoked) => { revokedCheck = revoked; if (token !== 'synthetic-valid') throw new Error('bad token'); return { uid: 'person-a', firebase: { sign_in_provider: 'google.com' } }; } });
+    verifyIdToken: async (token, revoked) => {
+      revokedCheck = revoked;
+      if (token !== 'synthetic-valid') throw new Error('bad token');
+      return { uid: 'person-a', firebase: { sign_in_provider: 'google.com' } };
+    } });
   const server = createApplianceCareHttpServer({ dependencies: {}, subscriptionAccess: subscriptions,
     publicAccess: { authenticate: async () => ({ uid: 'person-a' }), store: { ...publicStoreFixture().store, usage: async () => { admission++; } } } });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); const base = `http://127.0.0.1:${server.address().port}`;
@@ -270,7 +317,10 @@ test('unpaid AI requests stop before native attestation and a paid request check
   const access = createPublicApiAccess({ store: publicStoreFixture().store,
     subscriptions: { service: { assertActive: async () => { calls.push('subscription'); if (!active) throw new Error('unpaid'); } } },
     verifyIdToken: async () => { calls.push('identity'); return { uid: 'person-a', firebase: { sign_in_provider: 'google.com' } }; },
-    verifyDevice: async () => { calls.push('device'); return { deviceId: 'a'.repeat(64), installationId: 'synthetic-installation-0001', reinstallProtection: 'verified' }; } });
+    verifyDevice: async () => {
+      calls.push('device');
+      return { deviceId: 'a'.repeat(64), installationId: 'synthetic-installation-0001', reinstallProtection: 'verified' };
+    } });
   await assert.rejects(access.authenticate({ headers: { authorization: 'Bearer synthetic-token' } }));
   assert.deepEqual(calls, ['identity', 'subscription']); calls.length = 0; active = true;
   assert.equal((await access.authenticate({ headers: { authorization: 'Bearer synthetic-token' } })).uid, 'person-a');
@@ -307,7 +357,14 @@ function acknowledgementFixture() {
   const verify = h.providers.google.verify;
   h.providers.google.verify = async (...args) => ({ ...await verify(...args), acknowledgementPending: !acknowledged });
   h.providers.google.refresh = async record => ({ ...record, acknowledgementPending: !acknowledged });
-  h.providers.google.acknowledge = async () => { calls++; if (failOnce) { failOnce = false; throw new Error('synthetic acknowledgement disconnected'); } acknowledged = true; };
+  h.providers.google.acknowledge = async () => {
+    calls++;
+    if (failOnce) {
+    failOnce = false;
+    throw new Error('synthetic acknowledgement disconnected');
+  }
+    acknowledged = true;
+  };
   const restart = () => createSubscriptionService({ store: createFirestoreSubscriptionStore({ firestore: h.fixture.firestore, tokenKey: Buffer.alloc(32, 7) }), providers: h.providers, signer: h.signing, now: () => h.time });
   h.time = at;
   return { ...h, restart, clock(value) { h.time = value; h.clock(value); }, calls: () => calls,

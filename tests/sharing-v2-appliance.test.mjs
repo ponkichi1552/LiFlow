@@ -9,7 +9,10 @@ import { v2ApplianceId } from '../src/features/sharing/v2/appliance-actions.ts';
 import { sharedDocumentDigest } from '../src/features/sharing/crypto.ts';
 import { applyReceivedSharedFacts, listSharingOutbox, loadSharedFacts, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 const range = { from: '2026-10-27', through: '2026-11-10', asOfDate: '2026-10-27' };
-function controller(device, clock = now) { let n = 0; return createV2GroupController(device.repository, { makeId: () => `appliance-${device.options.userId}-${++n}`, now: clock, sync: async () => {} }); }
+function controller(device, clock = now) {
+  let n = 0;
+  return createV2GroupController(device.repository, { makeId: () => `appliance-${device.options.userId}-${++n}`, now: clock, sync: async () => {} });
+}
 const read = (c, id) => c.readModel(range, { appliances: true, applianceId: id });
 const detail = async (c, id) => (await read(c, id)).appliances.detail;
 async function receive(device, facts) { const checkpoint = await readSharingCheckpoint(device.database, groupId);
@@ -63,7 +66,9 @@ test('v2 a member explicitly shares reviewed appliance content and only new disa
   const f = await setup('member');
   try {
     const before = (await read(f.c)).plan; const saved = await f.save(); const value = await detail(f.c, saved.applianceId);
-    assert.equal(value.appliance.analysis.tasks.length, 2); assert.equal(value.appliance.householdId, `shared:${groupId}`); assert.equal(value.row.needsReview, false);
+    assert.equal(value.appliance.analysis.tasks.length, 2);
+    assert.equal(value.appliance.householdId, `shared:${groupId}`);
+    assert.equal(value.row.needsReview, false);
     assert.equal(saved.createdChoreIds.length, 2); const model = await read(f.c);
     assert.deepEqual(model.plan.occurrences, before.occurrences);
     for (const chore of saved.operations.filter(operation => operation.entityType === 'chore')) {
@@ -135,9 +140,12 @@ test('v2 appliance reanalysis preserves user edited chores their common cadence 
       draft('user-chore-cadence', 'chorePolicy', first, { configuration: { ...seeds()[3].payload.configuration, intervalDays: 17 } }),
       { ...draft('user-chore-delete', 'chore', second, {}), operationType: 'delete' }]);
     const before = await f.c.readModel(range); const round = before.plan.occurrences.find(row => row.choreId === first);
-    assert.ok(round); await f.c.actions.complete({ choreId: first, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: null }, { performedAt: now().toISOString() });
+    assert.ok(round);
+    await f.c.actions.complete({ choreId: first, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: null }, { performedAt: now().toISOString() });
     const knownChores = (await loadSharedFacts(f.device.database, groupId)).filter(fact => fact.operation.entityType !== 'appliance');
-    const result = applianceResult(['フィルター清掃', '水滴を拭く', 'ブラシの確認']); result.analysis.tasks[0].steps = ['解析で変わった手順']; result.analysis.tasks[0].recommendedIntervalDays = 60;
+    const result = applianceResult(['フィルター清掃', '水滴を拭く', 'ブラシの確認']);
+    result.analysis.tasks[0].steps = ['解析で変わった手順'];
+    result.analysis.tasks[0].recommendedIntervalDays = 60;
     const current = await detail(f.c, saved.applianceId);
     const next = await f.save({ result, selection: current.row.selection, addTaskNames: result.analysis.tasks.map(task => task.name) });
     assert.equal(next.createdChoreIds.length, 1); assert.deepEqual(next.preservedTaskNames, ['フィルター清掃', '水滴を拭く']);
@@ -158,8 +166,11 @@ test('v2 concurrent registration on separate devices shares stable appliance and
     const a = await f.save(); result.analysis.tasks[0].steps = ['別端末で確認した手順'];
     const other = await b.actions.reviewAppliance({ reviewed: true, result, addTaskNames: result.analysis.tasks.map(task => task.name) });
     assert.equal(a.applianceId, other.applianceId); assert.deepEqual(a.createdChoreIds, other.createdChoreIds);
-    await receive(f.device, (await loadSharedFacts(member.database, groupId)).reverse()); await receive(member, await loadSharedFacts(f.device.database, groupId));
-    const model = await read(f.c, a.applianceId); assert.equal(model.appliances.rows.length, 1); assert.equal(model.appliances.detail.source.kind, 'conflict');
+    await receive(f.device, (await loadSharedFacts(member.database, groupId)).reverse());
+    await receive(member, await loadSharedFacts(f.device.database, groupId));
+    const model = await read(f.c, a.applianceId);
+    assert.equal(model.appliances.rows.length, 1);
+    assert.equal(model.appliances.detail.source.kind, 'conflict');
     assert.equal(model.plan.chores.length, 3); assert.ok(model.plan.occurrences.every(row => row.choreId === 'floor'));
     assert.deepEqual((await read(b, a.applianceId)).appliances, model.appliances);
   } finally { member.connection.close(); f.close(); }
@@ -171,7 +182,8 @@ test('v2 identical appliance content at different operation times does not manuf
     const saved = await f.save(); await receive(member, await loadSharedFacts(f.device.database, groupId));
     const a = controller(member, () => new Date('2026-10-28T01:00:00Z')); const result = applianceResult(); result.product.productName = '共通の更新名';
     const row = (await detail(f.c, saved.applianceId)).row;
-    await f.save({ result, selection: row.selection, addTaskNames: [] }); await a.actions.reviewAppliance({ reviewed: true, result, selection: row.selection, addTaskNames: [] });
+    await f.save({ result, selection: row.selection, addTaskNames: [] });
+    await a.actions.reviewAppliance({ reviewed: true, result, selection: row.selection, addTaskNames: [] });
     await receive(f.device, await loadSharedFacts(member.database, groupId)); const current = await detail(f.c, saved.applianceId);
     assert.equal(current.source.kind, 'value'); assert.equal(current.row.candidateCount, 2); assert.equal(current.appliance.productName, '共通の更新名');
   } finally { member.connection.close(); f.close(); }
@@ -180,7 +192,10 @@ test('v2 identical appliance content at different operation times does not manuf
 test('v2 repairing a malformed analysis at a later time retains the custom appliance name and original registration instant', async () => {
   const f = await setup();
   try {
-    const saved = await f.save(); const first = await detail(f.c, saved.applianceId); const malformed = applianceResult().analysis; malformed.tasks[0].recommendedConditions = {};
+    const saved = await f.save();
+    const first = await detail(f.c, saved.applianceId);
+    const malformed = applianceResult().analysis;
+    malformed.tasks[0].recommendedConditions = {};
     await f.device.repository.commit([draft('malformed-with-custom-name', 'appliance', saved.applianceId, { displayName: 'ずっと使う掃除機', analysis: malformed, reviewed: true })]);
     const current = await detail(f.c, saved.applianceId); let id = 0;
     const later = createV2GroupController(f.device.repository, { makeId: () => `later-repair-${++id}`, now: () => new Date('2026-11-01T01:00:00Z'), sync: async () => {} });
@@ -193,7 +208,9 @@ test('v2 repairing a malformed analysis at a later time retains the custom appli
 test('v2 appliance retries serialize to one identity including supported Japanese manufacturer aliases and never duplicate chores', async () => {
   const f = await setup();
   try {
-    const [first, retry] = await Promise.all([f.save(), f.save()]); assert.equal(first.applianceId, retry.applianceId); assert.equal(retry.operations.length, 0);
+    const [first, retry] = await Promise.all([f.save(), f.save()]);
+    assert.equal(first.applianceId, retry.applianceId);
+    assert.equal(retry.operations.length, 0);
     const before = await listSharingOutbox(f.device.database, groupId); assert.equal((await read(f.c)).appliances.rows.length, 1);
     assert.equal(v2ApplianceId(groupId, ' ダイソン ', 'ＳＶ２０'), first.applianceId);
     const changed = applianceResult(); changed.product.manufacturer = 'ダイソン';
@@ -223,7 +240,9 @@ test('v2 new appliance review rejects malformed metadata mismatched identities s
 test('v2 an oversized reviewed appliance rolls back its analysis and new chores together rather than leaving partial outbox entries', async () => {
   const f = await setup();
   try {
-    const before = await listSharingOutbox(f.device.database, groupId); const result = applianceResult(); result.analysis.tasks[0].steps = ['手'.repeat(200000)];
+    const before = await listSharingOutbox(f.device.database, groupId);
+    const result = applianceResult();
+    result.analysis.tasks[0].steps = ['手'.repeat(200000)];
     await assert.rejects(f.save({ result }));
     assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before); assert.equal((await read(f.c)).appliances.rows.length, 0);
     assert.equal((await f.device.repository.readState()).assessment.view.ofType('chore').length, 1);
@@ -234,7 +253,10 @@ test('v2 concurrent appliance reviews expose complete original bundles and an ex
   const f = await setup(); const member = await f.base.device('member', f.base.member);
   try {
     const saved = await f.save(); await receive(member, await loadSharedFacts(f.device.database, groupId)); const b = controller(member);
-    const original = await detail(f.c, saved.applianceId); const resultA = applianceResult(); resultA.product.productName = '名前A'; resultA.analysis.tasks[0].steps = ['手順A'];
+    const original = await detail(f.c, saved.applianceId);
+    const resultA = applianceResult();
+    resultA.product.productName = '名前A';
+    resultA.analysis.tasks[0].steps = ['手順A'];
     const resultB = applianceResult(); resultB.product.productName = '名前B'; resultB.analysis.tasks[0].steps = ['手順B'];
     await f.save({ result: resultA, selection: original.row.selection, addTaskNames: [] });
     await b.actions.reviewAppliance({ reviewed: true, result: resultB, selection: original.row.selection, addTaskNames: [] });
@@ -275,8 +297,11 @@ test('v2 appliance deletion preserves linked chores and restoration requires a c
 test('v2 legacy partial appliance edits use their causal source and malformed stored analysis stays visible for explicit repair', async () => {
   const f = await setup();
   try {
-    const saved = await f.save(); await f.device.repository.commit([draft('custom-appliance-name', 'appliance', saved.applianceId, { displayName: '私たちの掃除機' })]);
-    let current = await detail(f.c, saved.applianceId); assert.equal(current.appliance.displayName, '私たちの掃除機'); assert.equal(current.appliance.officialManualUrl, manualUrl);
+    const saved = await f.save();
+    await f.device.repository.commit([draft('custom-appliance-name', 'appliance', saved.applianceId, { displayName: '私たちの掃除機' })]);
+    let current = await detail(f.c, saved.applianceId);
+    assert.equal(current.appliance.displayName, '私たちの掃除機');
+    assert.equal(current.appliance.officialManualUrl, manualUrl);
     const broken = applianceResult().analysis; broken.tasks[0].recommendedConditions = { text: '旧データ' };
     await f.device.repository.commit([draft('legacy-malformed-analysis', 'appliance', saved.applianceId, { analysis: broken, reviewed: true })]);
     current = await detail(f.c, saved.applianceId); assert.equal(current.row.needsReview, true); assert.equal(current.appliance, null);

@@ -56,7 +56,9 @@ export async function activatePersonalGoogleTaskAccount(database: SQLiteDatabase
           if (!rows.length) break;
           const groups = new Map<string, { names: string[]; rows: Row[] }>();
           for (const saved of rows) {
-            ordinal = saved.ordinal; const row: Row = JSON.parse(saved.value_json); const names = Object.keys(row);
+            ordinal = saved.ordinal;
+            const row: Row = JSON.parse(saved.value_json);
+            const names = Object.keys(row);
             if (row.household_id !== LOCAL_HOUSEHOLD_ID || !names.length || names.some(name => !columns.has(name) || !/^[a-z_]+$/.test(name))
               || Object.values(row).some(value => value !== null && typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value)))
               || table === 'google_sync_state' && row.account_subject !== subject) throw new Error('保存済みのGoogle連携が一致しません。');

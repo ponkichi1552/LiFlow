@@ -10,7 +10,8 @@ TaskManager.defineTask(GOOGLE_SYNC_BACKGROUND_TASK, async ({ error }) => {
   const { subscriptionRequired, subscriptionAccessDeadline } = await import('@/platform/subscription/runtime');
   if (subscriptionRequired && await subscriptionAccessDeadline() <= Date.now()) return BackgroundTask.BackgroundTaskResult.Failed;
   let auditDatabase: SQLite.SQLiteDatabase | null = null;
-  let audit: ReturnType<typeof import('./background-audit').createBackgroundAudit> | undefined; let runId: number | undefined;
+  let audit: ReturnType<typeof import('./background-audit').createBackgroundAudit> | undefined;
+  let runId: number | undefined;
   try {
     const { createBackgroundAudit } = await import('./background-audit');
     auditDatabase = await SQLite.openDatabaseAsync('background-sync-audit.db', { useNewConnection: true });
@@ -68,7 +69,8 @@ TaskManager.defineTask(GOOGLE_SYNC_BACKGROUND_TASK, async ({ error }) => {
   await record('privateCalendar', outcome); outcome = 'pending';
   try {
     const { syncSharingWorkspace } = await import('@/platform/sharing/workspaces');
-    const result = await syncSharingWorkspace(30_000, { deltaOnly: true, pendingOnly: true }); outcome = result?.kind ?? 'pending';
+    const result = await syncSharingWorkspace(30_000, { deltaOnly: true, pendingOnly: true });
+    outcome = result?.kind ?? 'pending';
   } catch { failed = true; outcome = 'failed'; }
   await record('sharing', outcome);
   if (runId !== undefined) await audit!.finish(runId, Date.now(), failed).catch(() => undefined);
@@ -79,7 +81,9 @@ TaskManager.defineTask(GOOGLE_SYNC_BACKGROUND_TASK, async ({ error }) => {
 
 let registrationTail: Promise<unknown> = Promise.resolve();
 function serializeRegistration<T>(work: () => Promise<T>): Promise<T> {
-  const next = registrationTail.then(work, work); registrationTail = next.catch(() => undefined); return next;
+  const next = registrationTail.then(work, work);
+  registrationTail = next.catch(() => undefined);
+  return next;
 }
 export function registerGoogleSyncBackgroundTask(): Promise<boolean> {
   return serializeRegistration(registerWorker);
@@ -101,7 +105,10 @@ export function unregisterGoogleSyncBackgroundTask(): Promise<void> {
     const database = await SQLite.openDatabaseAsync('housework.db', { useNewConnection: true });
     try {
       const { readPersonalGoogleCalendarControl } = await import('@/platform/storage/personal-google-calendar');
-      if ((await readPersonalGoogleCalendarControl(database)).enabled) { await registerWorker(); return; }
+      if ((await readPersonalGoogleCalendarControl(database)).enabled) {
+        await registerWorker();
+        return;
+      }
     } finally { await database.closeAsync(); }
     await unregisterWorker();
   });

@@ -10,7 +10,10 @@ const dayNames = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const unsupported = () => new GoogleEventExpansionRequired('この繰り返しはGoogleの各回を取得して表示します。');
 
 function clock(value: NonNullable<GoogleCalendarEvent['start']>, fallbackZone: string) {
-  if (value.date) { parseLocalDate(value.date as LocalDate); return { date: value.date as LocalDate, minute: 0, allDay: true, zone: fallbackZone }; }
+  if (value.date) {
+    parseLocalDate(value.date as LocalDate);
+    return { date: value.date as LocalDate, minute: 0, allDay: true, zone: fallbackZone };
+  }
   const at = googleCalendarInstant(value, fallbackZone); if (!Number.isFinite(at)) throw unsupported();
   // Seconds/folds cannot be represented losslessly in the current minute editor.
   if (at % 60_000 !== 0) throw unsupported();
@@ -64,7 +67,8 @@ function recurrence(lines: string[] | undefined, startDate: LocalDate, zone: str
       return { recurrence: 'custom', untilDate, customRecurrence: { unit: 'week', interval, weekdays: weekdays.sort((a, b) => a - b) } };
     }
     if (unit === 'month') {
-      const match = /^(-1|[1-5])(SU|MO|TU|WE|TH|FR|SA)$/u.exec(rule.BYDAY); if (!match) throw unsupported();
+      const match = /^(-1|[1-5])(SU|MO|TU|WE|TH|FR|SA)$/u.exec(rule.BYDAY);
+      if (!match) throw unsupported();
       const date = parseLocalDate(startDate), ordinal = Number(match[1]) as -1 | 1 | 2 | 3 | 4 | 5;
       if (date.getUTCDay() !== dayNames.indexOf(match[2]) || (ordinal === -1 ? addDays(startDate, 7).slice(0, 7) === startDate.slice(0, 7) : Math.ceil(date.getUTCDate() / 7) !== ordinal)) throw unsupported();
       return { recurrence: 'custom', untilDate, customRecurrence: { unit: 'month', interval, on: 'weekday', weekday: date.getUTCDay(), ordinal } };
@@ -90,7 +94,8 @@ function importRepresentableEvent(event: GoogleCalendarEvent, categoryId: string
   if (!instance && value.untilDate && event.recurrence?.[0]) {
     const match = /(?:^|;)UNTIL=(\d{8}T\d{6}Z)(?:;|$)/u.exec(event.recurrence[0].slice(6));
     if (match && !value.allDay) {
-      const raw = match[1]; const at = Date.parse(`${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T${raw.slice(9, 11)}:${raw.slice(11, 13)}:${raw.slice(13, 15)}Z`);
+      const raw = match[1];
+      const at = Date.parse(`${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T${raw.slice(9, 11)}:${raw.slice(11, 13)}:${raw.slice(13, 15)}Z`);
       const untilClock = clock({ dateTime: new Date(Math.floor(at / 60_000) * 60_000).toISOString(), timeZone: value.timeZone }, value.timeZone);
       if (untilClock.minute < value.startMinute && isCalendarAnchor({ ...value, id: event.id, revision: 1 }, value.untilDate)) throw unsupported();
     }

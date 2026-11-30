@@ -29,7 +29,8 @@ test('an equally long event moved within a day changes the placement revision wh
 });
 
 test('holiday and workday date overrides precede weekdays and unconfigured days use approved initial hours', () => {
-  const noSetting = prepare({ preferences: { ...preferences, allowedBands: [] } }); assert.deepEqual(noSetting.days[0].allowed, [span(`${date}T19:00Z`, `${date}T21:00Z`)]);
+  const noSetting = prepare({ preferences: { ...preferences, allowedBands: [] } });
+  assert.deepEqual(noSetting.days[0].allowed, [span(`${date}T19:00Z`, `${date}T21:00Z`)]);
   const holiday = prepare({ preferences: { ...preferences, allowedBands: [], dayOverrides: [{ date, holiday: true }] } });
   assert.deepEqual(holiday.days[0].allowed, [span(`${date}T09:00Z`, `${date}T19:00Z`)]); assert.equal(holiday.holidaysConfigured, true);
   const workday = prepare({ preferences: { ...preferences, restDays: [2], allowedBands: [], dayOverrides: [{ date, holiday: false }] } });

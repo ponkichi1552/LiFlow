@@ -2,6 +2,7 @@ import { parseSharedCloudGroup } from '../../../src/features/sharing/cloud-contr
 import { parsePrivateCalendarCloudHead } from '../../../src/features/sharing/private-calendar/cloud-contract.ts';
 import { verifyPrivateCalendarAuthorityUpdate, verifyPrivateCalendarRoot } from '../../../src/features/sharing/private-calendar/authority.ts';
 import { sharedRosterDigest, verifyPinnedSharedRoster, verifySharedRosterTransition } from '../../../src/features/sharing/roster.ts';
+import { MAX_PRIVATE_CALENDAR_AUTHORITY_HISTORY_BYTES } from '../../../src/features/sharing/private-calendar/authority-history-limits.ts';
 
 const histories = new WeakMap();
 const MAX_REVISIONS = 4096;
@@ -30,6 +31,7 @@ export async function verifiedDeliveryAuthority(firestore, root, raw, kind) {
     ? cached.verified : undefined;
   const first = verified ? cached.revision + 1 : 1;
   let tip = verified ? cached.tip : null;
+  let historyBytes = verified ? cached.historyBytes : 0;
   const history = root.collection(shared ? 'rosters' : 'authorities');
   for (let start = first; start <= revision; start += 64) {
     const refs = Array.from({ length: Math.min(64, revision - start + 1) }, (_, index) => history.doc(String(start + index)));
@@ -38,21 +40,25 @@ export async function verifiedDeliveryAuthority(firestore, root, raw, kind) {
       const data = snapshot.data();
       const rawJson = shared ? data?.rosterJson : data?.authorityJson;
       if (typeof rawJson !== 'string' || rawJson.length > (shared ? 60_000 : 16_000)) throw new Error('Missing delivery authority revision');
+      historyBytes += rawJson.length;
+      if (!shared && historyBytes > MAX_PRIVATE_CALENDAR_AUTHORITY_HISTORY_BYTES) throw new Error('Private authority history limit');
       verified = shared
         ? verified ? verifySharedRosterTransition(verified, JSON.parse(rawJson)) : verifyGroupRoot(data, root.id)
         : verified ? verifyPrivateCalendarAuthorityUpdate(verified, JSON.parse(rawJson))
           : verifyPrivateCalendarRoot(JSON.parse(rawJson), { ownerUserId: root.id, accountGeneration: metadata.accountGeneration, rootDigest: metadata.rootDigest });
-      if (!shared && verified.digest !== data.authorityDigest) throw new Error('Delivery authority digest differs');
+      if (!shared && (data.schemaVersion !== 1 || data.revision !== verified.signed.body.revision
+        || verified.digest !== data.authorityDigest)) throw new Error('Delivery authority archive differs');
       tip = rawJson;
     }
   }
   if (!verified || tip !== currentJson || (shared ? verified.body.revision : verified.signed.body.revision) !== revision
     || !shared && verified.digest !== metadata.authorityDigest) throw new Error('Delivery authority tip differs');
   cache.delete(root.path);
-  cache.set(root.path, { anchor, revision, verified, tip });
+  cache.set(root.path, { anchor, revision, verified, tip, historyBytes });
   if (cache.size > 128) cache.delete(cache.keys().next().value);
   const devices = shared ? verified.body.members.filter(member => !metadata.revokedUserIds.includes(member.userId))
     .flatMap(member => member.devices.map(({ identity }) => ({ userId: member.userId, identity })))
     : verified.signed.body.devices.map(identity => ({ userId: root.id, identity }));
-  return { metadata, devices, digest: shared ? sharedRosterDigest(verified) : verified.digest };
+  return { metadata, devices, digest: shared ? sharedRosterDigest(verified) : verified.digest,
+    ...(shared ? {} : { authority: verified, historyBytes }) };
 }

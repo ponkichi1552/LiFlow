@@ -37,7 +37,10 @@ export async function refreshPlannerFromWidget(database: SQLiteDatabase, _reques
           if (Platform.OS === 'ios') acknowledged.push(operation.id);
         } catch { await assertAccess(); nativeFailed = true; }
       }
-      if (Platform.OS === 'ios' && acknowledged.length) { await assertAccess(); await acknowledgeIOSWidgetCompletionOperations([...new Set(acknowledged)]); }
+      if (Platform.OS === 'ios' && acknowledged.length) {
+        await assertAccess();
+        await acknowledgeIOSWidgetCompletionOperations([...new Set(acknowledged)]);
+      }
     } catch { nativeFailed = true; }
   }
   let synchronize = synchronizers.get(database);

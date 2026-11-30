@@ -98,7 +98,10 @@ export async function moveAdaptivePersonalRoundInside(database: SQLiteDatabase, 
   if (!input.operationId || !Number.isFinite(Date.parse(input.recordedAt)) || !Number.isSafeInteger(input.radius) || input.radius < 0 || input.radius > 14) throw new Error('家事の実施日を確認してください。');
   const digest = fingerprint([choreId, input]);
   const prior = await database.getFirstAsync<{ chore_id: string; request_digest: string }>('SELECT chore_id,request_digest FROM personal_adaptive_actions WHERE operation_id=?', input.operationId);
-  if (prior) { if (prior.chore_id !== choreId || prior.request_digest !== digest) throw new Error('同じ登録操作の内容が異なります。'); return; }
+  if (prior) {
+    if (prior.chore_id !== choreId || prior.request_digest !== digest) throw new Error('同じ登録操作の内容が異なります。');
+    return;
+  }
   const current = await readAdaptivePersonalInside(database, choreId);
   if (!current?.plan || !current.state.policy.enabled || current.plan.id !== input.roundId || current.planRevision !== input.planRevision) throw new Error('家事の予定が更新されました。選び直してください。');
   if (current.state.lastPlanCompletion && input.date <= current.state.lastPlanCompletion.date) throw new Error('前回の実施日より後の日付を選んでください。');
@@ -251,7 +254,8 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     const receipt: AdaptivePersonalReceipt = { operationId: operation.operationId, revision: current!.revision, kind,
       activeRoundId: current!.plan?.id ?? null, ...(completionId ? { completionId } : {}) };
     await database.runAsync(`INSERT INTO personal_adaptive_actions(operation_id,chore_id,action_type,request_digest,receipt_json)
-      VALUES(?,?,'receipt',?,?)`, operation.operationId, choreId, digest, JSON.stringify(receipt)); return receipt;
+      VALUES(?,?,'receipt',?,?)`, operation.operationId, choreId, digest, JSON.stringify(receipt));
+    return receipt;
   }
   let event: Omit<AdaptiveHistoryEvent, 'sequence'>; let restoreNonPeriodicRoundId: string | undefined;
   let undoPlan: AdaptiveRoundPlacement | undefined;

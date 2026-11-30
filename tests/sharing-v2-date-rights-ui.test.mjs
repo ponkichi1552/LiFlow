@@ -15,7 +15,9 @@ const ids = field => field.candidates.map(candidate => candidate.operationId);
 async function setup() {
   const f = await fixture(); const d = await f.device(); const initial = seeds();
   initial.push({ operationId: 'owner-profile', entityType: 'member', entityId: 'owner', operationType: 'patch', payload: { displayName: '管理者' } });
-  await d.repository.commit(initial); let n = 0; const c = createV2GroupController(d.repository, { makeId: () => `rights-ui-${++n}`, now, sync: async () => {} });
+  await d.repository.commit(initial);
+  let n = 0;
+  const c = createV2GroupController(d.repository, { makeId: () => `rights-ui-${++n}`, now, sync: async () => {} });
   return { f, d, c, close: () => d.connection.close() };
 }
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
@@ -26,8 +28,18 @@ async function open(c, platform) {
   const props = { model: await source(c), choreId: 'floor', controller, onBack: () => { backs++; }, onSaved: () => track(async () => { props.model = await source(c); }) };
   const screen = screenHarness('src/features/sharing/v2-ui/date-rights-editor.tsx', { exportName: 'V2DateRightsEditor', platform, props,
     effect: callback => effects.push(callback), focusEffect: callback => { focus = callback; }, appStateListener: listener => { appState = listener; } });
-  const commit = () => { for (const effect of effects.splice(0)) { const cleanup = effect(); if (typeof cleanup === 'function') cleanups.push(cleanup); } };
-  const settle = async predicate => { for (let n = 0; n < 40; n++) { commit(); await screen.flush(); if (!predicate || predicate()) return; } assert.fail(screen.text()); };
+  const commit = () => { for (const effect of effects.splice(0)) {
+    const cleanup = effect();
+    if (typeof cleanup === 'function') cleanups.push(cleanup);
+  } };
+  const settle = async predicate => {
+    for (let n = 0; n < 40; n++) {
+    commit();
+    await screen.flush();
+    if (!predicate || predicate()) return;
+  }
+    assert.fail(screen.text());
+  };
   const leave = focus?.(); await settle();
   return { props, screen, commit, settle, flushPending: () => appState?.('background'), backs: () => backs, nameOf: id => v2MemberLabels(props.model.plan.members)(id),
     close: async () => {
@@ -38,14 +50,19 @@ async function open(c, platform) {
       leave?.(); for (const cleanup of cleanups) cleanup(); await screen.flush();
     } };
 }
-const control = (ui, label) => { const node = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label); assert.ok(node, label); return node; };
+const control = (ui, label) => {
+  const node = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label);
+  assert.ok(node, label);
+  return node;
+};
 async function expand(ui, userId = 'member') { await ui.screen.press(`${ui.nameOf(userId)}の権限を開く`); await ui.settle(); }
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} per-chore rights are collapsed and explicitly autosave only that member and chore`, async () => {
     const f = await setup(); const ui = await open(f.c, platform);
     try {
-      const before = await listSharingOutbox(f.d.database, groupId); assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
+      const before = await listSharingOutbox(f.d.database, groupId);
+      assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
       await expand(ui); const name = ui.nameOf('member'); control(ui, `${name}への権限を有効にする`).props.onPress(); await ui.settle();
       control(ui, `${name}：日時を指定できる`).props.onPress(); await ui.settle();
       control(ui, `${name}：他の担当者の日時も変更できる`).props.onPress();
@@ -61,9 +78,13 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} disabled group delegation blocks new grants but still permits a member's explicit revocation`, async () => {
     const f = await setup(); let ui;
     try {
-      const original = await source(f.c); await f.c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: { enabled: true,
+      const original = await source(f.c);
+      await f.c.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: { enabled: true,
         rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } }, basisOperationIds: [] }], ids(original.groupPolicy));
-      await f.c.actions.patchGroupPolicy({ delegationEnabled: false }); ui = await open(f.c, platform); await expand(ui); const name = ui.nameOf('member');
+      await f.c.actions.patchGroupPolicy({ delegationEnabled: false });
+      ui = await open(f.c, platform);
+      await expand(ui);
+      const name = ui.nameOf('member');
       assert.match(ui.screen.text(), /委譲機能はOFF/u); assert.equal(control(ui, `${name}：日時を指定できる`).props.disabled, true);
       control(ui, `${name}への権限を有効にする`).props.onPress(); await ui.screen.press('戻る'); await ui.settle(() => ui.backs() === 1);
       assert.equal((await source(f.c)).dateRights.fields.member.value.enabled, false);
@@ -85,7 +106,11 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} a removed member's in-flight permission draft remains inspectable and discardable without granting rights`, async () => {
     const f = await setup(); const entered = deferred(); const release = deferred(); let ui;
-    const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => { entered.resolve(); await release.promise; return f.c.actions.editDateRights(...args); } } };
+    const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => {
+      entered.resolve();
+      await release.promise;
+      return f.c.actions.editDateRights(...args);
+    } } };
     try {
       ui = await open(delayed, platform); await expand(ui); const before = await listSharingOutbox(f.d.database, groupId);
       control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onPress(); ui.flushPending(); await entered.promise;
@@ -99,7 +124,11 @@ for (const platform of ['ios', 'android']) {
   });
 
   test(`${platform} a newly approved member can be edited while another member saves without replacing the first draft`, async () => {
-    const f = await setup(); const identity = await createDeviceIdentity(sharingTestCrypto); const entered = deferred(); const release = deferred(); let ui;
+    const f = await setup();
+    const identity = await createDeviceIdentity(sharingTestCrypto);
+    const entered = deferred();
+    const release = deferred();
+    let ui;
     const addedEntered = deferred(); const addedRelease = deferred(); const addedSaved = deferred();
     const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => {
       entered.resolve(); await release.promise;
@@ -130,7 +159,8 @@ for (const platform of ['ios', 'android']) {
     try {
       const facts = await loadSharedFacts(f.d.database, groupId); const checkpoint = await readSharingCheckpoint(member.database, groupId);
       await applyReceivedSharedFacts(member.database, groupId, facts, String(facts.length), member.repository.project, checkpoint.cursor, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
-      const c = createV2GroupController(member.repository, { makeId: () => 'forbidden-grant', now, sync: async () => {} }); ui = await open(c, platform);
+      const c = createV2GroupController(member.repository, { makeId: () => 'forbidden-grant', now, sync: async () => {} });
+      ui = await open(c, platform);
       assert.match(ui.screen.text(), /管理者が設定/u); assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
       await ui.screen.press('戻る'); assert.equal(ui.backs(), 1); assert.equal((await listSharingOutbox(member.database, groupId)).length, 0);
     } finally { await ui?.close(); member.connection.close(); f.close(); }
@@ -138,7 +168,9 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} conflicting grants and revocations require opening and explicitly selecting an authenticated rights bundle`, async () => {
     const f = await setup(); const identity = await createDeviceIdentity(sharingTestCrypto); let ui;
-    f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'owner', identity)); const other = await f.f.device('owner', identity); let n = 0;
+    f.f.archive.push(approveSharedDevice(f.f.archive.at(-1), f.f.owner, 'owner', identity));
+    const other = await f.f.device('owner', identity);
+    let n = 0;
     const second = createV2GroupController(other.repository, { makeId: () => `rights-other-${++n}`, now, sync: async () => {} });
     const receive = async (d, facts) => { const checkpoint = await readSharingCheckpoint(d.database, groupId);
       await applyReceivedSharedFacts(d.database, groupId, facts, String(facts.length), d.repository.project, checkpoint.cursor, now().getTime(), d.repository.evidenceForServerReceipts(receiptsFor(facts))); };
@@ -148,7 +180,8 @@ for (const platform of ['ios', 'android']) {
       await second.actions.editDateRights('floor', [{ userId: 'member', expectedMembershipStart: 2, value: { enabled: false, rights: { changeDate: true, changeOthers: true, changeBeforeWindow: true } }, basisOperationIds: [] }], policyIds);
       await receive(f.d, await loadSharedFacts(other.database, groupId)); ui = await open(f.c, platform); await expand(ui);
       const current = ui.props.model.dateRights.fields.member; assert.equal(current.kind, 'conflict');
-      assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false); assert.throws(() => ui.screen.button(`${ui.nameOf('member')}の権限候補1で解決する`), /missing button/u);
+      assert.equal(ui.screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
+      assert.throws(() => ui.screen.button(`${ui.nameOf('member')}の権限候補1で解決する`), /missing button/u);
       await ui.screen.press(`${ui.nameOf('member')}の権限候補1を開く`); await ui.screen.press(`${ui.nameOf('member')}の権限候補1で解決する`);
       await ui.settle(() => ui.props.model.dateRights.fields.member.kind === 'value');
       assert.deepEqual(ui.props.model.dateRights.fields.member.value, current.candidates[0].value);
@@ -157,7 +190,11 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} a rejoined member receives a fresh editor while the former membership draft stays separate and cannot save`, async () => {
     const f = await setup(); const entered = deferred(); const release = deferred(); let ui;
-    const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => { entered.resolve(); await release.promise; return f.c.actions.editDateRights(...args); } } };
+    const delayed = { ...f.c, actions: { ...f.c.actions, editDateRights: async (...args) => {
+      entered.resolve();
+      await release.promise;
+      return f.c.actions.editDateRights(...args);
+    } } };
     try {
       ui = await open(delayed, platform); await expand(ui); const before = await listSharingOutbox(f.d.database, groupId);
       control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.onPress(); ui.flushPending(); await entered.promise;
@@ -166,7 +203,8 @@ for (const platform of ['ios', 'android']) {
       ui.props.model = await source(f.c); ui.screen.render(); await ui.settle(); release.resolve();
       await ui.settle(() => ui.screen.text().includes('別の変更が届いています'));
       assert.match(ui.screen.text(), /以前の参加/u); assert.equal(ui.props.model.dateRights.membershipStarts.member, 4);
-      assert.equal((await source(f.c)).dateRights.fields.member.kind, 'missing'); assert.deepEqual(await listSharingOutbox(f.d.database, groupId), before);
+      assert.equal((await source(f.c)).dateRights.fields.member.kind, 'missing');
+      assert.deepEqual(await listSharingOutbox(f.d.database, groupId), before);
       await ui.screen.press('入力を最新の権限に戻す'); await ui.settle(); await expand(ui);
       assert.equal(control(ui, `${ui.nameOf('member')}への権限を有効にする`).props.accessibilityState.checked, false);
     } finally { release.resolve(); await ui?.close(); f.close(); }

@@ -43,7 +43,8 @@ test('editing one timed chore occurrence retains its cadence future clocks retry
   t.mock.timers.setTime(Date.parse('2026-11-15T12:00:00Z'));
   const receipt = await repo.completeChoreWithReceipt(database, moved); assert.ok(receipt);
   snapshot = await repo.loadPlannerSnapshot(database); const next = snapshot.scheduleEntries.find(row => row.choreId === chore.id);
-  assert.ok(next); assert.deepEqual(next.calendarTime, choreCalendarSpan(next.suggestedDate, originalClock), 'this occurrence does not rewrite future clocks');
+  assert.ok(next);
+  assert.deepEqual(next.calendarTime, choreCalendarSpan(next.suggestedDate, originalClock), 'this occurrence does not rewrite future clocks');
   assert.equal(await repo.undoCompletionReceipt(database, receipt), true);
   assert.deepEqual((await repo.loadPlannerSnapshot(database)).scheduleEntries.find(row => row.choreId === chore.id).calendarTime, moved.calendarTime);
   assert.equal((await readLocalCalendar(database)).events.length, 0);
@@ -56,7 +57,10 @@ test('saved manual preview verifies original local bytes and refuses missing tam
   const before = h.connection.prepare('SELECT total_changes() AS n').get().n; const shown = [];
   const input = { digest: verified.sha256, read: digest => readApplianceManual(h.database, digest), isCurrent: () => true,
     present: async (bytes, digest) => shown.push({ bytes, digest }) };
-  await openSavedManual(input); assert.equal(shown.length, 1); assert.deepEqual(shown[0].bytes, verified.bytes); assert.equal(shown[0].digest, verified.sha256);
+  await openSavedManual(input);
+  assert.equal(shown.length, 1);
+  assert.deepEqual(shown[0].bytes, verified.bytes);
+  assert.equal(shown[0].digest, verified.sha256);
   await assert.rejects(openSavedManual({ ...input, read: async () => null }), /保存されていません/);
   await assert.rejects(openSavedManual({ ...input, read: async () => Buffer.from('%PDF-wrong original content more than thirty two bytes').toString('base64') }), /一致しません/);
   await openSavedManual({ ...input, isCurrent: () => false }); assert.equal(shown.length, 1);
@@ -197,7 +201,11 @@ for (const platform of ['ios', 'android']) {
     } }); t.after(() => ui.unmount()); await flush(ui);
     const pick = async (label, date) => {
       await ui.press(`${label}を選択`);
-      if (platform === 'ios') { ui.nodes().find(row => row.type === 'DateTimePicker').props.onValueChange({}, new Date(date)); await ui.flush(); await ui.press(`${label}の選択を完了`); }
+      if (platform === 'ios') {
+        ui.nodes().find(row => row.type === 'DateTimePicker').props.onValueChange({}, new Date(date));
+        await ui.flush();
+        await ui.press(`${label}の選択を完了`);
+      }
       else { picker.onValueChange({}, new Date(date)); await ui.flush(); }
     };
     await pick('開始日', '2026-11-16T12:00:00Z'); await pick('開始時刻', '2026-11-16T19:00:00Z');
@@ -237,7 +245,10 @@ for (const platform of ['ios', 'android']) {
       const ui = screenHarness('src/components/task-checkbox-row.tsx', { platform, exportName: 'TaskCheckboxRow', props });
       try {
         const row = ui.button('浴室の清掃の説明を開く'); assert.ok(row.props.accessibilityHint.includes(source === 'personal' ? '個人の家事' : '共有の家事'));
-        assert.equal(row.props.accessibilityValue.text, '10:00–10:15'); await ui.press('浴室の清掃の説明を開く'); assert.equal(opened, 1); assert.equal(completed, 0);
+        assert.equal(row.props.accessibilityValue.text, '10:00–10:15');
+        await ui.press('浴室の清掃の説明を開く');
+        assert.equal(opened, 1);
+        assert.equal(completed, 0);
         props.compact = false; props.home = true; ui.render();
         const checkbox = ui.nodes().find(row => row.props.accessibilityRole === 'checkbox' && row.props.accessibilityLabel === '浴室の清掃を完了');
         assert.ok(checkbox); checkbox.props.onPress(); await ui.flush(); assert.equal(completed, 1);
@@ -247,16 +258,25 @@ for (const platform of ['ios', 'android']) {
 
   test(`${platform} manual action opens the retained original once and cancels an opening after the displayed account changes`, async () => {
     const content = syntheticPdf().toString('base64'); const { sha256 } = verifyManualContent(content); let read; let reads = 0; const shown = [];
-    const props = { database: {}, digest: sha256, label: '掃除機', accessKey: 'account-a:appliance' };
+    let activeOwner = 'account-a';
+    const props = { database: {}, digest: sha256, label: '掃除機', accessKey: 'account-a:appliance', readScope: { kind: 'appliance', id: 'appliance', owner: 'account-a' } };
     const ui = screenHarness('src/features/appliance-care/appliance-manual-action.tsx', { platform, exportName: 'ApplianceManualAction', props, effectDependencies: true,
-      focusDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
-      '../../platform/storage/appliance-manuals': { readApplianceManual: async () => { reads++; return new Promise(resolve => { read = resolve; }); } },
-      '../../platform/appliance-care/manual-viewer': { showManualPdf: async (bytes, digest, title, guard) => { assert.ok(guard()); shown.push({ bytes, digest, title }); } },
+      focusDependencies: true, isCurrentManualViewer: owner => owner === activeOwner, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
+      '../../platform/storage/appliance-manuals': { readScopedApplianceManual: async () => {
+        reads++;
+        return new Promise(resolve => { read = resolve; });
+      } },
+      '../../platform/appliance-care/manual-viewer': { showManualPdf: async (bytes, digest, title, guard) => {
+        assert.ok(guard());
+        shown.push({ bytes, digest, title });
+      } },
     } });
     try {
       const button = ui.button('説明書を開く'); button.props.onPress(); button.props.onPress(); await ui.flush(); assert.equal(reads, 1);
       read(content); await flush(ui); assert.equal(shown.length, 1); assert.equal(shown[0].title, '掃除機の説明書');
       assert.deepEqual(shown[0].bytes, verifyManualContent(content).bytes);
+      await ui.press('説明書を開く'); activeOwner = 'account-b'; read(content); await flush(ui); assert.equal(shown.length, 1);
+      activeOwner = 'account-a';
       await ui.press('説明書を開く'); props.accessKey = 'account-b:appliance'; ui.render(); read(content); await flush(ui); assert.equal(shown.length, 1);
     } finally { ui.unmount(); }
   });
@@ -267,12 +287,12 @@ for (const platform of ['ios', 'android']) {
     const props = {
       task: { name: '給水カバーのお手入れ', steps: ['給水カバーを外す'], tools: [], safetyCautions: [],
         evidence: [{ url: 'liflow-manual://sha256/' + sha256, pageOrSection: '17ページ「給水カバー」' }] },
-      manual: { database: {}, digest: sha256, label: '加湿器', accessKey: 'account-a:appliance' },
+      manual: { database: {}, digest: sha256, label: '加湿器', accessKey: 'account-a:appliance', readScope: { kind: 'appliance', id: 'appliance', owner: 'account-a' } },
     };
     const ui = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', {
       platform, exportName: 'MaintenanceTaskCard', props, effectDependencies: true, focusDependencies: true,
       effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
-        '../../platform/storage/appliance-manuals': { readApplianceManual: async () => content },
+        '../../platform/storage/appliance-manuals': { readScopedApplianceManual: async () => content },
         '../../platform/appliance-care/manual-viewer': { prepareManualPage: async (bytes, digest, page, guard) => {
           assert.ok(guard()); assert.equal(digest, sha256);
           assert.deepEqual(bytes, verifyManualContent(content).bytes);
@@ -305,7 +325,7 @@ for (const platform of ['ios', 'android']) {
     let probes = 0;
     const ui = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', { platform, exportName: 'ApplianceDetailContent',
       props, focusDependencies: true, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
-        '../../platform/storage/appliance-manuals': { hasApplianceManual: async () => { probes++; return stored; } },
+        '../../platform/storage/appliance-manuals': { hasScopedApplianceManual: async () => { probes++; return stored; } },
         './library-changes': { subscribeApplianceLibraryChanges: listener => { onChange = listener; return () => { onChange = undefined; }; } },
       } });
     try {
@@ -328,7 +348,10 @@ for (const platform of ['ios', 'android']) {
       listener('active'); await flush(ui); assert.equal(enabled, 0);
       const button = ui.button('端末の設定を開く'); button.props.onPress(); button.props.onPress(); await flush(ui); assert.equal(opened, 1);
       listener('active'); await flush(ui); assert.equal(enabled, 0);
-      granted = true; listener('active'); await flush(ui); assert.equal(enabled, 0, 'a previous visit that ended without granting must not auto-enable later');
+      granted = true;
+      listener('active');
+      await flush(ui);
+      assert.equal(enabled, 0, 'a previous visit that ended without granting must not auto-enable later');
       await ui.press('端末の設定を開く'); listener('active'); listener('active'); await flush(ui); assert.equal(enabled, 1);
       listener('active'); await flush(ui); assert.equal(enabled, 1);
       await ui.press('端末の設定を開く'); props.scope = 'another-account'; ui.render(); listener('active'); await flush(ui); assert.equal(enabled, 1);
@@ -340,7 +363,10 @@ for (const platform of ['ios', 'android']) {
     const ui = screenHarness('src/features/calendar/calendar-notification-settings.tsx', { platform, exportName: 'CalendarNotificationSettings', props: { database: {} },
       effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), appStateListener: fn => { listener = fn; }, mocks: {
         './use-calendar-reminders': { useCalendarReminders: () => ({ settings, loading: false, error: null }) },
-        '../../platform/storage/calendar-reminders': { setCalendarNotificationsEnabled: async (_db, value) => { writes.push(value); settings.enabled = value; } },
+        '../../platform/storage/calendar-reminders': { setCalendarNotificationsEnabled: async (_db, value) => {
+          writes.push(value);
+          settings.enabled = value;
+        } },
         '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: { requestPermission: async () => permitted, hasPermission: async () => permitted } },
       } });
     try {
@@ -359,7 +385,10 @@ for (const platform of ['ios', 'android']) {
       props: { database: {} }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(),
       appStateListener: fn => listeners.add(fn), openURL: async () => { opened++; }, openSettings: async () => { opened++; }, mocks: {
         './use-calendar-reminders': { useCalendarReminders: () => ({ settings, loading: false, error: null }) },
-        '../../platform/storage/calendar-reminders': { async setCalendarNotificationsEnabled(_db, value) { writes.push(value); settings.enabled = value; } },
+        '../../platform/storage/calendar-reminders': { async setCalendarNotificationsEnabled(_db, value) {
+          writes.push(value);
+          settings.enabled = value;
+        } },
         '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: {
           async requestPermission(onSettingsRequired) { if (!permitted) onSettingsRequired(); return permitted; },
           hasPermission: async () => permitted,
@@ -380,3 +409,17 @@ for (const platform of ['ios', 'android']) {
     } finally { ui.unmount(); }
   });
 }
+
+test('chevrons use the active theme accent when the appearance changes', async () => {
+  const { plannerLightColors, plannerDarkColors } = await import('../src/components/planner-theme.ts');
+  const props = {};
+  const settings = { exportName: 'Chevron', colorScheme: 'light', props };
+  const ui = screenHarness('src/components/chevron.tsx', settings);
+  const strokeColor = () => ui.nodes().flatMap(node => Array.isArray(node.props.style) ? node.props.style : []).find(style => style?.transform)?.borderColor;
+  try {
+    assert.equal(strokeColor(), plannerLightColors.accent);
+    settings.colorScheme = 'dark';
+    ui.render();
+    assert.equal(strokeColor(), plannerDarkColors.accent);
+  } finally { ui.unmount(); }
+});

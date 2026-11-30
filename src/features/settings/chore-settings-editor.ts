@@ -26,12 +26,15 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
   };
   let enabledTouched = false; let emptyCyclePending = false; let displayedBase = chore;
   let persistedDraft = { ...draft };
-  let revision = 0; let persistedRevision = 0; const draftRevisions = new Map<keyof typeof draft, number>();
+  let revision = 0;
+  let persistedRevision = 0;
+  const draftRevisions = new Map<keyof typeof draft, number>();
   let resetDraft: { generation: number; revisions: Map<keyof typeof draft, number> } | undefined;
   type PendingPatch = ChoreSettingsPatch & { resetGeneration?: number };
   const queue = createAutosaveQueue<PendingPatch>({ save: async pending => {
     const { resetGeneration, ...patch } = pending; const writingRevision = revision;
-    await savePatch(patch, displayedBase); displayedBase = applyPersonalChoreSettingsPatch(displayedBase, patch);
+    await savePatch(patch, displayedBase);
+    displayedBase = applyPersonalChoreSettingsPatch(displayedBase, patch);
     const accepted = {
       ...('cycleDays' in patch || patch.resetSchedule ? { cycleText: cycleTextFor(displayedBase, mode) } : {}),
       ...('cycleDays' in patch || patch.resetSchedule ? { cycleMode: cycleModeFor(displayedBase) } : {}),
@@ -58,9 +61,16 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
   } });
   let state = { draft, status: queue.getSnapshot() };
   const listeners = new Set<() => void>();
-  const emit = () => { state = { draft, status: queue.getSnapshot() }; for (const fn of listeners) try { fn(); } catch { /* Keep the save queue independent of rendering. */ } };
+  const emit = () => {
+    state = { draft, status: queue.getSnapshot() };
+    for (const fn of listeners) try { fn(); } catch { /* Keep the save queue independent of rendering. */ }
+  };
   queue.subscribe(emit);
-  const update = (patch: Partial<typeof draft>) => { for (const field of Object.keys(patch) as (keyof typeof draft)[]) draftRevisions.set(field, ++revision); draft = { ...draft, ...patch }; emit(); };
+  const update = (patch: Partial<typeof draft>) => {
+    for (const field of Object.keys(patch) as (keyof typeof draft)[]) draftRevisions.set(field, ++revision);
+    draft = { ...draft, ...patch };
+    emit();
+  };
   const resetCycle = () => {
     emptyCyclePending = false;
     const reset = applyPersonalChoreSettingsPatch(displayedBase, { cycleDays: null });
@@ -68,7 +78,10 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
     queue.enqueue({ cycleDays: null, ...(reset.requiresCycleSelection ? { enabled: false } : {}) }, true);
   };
   const minutesValid = () => !chore.customPersonal || parseSettingInteger(draft.minutesText, 1, 1440) !== undefined;
-  const flush = async () => { if (emptyCyclePending) resetCycle(); return await queue.flush() && minutesValid(); };
+  const flush = async () => {
+    if (emptyCyclePending) resetCycle();
+    return await queue.flush() && minutesValid();
+  };
   const discard = () => {
     queue.discard(); draft = { ...persistedDraft }; emptyCyclePending = false; enabledTouched = false;
     resetDraft = undefined; draftRevisions.clear(); revision = persistedRevision; emit();
@@ -94,7 +107,8 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
       queue.enqueue({ cycleDays: days }, true);
     },
     resetSchedule() {
-      const reset = applyPersonalChoreSettingsPatch(displayedBase, { resetSchedule: true }); emptyCyclePending = false;
+      const reset = applyPersonalChoreSettingsPatch(displayedBase, { resetSchedule: true });
+      emptyCyclePending = false;
       for (const field of ['cycleDays', 'windowRadiusDays', 'load', 'holidayPriority', 'laundryDryingPreference'] as const) queue.remove(field);
       update({ cycleText: cycleTextFor(reset, mode), cycleMode: cycleModeFor(reset),
         radiusText: String(reset.windowRadiusDays), load: reset.load, holidayPriority: reset.holidayPriority, dryingPreference: reset.laundryDryingPreference ?? 'either' });
@@ -103,11 +117,18 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
       return queue.flush();
     },
     changeCycle(text: string) {
-      emptyCyclePending = !text.trim(); const value = parseSettingInteger(text, 1, Number.MAX_SAFE_INTEGER);
+      emptyCyclePending = !text.trim();
+      const value = parseSettingInteger(text, 1, Number.MAX_SAFE_INTEGER);
       const autoEnable = value !== undefined && displayedBase.requiresCycleSelection && !enabledTouched;
       update({ cycleText: text, ...(value !== undefined ? { cycleMode: 'fixed' as const } : {}), ...(autoEnable ? { enabled: true } : {}) });
       if (value !== undefined) queue.enqueue({ cycleDays: value, ...(autoEnable ? { enabled: true } : {}) });
-      else { queue.remove('cycleDays'); if (!enabledTouched && displayedBase.requiresCycleSelection) { queue.remove('enabled'); update({ enabled: false }); } }
+      else {
+        queue.remove('cycleDays');
+        if (!enabledTouched && displayedBase.requiresCycleSelection) {
+        queue.remove('enabled');
+        update({ enabled: false });
+      }
+      }
     },
     changeRadius(text: string) {
       update({ radiusText: text }); const value = parseSettingInteger(text, 0, 14);
@@ -117,10 +138,23 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
       update({ minutesText: text }); const value = parseSettingInteger(text, 1, 1440);
       if (value !== undefined) queue.enqueue({ estimatedMinutes: value }); else queue.remove('estimatedMinutes');
     },
-    changeEnabled(value: boolean) { enabledTouched = true; update({ enabled: value }); queue.enqueue({ enabled: value }, true); },
-    changeLoad(value: typeof draft.load) { update({ load: value }); queue.enqueue({ load: value }, true); },
-    changeHoliday(value: boolean) { update({ holidayPriority: value }); queue.enqueue({ holidayPriority: value }, true); },
-    changeDrying(value: typeof draft.dryingPreference) { update({ dryingPreference: value }); queue.enqueue({ laundryDryingPreference: value }, true); },
+    changeEnabled(value: boolean) {
+      enabledTouched = true;
+      update({ enabled: value });
+      queue.enqueue({ enabled: value }, true);
+    },
+    changeLoad(value: typeof draft.load) {
+      update({ load: value });
+      queue.enqueue({ load: value }, true);
+    },
+    changeHoliday(value: boolean) {
+      update({ holidayPriority: value });
+      queue.enqueue({ holidayPriority: value }, true);
+    },
+    changeDrying(value: typeof draft.dryingPreference) {
+      update({ dryingPreference: value });
+      queue.enqueue({ laundryDryingPreference: value }, true);
+    },
   };
 }
 export type ChoreSettingsEditor = ReturnType<typeof createChoreSettingsEditor>;
@@ -139,7 +173,8 @@ export function createChoreSettingsDocument(scope: unknown) {
       // Remote or bulk settings and an adopted cadence can replace a settled editor. Never
       // discard invalid input, a pending patch, or a failed write while doing so.
       if (!value || value.signature !== signature && value.editor.canReload()) {
-        value = { signature, editor: createChoreSettingsEditor(chore, mode, save, current) }; editors.set(chore.id, value);
+        value = { signature, editor: createChoreSettingsEditor(chore, mode, save, current) };
+        editors.set(chore.id, value);
       }
       return value.editor;
     },

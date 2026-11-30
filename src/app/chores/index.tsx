@@ -9,11 +9,16 @@ import type { ChoreDefinition } from '@/domain/chores/types';
 import { choreCadenceLabel } from '@/domain/chores/cycle-policy';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { isRenderableApplianceAnalysis } from '@/features/appliance-care/analysis-validation';
+import { isCurrentManualViewer } from '@/platform/appliance-care/manual-viewer-access';
+import { useWorkspace } from '@/hooks/use-workspace';
+import { visibleLocalAppliances } from '@/platform/storage/appliance-access';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { setChoreEnabled } from '@/platform/storage/repository';
 
 export default function ChoresScreen() {
   const { snapshot, retrying, error, refresh, database } = usePlannerData();
+  const { userId } = useWorkspace();
+  const appliances = visibleLocalAppliances(snapshot?.appliances ?? [], isCurrentManualViewer(userId) ? userId : null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('すべて');
   const [workingId, setWorkingId] = useState<string | null>(null);
@@ -62,10 +67,10 @@ export default function ChoresScreen() {
         <Text style={styles.emptyText}>メーカー公式の取扱説明書を確認し、お手入れ項目を選んで家事に登録できます。</Text>
         <AppButton title="家電一覧を開く" onPress={() => router.push('/manual')} compact />
       </Card>
-      {snapshot.appliances.length > 0 ? (
+      {appliances.length > 0 ? (
         <>
-          <SectionHeading title="登録した家電" trailing={<Text style={styles.meta}>{snapshot.appliances.length}台</Text>} />
-          {snapshot.appliances.map((appliance) => (
+          <SectionHeading title="登録した家電" trailing={<Text style={styles.meta}>{appliances.length}台</Text>} />
+          {appliances.map((appliance) => (
             <Card key={appliance.id} style={styles.savedApplianceCard}>
               <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/manual/appliances/[id]', params: { id: appliance.id, returnTo: '/chores' } }, { withAnchor: true })} style={styles.choreCopy}>
                 <Text style={styles.choreName}>{appliance.displayName}</Text>

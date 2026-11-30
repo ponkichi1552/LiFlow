@@ -93,8 +93,18 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
       sharedLoadFirst: true,
       privateTasks,
       calendar: {
-        readForPlan: async () => { const calendar = await openCalendar(); const value = await calendar.readForPlan(); await assertWorkspaceAccess(); return value; },
-        readOwnCalendar: async target => { const calendar = await openCalendar(); const value = await calendar.readOwnCalendar(target); await assertWorkspaceAccess(); return value; },
+        readForPlan: async () => {
+          const calendar = await openCalendar();
+          const value = await calendar.readForPlan();
+          await assertWorkspaceAccess();
+          return value;
+        },
+        readOwnCalendar: async target => {
+          const calendar = await openCalendar();
+          const value = await calendar.readOwnCalendar(target);
+          await assertWorkspaceAccess();
+          return value;
+        },
       },
       localCalendar: createLocalCalendarPlanSource({ ownerUserId: active.userId, assertAccess: assertWorkspaceAccess,
         read: range => readLocalCalendar(personalDatabase, undefined, range) }),
@@ -104,7 +114,8 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
         const calendar = await openCalendar();
         const own = await calendar.readPlannerPreferences?.();
         await assertWorkspaceAccess();
-        const settings = await readPersonalScheduleSettings(personalDatabase); await assertWorkspaceAccess();
+        const settings = await readPersonalScheduleSettings(personalDatabase);
+        await assertWorkspaceAccess();
         return v2OwnerScheduleSettings(active.userId, settings, own);
       } });
     retainedSession.current = { active, database: personalDatabase, session }; return session;
@@ -168,7 +179,11 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
     let midnight: ReturnType<typeof setTimeout> | undefined;
     let idle: ReturnType<typeof requestIdleCallback> | undefined;
     let fallback: ReturnType<typeof setTimeout> | undefined;
-    const cancelPreparation = () => { if (idle !== undefined) cancelIdleCallback(idle); idle = undefined; clearTimeout(fallback); };
+    const cancelPreparation = () => {
+      if (idle !== undefined) cancelIdleCallback(idle);
+      idle = undefined;
+      clearTimeout(fallback);
+    };
     const prepare = () => {
       const revision = ++preparation;
       clearTimeout(timer); cancelPreparation();
@@ -207,9 +222,22 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
     };
     const changed = () => { store.invalidate(); prepare(); };
     const unsubscribe = subscribeInputs(changed);
-    const appState = AppState.addEventListener('change', state => { if (state === 'active') changed(); else { preparation++; clearTimeout(timer); clearTimeout(midnight); cancelPreparation(); } });
+    const appState = AppState.addEventListener('change', state => { if (state === 'active') changed(); else {
+      preparation++;
+      clearTimeout(timer);
+      clearTimeout(midnight);
+      cancelPreparation();
+    } });
     prepare();
-    return () => { stopped = true; preparation++; clearTimeout(timer); clearTimeout(midnight); cancelPreparation(); unsubscribe(); appState.remove(); };
+    return () => {
+      stopped = true;
+      preparation++;
+      clearTimeout(timer);
+      clearTimeout(midnight);
+      cancelPreparation();
+      unsubscribe();
+      appState.remove();
+    };
   }, [active, context.ready, context.userId, personalSnapshot, store, subscribeInputs, completeInitialDisplay]);
   useEffect(() => () => store.dispose(), [store]);
   return <WorkspaceDisplayContext.Provider value={binding}>{children}</WorkspaceDisplayContext.Provider>;

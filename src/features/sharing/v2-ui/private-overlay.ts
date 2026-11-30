@@ -120,7 +120,10 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
     return orderDateTasks(rows.map((row) => ({ id: row.key, choreId: row.chore.id, suggestedDate: row.suggestedDate, completed: row.completed })), date, chores)
       .map((task) => byKey.get(task.id)!);
   };
-  for (const [date, rows] of byDate) { byDate.set(date, order(rows, date)); counts.set(date, rows.filter(row => !row.completed).length); }
+  for (const [date, rows] of byDate) {
+    byDate.set(date, order(rows, date));
+    counts.set(date, rows.filter(row => !row.completed).length);
+  }
   return { status: 'ready', ownerUserId, householdId: snapshot.household.id, today, timeZone, range: { ...range },
     ...(snapshot.personalSharedPlanning?.ownerUserId === ownerUserId ? { sharedPlanning: snapshot.personalSharedPlanning } : {}),
     generatedThrough: addDays(today, 180), setupCompleted: snapshot.settings.setupCompleted, home: order(home, today), byDate, counts, dailyLoad, calendarLongDates, calendarLongRows };
@@ -148,7 +151,9 @@ export function createV2PrivateTaskSource(input: { ownerUserId: string; assertAc
   afterChange?: () => void | Promise<void>;
   mirrorShared?: (source: CommonCompletionSource, assertAccess: () => void | Promise<void>) => Promise<number>;
 }): V2PrivateTaskSource {
-  let reading = 0; let selected = new Map<string, PersonalDateTaskCommand>(); const pending = new Set<string>();
+  let reading = 0;
+  let selected = new Map<string, PersonalDateTaskCommand>();
+  const pending = new Set<string>();
   return {
     async mirrorShared(source) {
       if (!input.mirrorShared) return;

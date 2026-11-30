@@ -63,7 +63,9 @@ test('actual repository completion immediately publishes one next adaptive round
   const h = await fixture(t, values => [values[0]]); const before = await h.snapshot(); const entry = before.scheduleEntries[0];
   h.clock(entry.suggestedDate);
   const receipt = await repository.completeChoreWithReceipt(h.database, entry); assert.ok(receipt.adaptiveOperationId);
-  const saved = h.connection.prepare('SELECT * FROM chore_schedule_entries').all(); assert.equal(saved.length, 1); assert.notEqual(saved[0].id, entry.id);
+  const saved = h.connection.prepare('SELECT * FROM chore_schedule_entries').all();
+  assert.equal(saved.length, 1);
+  assert.notEqual(saved[0].id, entry.id);
   assert.equal(h.connection.prepare('SELECT count(*) n FROM chore_completion_actions').get().n, 0, 'the new model has one authoritative event ledger');
   await repository.updateChoreSettings(h.database, entry.choreId, { cycleDays: 4000 });
   assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
@@ -97,21 +99,33 @@ test('initial completion and Undo restore the exact published date and window wi
 });
 
 test('the schema upgrade restores a provable legacy Undo placement while preserving history and later deliberate replanning',async t=>{
-  const h=await fixture(t,values=>values.slice(0,8),'2026-11-07',[6,7]);const snapshot=await h.snapshot();const entry=snapshot.scheduleEntries.find(row=>row.suggestedDate!==row.cycleBaseDate);assert.ok(entry);
+  const h=await fixture(t,values=>values.slice(0,8),'2026-11-07',[6,7]);
+  const snapshot=await h.snapshot();
+  const entry=snapshot.scheduleEntries.find(row=>row.suggestedDate!==row.cycleBaseDate);
+  assert.ok(entry);
   const original=await readAdaptivePersonalInside(h.database,entry.choreId);h.clock(entry.suggestedDate);
   const receipt=await repository.completeChoreWithReceipt(h.database,entry);await repository.undoCompletionReceipt(h.database,receipt);
   const complete=h.connection.prepare('SELECT * FROM personal_adaptive_actions WHERE operation_id=?').get(receipt.adaptiveOperationId);
-  const value=JSON.parse(complete.event_json);delete value.planRevision;h.connection.prepare('UPDATE personal_adaptive_actions SET event_json=? WHERE operation_id=?').run(JSON.stringify(value),complete.operation_id);
+  const value=JSON.parse(complete.event_json);
+  delete value.planRevision;
+  h.connection.prepare('UPDATE personal_adaptive_actions SET event_json=? WHERE operation_id=?').run(JSON.stringify(value),complete.operation_id);
   const undo=h.connection.prepare("SELECT * FROM personal_adaptive_actions WHERE chore_id=? AND action_type='undo' ORDER BY sequence DESC LIMIT 1").get(entry.choreId);
-  const badRevision='a'.repeat(64);const planRow=h.connection.prepare('SELECT * FROM personal_adaptive_plans WHERE round_id=? AND revision=?').get(entry.id,original.planRevision);
+  const badRevision='a'.repeat(64);
+  const planRow=h.connection.prepare('SELECT * FROM personal_adaptive_plans WHERE round_id=? AND revision=?').get(entry.id,original.planRevision);
   h.connection.prepare('INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?)').run(entry.id,badRevision,entry.choreId,JSON.stringify({...original.plan,recommendedDate:entry.cycleBaseDate}),planRow.input_revision,JSON.parse(undo.event_json).recordedAt);
   h.connection.prepare('UPDATE personal_adaptive_state SET plan_revision=? WHERE chore_id=?').run(badRevision,entry.choreId);
-  const actions=h.connection.prepare('SELECT * FROM personal_adaptive_actions ORDER BY sequence').all();const completions=h.connection.prepare('SELECT * FROM chore_completions').all();
-  h.connection.exec('PRAGMA user_version=27');const {migrateLocalDatabase}=await import('../src/platform/storage/migrations.ts');await migrateLocalDatabase(h.database);
+  const actions=h.connection.prepare('SELECT * FROM personal_adaptive_actions ORDER BY sequence').all();
+  const completions=h.connection.prepare('SELECT * FROM chore_completions').all();
+  h.connection.exec('PRAGMA user_version=27');
+  const {migrateLocalDatabase}=await import('../src/platform/storage/migrations.ts');
+  await migrateLocalDatabase(h.database);
   assert.deepEqual((await readAdaptivePersonalInside(h.database,entry.choreId)).plan,original.plan);
-  assert.deepEqual(h.connection.prepare('SELECT * FROM personal_adaptive_actions ORDER BY sequence').all(),actions);assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(),completions);
+  assert.deepEqual(h.connection.prepare('SELECT * FROM personal_adaptive_actions ORDER BY sequence').all(),actions);
+  assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(),completions);
   h.connection.prepare('UPDATE personal_adaptive_plans SET published_at=? WHERE revision=?').run('2027-11-08T00:00:00.000Z',badRevision);
-  h.connection.prepare('UPDATE personal_adaptive_state SET plan_revision=? WHERE chore_id=?').run(badRevision,entry.choreId);h.connection.exec('PRAGMA user_version=27');await migrateLocalDatabase(h.database);
+  h.connection.prepare('UPDATE personal_adaptive_state SET plan_revision=? WHERE chore_id=?').run(badRevision,entry.choreId);
+  h.connection.exec('PRAGMA user_version=27');
+  await migrateLocalDatabase(h.database);
   assert.equal((await readAdaptivePersonalInside(h.database,entry.choreId)).planRevision,badRevision,'a later replan is outside the legacy repair proof');
 });
 
@@ -133,7 +147,8 @@ test('actual repository learns a long outside-window pace without treating late 
   const snapshot = await h.snapshot(); assert.equal(snapshot.personalCadences[entry.choreId].days, 60);
   assert.equal(snapshot.personalCadences[entry.choreId].label, '60日ごと');
   const { createChoreSettingsEditor } = await import('../src/features/settings/chore-settings-editor.ts');
-  const patches = []; const editor = createChoreSettingsEditor(snapshot.chores.find(chore => chore.id === entry.choreId), snapshot.settings.frequencyMode,
+  const patches = [];
+  const editor = createChoreSettingsEditor(snapshot.chores.find(chore => chore.id === entry.choreId), snapshot.settings.frequencyMode,
     async patch => { patches.push(patch); }, snapshot.personalCadences[entry.choreId]);
   assert.equal(editor.getSnapshot().draft.cycleText, '60'); assert.equal(editor.getSnapshot().draft.radiusText, '5');
   await editor.flush(); assert.equal(patches.length, 0, 'viewing a learned cadence cannot pin it as a user fixed interval');
@@ -286,7 +301,8 @@ test('actual seasonal repository completion and Undo keep spring and autumn inde
   const autumn = snapshot.scheduleEntries.find(entry => entry.seasonalWork === 'summerStorage');
   h.clock('2026-08-01'); const receipt = await repository.completeChoreWithReceipt(h.database, spring);
   assert.equal(receipt.seasonalWork, 'winterStorage'); assert.ok(receipt.adaptiveOperationId);
-  snapshot = await h.snapshot(); assert.equal(snapshot.scheduleEntries.find(entry => entry.seasonalWork === 'winterStorage').suggestedDate, '2027-05-15');
+  snapshot = await h.snapshot();
+  assert.equal(snapshot.scheduleEntries.find(entry => entry.seasonalWork === 'winterStorage').suggestedDate, '2027-05-15');
   assert.equal(snapshot.scheduleEntries.find(entry => entry.seasonalWork === 'summerStorage').id, autumn.id);
   assert.equal(await readAdaptivePersonalInside(h.database, spring.choreId), null);
   h.clock('2026-10-15'); const autumnReceipt = await repository.completeChoreWithReceipt(h.database, autumn); assert.ok(autumnReceipt);
@@ -366,7 +382,8 @@ for (const minutes of [20, undefined]) test(`actual appliance rounds learn beyon
   assert.equal((await h.snapshot()).personalCadences[chore.id].days, 60);
   assert.equal(h.connection.prepare('SELECT count(*) n FROM chore_completion_actions').get().n, 0);
   if (minutes === undefined) {
-    assert.equal(view.plan.slot, null); assert.equal(JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(chore.id).definition_json).estimatedMinutes, undefined);
+    assert.equal(view.plan.slot, null);
+    assert.equal(JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(chore.id).definition_json).estimatedMinutes, undefined);
   }
   const revised = { ...task, recommendedIntervalDays: 21 };
   await repository.saveReviewedApplianceCare(h.database, { ...product, applianceId: result.applianceId }, analysis([revised]), [{ task: revised }]);

@@ -22,7 +22,10 @@ function Loader({ load, onBack, notice, retry, embedded }: { load(): Promise<V2G
   const [value, setValue] = useState<{ runtime: V2GoogleTaskUiRuntime; control: V2GoogleControl } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    return readWithDisplayRetry(async isCurrent => { const runtime = await load(); return isCurrent() ? { runtime, control: await runtime.readControl() } : null; },
+    return readWithDisplayRetry(async isCurrent => {
+      const runtime = await load();
+      return isCurrent() ? { runtime, control: await runtime.readControl() } : null;
+    },
       setValue, () => setFailed(true));
   }, [load]);
   if (value) return <Connection {...value} onBack={onBack} notice={notice} embedded={embedded} />;
@@ -51,7 +54,14 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
   const alive = useRef(true);
   const generation = useRef(0);
   const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => { const epoch = generation; alive.current = true; return () => { alive.current = false; epoch.current++; }; }, []);
+  useEffect(() => {
+    const epoch = generation;
+    alive.current = true;
+    return () => {
+    alive.current = false;
+    epoch.current++;
+  };
+  }, []);
   async function perform(kind: NonNullable<typeof busy>, work: () => Promise<string>, allowDuringSync = false) {
     if (working.current && !(allowDuringSync && working.current === 'sync')) return;
     if (!working.current && accountOperation && !accountOperation.acquire()) return;
@@ -60,11 +70,17 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
     working.current = kind; setBusy(kind); setMessage(null);
     try {
       const result = await work(); const current = await runtime.readControl();
-      if (alive.current && generation.current === version) { setControl(current); setMessage(result === '同期待ち' && current.state?.status === 'retryPending' ? null : result); }
+      if (alive.current && generation.current === version) {
+        setControl(current);
+        setMessage(result === '同期待ち' && current.state?.status === 'retryPending' ? null : result);
+      }
     } catch { if (alive.current && generation.current === version) setMessage('Google連携を更新できませんでした。'); }
     finally {
       // An unmounted panel still owns its pending operation; release only when that operation settles.
-      if (accountLease.current?.version === version) { accountLease.current.release(); accountLease.current = null; }
+      if (accountLease.current?.version === version) {
+        accountLease.current.release();
+        accountLease.current = null;
+      }
       if (generation.current === version) { working.current = null; if (alive.current) setBusy(null); }
     }
   }
@@ -108,7 +124,8 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
         if (connection && selected.subject !== connection.account?.subject) throw new Error('Googleアカウントが変わりました。');
         if (alive.current) setReview(selected); return '表示したアカウントを確認して、連携を開始してください。';
       }); }} /> : null}
-      {review ? <Card><Text style={typography.label}>{review.label}</Text><SettingsAction placement={embedded ? 'panel' : 'page'} title="このアカウントで連携" compact={embedded} disabled={disabled} onPress={() => { const selected = { ...review }; void perform('connect', async () => {
+      {review ? <Card><Text style={typography.label}>{review.label}</Text><SettingsAction placement={embedded ? 'panel' : 'page'} title="このアカウントで連携" compact={embedded} disabled={disabled} onPress={() => { const selected = { ...review };
+        void perform('connect', async () => {
         await runtime.connect(selected);
         if (alive.current) setReview(null);
         return resultMessage(await runtime.synchronize({ force: true }));
@@ -118,7 +135,8 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
         await runtime.pause(control.revision); return 'このグループのGoogle連携を一時停止しました。対応するタスクと履歴は保持しています。';
       }, true); }} /> : null}
       {state && !state.disconnected && !connection ? <SettingsAction intent="destructive" placement={embedded ? 'panel' : 'page'} title="このグループのGoogle接続を解除" compact={embedded} disabled={blocked || busy !== null && busy !== 'sync'} onPress={() => { void perform('pause', async () => {
-        await runtime.pause(control.revision, true); return 'このグループの接続を解除しました。他の連携とGoogleタスク・履歴は保持しています。';
+        await runtime.pause(control.revision, true);
+        return 'このグループの接続を解除しました。他の連携とGoogleタスク・履歴は保持しています。';
       }, true); }} /> : null}
     </Container>
     {message ? <Text accessibilityRole="alert" style={typography.body}>{message}</Text> : null}

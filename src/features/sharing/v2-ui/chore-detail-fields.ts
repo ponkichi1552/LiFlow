@@ -3,10 +3,14 @@ import type { V2FieldCodec } from './field-editor-state';
 import { parseSettingInteger } from '../../../domain/chores/settings-patch.ts';
 
 export interface V2SectionDraft { title: string; text: string }
-const text = (raw: JsonValue): string => { if (typeof raw !== 'string') throw new Error('文章を入力してください。'); return raw; };
+const text = (raw: JsonValue): string => {
+  if (typeof raw !== 'string') throw new Error('文章を入力してください。');
+  return raw;
+};
 const lines = (raw: JsonValue): string[] => {
   const values = text(raw).split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
-  if (values.some((line) => line.length > 20000)) throw new Error('1項目は2万文字以内で入力してください。'); return values;
+  if (values.some((line) => line.length > 20000)) throw new Error('1項目は2万文字以内で入力してください。');
+  return values;
 };
 const lineCodec: V2FieldCodec = { format: (value) => Array.isArray(value) ? value.join('\n') : '', parse: lines };
 export const v2ChoreDetailCodecs: Record<string, V2FieldCodec> = {
@@ -21,7 +25,9 @@ export const v2ChoreDetailCodecs: Record<string, V2FieldCodec> = {
     return value;
   } },
   description: { format: (value) => typeof value === 'string' ? value : '', parse: (raw) => {
-    const value = text(raw); if (value.length > 100000) throw new Error('説明は10万文字以内で入力してください。'); return value;
+    const value = text(raw);
+    if (value.length > 100000) throw new Error('説明は10万文字以内で入力してください。');
+    return value;
   } },
   instructions: lineCodec, tools: lineCodec, cautions: lineCodec,
   procedureSections: { format: (value) => Array.isArray(value) ? value.map((part) => {

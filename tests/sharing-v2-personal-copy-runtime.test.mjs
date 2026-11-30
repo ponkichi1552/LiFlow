@@ -26,7 +26,10 @@ async function setup() {
   const assertAccess = () => { if (!allowed) throw new Error('workspace changed'); };
   const options = { repository: d.repository, userId: 'owner', groupId, assertAccess, now, makeId: () => `runtime-copy-${++number}` };
   const store = createV2PersonalCopyStore(options);
-  const input = { ...options, store, async readSource(ids) { reads.push(ids ? [...ids] : null); return structuredClone({ ...source, chores: source.chores.filter(chore => !ids || ids.includes(chore.id)) }); } };
+  const input = { ...options, store, async readSource(ids) {
+    reads.push(ids ? [...ids] : null);
+    return structuredClone({ ...source, chores: source.chores.filter(chore => !ids || ids.includes(chore.id)) });
+  } };
   return { family, d, source, store, input, reads, runtime: createV2PersonalCopyRuntime(input), stop() { allowed = false; }, close() { d.connection.close(); } };
 }
 test('personal copy runtime rejects a foreign store before any private read', () => {
@@ -86,7 +89,10 @@ test('Native personal copy reads only the validated personal database, filters s
   const h = await setup(); const calls = []; let shared = false; let revoke = false;
   try {
     const module = loadNativeModule('src/platform/sharing/v2-personal-copy.ts', {
-      'expo-sqlite': { openDatabaseAsync: async (name, options) => { calls.push(['open', name, options]); return { closeAsync: async () => { calls.push('close'); } }; } },
+      'expo-sqlite': { openDatabaseAsync: async (name, options) => {
+        calls.push(['open', name, options]);
+        return { closeAsync: async () => { calls.push('close'); } };
+      } },
       'expo-crypto': { randomUUID: h.input.makeId }, '../storage/sharing-v2-personal-copy': storeModule,
       '../../features/sharing/v2/personal-copy-runtime': runtimeModule,
       '../storage/repository': { readPersonalChoreCopySource: async (_database, ids) => { calls.push('read'); if (revoke) h.stop(); return {

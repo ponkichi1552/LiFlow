@@ -51,7 +51,11 @@ for (const platform of ['ios', 'android']) test(`${platform} Calendar settings r
     props: { database, embedded: true }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
       '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => runtime },
       '../../platform/storage/calendar-events': { subscribeLocalCalendar: () => () => {} },
-      '../google-sync/account-change-events': { subscribeToGoogleAccountChanges: (db, callback) => { assert.equal(db, database); listener = callback; return () => { stopped = true; }; } },
+      '../google-sync/account-change-events': { subscribeToGoogleAccountChanges: (db, callback) => {
+        assert.equal(db, database);
+        listener = callback;
+        return () => { stopped = true; };
+      } },
     } });
   try {
     await screen.flush(); screen.button('今すぐ同期');
@@ -75,20 +79,40 @@ for (const platform of ['ios', 'android']) test(`${platform} Calendar authentica
   const runtime = { readControl: async () => control, readConflicts: async () => [],
     isConnected: async current => current.subject === 'selected',
     prepareConnection: async () => { calls.push('authorize-calendar'); return { generation: control.generation }; },
-    connect: async review => { calls.push('connect'); assert.equal(review.generation, control.generation); control = { ...control, subject: 'selected', generation: control.generation + 1, error: null }; },
+    connect: async review => {
+      calls.push('connect');
+      assert.equal(review.generation, control.generation);
+      control = { ...control, subject: 'selected', generation: control.generation + 1, error: null };
+    },
     sync: async () => { calls.push('sync'); return { kind: 'success', received: 0, sent: 0 }; } };
   const screen = screenHarness('src/features/calendar/personal-google-settings.tsx', { exportName: 'PersonalGoogleCalendarSettings', platform,
     props: { database: {}, embedded: true }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
       '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: () => runtime },
       '../../platform/storage/calendar-events': { subscribeLocalCalendar: () => () => {} },
-      '../settings/account-operation': { useAccountOperation: () => ({ get busy() { return locked; }, acquire() { if (locked) return false; locked = true; return true; }, release() { locked = false; releases++; } }) },
-      '../google-sync/account-switch': { changeGoogleAccount: async () => { calls.push('select-account'); await new Promise((resolve, reject) => { finishSelection = resolve; rejectSelection = reject; }); } },
+      '../settings/account-operation': { useAccountOperation: () => ({ get busy() { return locked; }, acquire() {
+        if (locked) return false;
+        locked = true;
+        return true;
+      }, release() {
+        locked = false;
+        releases++;
+      } }) },
+      '../google-sync/account-switch': { changeGoogleAccount: async () => {
+        calls.push('select-account');
+        await new Promise((resolve, reject) => {
+        finishSelection = resolve;
+        rejectSelection = reject;
+      });
+      } },
       '../google-sync/background-task': { registerGoogleSyncBackgroundTask: async () => { calls.push('register-background'); } },
     } });
   try {
     await screen.flush(); assert.doesNotMatch(screen.text(), /今すぐ同期/); const reconnect = screen.button('Googleに再接続').props.onPress;
     reconnect(); reconnect(); await screen.flush(); assert.deepEqual(calls, ['select-account']); assert.equal(locked, true);
-    const cancellation = new Error('cancelled'); cancellation.name = 'GoogleAuthorizationCancelledError'; rejectSelection(cancellation); await screen.flush();
+    const cancellation = new Error('cancelled');
+    cancellation.name = 'GoogleAuthorizationCancelledError';
+    rejectSelection(cancellation);
+    await screen.flush();
     assert.equal(control.subject, 'old'); assert.equal(control.enabled, true); assert.equal(locked, false); assert.equal(releases, 1);
     await reconnect(); await screen.flush();
     // Account selection is intentionally kept pending until the native UI completes.
@@ -107,7 +131,15 @@ test('Google settings ignore delayed control data from a replaced group runtime 
     const props = { runtime: old, onBack() {} };
     const screen = screenHarness('src/features/calendar/shared-google-settings.tsx', { exportName: 'SharedGoogleCalendarSettings', props,
       effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn() });
-    try { props.runtime = current; screen.render(); await screen.flush(); release(); await screen.flush(); assert.match(screen.text(), /CURRENT_ACCOUNT/); assert.doesNotMatch(screen.text(), /OLD_ACCOUNT/); }
+    try {
+      props.runtime = current;
+      screen.render();
+      await screen.flush();
+      release();
+      await screen.flush();
+      assert.match(screen.text(), /CURRENT_ACCOUNT/);
+      assert.doesNotMatch(screen.text(), /OLD_ACCOUNT/);
+    }
     finally { release?.(); screen.unmount(); }
   });
   await t.test('personal database', async () => {
@@ -120,7 +152,17 @@ test('Google settings ignore delayed control data from a replaced group runtime 
         '../../platform/google-calendar/personal-runtime': { nativePersonalGoogleCalendar: runtime },
         '../../platform/storage/calendar-events': { subscribeLocalCalendar: () => () => {} },
       } });
-    try { await screen.flush(); assert.match(screen.text(), /OLD_CALENDAR/); props.database = current; screen.render(); await screen.flush(); assert.doesNotMatch(screen.text(), /OLD_CALENDAR/); release(); await screen.flush(); assert.match(screen.text(), /CURRENT_CALENDAR/); }
+    try {
+      await screen.flush();
+      assert.match(screen.text(), /OLD_CALENDAR/);
+      props.database = current;
+      screen.render();
+      await screen.flush();
+      assert.doesNotMatch(screen.text(), /OLD_CALENDAR/);
+      release();
+      await screen.flush();
+      assert.match(screen.text(), /CURRENT_CALENDAR/);
+    }
     finally { release?.(); screen.unmount(); }
   });
 });

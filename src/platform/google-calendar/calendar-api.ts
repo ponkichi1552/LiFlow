@@ -58,15 +58,20 @@ function calendarPatchBody(value: Record<string, unknown>): Record<string, unkno
 }
 
 /** Tokens stay in the native caller; neither errors nor persisted records contain credentials. */
-export function createGoogleCalendarApi(input: { token: () => Promise<string>; assertCurrent: () => Promise<void>; signal?: AbortSignal; fetch?: typeof fetch }) {
+export function createGoogleCalendarApi(input: { token: () => Promise<string>; assertCurrent: () => Promise<void>; assertSubscription?: () => void; signal?: AbortSignal; fetch?: typeof fetch }) {
   const transport = input.fetch ?? fetch;
   const assertCurrent = input.assertCurrent;
-  let cancellation: Promise<void> | undefined; let cancel: (() => void) | undefined; let activeRequests = 0;
+  let cancellation: Promise<void> | undefined;
+  let cancel: (() => void) | undefined;
+  let activeRequests = 0;
   const cancelled = () => Object.assign(new Error('Googleカレンダーの同期を中断しました。変更は保持しています。'), { name: 'AbortError' });
   async function withinSignal<T>(work: () => Promise<T>): Promise<T> {
     const signal = input.signal; if (!signal) return work();
     if (signal.aborted) throw cancelled();
-    cancellation ??= new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
+    cancellation ??= new Promise<void>(resolve => {
+      cancel = resolve;
+      signal.addEventListener('abort', cancel, { once: true });
+    });
     const value = await Promise.race([work(), cancellation.then(() => { throw cancelled(); })]);
     if (signal.aborted) throw cancelled(); return value;
   }
@@ -84,10 +89,18 @@ export function createGoogleCalendarApi(input: { token: () => Promise<string>; a
     if ((method === 'PATCH' || method === 'DELETE') && !isGoogleETag(etag)) throw new GoogleCalendarHttpError(400);
     activeRequests++;
     try {
-    await withinSignal(assertCurrent); const token = await withinSignal(() => traceStartup('googleCalendar.token', accessToken)); await withinSignal(assertCurrent);
-    const response = await withinSignal(() => traceStartup('googleCalendar.http', () => transport(`https://www.googleapis.com/calendar/v3/${path}`, { method, signal: input.signal,
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(etag ? { 'If-Match': etag } : {}) }, body: body ? JSON.stringify(body) : undefined })));
     await withinSignal(assertCurrent);
+    const token = await withinSignal(() => traceStartup('googleCalendar.token', accessToken));
+    await withinSignal(assertCurrent);
+    const response = await withinSignal(() => traceStartup('googleCalendar.http', () => {
+      input.assertSubscription?.();
+      return transport(`https://www.googleapis.com/calendar/v3/${path}`, { method, signal: input.signal,
+        headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}), ...(etag ? { 'If-Match': etag } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    }));
+    await withinSignal(assertCurrent);
+    input.assertSubscription?.();
     if (!response.ok) {
       if (response.status === 401) tokenFlight = undefined;
       const raw = response.headers.get('Retry-After'); const seconds = raw ? Number(raw) : 0;
@@ -103,7 +116,8 @@ export function createGoogleCalendarApi(input: { token: () => Promise<string>; a
       throw new GoogleCalendarHttpError(status, Number.isFinite(delay) ? Math.min(24 * 3600_000, Math.max(0, delay)) : 0);
     }
     if (response.status === 204) return undefined as T;
-    const text = await withinSignal(() => readGoogleResponseText(response, input.signal)); if (text.length > 2_000_000) throw new Error('Googleカレンダーの応答が大きすぎます。');
+    const text = await withinSignal(() => readGoogleResponseText(response, input.signal));
+    if (text.length > 2_000_000) throw new Error('Googleカレンダーの応答が大きすぎます。');
     await withinSignal(assertCurrent);
     let value: T;
     try { value = JSON.parse(text) as T; }

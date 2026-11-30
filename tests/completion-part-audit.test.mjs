@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCompletionIntents } from '../src/features/planner/completion-intents.ts';
-const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve=yes;reject=no; }); return { promise,resolve,reject }; };
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+  resolve=yes;
+  reject=no;
+});
+  return { promise,resolve,reject };
+};
 const tick=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
 function setup(options={}) {
   let saved=structuredClone(options.saved??[]), ordinal=0, reads=0;

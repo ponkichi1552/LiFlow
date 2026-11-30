@@ -47,7 +47,8 @@ export function createPersonalCapacityEditor(input: PersonalCapacitySource & { d
         }) } : {}) };
       };
       return snapshotPersonalPlacementPreferences({ allowedBands: raw.allowedBands, dayOverrides: raw.days.map(({ id: _id, maximum: text, ...day }) => {
-        const limit = maximum(text); return { ...day, ...(limit !== undefined ? { maximumMinutes: limit } : {}) };
+        const limit = maximum(text);
+        return { ...day, ...(limit !== undefined ? { maximumMinutes: limit } : {}) };
       }), ...(limit !== undefined ? { maximumMinutes: limit } : {}),
       ...(raw.dayTypes ? { dayTypes: { workday: profile(raw.dayTypes.workday), holiday: profile(raw.dayTypes.holiday) } } : {}) });
     }, save: async value => { await input.save(value, base); base = value; return value; } });
@@ -62,7 +63,8 @@ export function createPersonalCapacityEditor(input: PersonalCapacitySource & { d
   }, toggleHoliday(date: LocalDate, restDays: readonly Weekday[]) {
     parseLocalDate(date); const regular = restDays.includes(weekdayOf(date));
     form.change(raw => {
-      const prior = raw.days.find(day => day.date === date); const holiday = !(prior?.holiday ?? regular);
+      const prior = raw.days.find(day => day.date === date);
+      const holiday = !(prior?.holiday ?? regular);
       const { holiday: _old, ...retained } = prior ?? { id: nextId++, date, maximum: '' };
       const replacement = { ...retained, ...(holiday !== regular ? { holiday } : {}) };
       const others = raw.days.filter(day => day.date !== date);

@@ -187,7 +187,8 @@ export function createGoogleTasksApi(
         for (const item of page.items) {
           if (typeof item?.id !== 'string' || !item.id) throw new GoogleTasksApiError(502, 'invalid_task_resource', null);
           const previous = items.get(item.id);
-          const priorAt = Date.parse(previous?.updated ?? ''); const nextAt = Date.parse(item.updated ?? '');
+          const priorAt = Date.parse(previous?.updated ?? '');
+          const nextAt = Date.parse(item.updated ?? '');
           if (!previous || !Number.isFinite(priorAt) || Number.isFinite(nextAt) && nextAt >= priorAt) items.set(item.id, item);
         }
         pageToken = page.nextPageToken;
@@ -281,7 +282,10 @@ async function requestBatch(
     if (!responseBoundary) throw new GoogleTasksApiError(502, 'invalid_batch_response', null);
     let text: string;
     try { text = await readGoogleResponseText(response, signal); }
-    catch (cause) { if (cause instanceof Error && cause.name === 'AbortError') throw cause; throw new GoogleTasksApiError(502, 'invalid_batch_response', null); }
+    catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') throw cause;
+      throw new GoogleTasksApiError(502, 'invalid_batch_response', null);
+    }
     const parts = parseBatchResponse(text, responseBoundary);
     const resultByRequestId = new Map(parts.map((part) => [part.requestId, part]));
     const counts = new Map<string, number>();
@@ -412,7 +416,10 @@ async function withRequestTimeout<T>(milliseconds: number, work: (signal: AbortS
       reject(requestTimeoutError());
     }, milliseconds);
   });
-  const cancelled = budget?.expiration.then(() => { controller.abort(); throw requestTimeoutError(); });
+  const cancelled = budget?.expiration.then(() => {
+    controller.abort();
+    throw requestTimeoutError();
+  });
   try {
     const value = await Promise.race([work(controller.signal), expiration, ...(cancelled ? [cancelled] : [])]);
     budget?.assert(); return value;

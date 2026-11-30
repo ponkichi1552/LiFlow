@@ -23,7 +23,10 @@ export const seeds = () => [
 export async function fixture({ clock = now, schedulerVersion } = {}) {
   const owner = await createDeviceIdentity(crypto); const member = await createDeviceIdentity(crypto);
   const initial = createSharedRoster(groupId, 'owner', owner, { schemaVersion: 2 });
-  if (schedulerVersion) { initial.body.schedulerVersion = schedulerVersion; initial.signature = signSharedDocument({ domain: 'liflow-shared-roster-v1', body: initial.body }, owner); }
+  if (schedulerVersion) {
+    initial.body.schedulerVersion = schedulerVersion;
+    initial.signature = signSharedDocument({ domain: 'liflow-shared-roster-v1', body: initial.body }, owner);
+  }
   const archive = [initial]; archive.push(approveSharedDevice(archive[0], owner, 'member', member));
   async function device(userId = 'owner', identity = owner, databasePath) {
     const h = createDatabase(databasePath); await initializeV2EventStore(h.database, { ...scope, userId });

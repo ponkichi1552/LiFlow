@@ -73,19 +73,37 @@ function PersonalChoreSettings({ shared = false, expanded, setExpanded, onPendin
   const add = <SettingsAction title="家事を追加" accessibilityLabel="新しい個人家事を追加" intent="primary" placement="page" compact={false} onPress={() => router.push('/settings/add-chore')} />;
   return layout(<View style={styles.body}>{shared ? <Text style={styles.hint}>共通の家事はグループ設定を優先</Text> : null}
     <ChoreToggleList chores={data.snapshot.chores.filter(hasChoreScheduleSettings)} expanded={expanded} setExpanded={setExpanded} personalSelection onPendingChange={onPendingChange}
-      save={async (ids, enabled) => { await setChoresEnabled(data.database, ids, enabled); await data.refresh(); return { refreshed: !data.readError() }; }}
+      save={async (ids, enabled) => {
+        await setChoresEnabled(data.database, ids, enabled);
+        await data.refresh();
+        return { refreshed: !data.readError() };
+      }}
       retryRead={async () => { await data.refresh({ settingsOnly: true }); return !data.readError(); }}
       onOpen={id => router.push({ pathname: '/settings/chore/[id]', params: { id, source: 'personal' } })} />
     {!renderPage ? add : null}
-    <ScheduleResetAction all onReset={async () => { onPendingChange?.(true); try { await resetAllChoreSchedules(data.database); await data.refresh(); if (data.readError()) throw new Error(data.readError()!); } finally { onPendingChange?.(false); } }} />
+    <ScheduleResetAction all onReset={async () => {
+      onPendingChange?.(true);
+      try {
+      await resetAllChoreSchedules(data.database);
+      await data.refresh();
+      if (data.readError()) throw new Error(data.readError()!);
+    } finally { onPendingChange?.(false); }
+    }} />
   </View>, renderPage ? add : undefined);
 }
 
 function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange, includeWaste = false, renderPage }: PaneProps & { selection: SharingSelection; includeWaste?: boolean }) {
   const data = useGroupChoreSettings(selection, includeWaste);
   const layout = renderPage ?? inlineLayout;
-  const [choreBusy, setChoreBusy] = useState(false); const choreSaving = useRef(false); const [wasteBusy, setWasteBusy] = useState(false); const wasteSaving = useRef(false);
-  const pendingChanged = (pending: boolean) => { choreSaving.current = pending; setChoreBusy(pending); onPendingChange?.(pending); };
+  const [choreBusy, setChoreBusy] = useState(false);
+  const choreSaving = useRef(false);
+  const [wasteBusy, setWasteBusy] = useState(false);
+  const wasteSaving = useRef(false);
+  const pendingChanged = (pending: boolean) => {
+    choreSaving.current = pending;
+    setChoreBusy(pending);
+    onPendingChange?.(pending);
+  };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const value = data.snapshot;
@@ -105,7 +123,13 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
     if (wasteSaving.current || choreSaving.current) return { committed: false, refreshed: false, error: new Error('変更を保存中です。') };
     wasteSaving.current = true; setWasteBusy(true); onPendingChange?.(true);
     try { return await data.source.perform(work); }
-    finally { wasteSaving.current = false; if (alive.current) { setWasteBusy(false); onPendingChange?.(false); } }
+    finally {
+      wasteSaving.current = false;
+      if (alive.current) {
+      setWasteBusy(false);
+      onPendingChange?.(false);
+    }
+    }
   };
   const add = <SettingsAction title="家事を追加" accessibilityLabel="新しい共有家事を追加" intent="primary" placement="page" compact={false} disabled={wasteBusy} onPress={() => router.push('/group-v2/add-chore')} />;
   return layout(<View style={styles.body}>{readOnly ? <Text style={styles.hint}>有効・無効と周期は管理者が変更できます。</Text> : null}
@@ -113,10 +137,16 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
       <SettingsAction title="追加できる家事を再読込" placement="page" onPress={() => void data.source.refresh()} /></> : null}
     <ChoreToggleList chores={[...value.model.plan.chores, ...(value.personalChoices ?? [])].filter(chore => configured.has(chore.id) || hasChoreScheduleSettings(chore))}
       expanded={expanded} setExpanded={setExpanded} readOnly={readOnly || wasteBusy} onPendingChange={pendingChanged}
-      save={data.source.saveEnabled} retryRead={async () => { await data.source.refresh(); return !data.source.getSnapshot().error; }}
+      save={data.source.saveEnabled} retryRead={async () => {
+        await data.source.refresh();
+        return !data.source.getSnapshot().error;
+      }}
       onOpen={open} pendingGroupAddition={id => Boolean(personalChoiceSourceId(id))} />
     {!renderPage ? add : null}
-    {!readOnly ? <ScheduleResetAction all disabled={wasteBusy} onReset={async () => { pendingChanged(true); try { await data.source.resetSchedules(); } finally { pendingChanged(false); } }} /> : null}
+    {!readOnly ? <ScheduleResetAction all disabled={wasteBusy} onReset={async () => {
+      pendingChanged(true);
+      try { await data.source.resetSchedules(); } finally { pendingChanged(false); }
+    }} /> : null}
     {includeWaste ? <View style={{ gap: 12, marginTop: 20 }}><Text accessibilityRole="header" style={[typography.label, { color: palette.ink, fontWeight: '600' }]}>ゴミ収集日</Text>
       <V2WasteScreen embedded model={value.model} actions={value.workspace.session.controller.actions} busy={wasteBusy || choreBusy} perform={performWaste} onBack={() => {}} />
     </View> : null}

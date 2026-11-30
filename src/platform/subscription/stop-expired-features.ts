@@ -24,12 +24,22 @@ export function stopExpiredSubscriptionFeatures(): Promise<void> {
         try { await expoLocalNotificationGateway.cancel(notification.key); }
         catch (error) { failures.push(error); }
       }
-    });
+    }).then(async () => {
+      if (!current()) return;
+      const { dismissSubscriptionSharedNotices } = await import('../sharing/v2-reminders');
+      await dismissSubscriptionSharedNotices(() => {
+        if (!current()) throw new Error('通知の設定が変わりました。');
+      });
+    }).catch(error => { failures.push(error); });
     // The two outputs fail independently; a failed notification must not leave the widget open.
     const widget = current() ? lockSubscriptionWidget().catch(error => { failures.push(error); }) : Promise.resolve();
     await Promise.all([notifications, widget]);
     if (current() && failures.length) throw failures[0];
   })();
   running = work; runningState = requested;
-  void work.finally(() => { if (running === work) { running = undefined; runningState = undefined; } }).catch(() => undefined); return work;
+  void work.finally(() => { if (running === work) {
+    running = undefined;
+    runningState = undefined;
+  } }).catch(() => undefined);
+  return work;
 }

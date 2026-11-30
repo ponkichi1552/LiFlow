@@ -20,11 +20,12 @@ import { manualEvidencePages } from './manual-page-evidence';
 import { ApplianceCycleEditor } from './appliance-cycle-editor';
 import { applianceTaskCadenceKey, findApplianceTaskChore } from './persistence-policy';
 
-export function ApplianceDetailContent({ context, returnTo, error, database, onSaveCycle, onReload }: {
+export function ApplianceDetailContent({ context, returnTo, error, database, owner = null, onSaveCycle, onReload }: {
   context: ApplianceCareReviewContext;
   returnTo?: '/manual' | '/chores';
   error?: string;
   database?: SQLiteDatabase;
+  owner?: string | null;
   onSaveCycle?(change: ApplianceTaskCycleChange): Promise<void>;
   onReload?(): void;
 }) {
@@ -35,7 +36,7 @@ export function ApplianceDetailContent({ context, returnTo, error, database, onS
   const primaryName = appliancePrimaryName(appliance, productName);
   const secondaryName = applianceSecondaryLabel(primaryName, [productName, ...(appliance.productName ? [applianceDisplayName(appliance)] : [])]);
   const modelPage = appliance.analysis?.manualSource && manualModelPageLabel(appliance.modelNumber, appliance.analysis.modelPages);
-  const manual = database && manualDigest ? { database, digest: manualDigest, label: primaryName, accessKey: appliance.id } : undefined;
+  const manual = database && manualDigest ? { database, digest: manualDigest, label: primaryName, accessKey: JSON.stringify([owner, appliance.id]), readScope: { kind: 'appliance' as const, id: appliance.id, owner } } : undefined;
   const manualPages = useLocalManualPages(manual);
   const goBack = () => returnTo ? router.dismissTo(returnTo) : router.back();
   const reanalyze = () => router.push({ pathname: '/manual/appliance-care', params: { applianceId: appliance.id, returnTo: returnTo ?? '/manual' } });

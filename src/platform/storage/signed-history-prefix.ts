@@ -23,6 +23,9 @@ export function createSignedHistoryPrefix(database: SQLiteDatabase, scope: strin
       await database.runAsync(`INSERT OR IGNORE INTO signed_history_prefix(scope,anchor,revision,record) VALUES
         ${entries.map(() => '(?,?,?,?)').join(',')}`, ...parameters);
     },
-    async clear() { await ready(); await database.runAsync('DELETE FROM signed_history_prefix WHERE scope=? AND anchor=?', scope, anchor); },
+    async clear() {
+      await ready();
+      await database.runAsync('DELETE FROM signed_history_prefix WHERE scope=? AND anchor=?', scope, anchor);
+    },
   };
 }

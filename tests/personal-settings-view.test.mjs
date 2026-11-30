@@ -62,12 +62,19 @@ for (const platform of ['ios', 'android']) test(`${platform} settings consumers 
     './use-planner-data': { usePlannerData: options => { assert.deepEqual(options, { personal: true }); return planner; } },
     '../features/planner/refresh-controller': { createPlannerRefreshController },
     '../features/planner/initial-display-gate': { waitForInitialFrame: () => frame },
-    '../platform/storage/personal-settings-view': { readPersonalSettingsView: async used => { assert.equal(used, database); reads++; await waiting; return view; } },
+    '../platform/storage/personal-settings-view': { readPersonalSettingsView: async used => {
+      assert.equal(used, database);
+      reads++;
+      await waiting;
+      return view;
+    } },
   });
   assert.equal(usePersonalSettingsData().snapshot, null); assert.equal(usePersonalSettingsData().snapshot, null);
   effects.splice(0).forEach(work => work()); await new Promise(setImmediate); assert.equal(reads, 1); assert.equal(planning, 0);
   finish(); await new Promise(setImmediate);
-  let current = usePersonalSettingsData(); assert.deepEqual(current.snapshot.settings, view.settings); assert.deepEqual(current.snapshot.chores, view.chores);
+  let current = usePersonalSettingsData();
+  assert.deepEqual(current.snapshot.settings, view.settings);
+  assert.deepEqual(current.snapshot.chores, view.chores);
   await current.refresh(); assert.equal(reads, 2); assert.equal(planning, 0, 'the current settings get a frame before full planning starts');
   paint(); await new Promise(setImmediate); assert.equal(planning, 1);
   current = usePersonalSettingsData(); assert.equal(current.error, null);

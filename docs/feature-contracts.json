@@ -1470,7 +1470,7 @@
       },
       {
         "file": "tests/calendar-month-preview.test.mjs",
-        "name": "month start times use only space left after every title fits two lines and preserve untimed events"
+        "name": "month start times use available second lines without taking them from long titles or adding a third line"
       },
       {
         "file": "tests/calendar-navigation-ux.test.mjs",
@@ -2250,6 +2250,8 @@
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "expiry of one weather feed leaves the other feed available for display" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "Open-Meteo supplies actual three-hour windows only on days without official rain probability" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "the Supabase transport only reads the additional source when the primary probability forecast has a gap" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "long-range weather fills missing hourly fields and closes the temperature line with next midnight" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "the detailed forecast requests the supplemental measurements independently of official rain" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "temperature axes use readable steps and do not exaggerate constant or tiny changes" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged" },
       { "file": "tests/ui-review-home-data.test.mjs", "name": "home weather can be turned off and on without changing the chores" },
@@ -6635,7 +6637,7 @@
       },
       {
         "file": "tests/sharing-private-calendar-cloud.integration.mjs",
-        "name": "private Calendar identical authority retry recovers when its ${olderRead} read precedes the other client's atomic commit"
+        "name": "private Calendar exact authority retry survives an interruption ${boundary}"
       },
       {
         "file": "tests/sharing-private-calendar-cloud.integration.mjs",
@@ -10653,6 +10655,22 @@
     "tests": [
       {
         "file": "tests/appliance-shared-manual-retention.test.mjs",
+        "name": "saved manuals and appliance detail follow the owning account even after the PDF has been opened"
+      },
+      {
+        "file": "tests/appliance-shared-manual-retention.test.mjs",
+        "name": "shared copies stay independent across accounts and source groups and only expose their own PDF"
+      },
+      {
+        "file": "tests/appliance-shared-manual-retention.test.mjs",
+        "name": "upgrading from version ${version} keeps unassigned legacy appliances on disk without granting the active account access"
+      },
+      {
+        "file": "tests/appliance-library.test.mjs",
+        "name": "the joined appliance library hides only the retained copy of a shown shared appliance"
+      },
+      {
+        "file": "tests/appliance-shared-manual-retention.test.mjs",
         "name": "PDF binary encoding works on native runtimes without browser atob or btoa globals"
       },
       {
@@ -10673,7 +10691,7 @@
       },
       {
         "file": "tests/appliance-shared-manual-retention.test.mjs",
-        "name": "retained appliance metadata refreshes the cached library without recalculating schedules or altering custom personal names"
+        "name": "retained appliance refreshes the cached library without replacing independently registered appliances or recalculating schedules"
       },
       {
         "file": "tests/appliance-shared-manual-retention.test.mjs",
@@ -11300,7 +11318,7 @@
     "tests": [
       {
         "file": "tests/subscription-native.test.mjs",
-        "name": "mobile verified subscription cache presents the same account before a network response and never grants to a switched account"
+        "name": "mobile verifies cold-start subscription time before opening saved content and never grants to a switched account"
       },
       {
         "file": "tests/subscription-native.test.mjs",
@@ -11458,6 +11476,14 @@
   {
     "feature": "audit-recovery-and-bounded-processing-2026-11-04",
     "tests": [
+      {
+        "file": "tests/completion-intents-ui.test.mjs",
+        "name": "iOS home records an allowed substitution for an overdue one-time shared chore"
+      },
+      {
+        "file": "tests/usability-five-fixes.test.mjs",
+        "name": "chevrons use the active theme accent when the appearance changes"
+      },
       {
         "file": "tests/completion-intents-ui.test.mjs",
         "name": "${platform} personal home and calendar immediately share the last completion gesture while protected persistence is blocked"
@@ -11710,7 +11736,7 @@
       },
       {
         "file": "tests/appliance-shared-manual-retention.test.mjs",
-        "name": "retained appliance metadata refreshes the cached library without recalculating schedules or altering custom personal names"
+        "name": "retained appliance refreshes the cached library without replacing independently registered appliances or recalculating schedules"
       },
       {
         "file": "tests/sharing-v2-calendar-ui.test.mjs",
@@ -14210,7 +14236,7 @@
       },
       {
         "file": "tests/appliance-additional-audit.test.mjs",
-        "name": "batch retained-appliance matching normalizes existing product identities once instead of once for every incoming appliance"
+        "name": "batch retained-appliance matching does not read independently registered products"
       },
       {
         "file": "tests/appliance-additional-audit.test.mjs",

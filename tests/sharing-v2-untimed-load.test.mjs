@@ -43,7 +43,10 @@ test('private overdue work keeps its existing selector and completion semantics 
       suggestedDate: addDays(anchorDate, -1), windowStart: addDays(anchorDate, -2), windowEnd: anchorDate, status: 'scheduled', assignedMemberIds: [] };
     const data = { ...snapshot, chores: [chore], scheduleEntries: [entry], completions: [] };
     const project = () => projectV2PrivateTasks({ ownerUserId: 'a', snapshot: data, today: anchorDate, timeZone: 'Asia/Tokyo' }, 'a', { from: addDays(anchorDate, -2), through: anchorDate });
-    const pending = project(); assert.equal(pending.dailyLoad[anchorDate], undefined); assert.equal(pending.home.length, 1); assert.equal(pending.home[0].completed, false);
+    const pending = project();
+    assert.equal(pending.dailyLoad[anchorDate], undefined);
+    assert.equal(pending.home.length, 1);
+    assert.equal(pending.home[0].completed, false);
     data.completions = [{ id: 'done', householdId: chore.householdId, choreId: chore.id, scheduleEntryId: entry.id, scheduledDate: entry.suggestedDate,
       completedAt: '2026-10-27T01:00:00Z', completedLocalDate: anchorDate, outcome: 'completed' }];
     const completed = project(); assert.equal(completed.home.length, 1); assert.equal(completed.home[0].completed, true);

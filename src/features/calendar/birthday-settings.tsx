@@ -15,8 +15,13 @@ export function BirthdaySettings({ database, today = localDateFromDate(new Date(
   const local = useLocalCalendar(database);
   const own = local.snapshot.events.find(event => event.id === OWN_BIRTHDAY_EVENT_ID);
   const [attempt, setAttempt] = useState<{ database: SQLiteDatabase; date: LocalDate; error?: string } | null>(null);
-  const [busy, setBusy] = useState(false); const lock = useRef(false); const current = useRef<SQLiteDatabase | null>(database);
-  useLayoutEffect(() => { current.current = database; return () => { current.current = null; }; }, [database]);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const current = useRef<SQLiteDatabase | null>(database);
+  useLayoutEffect(() => {
+    current.current = database;
+    return () => { current.current = null; };
+  }, [database]);
   const pending = attempt?.database === database ? attempt : null;
   const date = pending?.date ?? own?.startDate ?? today;
   const save = async (date: LocalDate) => {

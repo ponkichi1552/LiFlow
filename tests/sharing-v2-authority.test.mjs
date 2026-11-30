@@ -64,7 +64,9 @@ test('v2 receiver allows member names and procedures but denies common cadence, 
     ['chore', { userIntervalDays: 17 }, 'floor'], ['chorePolicy', { configuration: config() }, 'floor'],
     ['groupPolicy', { configuration: createGroupPolicy('roommates') }, 'policy'], ['settings', { timeZone: 'UTC' }, 'settings'],
   ]) {
-    const f = await fixture(); f.make('a', forbidden[0], forbidden[1], { entityId: forbidden[2] }); assert.throws(() => f.validate(), { code: 'sharing/v2-authority-denied' });
+    const f = await fixture();
+    f.make('a', forbidden[0], forbidden[1], { entityId: forbidden[2] });
+    assert.throws(() => f.validate(), { code: 'sharing/v2-authority-denied' });
   }
   const f = await fixture(); f.make('a', 'chore', { name: '別の家事', enabled: false, instructions: ['道具を用意する'] }, { entityId: 'new-chore' });
   f.make('b', 'chore', { name: '床掃除', instructions: ['ほこりを取る'] }, { entityId: 'floor' }); f.validate();
@@ -101,7 +103,8 @@ test('v2 receiver checks release targets and administrator resolution without de
   assert.throws(() => f.validate(), /fixed assignment/); f.operations.pop();
   f.make('a', 'claimRelease', { choreId: 'floor', anchorDate, occurrenceId: f.occurrenceId, userId: 'a', targetOperationIds: [b.operationId] });
   assert.throws(() => f.validate(), /another claim/); f.operations.pop();
-  f.make('a', 'claimRelease', { choreId: 'floor', anchorDate, occurrenceId: f.occurrenceId, userId: 'a', targetOperationIds: [a.operationId] }); f.validate();
+  f.make('a', 'claimRelease', { choreId: 'floor', anchorDate, occurrenceId: f.occurrenceId, userId: 'a', targetOperationIds: [a.operationId] });
+  f.validate();
 });
 test('v2 receiver requires locked date changes to be requests and prevents another member from approving an administrator-only change', async () => {
   const f = await fixture('assigned', ['a']); const locked = f.designation('owner', date('2026-10-28'), { adminLocked: true }); f.validate();
@@ -127,13 +130,15 @@ test('v2 receiver preserves roommate assignee consent and requires the affected 
   assert.throws(() => f.validate(), /affected consenting member/); f.operations.pop();
   f.make('owner', 'requestDecision', { requestId: request.operationId, decision: 'acceptCounteroffer', target: null, referenceDecisionId: proposal.operationId });
   assert.throws(() => f.validate(), /affected consenting member/); f.operations.pop();
-  f.make('a', 'requestDecision', { requestId: request.operationId, decision: 'acceptCounteroffer', target: null, referenceDecisionId: proposal.operationId }); f.validate();
+  f.make('a', 'requestDecision', { requestId: request.operationId, decision: 'acceptCounteroffer', target: null, referenceDecisionId: proposal.operationId });
+  f.validate();
 });
 test('v2 receiver targets undo to the observed completion and recorder or historical administrator', async () => {
   const f = await fixture(); const work = f.complete('a'); f.validate();
   f.make('b', 'completion', { targetOperationId: work.operationId }, { entityId: work.entityId, operationType: 'undo' });
   assert.throws(() => f.validate(), /Only the recorder/); f.operations.pop();
-  const undo = f.make('owner', 'completion', { targetOperationId: work.operationId }, { entityId: work.entityId, operationType: 'undo' }); f.validate();
+  const undo = f.make('owner', 'completion', { targetOperationId: work.operationId }, { entityId: work.entityId, operationType: 'undo' });
+  f.validate();
   f.archive.push(transferSharedOwnership(f.archive.at(-1), f.identities.owner, { userId: 'b', deviceId: f.identities.b.deviceId }));
   f.validate(); assert.equal(undo.authorUserId, 'owner');
 });
@@ -219,13 +224,15 @@ test('v2 requests preserve explicit deadline meaning and cannot automatically do
   const request = f.make('a', 'changeRequest', { requesterUserId: 'a', choreId: 'floor', anchorDate, occurrenceId: f.occurrenceId, subjectUserId: null,
     originalDesignationId: null, original: date(anchorDate), proposed: date('2026-10-28'), proposedMode: 'deadline',
     proposedOptions: { strict: false, adminLocked: false, forbidEarlier: false }, selector: { scope: 'once', occurrenceId: f.occurrenceId, anchorDate }, extensionScope: 'once' });
-  f.validate(); assert.equal(dateChangeContextAtOperation(createV2HistoryView(buildSharedReplica(groupId, f.operations)), f.archive, request).mode, 'deadline');
+  f.validate();
+  assert.equal(dateChangeContextAtOperation(createV2HistoryView(buildSharedReplica(groupId, f.operations)), f.archive, request).mode, 'deadline');
   const locked = await fixture('assigned', ['a']); const target = time('2026-10-27T09:00:00Z', '2026-10-27T10:00:00Z');
   const fixed = locked.designation('owner', target, { adminLocked: true });
   const change = locked.make('a', 'changeRequest', { requesterUserId: 'a', choreId: 'floor', anchorDate, occurrenceId: locked.occurrenceId, subjectUserId: null,
     originalDesignationId: fixed.operationId, original: target, proposed: { precision: 'instant', at: '2026-10-27T08:00:00Z' }, proposedMode: 'deadline',
     proposedOptions: { strict: false, adminLocked: true, forbidEarlier: false }, selector: { scope: 'once', occurrenceId: locked.occurrenceId, anchorDate }, extensionScope: 'once' });
-  locked.validate(); assert.deepEqual(dateChangeContextAtOperation(createV2HistoryView(buildSharedReplica(groupId, locked.operations)), locked.archive, change).permission,
+  locked.validate();
+  assert.deepEqual(dateChangeContextAtOperation(createV2HistoryView(buildSharedReplica(groupId, locked.operations)), locked.archive, change).permission,
     { kind: 'approvalRequired', approver: 'admin', reason: 'fixed' });
 });
 test('v2 clock rules bind their authoring group timezone and D9 repeating rules retain that region after a group change', async () => {
@@ -281,7 +288,9 @@ test('v2 members resolving conflicting dates must request administrator approval
     proposedOptions: { strict: false, adminLocked: false, forbidEarlier: false }, basisRuleIds,
     selector: { scope: 'once', occurrenceId: f.occurrenceId, anchorDate }, extensionScope: 'once' }); f.validate();
   const context = dateChangeContextAtOperation(createV2HistoryView(buildSharedReplica(groupId, f.operations)), f.archive, request);
-  assert.equal(context.originalWasConflicted, true); assert.equal(context.originalOptions.strict, true); assert.equal(context.originalOptions.forbidEarlier, true);
+  assert.equal(context.originalWasConflicted, true);
+  assert.equal(context.originalOptions.strict, true);
+  assert.equal(context.originalOptions.forbidEarlier, true);
   assert.deepEqual(context.permission, { kind: 'approvalRequired', approver: 'admin', reason: 'strict' });
   f.make('owner', 'requestDecision', { requestId: request.operationId, decision: 'approve', target: null, referenceDecisionId: null }); f.validate();
 });
@@ -303,7 +312,8 @@ test('v2 an administrator resolving roommate date conflicts still needs the affe
 });
 test('v2 an administrator can cancel an explicitly observed conflict candidate without erasing the other candidate or history', async () => {
   const f = await fixture('assigned', ['a']); const base = [...f.operations];
-  const first = f.designation('owner', date('2026-10-28'), { observed: base }); const second = f.designation('a', date('2026-10-29'), { observed: base });
+  const first = f.designation('owner', date('2026-10-28'), { observed: base });
+  const second = f.designation('a', date('2026-10-29'), { observed: base });
   const undo = f.make('owner', 'designationCancel', { targetOperationIds: [second.operationId] }); f.validate();
   assert.ok(f.operations.includes(first)); assert.ok(f.operations.includes(second)); assert.equal(undo.payload.targetOperationIds.length, 1);
 });
