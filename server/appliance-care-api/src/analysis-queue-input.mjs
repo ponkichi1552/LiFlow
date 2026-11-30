@@ -103,9 +103,14 @@ function decodeQueueRequest(bytes, version) {
 export function prepareEncryptedAnalysisQueueInput(bytes, requestKey) {
   const envelope = readManualUploadEnvelope(bytes);
   if (envelope.requestKey !== requestKey) throw invalidManualUpload();
+  const chunks = encryptedAnalysisQueueChunks(bytes);
+  return { manifest: { version: 3, keyId: envelope.keyId, bytes: bytes.length, chunks: chunks.length }, chunks };
+}
+
+export function encryptedAnalysisQueueChunks(bytes) {
   const chunks = [];
   for (let start = 0; start < bytes.length; start += CHUNK_BYTES) chunks.push(bytes.subarray(start, start + CHUNK_BYTES));
-  return { manifest: { version: 3, keyId: envelope.keyId, bytes: bytes.length, chunks: chunks.length }, chunks };
+  return chunks;
 }
 
 function decodeEncryptedAnalysisQueueInput(manifest, chunks, privateKeys, context) {

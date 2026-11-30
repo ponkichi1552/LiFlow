@@ -131,13 +131,13 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
           </Pressable> : null}
         </View>
       ) : null}
-      <View style={[styles.row, { borderTopColor: colors.border }]}><Text style={[styles.label, { color: colors.ink }]}>繰り返し</Text>
+      <View style={styles.row}><Text style={[styles.label, { color: colors.ink }]}>繰り返し</Text>
         <SettingsSegments options={[{ id: 'weekly', label: '毎週' }, { id: 'biweekly', label: '隔週' }, { id: 'monthly', label: '毎月' }] as const}
           value={recurrence} onValueChange={changeRecurrence} disabled={locked} />
       </View>
       {recurrence === 'monthly' ? (
         <>
-          <View style={[styles.row, { borderTopColor: colors.border }]}><Text style={[styles.label, { color: colors.ink }]}>毎月の収集日</Text>
+          <View style={[styles.row, styles.monthlyRow, { borderTopColor: colors.border }]}><Text style={[styles.label, { color: colors.ink }]}>毎月の収集日</Text>
             <NumberInputField accessibilityLabel="毎月の収集日" value={monthlyDay} editable={!locked} onChangeText={value => update({ monthlyDay: value })} maxLength={2} inputWidth={24} borderless />
           </View>
           <CalendarDayPicker today={today} label="収集日カレンダー" disabled={locked} selected={date => {
@@ -177,7 +177,8 @@ const styles = StyleSheet.create({
   body: { ...typography.caption, color: palette.muted },
   error: { ...typography.label, color: palette.warning },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  row: { minHeight: 56, borderTopWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8 },
+  row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  monthlyRow: { minHeight: 56, borderTopWidth: 1, paddingTop: 8 },
   suggestions: { gap: 0 },
   candidate: { minHeight: 46, borderBottomWidth: 1, paddingHorizontal: 6, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
   candidateText: { ...typography.label, color: palette.ink, flex: 1, fontWeight: '600' },

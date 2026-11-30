@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SearchField } from '../../components/search-field';
 import { Card, SectionHeading, palette, typography } from '../../components/planner-ui';
 import { Chevron } from '../../components/chevron';
@@ -9,6 +10,7 @@ import type { ChoreDefinition } from '../../domain/chores/types';
 import { finishStartupDisplay } from '../../platform/diagnostics/startup-splash';
 import { hasChoreGuide } from './guide-content';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
+import { useEdgeBackGesture } from '../../components/use-edge-back-gesture';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 
 export const normalizeChoreName = normalizeSearchText;
@@ -20,14 +22,21 @@ export function useChoreLibraryState(initialQuery = '') {
 }
 
 /** Retain the native list after it has been opened. Deep links to a guide can skip mounting it. */
-export function ChoreLibraryPane({ library, detail }: { library: ReactNode; detail: ReactNode }) {
+export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: ReactNode; detail: ReactNode; onDetailBack?: () => void }) {
   const covered = detail != null;
   const [hasVisited, setHasVisited] = useState(!covered);
+  const goBack = covered ? onDetailBack : undefined;
+  const edgeBack = useEdgeBackGesture(goBack);
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android' || !goBack) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { goBack(); return true; });
+    return () => subscription.remove();
+  }, [goBack]));
   if (!covered && !hasVisited) setHasVisited(true);
   return <View style={baseStyles.pane}>
     {hasVisited || !covered ? <View style={[baseStyles.pane, covered && baseStyles.covered]} pointerEvents={covered ? 'none' : 'auto'}
       accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>{library}</View> : null}
-    {covered ? <View style={StyleSheet.absoluteFill}>{detail}</View> : null}
+    {covered ? <View style={StyleSheet.absoluteFill} {...edgeBack}>{detail}</View> : null}
   </View>;
 }
 /** Categories expand in place; the parent can retain search and expansion while reading a guide. */

@@ -2,7 +2,7 @@ import { pinnedClockAt } from '../../domain/scheduling/zoned-clock.ts';
 import { writeScheduleCacheDiffInside, saveScopedScheduleCacheInside } from './schedule-cache-diff.ts';
 import { checkedChoreCalendarTiming, choreCalendarSpan, type ChoreCalendarTiming } from '../../domain/chores/calendar-timing.ts';
 import { normalizeStoredWeatherLocation, resolveWeatherMunicipality } from '../../features/weather/municipality-search.ts';
-import { MetServerForecastProvider, weatherCacheFreshness } from '../../features/weather/met-server-provider.ts';
+import { MetServerForecastProvider, weatherCacheFreshness, weatherPlanningIntervals } from '../../features/weather/met-server-provider.ts';
 import { publishRegionalWeatherCache, readRegionalWeatherInside, saveRegionalWeatherInside } from './regional-weather.ts';
 import { personalChoreUsesWeather } from '../../features/weather/chore-weather.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -72,7 +72,8 @@ import { readCalendarEventRows } from './calendar-event-rows';
 import { combineCalendarAvailability, localCalendarAvailability } from '../../features/calendar/local-availability';
 import { notifyGooglePlannerChanges } from '../../features/google-sync/planner-change-events';
 import { choreOccurrenceName } from '../../domain/chores/occurrence-name.ts';
-import { planPersonalCatalogToggles, comparePersonalChoreOrder, PERSONAL_CHORE_CATALOG_VERSION, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { planPersonalChoreSelection } from '../../features/planner/personal-catalog-selection.ts';
+import { comparePersonalChoreOrder, PERSONAL_CHORE_CATALOG_VERSION, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
 import { installPersonalCatalogInside } from './personal-catalog.ts';
 import { createCustomPersonalChore, customChoreOptions } from '../../domain/chores/custom-chore.ts';
 import type { CustomChoreOptions } from '../../domain/chores/custom-chore';
@@ -81,6 +82,7 @@ import type { PersonalCadenceView } from '../../features/planner/adaptive-cadenc
 import { readPersonalAdaptiveContextInside } from './repository-adaptive.ts';
 import { PERSONAL_HOUSEHOLD_ID as LOCAL_HOUSEHOLD_ID } from '../../domain/chores/cycle-policy.ts';
 import { adaptiveOwnerClock, readAdaptiveOwnerInputs, withAdaptiveOwnerInputScope, withAdaptiveOwnerTransaction, adaptiveOwnerReaderIdentity, AdaptiveOwnerInputsChangedError } from './adaptive-owner-inputs.ts';
+import { adaptiveOwnerCalendarClock } from './calendar-planning-clock.ts';
 import { snapshotPersonalPlacementPreferences } from '../../features/planner/personal-placement-preferences.ts';
 import type { PersonalPlacementPreferences } from '../../features/planner/personal-placement-preferences';
 import type { AdaptiveOwnerInputs, AdaptiveOwnerReader } from './adaptive-owner-inputs';
@@ -808,7 +810,7 @@ export async function applyRegionalWeatherToPlannerSnapshot(database: SQLiteData
         assertCurrent(); await assertPlannerDataVersion(database, expected);
         saved = await saveRegionalWeatherInside(transaction, incoming);
         const stamp = clock().getTime();
-        changed = adjustsChores && saved && (!prior || JSON.stringify(prior.forecast) !== JSON.stringify(incoming.forecast)
+        changed = adjustsChores && saved && (!prior || JSON.stringify(weatherPlanningIntervals(prior.forecast)) !== JSON.stringify(weatherPlanningIntervals(incoming.forecast))
           || weatherCacheFreshness(prior, stamp).placement !== weatherCacheFreshness(incoming, stamp).placement);
         if (changed) await synchronizeAdaptiveRepositoryInside(transaction, clock(), assertCurrent);
         assertCurrent(); await sourceOwner?.assertCommitCurrent?.();
@@ -1006,7 +1008,7 @@ async function completeFirstSetupImpl(database: SQLiteDatabase, submission: Setu
     // its relative dates over subsequent settings or completion history.
     const setup = await database.getFirstAsync<{ setup_completed: number }>('SELECT setup_completed FROM household_settings WHERE household_id=?', LOCAL_HOUSEHOLD_ID);
     if (setup?.setup_completed) return;
-    planPersonalCatalogToggles([], submission.enabledChoreIds, true);
+    planPersonalChoreSelection([], submission.enabledChoreIds, true);
     if (submission.dayTypes) {
       const current = await loadPersonalPlacementPreferencesImpl(database);
       const preferences = snapshotPersonalPlacementPreferences({ ...current, dayTypes: submission.dayTypes });
@@ -1361,7 +1363,7 @@ async function disablePersonalCatalogAlternativesInside(database: SQLiteDatabase
   const rows = await database.getAllAsync<DefinitionRow>(
     'SELECT id, enabled, definition_json FROM chore_definitions WHERE household_id = ? AND enabled = 1', LOCAL_HOUSEHOLD_ID,
   );
-  const selection = new Set(planPersonalCatalogToggles(rows.map(row => row.id), selectedIds, true));
+  const selection = new Set(planPersonalChoreSelection(rows.map(row => row.id), selectedIds, true));
   let changed = false;
   for (const row of rows) {
     if (selection.has(row.id)) continue;
@@ -2748,14 +2750,6 @@ function normalizeGoogleSyncStatus(status: string): GoogleSyncStatus {
     : 'idle';
 }
 
-export function nextInitialDateChoice(today: LocalDate, choice: 'today' | 'week' | 'month' | 'unknown'):
-  { date?: LocalDate; estimated?: boolean; unknownReason?: 'unknown' | 'skipped' } {
-  if (choice === 'today') return { date: today };
-  if (choice === 'week') return { date: addDays(today, -7), estimated: true };
-  if (choice === 'month') return { date: addDays(today, -30), estimated: true };
-  return { unknownReason: 'unknown' };
-}
-
 function createId(prefix: string): string {
   const random = Math.random().toString(36).slice(2, 9);
   return `${prefix}-${Date.now().toString(36)}-${random}`;
@@ -2836,11 +2830,13 @@ async function getFreshCalendarAvailabilityDaysImpl(database: SQLiteDatabase, no
   return freshCalendarAvailability(state, await listCalendarAvailabilityDaysImpl(database), now, timeZone);
 }
 
-async function readCalendarPlanningSignaturesImpl(database: SQLiteDatabase, now = new Date(), timeZone = getDeviceTimeZone()) {
+async function readCalendarPlanningSignaturesImpl(database: SQLiteDatabase, now = new Date(), deviceTimeZone = getDeviceTimeZone(),
+  deviceToday = localDateFromDate(now)) {
+  const { today, timeZone } = await adaptiveOwnerCalendarClock(database, now, { today: deviceToday, timeZone: deviceTimeZone });
   const row = await database.getFirstAsync<{ planner_calendar_signature: string | null }>(
     'SELECT planner_calendar_signature FROM household_settings WHERE household_id = ?', LOCAL_HOUSEHOLD_ID,
   );
-  const { combined } = await plannerCalendarAvailability(database, localDateFromDate(now), now, timeZone);
+  const { combined } = await plannerCalendarAvailability(database, today, now, timeZone);
   return { current: calendarAvailabilitySignature(combined), applied: row?.planner_calendar_signature ?? null };
 }
 
@@ -2902,6 +2898,7 @@ export const setCalendarAvailabilityEnabled = serializePlannerOperation(setCalen
 export const disconnectPersonalGoogleTaskState = serializePlannerOperation(disconnectPersonalGoogleTaskStateImpl);
 export const listCalendarAvailabilityDays = serializeDatabaseOperation(listCalendarAvailabilityDaysImpl);
 export const getFreshCalendarAvailabilityDays = serializeDatabaseOperation(getFreshCalendarAvailabilityDaysImpl);
+export const readCalendarPlanningClock = serializeDatabaseOperation(adaptiveOwnerCalendarClock);
 export const readCalendarPlanningSignatures = serializeDatabaseOperation(readCalendarPlanningSignaturesImpl);
 export const hasFreshCalendarCoverage = serializeDatabaseOperation(hasFreshCalendarCoverageImpl);
 export const replaceCalendarAvailabilityDays = serializePlannerOperation(replaceCalendarAvailabilityDaysImpl);

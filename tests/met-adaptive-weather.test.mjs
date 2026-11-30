@@ -2,10 +2,14 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
+import { screenHarness } from './helpers/screen-harness.mjs';
 import { parseMetForecast } from '../server/appliance-care-api/src/weather/forecast.mjs';
+import { parseDetailedMetForecast, retainMetForecastDay, validDetailedMetForecast } from '../server/appliance-care-api/src/weather/forecast-details.mjs';
+import { retainJmaForecastDay, selectJmaForecast } from '../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
-const { MetServerForecastProvider } = await import('../src/features/weather/met-server-provider.ts');
-const { homeForecastAt, homeWeeklyForecastAt } = await import('../src/features/weather/home-forecast.ts');
+const { MetServerForecastProvider, weatherPlanningIntervals } = await import('../src/features/weather/met-server-provider.ts');
+const { dailyWeatherAt, homeForecastAt, homeForecastDetailsAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
+const { forecastMetricAxes, forecastRainSummary, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
 const { personalChoreUsesWeather } = await import('../src/features/weather/chore-weather.ts');
 const { searchJapaneseMunicipalities, municipalityWeatherLocation } = await import('../src/features/weather/municipality-search.ts');
 const { placeAdaptiveRounds } = await import('../src/domain/scheduling/adaptive/placement.ts');
@@ -16,6 +20,26 @@ const { readPersonalAdaptiveContextInside } = await import('../src/platform/stor
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
 const HOUR = 3_600_000; const start = Date.parse('2026-11-05T00:00:00Z');
 const location = municipalityWeatherLocation(searchJapaneseMunicipalities('新宿区')[0], '新宿');
+
+test('weather detail displays one rain probability with its exact window and keeps gaps between multiple windows', t => {
+  const metric = 'precipitationProbability';
+  const day = '2026-11-05';
+  const midnight = Date.parse(`${day}T00:00:00+09:00`);
+  const zero = { time: midnight, end: midnight + 6 * HOUR, value: 0 };
+  const next = { time: midnight + 12 * HOUR, end: midnight + 18 * HOUR, value: 50 };
+  const show = (samples, time) => screenHarness('src/features/weather/weather-metric-graph.tsx', { exportName: 'MetricGraph', props: {
+    metric, samples, day, time, forecastTimes: [midnight, midnight + 8 * HOUR, next.time], onSelect() {},
+    axis: { bottom: 0, top: 100, ticks: [0, 25, 50, 75, 100] },
+  } });
+  const single = show([zero], midnight + 8 * HOUR);
+  t.after(() => single.unmount());
+  assert.match(single.text(), /0%.*00:00〜06:00/u);
+  assert.equal(single.nodes().some(node => node.props.testID === `weather-plot-${metric}`), false);
+  const multiple = show([zero, next], midnight + 8 * HOUR);
+  t.after(() => multiple.unmount());
+  assert.equal(multiple.nodes().find(node => node.props.testID === `weather-plot-${metric}`).props.accessibilityValue.text, '08:00、—');
+  assert.match(multiple.text(), /100%/u);
+});
 function forecast(from = '2026-11-05', wet = () => false, days = 7) {
   const stamp = Date.parse(`${from}T00:00:00Z`);
   return parseMetForecast({ properties: { meta: { updated_at: new Date(start).toISOString(), units: { precipitation_amount: 'mm' } },
@@ -27,6 +51,87 @@ function cache(value = forecast(), stamp = start) {
     expiresAt: new Date(stamp + HOUR).toISOString(), lastModified: new Date(stamp).toUTCString(), forecast: value };
   return { ...row, revision: weatherCacheRevision(row) };
 }
+
+test('weather swipes turn one day from a forecast panel while keeping it at the same reading position', async t => {
+  const ui = screenHarness('src/features/weather/weather-forecast-screen.tsx', { exportName: 'WeatherForecastScreen', platform: 'ios',
+    props: { cache: cache(), now: start, region: '新宿区', onBack: () => { backs++; } } });
+  t.after(() => ui.unmount());
+  let backs = 0;
+  const node = id => ui.nodes().find(row => row.props.testID === id);
+  const vertical = ui.nodes().find(row => row.type === 'ScrollView' && row.props.onScrollBeginDrag);
+  const panel = () => node('weather-day-section-precipitationAmount');
+  const layoutAt = (id, y, height = 40) => node(id).props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 300, height } } });
+  const gesture = (dx, dy, numberActiveTouches = 1) => ({ dx, dy, numberActiveTouches });
+  const jumps = [];
+  vertical.props.ref.current = { scrollTo: options => jumps.push(options) };
+  layoutAt('home-forecast-details', 20);
+  layoutAt('weather-day-content', 60);
+  layoutAt('weather-day-section-days', 0, 80);
+  layoutAt('weather-day-section-precipitationAmount', 350);
+  vertical.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 445 } } });
+  await ui.flush();
+  assert.match(ui.text(), /11月5日（木）の天気/u);
+  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(130, 0)), false, 'today is the first available day');
+  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(-40, 140)), false);
+  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(-120, 0, 2)), false);
+  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(-120, 0)), true);
+  panel().props.onPanResponderRelease(null, gesture(-120, 0));
+  await ui.flush();
+  layoutAt('weather-day-section-precipitationAmount', 290);
+  assert.deepEqual(jumps, [{ y: 385, animated: false }]);
+  assert.match(ui.text(), /11月6日（金）の天気/u);
+  assert.match(node('weather-plot-precipitationAmount').props.accessibilityValue.text, /^09:00〜10:00、/u);
+  assert.equal(node('weather-hour-strip').props.onMoveShouldSetPanResponderCapture, undefined);
+  assert.equal(backs, 0);
+  await ui.press('ホームに戻る');
+  assert.equal(backs, 1);
+});
+
+test('weather day swipes retain a selected clock time through missing readings and days', async t => {
+  const at = (day, hour) => Date.parse(`2026-11-${day}T${hour}:00:00+09:00`);
+  const observations = [[5, '09', 10], [5, '14', 18], [6, '12', 20], [6, '15', 21], [8, '14', 23]];
+  const weather = { ...forecast(), points: observations.map(([day, hour, air_temperature]) => ({ time: at(`0${day}`, hour), details: { air_temperature } })),
+    intervals: [{ start: at('06', '12'), end: at('06', '18'), symbol: 'partlycloudy_day', precipitationMm: null, precipitationProbability: null }] };
+  const ui = screenHarness('src/features/weather/weather-forecast-screen.tsx', { exportName: 'WeatherForecastScreen', platform: 'ios',
+    props: { cache: cache(weather), now: start, region: '新宿区', onBack() {} } });
+  t.after(() => ui.unmount());
+  const node = id => ui.nodes().find(row => row.props.testID === id);
+  const temperature = () => node('weather-plot-air_temperature')?.props.accessibilityValue.text;
+  const selectedHour = () => ui.nodes().find(row => row.props.accessibilityState?.selected && row.props.accessibilityLabel?.startsWith('14:00'));
+  const swipe = async dx => {
+    node('weather-day-section-days').props.onPanResponderRelease(null, { dx, dy: 0 });
+    await ui.flush();
+  };
+  const tapDay = async date => {
+    const button = ui.nodes().find(row => row.props.accessibilityRole === 'button' && row.props.accessibilityLabel?.startsWith(date));
+    assert.ok(button, `Expected a date button for ${date}`);
+    await ui.press(button.props.accessibilityLabel);
+  };
+
+  await ui.press('14:00、18度');
+  assert.equal(temperature(), '14:00、18℃');
+  await swipe(-120);
+  assert.equal(temperature(), '14:00、—');
+  assert.equal(selectedHour()?.props.accessibilityLabel, '14:00、晴れ時々くもり、12:00〜18:00の予報');
+  await swipe(-120);
+  assert.match(ui.text(), /14:00の予報はありません/u);
+  await swipe(-120);
+  assert.equal(temperature(), '14:00、23℃');
+  await swipe(120);
+  await swipe(120);
+  await swipe(120);
+  assert.equal(temperature(), '14:00、18℃');
+
+  await tapDay('11月6日');
+  assert.equal(temperature(), '14:00、—');
+  assert.equal(selectedHour()?.props.accessibilityLabel, '14:00、晴れ時々くもり、12:00〜18:00の予報');
+  await tapDay('11月8日');
+  assert.equal(temperature(), '14:00、23℃');
+  await swipe(120);
+  assert.match(ui.text(), /14:00の予報はありません/u);
+  await tapDay('11月5日');
+  assert.equal(temperature(), '14:00、18℃');
+});
 function geometry(date, days) {
   return Array.from({ length: days }, (_, i) => {
     const d = addDays(date, i); const s = Date.parse(`${d}T00:00:00Z`);
@@ -113,10 +218,49 @@ test('home forecast uses the shortest current interval and never substitutes pas
     { start: start + 73 * HOUR, end: start + 74 * HOUR, precipitationMm: 0, precipitationProbability: 0, symbol: 'clearsky_day' },
   ];
   const cached = cache(value);
-  assert.deepEqual(homeForecastAt(cached, start + 60_000), { forecast: { condition: '晴れ時々くもり', probability: null }, next: start + HOUR });
-  assert.deepEqual(homeForecastAt(cached, start + HOUR)?.forecast, { condition: '雨', probability: 60 });
+  assert.deepEqual(homeForecastAt(cached, start + 60_000), { forecast: { condition: '晴れ時々くもり', probability: null, night: false }, backdrop: 'overcast', next: start + HOUR });
+  assert.deepEqual(homeForecastAt(cached, start + HOUR)?.forecast, { condition: '雨', probability: null, night: false });
   assert.equal(homeForecastAt(cached, start + 6 * HOUR)?.forecast, null);
   assert.equal(homeForecastAt(cached, start + 73 * HOUR), null);
+});
+test('home weather decoration uses current forecast periods and stops when they expire', () => {
+  const now = Date.parse('2026-11-05T21:00:00+09:00');
+  const value = forecast();
+  value.generatedAt = new Date(now).toISOString();
+  value.intervals = [
+    { start: now, end: now + HOUR, precipitationMm: 0, precipitationProbability: null, symbol: 'clearsky_night' },
+    { start: now + HOUR, end: now + 2 * HOUR, precipitationMm: 2, precipitationProbability: null, symbol: 'rain' },
+  ];
+  const cached = cache(value, now);
+  const daily = { date: '2026-11-05', code: '140010', name: '東部', icon: '302', text: '雨のち晴れ' };
+  cached.jma = { office: '140000', weekly: null, short: { issued: now, temperature: [], rain: [], weather: [daily] } };
+  assert.equal(homeForecastAt(cached, now).backdrop, 'clear-night');
+  assert.equal(homeForecastAt(cached, now).forecast.night, true);
+  assert.equal(homeForecastAt(cached, now).next, now + HOUR);
+  assert.equal(homeForecastAt(cached, now + HOUR).backdrop, 'rain');
+  assert.equal(homeForecastAt(cached, now + 2 * HOUR).backdrop, null);
+  cached.jma.short.periods = [{ start: now, end: now + 3 * HOUR, code: '140010', name: '東部', condition: 'くもり' }];
+  assert.equal(homeForecastAt(cached, now).backdrop, 'overcast');
+  assert.equal(homeForecastAt(cached, now + 2 * HOUR).next, now + 3 * HOUR);
+  assert.equal(homeForecastAt(cached, now + 4 * 24 * HOUR), null);
+});
+test('home forecast details preserve provider periods and distinguish unavailable results from zero rain', () => {
+  const now = Date.parse('2026-11-05T12:45:00Z');
+  const earlier = now - 45 * 60_000;
+  const value = forecast();
+  value.intervals = [
+    { start: earlier - HOUR, end: earlier + 5 * HOUR, precipitationMm: 2, precipitationProbability: 70, symbol: 'rain' },
+    { start: earlier, end: earlier + HOUR, precipitationMm: 0, precipitationProbability: null, symbol: 'clearsky_night' },
+    { start: earlier + HOUR, end: earlier + 7 * HOUR, precipitationMm: 2, precipitationProbability: null, symbol: null },
+    { start: earlier + 7 * HOUR, end: earlier + 8 * HOUR, precipitationMm: null, precipitationProbability: null, symbol: null },
+  ];
+  const cached = cache(value, now);
+  cached.forecast.generatedAt = new Date(now).toISOString();
+  assert.deepEqual(homeForecastDetailsAt(cached, '2026-11-05', now), [
+    { start: earlier, end: earlier + HOUR, condition: '晴れ', amount: 0, probability: null, night: true },
+    { start: earlier + HOUR, end: earlier + 7 * HOUR, condition: null, amount: 2, probability: null, night: false },
+  ]);
+  assert.deepEqual(homeForecastDetailsAt(cached, '2026-11-05', now + 73 * HOUR), []);
 });
 test('weekly home forecast uses Japanese dates and preserves gaps at local noon', () => {
   const now = Date.parse('2026-11-05T15:05:00Z');
@@ -245,4 +389,291 @@ test('a late weather response crosses the configured owners midnight without rel
   while (!finish) await new Promise(resolve => setImmediate(resolve));
   t.mock.timers.setTime(start + 10 * HOUR); finish(cache());
   assert.equal(await pending, null); assert.equal(await readRegionalWeatherInside(h.database, location.municipalityId), null);
+});
+
+test('detailed MET measurements survive transport and preserve the period and the unavailable fields', async () => {
+  const data = parseDetailedMetForecast({ properties: { meta: { updated_at: new Date(start).toISOString(),
+    units: { air_temperature: 'celsius', wind_speed: 'm/s', relative_humidity: '%' } },
+    timeseries: [{ time: new Date(start).toISOString(), data: {
+      instant: { details: { air_temperature: -2, wind_speed: 0, relative_humidity: 102, unexpected_key: 10 } },
+      next_1_hours: { summary: { symbol_code: 'snow' }, details: { precipitation_amount: 0 } },
+      next_6_hours: { summary: { symbol_code: 'snow' }, details: { air_temperature_min: -3, probability_of_thunder: 2 } }
+    } }]
+  } });
+  const provider = new MetServerForecastProvider({ baseUrl: 'https://weather.test', now: () => start,
+    fetcher: async () => Response.json(cache(data)) });
+  const downloaded = await provider.refresh(location, null);
+  const [reading] = weatherDetailsAt(downloaded, '2026-11-05', start);
+  assert.deepEqual(reading.details, { air_temperature: -2, wind_speed: 0 });
+  assert.equal(reading.intervals[0].precipitationProbability, null);
+  assert.equal(reading.intervals[0].precipitationMm, 0);
+  assert.deepEqual(reading.intervals[1].details, { air_temperature_min: -3, probability_of_thunder: 2 });
+  const { details: _, ...legacy } = data.intervals[1];
+  assert.deepEqual(weatherPlanningIntervals(downloaded.forecast), [data.intervals[0], legacy]);
+  assert.equal(reading.intervals[1].end - reading.intervals[1].start, 6 * HOUR);
+  const series = metricSeries([reading]);
+  assert.deepEqual(series.get('precipitationAmount'), [{ time: start, end: start + HOUR, value: 0 }]);
+  assert.deepEqual(series.get('probability_of_thunder'), [{ time: start, end: start + 6 * HOUR, value: 2 }]);
+  assert.equal(series.has('relative_humidity'), false);
+  const coarseRain = { time: start, end: start + 12 * HOUR, value: 3 };
+  const localRain = { time: start + 4 * HOUR, end: start + 5 * HOUR, value: 0.1 };
+  const overlapping = [coarseRain, localRain];
+  assert.deepEqual(metricChartSamples(overlapping), [localRain]);
+  assert.equal(metricSampleAt(overlapping, start + 4 * HOUR), localRain);
+  assert.equal(metricSampleAt(overlapping, start + 2 * HOUR), coarseRain);
+  const [nearCurrent] = weatherDetailsAt(downloaded, '2026-11-05', start + 15 * 60_000);
+  assert.equal(nearCurrent.details.air_temperature, -2);
+});
+
+test('official short-range weather and probability take priority without modifying MET planning data', () => {
+  const now = Date.parse('2026-11-05T09:00:00+09:00');
+  const today = now - 9 * HOUR;
+  const cached = cache();
+  cached.forecast.intervals = [0, 1, 2].map(day => ({
+    start: today + (day * 24 + 6) * HOUR, end: today + (day * 24 + 18) * HOUR,
+    symbol: 'rain', precipitationMm: 1, precipitationProbability: 99,
+  }));
+  cached.jma = {
+    office: '140000',
+    short: {
+      issued: now - HOUR,
+      weather: ['2026-11-05', '2026-11-06', '2026-11-07'].map(date =>
+        ({ date, code: '140010', name: '東部', text: '晴れ', icon: '100' })),
+      rain: [{ start: today + 6 * HOUR, end: today + 12 * HOUR, code: '140010', name: '東部', probability: 0 }],
+      temperature: [],
+    },
+    weekly: {
+      issued: now - 16 * HOUR, weather: [], temperature: [],
+      rain: [{ start: today + 2 * 24 * HOUR, end: today + 3 * 24 * HOUR, code: '140000', name: '神奈川県', probability: 60 }],
+    },
+  };
+  assert.deepEqual(homeWeeklyForecastAt(cached, now).days.slice(0, 3), [
+    { date: '2026-11-05', condition: '晴れ' },
+    { date: '2026-11-06', condition: '晴れ' },
+    { date: '2026-11-07', condition: '雨', probability: 60 },
+  ]);
+  assert.equal(homeForecastAt(cached, now).forecast.probability, 0);
+  const periods = weatherDetailsAt(cached, '2026-11-07', now).flatMap(reading => reading.intervals);
+  assert.deepEqual(periods.filter(period => period.precipitationProbability !== null)
+    .map(({ start, end, precipitationProbability }) => [start, end, precipitationProbability]), [[today + 48 * HOUR, today + 72 * HOUR, 60]]);
+  assert.equal(cached.forecast.intervals[0].precipitationProbability, 99);
+});
+
+test('temperature axes use readable steps and do not exaggerate constant or tiny changes', () => {
+  assert.deepEqual(temperatureAxis(6.9, 19.3).ticks, [20, 15, 10, 5]);
+  assert.deepEqual(temperatureAxis(-5.1, 2.2).ticks, [5, 0, -5, -10]);
+  assert.deepEqual(temperatureAxis(12, 12.1).ticks, [14, 12, 10]);
+  assert.deepEqual(temperatureAxis(14, 14).ticks, [16, 14, 12]);
+});
+
+test('a forecast line can end at the next real midnight without including the next day in the hour strip or period totals', () => {
+  const now = start;
+  const midnight = Date.parse('2026-11-06T00:00:00+09:00');
+  const weather = cache(forecast(), now);
+  weather.forecast.points = [
+    { time: midnight - HOUR, details: { air_temperature: 12, wind_from_direction: 90 } },
+    { time: midnight, details: { air_temperature: 11, wind_speed: 3, wind_from_direction: 180 } },
+  ];
+  const hours = weatherDetailsAt(weather, '2026-11-05', now);
+  assert.ok(hours.every(reading => reading.time < midnight));
+  const withClose = weatherDetailsAt(weather, '2026-11-05', now, { includeClosingPoint: true });
+  const closingPoint = withClose.at(-1);
+  assert.equal(closingPoint.time, midnight);
+  assert.deepEqual(closingPoint.intervals, []);
+  const chart = metricSeries(hours, closingPoint);
+  assert.deepEqual(chart.get('air_temperature').slice(-2), [{ time: midnight - HOUR, value: 12 }, { time: midnight, value: 11 }]);
+  assert.equal(chart.has('wind_speed'), false);
+  assert.equal(chart.get('wind_from_direction').at(-1).time, midnight - HOUR);
+  assert.deepEqual(chart.get('precipitationAmount'), metricSeries(hours).get('precipitationAmount'));
+  weather.forecast.points.pop();
+  assert.ok(weatherDetailsAt(weather, '2026-11-05', now, { includeClosingPoint: true }).every(reading => reading.time < midnight));
+});
+
+test('the selected-day rain summary keeps a daily value and distinguishes it from the maximum of remaining forecast periods', () => {
+  const date = '2026-11-05';
+  const midnight = Date.parse(`${date}T00:00:00+09:00`);
+  const now = midnight + 8 * HOUR;
+  const period = (from, through, value) => ({ time: midnight + from * HOUR, end: midnight + through * HOUR, value });
+  const short = [period(0, 6, 90), period(6, 12, 0), period(12, 18, 20)];
+  const supplemental = [period(9, 12, 80), period(12, 15, 60)];
+  const series = new Map([['precipitationProbability', short], ['openMeteoProbability', supplemental]]);
+  assert.deepEqual(forecastRainSummary(series, date, now), { probability: 20, peak: true });
+  series.set('precipitationProbability', [...short, period(0, 24, 0)]);
+  assert.deepEqual(forecastRainSummary(series, date, now), { probability: 0, peak: false });
+  series.delete('precipitationProbability');
+  assert.deepEqual(forecastRainSummary(series, date, now), { probability: 80, peak: true });
+  assert.equal(forecastRainSummary(series, date, midnight + 16 * HOUR), undefined);
+});
+
+test('the forecast uses common seven-day scales with zero as the rain and wind baseline', () => {
+  const date = '2026-11-05';
+  const midnight = Date.parse(`${date}T00:00:00+09:00`);
+  const period = (time, hours, value) => ({ time, end: time + hours * HOUR, value });
+  const tomorrow = midnight + 24 * HOUR;
+  const axes = forecastMetricAxes([
+    { date, series: new Map([
+      ['air_temperature', [{ time: midnight, value: -3.2 }]],
+      ['precipitationAmount', [period(midnight, 1, 0), period(midnight, 6, 80)]],
+      ['precipitationProbability', [period(midnight, 6, 30)]],
+      ['wind_speed', [{ time: midnight, value: 5 }]],
+    ]) },
+    { date: '2026-11-06', series: new Map([
+      ['air_temperature', [{ time: tomorrow, value: 14.1 }]],
+      ['precipitationAmount', [period(tomorrow, 6, 6.4)]],
+      ['precipitationProbability', [period(tomorrow, 24, 90)]],
+      ['openMeteoProbability', [period(tomorrow, 3, 20)]],
+      ['wind_speed', [{ ...period(tomorrow, 3, 10), upper: 14 }]],
+    ]) },
+  ]);
+  assert.deepEqual(axes.get('air_temperature').ticks, [15, 10, 5, 0, -5]);
+  assert.deepEqual(axes.get('precipitationAmount').ticks, [8, 6, 4, 2, 0]);
+  assert.deepEqual(axes.get('openMeteoProbability'), axes.get('precipitationProbability'));
+  assert.deepEqual(axes.get('precipitationProbability').ticks, [100, 75, 50, 25, 0]);
+  assert.deepEqual(axes.get('wind_speed').ticks, [20, 15, 10, 5, 0]);
+  assert.equal(forecastMetricAxes([{ date, series: new Map([
+    ['precipitationAmount', [period(midnight, 1, 0)]],
+  ]) }]).get('precipitationAmount').bottom, 0);
+  assert.equal(forecastMetricAxes([{ date, series: new Map([
+    ['precipitationProbability', [period(midnight, 24, 90)]],
+  ]) }]).has('precipitationProbability'), false);
+});
+
+test('either source can fill a missing daily field but a partial forecast is not a daily extreme', () => {
+  const now = start;
+  const tomorrow = Date.parse('2026-11-06T00:00:00+09:00');
+  const later = tomorrow + 24 * HOUR;
+  const interval = (time, hours, symbol, details) => ({ start: time, end: time + hours * HOUR,
+    precipitationProbability: null, precipitationMm: null, symbol, details });
+  const cached = cache();
+  cached.forecast.intervals = [0, 6, 12, 18].map(offset => interval(tomorrow + offset * HOUR, 6, 'rain',
+    { air_temperature_min: offset === 0 ? 0 : 5, air_temperature_max: 15 }));
+  cached.forecast.intervals.push(interval(later, 6, null, { air_temperature_max: 18 }));
+  cached.jma = { office: '140000', short: {
+    issued: now - HOUR, weather: [], rain: [], temperature: [{ date: '2026-11-06', name: '横浜', kind: 'max', value: 17 }],
+  }, weekly: {
+    issued: now - HOUR, rain: [], weather: [{ date: '2026-11-07', code: '140000', name: '神奈川県', icon: '100', text: '晴れ' }],
+    temperature: [{ date: '2026-11-07', name: '横浜', kind: 'max', value: 20 }, { date: '2026-11-07', name: '横浜', kind: 'min', value: 2 }],
+  } };
+  assert.deepEqual(dailyWeatherAt(cached, '2026-11-06', now), { condition: '雨', text: '雨', high: 17, low: 0 });
+  assert.deepEqual(dailyWeatherAt(cached, '2026-11-07', now), { condition: '晴れ', text: '晴れ', high: 20, low: 2 });
+  assert.equal(homeWeeklyForecastAt(cached, now).days[2].condition, '晴れ');
+  assert.equal(metricSeries(weatherDetailsAt(cached, '2026-11-07', now)).has('air_temperature'), false);
+});
+
+test('elapsed forecasts survive refresh during the same Japanese day and disappear after midnight', () => {
+  const day = Date.parse('2026-11-05T00:00:00+09:00');
+  const nextDay = day + 24 * HOUR;
+  const now = day + 15 * HOUR;
+  const stamps = [day - HOUR, day, day + 6 * HOUR, day + 12 * HOUR, day + 18 * HOUR, nextDay];
+  const make = (times, stamp) => parseDetailedMetForecast({ properties: {
+    meta: { updated_at: new Date(stamp).toISOString() }, timeseries: times.map(time => ({ time: new Date(time).toISOString(), data: {
+      instant: { details: { air_temperature: 13 } }, next_1_hours: { summary: { symbol_code: 'rain' }, details: { precipitation_amount: 2 } },
+    } })),
+  } });
+  const refreshed = retainMetForecastDay(make(stamps.slice(3), now), make(stamps, day), now);
+  assert.equal(validDetailedMetForecast(refreshed), true);
+  const cached = cache(refreshed, now);
+  const slot = offset => ({ start: day + offset * HOUR, end: day + (offset + 6) * HOUR, probability: 0, code: '140010', name: '東部' });
+  const short = { issued: now, weather: [], temperature: [], rain: [slot(12), slot(18), slot(24)] };
+  cached.jma = { office: '140000', short: retainJmaForecastDay(short, { ...short, issued: day, rain: [slot(-6), slot(0), slot(6), slot(12)] }, now), weekly: null };
+  const readings = weatherDetailsAt(cached, '2026-11-05', now);
+  assert.deepEqual(readings.map(row => row.time), stamps.slice(1, -1));
+  assert.deepEqual(metricSeries(readings).get('precipitationProbability').map(row => row.time), stamps.slice(1, -1));
+  assert.deepEqual(weatherDetailsAt(cached, '2026-11-05', nextDay), []);
+  assert.deepEqual(retainMetForecastDay(refreshed, null, nextDay).points.map(row => row.time), [nextDay]);
+  assert.deepEqual(retainJmaForecastDay(cached.jma.short, null, nextDay).rain, [slot(24)]);
+});
+
+test('local three-hour forecasts fill measurement gaps without replacing exact MET readings or inventing wind speeds', () => {
+  const now = start;
+  const cached = cache();
+  cached.forecast.points = [{ time: now, details: { air_temperature: 0, wind_speed: 0, wind_from_direction: 270 } }];
+  const period = { code: '140010', name: '東部', start: now, end: now + 3 * HOUR, condition: '晴れ', direction: 0, windRange: [20, null] };
+  cached.jma = selectJmaForecast({ office: '140000', weekly: null, short: { issued: now, weather: [], rain: [], temperature: [],
+    periods: [period, { ...period, code: '140020' }, { ...period, start: now + 3 * HOUR, end: now + 6 * HOUR, direction: undefined, windRange: [3, 5] }], points: [
+      { time: now, name: '横浜', value: 10 }, { time: now + 3 * HOUR, name: '横浜', value: 9 },
+      { time: now + 6 * HOUR, name: '小田原', value: 29 },
+    ],
+  } }, '140000', '140010', '横浜市');
+  assert.ok(cached.jma);
+  assert.equal(cached.jma.short.periods.length, 2);
+  const series = metricSeries(weatherDetailsAt(cached, '2026-11-05', now));
+  assert.deepEqual(series.get('air_temperature'), [{ time: now, value: 0 }, { time: now + 3 * HOUR, value: 9 }]);
+  const wind = series.get('wind_speed');
+  assert.deepEqual(metricSampleAt(wind, now), { time: now, value: 0 });
+  assert.equal(metricValue('wind_speed', metricSampleAt(wind, now + HOUR)), '20 m/s以上');
+  assert.equal(metricValue('wind_speed', metricSampleAt(wind, now + 3 * HOUR)), '3〜5 m/s');
+  assert.equal(metricSampleAt(wind, now + 6 * HOUR), undefined);
+  assert.equal(series.has('wind_speed_range'), false);
+  assert.deepEqual(windRangeBands(metricChartSamples(wind)).map(({ start, end, upper }) => [start, end, upper]), [
+    [now + HOUR, now + 3 * HOUR, null], [now + 3 * HOUR, now + 6 * HOUR, 5],
+  ]);
+  assert.equal(metricSampleAt(series.get('wind_from_direction'), now).value, 270);
+  assert.equal(metricSampleAt(series.get('wind_from_direction'), now + HOUR).value, 0);
+  assert.equal(metricSampleAt(series.get('wind_from_direction'), now + 3 * HOUR), undefined);
+});
+
+test('expiry of one weather feed leaves the other feed available for display', () => {
+  const now = start + 73 * HOUR;
+  const date = '2026-11-08';
+  const issued = now - HOUR;
+  const cached = cache();
+  cached.jma = { office: '140000', weekly: null, short: {
+    issued, rain: [], temperature: [], weather: [{ date, icon: '300', text: '雨', code: '140010', name: '東部' }],
+    points: [{ time: now, name: '横浜', value: 14 }],
+  } };
+  assert.equal(homeForecastAt(cached, now).forecast.condition, '雨');
+  assert.equal(homeForecastAt(cached, now).next, Date.parse('2026-11-09T00:00:00+09:00'));
+  assert.equal(dailyWeatherAt(cached, date, now).condition, '雨');
+  assert.deepEqual(weatherDetailsAt(cached, date, now).map(row => row.details), [{ air_temperature: 14 }]);
+  cached.jma.short.issued = now - 25 * HOUR;
+  assert.equal(homeForecastAt(cached, now), null);
+  assert.deepEqual(weatherDetailsAt(cached, date, now), []);
+});
+
+test('Open-Meteo supplies actual three-hour windows only on days without official rain probability', () => {
+  const now = start;
+  const date = '2026-11-05';
+  const cached = cache();
+  cached.openMeteo = { regionId: cached.regionId, issued: now - 3 * HOUR, checked: now, from: now, values: [0, null, 23] };
+  const forecastAt = at => metricSeries(weatherDetailsAt(cached, date, at));
+  assert.deepEqual(forecastAt(now).get('openMeteoProbability'), [
+    { time: now, end: now + 3 * HOUR, value: 0 }, { time: now + 6 * HOUR, end: now + 9 * HOUR, value: 23 },
+  ]);
+  assert.equal(forecastAt(now + 6 * HOUR).has('openMeteoProbability'), false);
+  cached.jma = { office: '130000', weekly: null, short: { issued: now, weather: [], temperature: [],
+    rain: [{ code: '130010', name: '東京地方', start: now + 3 * HOUR, end: now + 9 * HOUR, probability: 0 }],
+  } };
+  assert.equal(forecastAt(now).has('openMeteoProbability'), false);
+  assert.equal(forecastAt(now).get('precipitationProbability')[0].value, 0);
+});
+
+test('the Supabase transport only reads the additional source when the primary probability forecast has a gap', async () => {
+  const now = start;
+  const day = 24 * HOUR;
+  const today = Date.parse('2026-11-05T00:00:00+09:00');
+  const yokohama = municipalityWeatherLocation(searchJapaneseMunicipalities('横浜市')[0], '横浜市');
+  const fixture = { ...cache(), regionId: yokohama.municipalityId };
+  const request = async complete => {
+    const called = [];
+    const forecast = new MetServerForecastProvider({ supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', now: () => now,
+      fetcher: async url => {
+        const path = new URL(url).pathname;
+        called.push(path);
+        if (path.includes('/met/')) return Response.json(fixture);
+        if (path.endsWith('140000-weekly.json')) return Response.json({ issued: now, weather: [], temperature: [],
+          rain: Array.from({ length: 7 }, (_, i) => ({ code: '140000', name: '神奈川県', start: today + i * day,
+            end: today + (i + 1) * day, probability: 0 })).slice(complete ? 0 : 1),
+        });
+        if (path.includes('/open-meteo/')) return Response.json({ regionId: fixture.regionId, issued: now - 3 * HOUR, checked: now, from: now, values: [15] });
+        return new Response(null, { status: 404 });
+      } });
+    const value = await forecast.refresh(yokohama, null);
+    return { usedSupplement: called.some(path => path.includes('/open-meteo/')), value };
+  };
+  assert.equal((await request(true)).usedSupplement, false);
+  const gap = await request(false);
+  assert.equal(gap.usedSupplement, true);
+  assert.deepEqual(gap.value.openMeteo.values, [15]);
+  assert.deepEqual(gap.value.forecast.intervals, fixture.forecast.intervals);
 });

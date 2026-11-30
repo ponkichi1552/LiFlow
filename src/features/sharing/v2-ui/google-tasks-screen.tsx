@@ -85,16 +85,18 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
   const Container = embedded ? View : Card;
   const content = <>{notice}
     {!embedded ? <ScreenHeading title="共有家事とGoogle Tasks" description="共有家事を自分のGoogle Tasksへ同期します。個人の家事の連携設定は別に保存されます。" /> : null}
-    <Container style={{ gap: 10 }}>{embedded ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-      <Text accessibilityRole="header" style={{ ...typography.control, color: colors.ink, fontWeight: '700', flex: 1 }}>共有の家事</Text>
-      {connection ? <SettingsCheckbox accessibilityLabel="共有家事をGoogle Tasksと同期" value={connected} disabled={disabled || !connection.ready && !connected}
+    <Container style={{ gap: 10 }}>{embedded ? connection
+      ? <SettingsCheckbox label="共有の家事" accessibilityLabel="共有家事をGoogle Tasksと同期" value={connected} disabled={disabled || !connection.ready && !connected}
         onValueChange={enabled => { void perform(enabled ? 'connect' : 'pause', async () => {
           if (!enabled) { await runtime.pause(control.revision); return '共有家事の同期を停止しました。'; }
           const selected = await runtime.reviewConnection();
           if (selected.subject !== connection.account?.subject) throw new Error('Googleアカウントが変わりました。');
           await runtime.connect(selected); backgroundSync(); return '共有家事の同期を有効にしました。';
-        }); }} /> : <SettingsStatus>{connectionStatus}</SettingsStatus>}
-    </View> : <SectionHeading title={connectionStatus} />}
+        }); }} />
+      : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <Text accessibilityRole="header" style={{ ...typography.control, color: colors.ink, fontWeight: '700', flex: 1 }}>共有の家事</Text>
+        <SettingsStatus>{connectionStatus}</SettingsStatus>
+      </View> : <SectionHeading title={connectionStatus} />}
       {control.label && !connection ? <Text style={typography.body}>{control.label}</Text> : null}
       <Text style={typography.caption}>{embedded ? '共有家事を自分のGoogle Tasksへ同期します。' : '本人の家事名・推奨日・完了状態を、確認したGoogleアカウントの専用リストへ送ります。グループへGoogleの識別子やトークンは共有しません。'}</Text>
       {!embedded ? <Text style={typography.caption}>新しい家事は14日先まで、通信は100件以下ずつです。連携済みの家事は、予定日が先へ移動しても同じGoogleタスクを更新します。時刻の指定はLiFlowで確認してください。</Text> : null}

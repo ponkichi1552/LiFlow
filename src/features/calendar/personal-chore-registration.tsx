@@ -93,8 +93,7 @@ export function PersonalCalendarChoreRegistration({ local, ...sheet }: CalendarC
       edit({ clocks: next.clocks, startMinute: next.value.startMinute, endMinute: next.value.endMinute, endDate: next.value.endDate });
     } },
     details: <View style={{ gap: 10 }}>
-      <View style={{ minHeight: 52, borderBottomWidth: draft.repeat ? 1 : 0, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={[typography.body, { color: colors.ink }]}>繰り返す</Text>
-        <SettingsCheckbox accessibilityLabel="追加する家事を繰り返す" value={draft.repeat} disabled={busy} onValueChange={repeat => edit({ repeat })} /></View>
+      <SettingsCheckbox label="繰り返す" accessibilityLabel="追加する家事を繰り返す" value={draft.repeat} disabled={busy} onValueChange={repeat => edit({ repeat })} />
       {draft.repeat ? <V2ChoreCadence today={data.snapshot?.today ?? sheet.date} anchor={draft.date} interval={draft.interval} monthly={draft.monthly} accessibilityLabel="追加する家事の周期" disabled={busy}
         onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={date => edit({ date, endDate: addDays(date, daysBetween(input.current.date, input.current.endDate)) })} /> : null}
       {draft.repeat ? <CustomChoreOptionsFields value={draft} onChange={edit} disabled={busy} showWindow={false} showEstimatedMinutes={!selection || selection.customPersonal === true} /> : null}

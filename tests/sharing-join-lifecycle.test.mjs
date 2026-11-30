@@ -24,15 +24,15 @@ test('an invitation blocked by the signed-in user’s current group opens that g
   assert.deepEqual(routes, [['replace', { pathname: '/sharing/group/[groupId]', params: { groupId: 'current-group' } }]]);
 });
 
-for (const [platform, method] of [['ios', 'apple'], ['ios', 'google'], ['android', 'google']]) test(`${platform} signed-out invitation waits for explicit ${method} sign-in before submitting`, async t => {
+for (const platform of ['ios', 'android']) test(`${platform} invitation creates a device session only after a person chooses to join`, async t => {
   const h = await workspaceHarness({ pending: true, deferWorkspaceTimers: true });
   const link = encodeSharedInvitation(h.link);
   const calls = [];
   let owner = null;
-  let canceled = true;
-  const signIn = async provider => {
-    calls.push(provider);
-    if (canceled) { canceled = false; throw Object.assign(new Error('cancelled'), method === 'apple' ? { code: 'ERR_REQUEST_CANCELED' } : { name: 'GoogleAuthorizationCancelledError' }); }
+  let fail = true;
+  const signIn = async () => {
+    calls.push('device');
+    if (fail) { fail = false; throw new Error('offline'); }
     owner = 'member';
     return { uid: owner };
   };
@@ -41,8 +41,7 @@ for (const [platform, method] of [['ios', 'apple'], ['ios', 'google'], ['android
     mocks: {
       'expo-linking': { useLinkingURL: () => link },
       '@/hooks/use-workspace': { useWorkspace: () => ({ ready: true, userId: owner, group: null, refreshSharing: async () => {} }) },
-      '@/platform/sharing/auth': { isSharingAppleSignInAvailable: async () => platform === 'ios',
-        signInSharingWithGoogle: () => signIn('google'), signInSharingWithApple: () => signIn('apple') },
+      '@/platform/sharing/auth': { startSharingOnDevice: signIn },
       '@/platform/sharing/workspaces': { enableSharingSession: async () => { calls.push('enabled'); },
         sharingSessionUser: async () => owner ? { uid: owner } : null,
         requestSharingWorkspace: async (target, expectedOwner) => { assert.equal(target, link); assert.equal(expectedOwner, 'member'); assert.equal(owner, 'member'); calls.push('submitted'); return { groupId: 'joined-group' }; } },
@@ -50,14 +49,15 @@ for (const [platform, method] of [['ios', 'apple'], ['ios', 'google'], ['android
   t.after(async () => { screen.unmount(); await h.close(); });
   await screen.flush();
   assert.deepEqual(calls, []);
-  if (platform === 'android') assert.throws(() => screen.button('Appleで続ける'), /missing button/u);
-  const label = method === 'apple' ? 'Appleで続ける' : 'Googleで続ける';
+  assert.throws(() => screen.button('Appleで続ける'), /missing button/u);
+  assert.throws(() => screen.button('Googleで続ける'), /missing button/u);
+  const label = '参加を申請';
   await screen.press(label);
-  assert.deepEqual(calls, [method]);
-  assert.doesNotMatch(screen.text(), /参加を申請できませんでした/u);
+  assert.deepEqual(calls, ['device']);
+  assert.match(screen.text(), /参加を申請できませんでした/u);
   await screen.press(label);
   await screen.flush();
-  assert.deepEqual(calls, [method, method, 'enabled', 'submitted', 'navigated']);
+  assert.deepEqual(calls, ['device', 'device', 'enabled', 'submitted', 'navigated']);
 });
 
 for (const platform of ['ios', 'android']) for (const after of ['current', 'account-change', 'unmount']) test(`${platform} invite join ignores a late ${after} result unless the original screen and account still own it`, async () => {

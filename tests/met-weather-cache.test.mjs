@@ -98,6 +98,7 @@ test('regional 304 preserves original body generated time fetched time and exact
   assert.equal(current.fetchedAt, prior.fetchedAt); assert.equal(current.forecast.generatedAt, prior.forecast.generatedAt);
   assert.deepEqual(current.forecast.intervals, prior.forecast.intervals); assert.equal(current.checkedAt, iso(stamp)); assert.notEqual(current.revision, prior.revision);
   assert.equal(new URL(requests[0].url).hostname, 'api.met.no');
+  assert.equal(new URL(requests[0].url).pathname, '/weatherapi/locationforecast/2.0/complete');
   for (const name of ['lat', 'lon']) assert.match(new URL(requests[0].url).searchParams.get(name), /^-?\d+\.\d{4}$/u);
 });
 test('Expires prevents early regional fetch even beyond the normal daily check and a week without references suspends fetching', async () => {

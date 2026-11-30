@@ -21,18 +21,19 @@ function AccountSessionAction({ prepare, database, disabled, acquire, release, o
   const alive = useRef(true);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [nativeSession, setNativeSession] = useState(false);
+  const hasAccount = Boolean(workspace?.userId && !workspace.anonymous);
   useLayoutEffect(() => { owner.current = { userId: workspace?.userId, active: workspace?.active, database }; }, [workspace?.userId, workspace?.active, database]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
-    if (workspace?.userId || disabled || busy) return;
+    if (hasAccount || disabled || busy) return;
     let active = true;
     const read = () => { void import('../../platform/google-tasks/google-sign-in-gateway').then(module => module.getCurrentGoogleSubject())
       .then(subject => { if (active) setNativeSession(Boolean(subject)); }).catch(() => { if (active) setNativeSession(false); }); };
     read();
     const stop = subscribeToGoogleAccountChanges(database, read);
     return () => { active = false; stop(); };
-  }, [action, workspace?.userId, database, disabled, busy]);
-  if (!workspace?.userId && !nativeSession) return null;
+  }, [action, hasAccount, database, disabled, busy]);
+  if (!hasAccount && !nativeSession) return null;
   const perform = async () => {
     if (working.current || disabled || acquire && !acquire()) return;
     working.current = true;

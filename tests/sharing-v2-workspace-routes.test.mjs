@@ -306,7 +306,7 @@ for (const platform of ['ios', 'android']) {
       for (let n = 0; n < 50 && f.calendarReads === readsBeforeResume; n++) { await new Promise(resolve => setTimeout(resolve, 20)); await r.screen.flush(); }
       assert.equal(r.screen.nodes().find(node => node.props.accessibilityLabel === '開始時刻').props.value, '19:00');
       assert.equal(r.screen.nodes().find(node => node.props.accessibilityLabel === '終了時刻').props.value, '19:30');
-      const before = await listSharingOutbox(f.database, f.preview.groupId); await r.screen.press('日時を指定・申請する');
+      const before = await listSharingOutbox(f.database, f.preview.groupId); await r.screen.press('日時変更を保存');
       assert.equal(f.calendarChecks.length, 1); assert.match(r.screen.text(), /カレンダーに予定が入っています/u);
       assert.deepEqual(await listSharingOutbox(f.database, f.preview.groupId), before); r.leave?.();
     } finally { f.dispose(); }

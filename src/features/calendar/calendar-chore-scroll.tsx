@@ -23,11 +23,13 @@ export function CalendarChoreScroll({ day, height, contentHeight, enabled, simul
   return <ScrollView ref={scroll} simultaneousWith={simultaneousWith} disallowInterruption={false} enabled={scrollable}
     scrollEnabled={scrollable} bounces={false} overScrollMode="never" nestedScrollEnabled showsVerticalScrollIndicator={overflow} persistentScrollbar={overflow}
     contentInsetAdjustmentBehavior="never" accessibilityLabel={`${date}の家事一覧`}
-    style={styles.scroll}
-    onContentSizeChange={(_width, measured) => onHeight(measured)}>
+    style={styles.scroll} contentContainerStyle={overflow ? styles.scrollEnd : undefined}
+    onContentSizeChange={(_width, measured) => onHeight(Math.max(0, measured - (overflow ? endInset : 0)))}>
     {children}
   </ScrollView>;
 }
+const endInset = 8;
 const styles = StyleSheet.create({
   scroll: { flex: 1, minHeight: 0 },
+  scrollEnd: { paddingBottom: endInset },
 });

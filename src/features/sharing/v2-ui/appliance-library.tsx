@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { AccordionSection } from '../../../components/accordion-section';
 import { AppButton, palette, typography } from '../../../components/planner-ui';
 import { ApplianceLibrary, type ApplianceLibraryItem } from '../../appliance-care/appliance-library';
+import { applianceAnalysisConfigured } from '../../appliance-care/ai-account';
 import type { Appliance } from '../../appliance-care/contracts';
 import { applianceManualIdentity, applianceProductIdentity } from '../../appliance-care/product-identity';
 import type { V2GroupScreenModel } from '../v2/controller';
@@ -30,7 +31,7 @@ export function V2ApplianceLibrary({ model, personal, personalDatabase, busy, he
     ...groupRows.map(row => ({ ...row, source: 'shared' as const })),
   ];
   const analysis = useAnalysisWorkList(personalDatabase, model.viewerUserId, model.plan.groupId);
-  return <ApplianceLibrary joined items={items} personalReady={Boolean(personal)} busy={busy} hasAnalysis={analysis.items.length > 0 || Boolean(analysis.failed)}
+  return <ApplianceLibrary joined items={items} personalReady={Boolean(personal)} busy={busy} hasAnalysis={analysis.items.length > 0 || Boolean(analysis.failed)} analysisAvailable={applianceAnalysisConfigured()}
     header={<>{header}<AnalysisWorkRows items={analysis.items} showScope onRetry={analysis.failed ? analysis.retry : undefined}
       onOpen={item => (item.groupId ? onReview : onPersonalReview)?.(item.applianceId, item.id)} /></>}
     onOpen={(source, id) => source === 'personal' ? onPersonal?.(id) : onOpen?.(id)}

@@ -9,8 +9,9 @@ export function CalendarTitlePreference({ binding }: { binding?: Parameters<type
   const { value, select } = useCalendarTitleDisplay(binding);
   const colors = plannerColorsForScheme(useColorScheme());
   const [error, setError] = useState(false);
-  return <View style={{ gap: 8, paddingLeft: 15 }}>
-    <SettingsCheckbox label="予定名の日時表現を省略" description="表示と今後のGoogle送信に適用" value={value} onValueChange={next => {
+  return <View style={{ gap: 8 }}>
+    <SettingsCheckbox label="予定名の日時表現を省略" accessibilityHint="今後Googleへ送信する予定名にも適用されます"
+      value={value} onValueChange={next => {
       try { select(next); setError(false); } catch { setError(true); }
     }} />
     {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>表示設定を保存できませんでした。</Text> : null}

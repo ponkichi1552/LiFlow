@@ -9,6 +9,7 @@ import type { Appliance, ApplianceCareTaskDraft } from '../../appliance-care/con
 import { ApplianceTaskBook } from '../../appliance-care/appliance-task-book';
 import type { UploadedManualInput, ProductVerifiedResponse } from '../../appliance-care/api-contracts';
 import { ManualAnalysisForm } from '../../appliance-care/manual-analysis-form';
+import { SharedApplianceDelete } from '../../appliance-care/shared-appliance-delete';
 import { SettingsHeader } from '../../../components/settings-header';
 import { useTargetAnalysisWork } from '../../appliance-care/use-analysis-work';
 import { applianceReanalysisOptions } from '../../appliance-care/analysis-work';
@@ -184,7 +185,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     {secondaryName ? <Text style={caption}>{secondaryName}</Text> : null}
     {modelPage ? <Text style={caption}>{modelPage}</Text> : null}
     <Text style={caption}>{analysis.tasks.length ? `お手入れ ${analysis.tasks.length}項目` : 'お手入れ項目はありません。'}</Text>
-    {mode === 'applianceReview' && !saved && analysis.tasks.length ? <Text style={caption}>選んだ項目は無効の共有家事として追加されます。</Text> : null}
+    {mode === 'applianceReview' && !saved && analysis.tasks.length ? <Text style={caption}>選んだ家事はグループに追加されます。予定にはまだ入りません。</Text> : null}
   </View> : null;
   const bookHeader = <View style={{ gap: 14 }}>{intro}
       {mode === 'appliance' && manualAccess ? <ApplianceManualAction {...manualAccess} /> : null}
@@ -220,7 +221,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     </View>;
   const renderTask = (task: ApplianceCareTaskDraft) => <MaintenanceTaskCard task={task} manual={manualPages} schedule={<View style={{ gap: 8 }}>
       {instructionsDiffer(task.name, task.steps) ? <Text style={warning}>登録した共有家事の手順とは異なります。</Text> : null}
-      {mode === 'applianceReview' ? <SettingsCheckbox label="共有家事に追加" accessibilityLabel={`「${task.name}」を無効の共有家事として追加`} value={chosen.includes(task.name)} disabled={locked}
+      {mode === 'applianceReview' ? <SettingsCheckbox label="共有家事に追加" accessibilityLabel={`「${task.name}」を共有家事に追加`} value={chosen.includes(task.name)} disabled={locked}
           onValueChange={() => {
             if (!reviewKey) return;
             const before = selectionRef.current?.key === reviewKey ? selectionRef.current.names : [];
@@ -232,13 +233,12 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const bookFooter = analysis ? <View style={{ gap: 14 }}>
       {mode === 'appliance' && detail ? <>
         {onReview ? <AppButton title="この共有家電を再解析" variant="quiet" disabled={locked} onPress={() => onReview(applianceId)} /> : null}
-        <AppButton title="この共有家電を削除" variant="quiet" disabled={locked} onPress={() => setDeleting(true)} />
         {detail.chores.length ? <Card><SectionHeading title="登録した共有家事" />{detail.chores.map(chore => <AppButton key={chore.id} title={`「${chore.name}」の手順・設定`} variant="quiet" disabled={locked} onPress={() => (onDetails ?? onConfiguration)(chore.id)} />)}</Card> : null}
-        {deleting ? <Card><Text style={body}>グループ全員の家電一覧から削除します。登録済みの家事・周期・完了履歴は保持します。</Text>
-          <AppButton title="共有家電の削除を確定" disabled={locked} onPress={() => void execute(() => actions.deleteAppliance(detail.row.selection))} />
-          <AppButton title="削除をやめる" disabled={locked} variant="quiet" onPress={() => setDeleting(false)} /></Card> : null}
+        <SharedApplianceDelete confirming={deleting} disabled={locked} onAsk={() => setDeleting(true)} onCancel={() => setDeleting(false)}
+          onDelete={() => void execute(() => actions.deleteAppliance(detail.row.selection))} />
       </> : null}
       {mode === 'applianceReview' && response && !saved ? <><Text numberOfLines={1} style={caption}>{currentWork?.filename ?? '保存した取扱説明書PDF'}</Text>
+        <Text style={caption}>PDFと解析結果をグループ全員に共有します。</Text>
         {reviewToggle}<AppButton title="確認した解析結果を共有する" disabled={locked || !reviewed}
         onPress={() => void save({ reviewed: true, result: response,
           addTaskNames: selectionRef.current?.key === reviewKey ? selectionRef.current?.names ?? [] : [], ...currentWork?.basis })} /></> : null}
@@ -247,7 +247,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
           ...(detail.source.kind === 'conflict' ? { resolveOperationIds: detail.candidates.map(candidate => candidate.operationId) } : {}),
           ...(detail.row.deleted || detail.alive.kind === 'conflict' ? { restorePresence: true } : {}) })} /></> : null}
     </View> : undefined;
-  const title = mode === 'applianceReview' ? response || saved ? '解析結果' : applianceId ? 'PDFを再解析' : '家電を追加' : 'お手入れ方法';
+  const title = mode === 'applianceReview' ? response || saved ? '解析結果' : applianceId ? 'PDFを再解析' : '共有家電を追加' : 'お手入れ方法';
   const leave = onBack;
   const navigationHeader = <NavigationHeader><SettingsHeader title={title} backDisabled={busy} onBack={leave} /></NavigationHeader>;
   if (mode === 'applianceReview' && selectedWorkId && !analysisWork && !saved && !startingWork) return <>

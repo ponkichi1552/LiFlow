@@ -24,19 +24,27 @@ for (const platform of ['ios', 'android']) test(`${platform} first run finishes 
   const db = createDatabase(); t.after(() => db.connection.close()); await repository.initializeLocalDatabase(db.database);
   const snapshot = await repository.loadPlannerSnapshot(db.database, '2026-11-14'); let completed = 0, permission = 0, back;
   const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { platform, exportName: 'FirstRunSetup', database: db.database,
+    ...(platform === 'android' ? { width: 320, fontScale: 2.3 } : {}),
     effect: callback => callback(), effectDependencies: true, hardwareBackListener: callback => { back = callback; },
     props: { snapshot, onComplete: async () => { completed++; } }, mocks: {
       '@/platform/notifications/expo-local-notification-gateway': { ExpoLocalNotificationGateway: class { requestPermission() { permission++; return Promise.resolve(true); } } },
     } }); t.after(() => ui.unmount());
-  const choreRows = () => ui.nodes().filter(node => node.props.accessibilityRole === 'checkbox' && !node.props.accessibilityLabel);
+  const choreRows = () => ui.nodes().filter(node => node.props.accessibilityRole === 'checkbox');
   const selection = () => choreRows().map(node => node.props.accessibilityState.checked);
-  const clear = '選択をすべて外す';
-  const selectAll = 'すべて選択';
+  const step = () => ui.nodes().find(node => node.props.accessibilityRole === 'progressbar').props.accessibilityValue;
+  const clear = '基本を全解除';
+  const selectAll = '基本を全選択';
+  assert.equal(choreRows().filter(row => row.props.accessibilityLabel === '部屋の清掃').length, 1);
+  assert.equal(new Set(choreRows().map(row => row.props.accessibilityLabel)).size, choreRows().length);
+  assert.equal(step().now, 1);
+  assert.ok(!ui.nodes().some(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel === '戻る'));
   await ui.press(clear);
   assert.ok(selection().length && selection().every(checked => !checked));
+  assert.match(ui.text(), /0件を選択中/u);
   assert.equal(ui.button(clear).props.disabled, true);
   choreRows()[0].props.onPress(); await ui.flush();
   assert.equal(selection().filter(Boolean).length, 1);
+  assert.match(ui.text(), /1件を選択中/u);
   assert.equal(ui.button(clear).props.disabled, false);
   assert.equal(ui.button(selectAll).props.disabled, false);
   await ui.press(selectAll);
@@ -44,20 +52,28 @@ for (const platform of ['ios', 'android']) test(`${platform} first run finishes 
   assert.equal(ui.button(selectAll).props.disabled, true);
   choreRows()[0].props.onPress(); await ui.flush();
   const partialSelection = selection();
-  await ui.press('次へ'); await ui.press('戻る');
+  await ui.press('次へ');
+  assert.equal(step().now, step().max);
+  await ui.press('戻る');
+  assert.equal(step().now, 1);
   assert.deepEqual(selection(), partialSelection);
   await ui.press(clear); await ui.press('次へ');
-  assert.match(ui.button('時間帯・上限を変更').props.accessibilityValue.text, /休日以外、19–21時・1日の上限なし/u);
-  assert.match(ui.button('時間帯・上限を変更').props.accessibilityValue.text, /休日、9–19時・1日の上限なし/u);
-  await ui.press('時間帯・上限を変更');
+  const sundaySelected = ui.button('日曜').props.accessibilityState.selected;
+  await ui.press('日曜');
+  assert.equal(ui.button('日曜').props.accessibilityState.selected, !sundaySelected);
+  const editCapacity = '家事ができる時間帯・1日の上限を変更';
+  assert.match(ui.button(editCapacity).props.accessibilityValue.text, /休日以外、19–21時・1日の上限なし/u);
+  assert.match(ui.button(editCapacity).props.accessibilityValue.text, /休日、9–19時・1日の上限なし/u);
+  await ui.press(editCapacity);
   await ui.press('30分'); await ui.press('20–22時');
   if (platform === 'android') { assert.equal(back(), true); await ui.flush(); }
   else await ui.press('設定を続ける');
-  assert.match(ui.button('時間帯・上限を変更').props.accessibilityValue.text, /休日以外、20–22時・1日30分まで/u);
+  assert.match(ui.button(editCapacity).props.accessibilityValue.text, /休日以外、20–22時・1日30分まで/u);
   await ui.press('設定して始める');
   assert.equal(completed, 1); assert.equal(permission, 0);
   const saved = await repository.loadPlannerSnapshot(db.database, snapshot.today);
   assert.equal(saved.settings.setupCompleted, true); assert.equal(saved.settings.notificationsEnabled, false);
+  assert.equal(saved.settings.restDays.includes(7), !sundaySelected);
   assert.equal(saved.chores.some(chore => chore.enabled), false); assert.deepEqual(saved.wasteSchedules, []);
   const prefs = await repository.loadPersonalPlacementPreferences(db.database);
   assert.equal(prefs.dayTypes.workday.maximumMinutes, 30);
@@ -117,6 +133,9 @@ test('the shared home setup route saves in the personal database and returns to 
   } });
   t.after(() => ui.unmount());
   assert.equal(snapshot.settings.setupCompleted, false);
+  await ui.press('ホームに戻る');
+  assert.deepEqual(navigation.splice(0), ['back']);
+  assert.equal(snapshot.settings.setupCompleted, false);
   await ui.press('次へ');
   await ui.press('設定して始める');
   assert.equal(snapshot.settings.setupCompleted, true);
@@ -138,17 +157,156 @@ test('first run keeps the selected weather region after leaving an unfinished re
     } });
   t.after(() => ui.unmount());
   await ui.press('次へ');
-  await ui.press('天気予報');
+  await ui.press('天気予報・洗濯');
   await ui.change('天気予報に使う市区町村', `横浜${'　'.repeat(120)}神奈川県`);
   await ui.press(region.label);
-  await ui.press('地域を変更');
+  const input = () => ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '天気予報に使う市区町村');
+  assert.equal(input().props.value, region.label);
   await ui.change('天気予報に使う市区町村', '札幌市');
   await ui.press('変更せずに戻る');
-  await ui.press('天気予報');
-  assert.ok(ui.text().includes(region.label));
+  await ui.press('天気予報・洗濯');
+  assert.equal(input().props.value, region.label);
   await ui.press('この地域で戻る');
   await ui.press('設定して始める');
   const saved = await repository.loadPlannerSnapshot(db.database, snapshot.today);
   assert.equal(saved.settings.weatherLocation?.municipalityId, region.id);
   assert.equal(saved.settings.weatherLocation?.region, region.name);
+});
+
+test('first run saves previous dates for the selected chores after revisiting the page', async t => {
+  const db = createDatabase(); t.after(() => db.connection.close()); await repository.initializeLocalDatabase(db.database);
+  const today = '2026-11-14';
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(`${today}T12:00:00Z`) });
+  const snapshot = await repository.loadPlannerSnapshot(db.database, today);
+  const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { exportName: 'FirstRunSetupForm',
+    props: { snapshot, referenceDate: today, persist: submission => repository.completeFirstSetup(db.database, submission), onComplete: async () => {} } });
+  t.after(() => ui.unmount());
+  const room = snapshot.chores.find(chore => chore.name === '部屋の清掃');
+  const bath = snapshot.chores.find(chore => chore.name === '浴室の清掃');
+  const entrance = snapshot.chores.find(chore => chore.name === '玄関の床掃除');
+  assert.ok(room && bath && entrance);
+  await ui.press('基本を全解除');
+  await ui.press('基本を全選択');
+  await ui.press('次へ');
+  await ui.press('前回の実施');
+  const timings = name => ui.nodes().filter(node => node.props.accessibilityLabel?.startsWith(`${name}、`));
+  assert.deepEqual(timings(room.name).map(node => node.props.accessibilityLabel), [
+    '部屋の清掃、今日', '部屋の清掃、3日前', '部屋の清掃、1週間以上前', '部屋の清掃、不明',
+  ]);
+  assert.equal(ui.button('部屋の清掃、不明').props.accessibilityState.selected, true);
+  await ui.press('部屋の清掃、1週間以上前');
+  await ui.press('浴室の清掃、今日');
+  await ui.press('設定を続ける');
+  await ui.press('少なめ');
+  await ui.press('前回の実施');
+  assert.equal(ui.button('部屋の清掃、1週間以上前').props.accessibilityState.selected, true);
+  assert.equal(ui.button('部屋の清掃、2週間以上前').props.accessibilityState.selected, false);
+  assert.equal(ui.button('浴室の清掃、今日').props.accessibilityState.selected, true);
+  assert.ok(ui.button('玄関の床掃除、1週間前'));
+  await ui.press('玄関の床掃除、1か月以上前');
+  await ui.press('浴室の清掃、不明');
+  await ui.press('戻る');
+  await ui.press('適度');
+  await ui.press('前回の実施');
+  assert.equal(ui.button('玄関の床掃除、1週間以上前').props.accessibilityState.selected, true);
+  assert.ok(!timings(entrance.name).some(node => node.props.accessibilityLabel.includes('か月')));
+  await ui.press('戻る');
+  await ui.press('設定して始める');
+  const saved = await repository.loadPlannerSnapshot(db.database, today);
+  for (const chore of [room, entrance]) {
+    const state = saved.states.find(state => state.choreId === chore.id);
+    assert.equal(state.lastCompletedDate, '2026-11-07');
+    assert.equal(state.lastCompletedEstimated, true);
+    const entry = saved.scheduleEntries.find(entry => entry.choreId === chore.id);
+    assert.equal(entry.cycleBaseDate, today);
+    assert.ok(entry.suggestedDate >= today);
+    assert.notEqual(entry.status, 'overdue');
+  }
+  assert.equal(saved.states.find(state => state.choreId === bath.id).lastCompletedDate, undefined);
+  assert.deepEqual(saved.completions, []);
+});
+
+test('first run keeps extra chores optional and selected extras survive collapse, basic reset and navigation', async t => {
+  const db = createDatabase(); t.after(() => db.connection.close()); await repository.initializeLocalDatabase(db.database);
+  const today = '2026-11-14';
+  const snapshot = await repository.loadPlannerSnapshot(db.database, today);
+  const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { exportName: 'FirstRunSetupForm',
+    props: { snapshot, referenceDate: today, persist: submission => repository.completeFirstSetup(db.database, submission), onComplete: async () => {} } });
+  t.after(() => ui.unmount());
+  const disclosure = 'ほかの家事を追加';
+  const appliances = '家電・設備';
+  const floors = '部屋・玄関';
+  const checks = () => ui.nodes().filter(node => node.props.accessibilityRole === 'checkbox');
+  const enabled = () => checks().filter(node => node.props.accessibilityState.checked).map(node => node.props.accessibilityLabel);
+  assert.equal(checks().length, 8);
+  assert.equal(ui.button(disclosure).props.accessibilityState.expanded, false);
+  await ui.press(disclosure);
+  assert.equal(checks().length, 8, 'opening the extra list only reveals its categories');
+  assert.equal(ui.button(`${appliances}を開く`).props.accessibilityState.expanded, false);
+  assert.equal(ui.button(`${floors}を開く`).props.accessibilityState.expanded, false);
+  await ui.press(`${appliances}を開く`);
+  assert.equal(ui.button(`${appliances}を閉じる`).props.accessibilityState.expanded, true);
+  assert.ok(!checks().some(node => node.props.accessibilityLabel === '靴箱内部の清掃'));
+  const fridge = checks().find(node => node.props.accessibilityLabel === '冷蔵庫内の清掃');
+  assert.equal(fridge.props.accessibilityState.checked, false);
+  fridge.props.onPress(); await ui.flush();
+  await ui.press(`${appliances}を閉じる`);
+  assert.equal(checks().length, 8, 'closed category items are unavailable to accessibility');
+  await ui.press(`${floors}を開く`);
+  assert.ok(checks().some(node => node.props.accessibilityLabel === '靴箱内部の清掃'));
+  assert.ok(!checks().some(node => node.props.accessibilityLabel === '冷蔵庫内の清掃'));
+  await ui.press(`${appliances}を開く`);
+  assert.equal(ui.button(`${floors}を閉じる`).props.accessibilityState.expanded, true);
+  assert.ok(enabled().includes('冷蔵庫内の清掃'));
+  await ui.press(disclosure);
+  assert.equal(checks().length, 8);
+  assert.equal(ui.button(disclosure).props.accessibilityValue.text, '1件選択中');
+  await ui.press('基本を全解除');
+  assert.match(ui.text(), /1件を選択中/u);
+  await ui.press('次へ');
+  await ui.press('前回の実施');
+  assert.ok(ui.button('冷蔵庫内の清掃、3か月以上前'));
+  await ui.press('戻る');
+  await ui.press('戻る');
+  await ui.press(disclosure);
+  assert.equal(checks().length, 8, 'the reopened list starts with its categories closed');
+  await ui.press(`${appliances}を開く`);
+  assert.deepEqual(enabled(), ['冷蔵庫内の清掃']);
+  await ui.press('次へ');
+  await ui.press('設定して始める');
+  const saved = await repository.loadPlannerSnapshot(db.database, today);
+  assert.deepEqual(saved.chores.filter(chore => chore.enabled).map(chore => chore.name), ['冷蔵庫内の清掃']);
+});
+
+test('first run scrolls once to reveal additional categories on opening and respects reduced motion', async t => {
+  const db = createDatabase(); t.after(() => db.connection.close()); await repository.initializeLocalDatabase(db.database);
+  const snapshot = await repository.loadPlannerSnapshot(db.database, '2026-11-14');
+  const disclosure = 'ほかの家事を追加';
+  const layout = (y, height) => ({ nativeEvent: { layout: { y, height } } });
+  for (const { platform, viewport, reduceMotion, expected } of [
+    { platform: 'ios', viewport: 600, reduceMotion: false, expected: [{ y: 180, animated: true }] },
+    { platform: 'android', viewport: 220, reduceMotion: true, expected: [{ y: 400, animated: false }] },
+    { platform: 'ios', viewport: 800, reduceMotion: false, expected: [] },
+  ]) {
+    const calls = [];
+    const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { platform, reduceMotion, exportName: 'FirstRunSetupForm',
+      props: { snapshot, persist: async () => {}, onComplete: async () => {} } });
+    t.after(() => ui.unmount());
+    const scrollView = ui.nodes().find(node => node.type === 'ScrollView');
+    scrollView.props.ref.current = { scrollTo: options => calls.push(options) };
+    scrollView.props.onLayout(layout(0, viewport));
+    const sectionLayout = height => ui.nodes().find(node => node.type === 'View' && node.props.onLayout
+      && node.children.some(child => child.props?.accessibilityLabel === disclosure)).props.onLayout(layout(400, height));
+    sectionLayout(44);
+    assert.deepEqual(calls, []);
+    await ui.press(disclosure);
+    assert.deepEqual(calls, [], 'wait for the expanded layout');
+    sectionLayout(380);
+    assert.deepEqual(calls, expected);
+    await ui.press('部屋・玄関を開く');
+    sectionLayout(480);
+    await ui.press(disclosure);
+    sectionLayout(44);
+    assert.deepEqual(calls, expected, 'individual category changes and collapsing do not start a scroll');
+  }
 });

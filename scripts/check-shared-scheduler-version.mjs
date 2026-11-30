@@ -36,6 +36,9 @@ const draft58Implementations = [
   // Uploaded manuals can omit the maker or name, using the existing signed text fields.
   // Replaying earlier facts and writing previously supported appliances yields the same digests.
   { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1, digest: 'fb6914ea4869624901b33308cff1151c2cc0aeb486228b6e11881851158f4133' },
+  // Preview the save action and recheck it at commit. The signed date payload and projection are unchanged.
+  { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1,
+    dateChangePreview: 1, digest: '4a9337771e838fe0bbe52bef6b5309335198694033621fd6e06f92553dfb62db' },
 ];
 function draft58ImplementationIndex(manifest) {
   return draft58Implementations.findIndex(implementation =>
@@ -45,7 +48,8 @@ function draft58ImplementationIndex(manifest) {
     && (manifest.calendarProjectionRevision ?? 1) === implementation.calendarProjection
     && (manifest.calendarRegistrationRevision ?? 1) === (implementation.calendarRegistration ?? 1)
     && (manifest.workspaceCopyRevision ?? 0) === (implementation.workspaceCopy ?? 0)
-    && (manifest.applianceIdentityRevision ?? 0) === (implementation.applianceIdentity ?? 0));
+    && (manifest.applianceIdentityRevision ?? 0) === (implementation.applianceIdentity ?? 0)
+    && (manifest.dateChangePreviewRevision ?? 0) === (implementation.dateChangePreview ?? 0));
 }
 export function sharedSchedulerSourceDigest(files, read = (file) => readFileSync(resolve(root, file))) {
   const digest = createHash('sha256');

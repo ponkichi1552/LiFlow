@@ -26,7 +26,7 @@ export function GroupCreationForm({ busy, onCreate }: {
     <>
       <V2Choices compact label="グループの種類" value={kind} choices={[{ value: 'family', label: '家族' }, { value: 'roommates', label: '同居人' }]}
         disabled={disabled} onChange={value => { if (value === 'family' || value === 'roommates') setKind(value); }} />
-      {kind ? <Text style={v2FormStyles.caption}>{kind === 'family' ? '管理者が家事の日時を指定できます。' : '担当者の同意をもとに日時を決めます。'}</Text> : null}
+      <Text style={v2FormStyles.caption}>家族は管理者が日時を確定できます。同居人は担当者の同意が必要です。</Text>
     </>
     <Text style={v2FormStyles.caption}>共有する家事は、作成後に選べます。</Text>
     {error ? <Text accessibilityRole="alert" style={v2FormStyles.error}>{error}</Text> : null}

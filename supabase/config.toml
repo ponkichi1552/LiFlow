@@ -1,0 +1,4 @@
+project_id = "liflow-weather"
+
+[functions.weather-refresh]
+verify_jwt = false

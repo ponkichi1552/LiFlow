@@ -362,7 +362,8 @@ for (const platform of ['ios', 'android']) {
     }
     assert.deepEqual(selected, [targetDate]);
     assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '予定名' || node.props.accessibilityLabel === '予定を保存'), false);
-    assert.match(ui.text(), /3月4日/u); assert.ok(ui.text().includes('歯科'));
+    assert.ok(ui.nodes().some(node => node.props.accessibilityState?.selected && node.props.accessibilityLabel?.includes('3月4日')));
+    assert.ok(ui.text().includes('歯科'));
     assert.equal(ui.button('歯科を編集').props.accessibilityState.selected, true, 'the matching result remains identified after the search sheet closes');
     assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
     await ui.press('歯科を編集');
@@ -412,7 +413,10 @@ for (const platform of ['ios', 'android']) {
         await ui.press('予定を検索する'); await ui.change('予定を検索', '遠い日の'); await ui.press('遠い日の予定の検索結果を開く');
         if (platform === 'ios') { ui.nodes().find(node => node.type === 'Modal').props.onDismiss(); await ui.flush(); }
         assert.equal(ui.button('カレンダーの表示を選択').props.accessibilityValue.text, detail);
-        assert.deepEqual(selected, [targetDate]); assert.match(ui.text(), /8月17日/u); assert.ok(ui.text().includes('遠い日の予定'));
+        assert.deepEqual(selected, [targetDate]);
+        if (detail === '1日') assert.ok(ui.nodes().some(node => node.props.accessibilityState?.selected && node.props.accessibilityLabel?.includes('8月17日')));
+        else assert.match(ui.text(), /8月17日/u);
+        assert.ok(ui.text().includes('遠い日の予定'));
         assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '予定を保存'), false);
       } finally { ui.unmount(); }
     }

@@ -69,7 +69,7 @@ test('personal waste settings open from SQLite when the full planner is unavaila
   });
   t.after(() => screen.unmount());
   for (let n = 0; n < 10 && !screen.text().includes('次の収集日'); n++) await screen.flush();
-  screen.button('「資源ごみ」の収集日を編集');
+  assert.ok(screen.nodes().find(node => node.props.accessibilityRole === 'button' && /^「資源ごみ」の収集日（.+）を編集$/u.test(node.props.accessibilityLabel ?? '')));
   assert.doesNotMatch(screen.text(), /全体データの取得エラー|端末の収集日データを開けませんでした/u);
   const upcoming = screen.text().split('非表示の収集日')[0];
   assert.ok(upcoming.includes(formatJapaneseDate(next.date, { weekday: true })));
@@ -108,12 +108,13 @@ test('personal waste settings recover a temporary local read without manual retr
   focused = true; screen.render(); await screen.flush();
   assert.equal(reads, 2);
   locked = false; t.mock.timers.tick(400); await screen.flush();
-  screen.button('「びん・缶」の収集日を編集');
+  const edit = () => screen.nodes().find(node => node.props.accessibilityRole === 'button' && /^「びん・缶」の収集日（.+）を編集$/u.test(node.props.accessibilityLabel ?? ''));
+  assert.ok(edit());
   assert.equal(reads, 3);
   foreground('background');
   locked = true;
   foreground('active'); await screen.flush();
-  screen.button('「びん・缶」の収集日を編集');
+  assert.ok(edit());
   assert.doesNotMatch(screen.text(), /もう一度読み込む|データを開けません/);
   locked = false; t.mock.timers.tick(400); await screen.flush();
   assert.equal(reads, 5);

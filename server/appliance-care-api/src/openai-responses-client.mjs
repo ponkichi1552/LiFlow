@@ -23,7 +23,7 @@ export class OpenAIResponsesClient {
     return typeof this.apiKey === 'string' && this.apiKey.trim().length > 0;
   }
 
-  async createStructured({ name, schema, input, tools, requireTool = false }) {
+  async createStructured({ name, schema, input, tools, requireTool = false, onInputAccepted }) {
     if (!this.isConfigured) throw new Error('OpenAI API is not configured');
     this.signal?.throwIfAborted();
 
@@ -31,6 +31,7 @@ export class OpenAIResponsesClient {
       model: this.model,
       input,
       store: false,
+      ...(onInputAccepted ? { stream: true } : {}),
       ...(this.reasoningEffort ? { reasoning: { effort: this.reasoningEffort } } : {}),
       text: { format: { type: 'json_schema', name, strict: true, schema } },
     };
@@ -59,10 +60,10 @@ export class OpenAIResponsesClient {
       throw temporaryNetworkError(!this.signal?.aborted);
     }
     // Only the transport needs the serialized request while it is uploading.
-    return this.#readStructuredResponse(pendingResponse);
+    return this.#readStructuredResponse(pendingResponse, onInputAccepted);
   }
 
-  async #readStructuredResponse(pendingResponse) {
+  async #readStructuredResponse(pendingResponse, onInputAccepted) {
     let response;
     try {
       response = await pendingResponse;
@@ -76,7 +77,7 @@ export class OpenAIResponsesClient {
     }
     let payload;
     try {
-      payload = await response.json();
+      payload = onInputAccepted ? await readStructuredEvents(response, onInputAccepted) : await response.json();
     } catch {
       const error = temporaryNetworkError(!this.signal?.aborted); error.message = 'OpenAI response was not valid JSON'; throw error;
     }
@@ -102,6 +103,33 @@ export class OpenAIResponsesClient {
 
     return { value, sourceUrls: getWebSearchSources(payload) };
   }
+}
+
+async function readStructuredEvents(response, onInputAccepted) {
+  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) throw new Error('Expected response stream');
+  let buffer = '';
+  let accepted = false;
+  let payload;
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    buffer += chunk;
+    let boundary;
+    while ((boundary = /\r?\n\r?\n/u.exec(buffer))) {
+      const frame = buffer.slice(0, boundary.index);
+      buffer = buffer.slice(boundary.index + boundary[0].length);
+      const data = frame.split(/\r?\n/u).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+      if (!data || data === '[DONE]') continue;
+      const event = JSON.parse(data);
+      if (!accepted && event.type === 'response.created' && typeof event.response?.id === 'string') {
+        accepted = true;
+        onInputAccepted();
+      }
+      if (event.type === 'response.completed' || event.type === 'response.incomplete') payload = event.response;
+      if (event.type === 'response.failed' || event.type === 'error') throw new Error('AI response stream failed');
+    }
+    if (buffer.length > 8 * 1024 * 1024) throw new Error('AI response event too large');
+  }
+  if (!payload) throw new Error('AI response stream ended early');
+  return payload;
 }
 
 function temporaryNetworkError(providerNoResult = false) {

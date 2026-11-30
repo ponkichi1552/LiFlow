@@ -4,6 +4,7 @@ import type { SharingWorkspaceRecord } from '../platform/storage/sharing-registr
 import type { V2GroupUiSession } from '../features/sharing/v2-ui/screen-session';
 export interface WorkspaceContextValue {
   active: SharedWorkspace | null; group: SharingWorkspaceRecord | null; userId: string | null; ready: boolean; error: string | null;
+  anonymous?: boolean;
   refreshSharing: () => Promise<void>;
   restoration?: 'waiting' | 'failed' | null;
   completeInitialDisplay?: (workspace: SharedWorkspace) => void;

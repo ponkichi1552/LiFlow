@@ -98,7 +98,6 @@ export function MaintenanceTaskCard({ task, chore, manual, schedule, frequencyMo
         {manufacturerDays !== undefined ? <Text style={styles.body}>メーカー推奨：{manufacturerDays}日</Text> : null}
         {task.recommendedConditions?.map((condition) => <Text key={condition} style={styles.body}>• {condition}</Text>)}
       </View> : null}
-      {task.steps.map((step, stepIndex) => <ProcedureStep key={`${stepIndex}-${step}`} step={step} index={stepIndex} />)}
       {task.tools.length ? <View style={styles.supportingBlock}><Text style={styles.supportingTitle}>必要な道具</Text><Text style={styles.body}>{task.tools.join('、')}</Text></View> : null}
       {task.safetyCautions.length > 0 ? (
         <View style={styles.cautionBox}>
@@ -106,6 +105,7 @@ export function MaintenanceTaskCard({ task, chore, manual, schedule, frequencyMo
           {task.safetyCautions.map((caution) => <Text key={caution} style={styles.cautionText}>• {caution}</Text>)}
         </View>
       ) : null}
+      {task.steps.map((step, stepIndex) => <ProcedureStep key={`${stepIndex}-${step}`} step={step} index={stepIndex} />)}
       {manual && pages.length > 0 ? <View style={styles.manualPages}>
         {pages.length > 1 ? <Text style={styles.note}>説明書</Text> : null}
         {pages.map(page => <ApplianceManualAction key={page} {...manual} page={page} shortPageLabel={pages.length > 1} />)}

@@ -3,7 +3,7 @@ import type { LocalDate } from '@/domain/shared/types';
 import {
   commitCalendarAvailabilitySuccess, listEntriesForGoogleSync, listGoogleTaskLinks,
   loadCalendarAvailabilityState, loadPlannerSnapshot, plannerGenerationRange, saveCalendarAvailabilityState, readCalendarPlanningSignatures,
-  hasFreshCalendarCoverage,
+  hasFreshCalendarCoverage, readCalendarPlanningClock,
 } from '@/platform/storage/repository';
 import { createCalendarFreeBusyClient, CalendarFreeBusyError } from '@/platform/google-tasks/google-calendar-freebusy-client';
 import type { CalendarFreeBusyClient } from '@/platform/google-tasks/google-calendar-freebusy-client';
@@ -88,10 +88,15 @@ export async function refreshGoogleCalendarAvailability(
 ): Promise<{ plannerChanged: boolean }> {
   const startedAt = Date.now();
   let requests = 0;
-  const range = createCalendarQueryRange(...calendarRangeArguments(options.today));
+  const deviceTimeZone = getDeviceTimeZone();
+  const state = await loadCalendarAvailabilityState(database);
+  if (!state?.enabled) return { plannerChanged: false };
+  const clock = await readCalendarPlanningClock(database, options.now, { today: options.today, timeZone: deviceTimeZone });
+  const { from, through } = plannerGenerationRange(clock.today);
+  const range = createCalendarQueryRange(from, through, clock.timeZone);
   const client = createCalendarFreeBusyClient(fetch, () => { requests += 1; });
   const result = await refreshCalendarWithDependencies({
-    loadState: () => loadCalendarAvailabilityState(database),
+    loadState: async () => state,
     saveState: (state) => saveCalendarAvailabilityState(database, state),
     getAccessToken: async () => {
       const { getBoundGoogleAccessToken } = await import('@/platform/google-tasks/bound-session');
@@ -99,11 +104,11 @@ export async function refreshGoogleCalendarAvailability(
     },
     client,
     commitSuccess: (days, state) => commitCalendarAvailabilitySuccess(database, days, state),
-    readPlanningSignatures: () => readCalendarPlanningSignatures(database, options.now, range.timeZone),
+    readPlanningSignatures: () => readCalendarPlanningSignatures(database, options.now, deviceTimeZone, options.today),
     hasFreshCoverage: (coverage, now) => hasFreshCalendarCoverage(database, coverage, now),
     regeneratePlanner: async () => {
-      const before = await listEntriesForGoogleSync(database, options.today);
-      const snapshot = await loadPlannerSnapshot(database, options.today, options.now, range.timeZone);
+      const before = await listEntriesForGoogleSync(database, clock.today);
+      const snapshot = await loadPlannerSnapshot(database, options.today, options.now, deviceTimeZone);
       const completedIds = new Set(snapshot.completions.filter((completion) => completion.outcome === 'completed')
         .map((completion) => completion.scheduleEntryId));
       const after = snapshot.scheduleEntries.filter((entry) => (entry.status !== 'initialPending' || entry.id.startsWith('personal-round.')) && !completedIds.has(entry.id));
@@ -116,7 +121,7 @@ export async function refreshGoogleCalendarAvailability(
         const handled = notifyGooglePlannerChanges();
         if (!handled) try {
           const { refreshPlannerAfterGoogleImport } = await import('@/platform/google-tasks/refresh-planner-after-google-import');
-          await refreshPlannerAfterGoogleImport(database, options.today, snapshot);
+          await refreshPlannerAfterGoogleImport(database, snapshot.today ?? clock.today, snapshot);
         } catch { /* Calendar optimization never requires native widget/notification availability. */ }
       }
       return changed;
@@ -129,9 +134,4 @@ export async function refreshGoogleCalendarAvailability(
       timeMin: range.timeMin, timeMax: range.timeMax });
   }
   return { plannerChanged: result.plannerChanged };
-}
-
-function calendarRangeArguments(today: LocalDate): [LocalDate, LocalDate, string] {
-  const { from, through } = plannerGenerationRange(today);
-  return [from, through, getDeviceTimeZone()];
 }

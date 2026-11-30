@@ -15,21 +15,17 @@ export function AccountPersonalGoogleTasks({ state, busy, loaded, error, shared,
   const needsReconnect = !connected || state?.status === 'authRequired';
   const disabled = busy || connection?.busy || !loaded;
   return <View style={{ gap: 10 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Text style={{ ...typography.label, color: palette.ink, fontWeight: '700', flex: 1 }}>{shared ? '個人の家事' : '家事の同期'}</Text>
-      <SettingsCheckbox accessibilityLabel="Google Tasksの自動同期" value={enabled} disabled={disabled || !connection?.ready && !enabled}
-        onValueChange={value => onToggle(value, value ? connection?.account?.subject : state?.accountSubject)} />
-    </View>
-    <Text style={{ ...typography.caption, color: palette.muted }}>家事をGoogleのチェックリストへ同期。</Text>
-    {enabled ? <><SettingsStatus>{!connected || state.status === 'authRequired' ? 'Googleの再接続が必要です' : state.status === 'syncing' ? '同期中…'
-      : state.status === 'retryPending' ? '再試行待ち' : state.status === 'error' ? '同期エラー' : '有効'}
-    </SettingsStatus>
-      <SettingsAction intent={needsReconnect ? 'normal' : 'auxiliary'} placement="panel" title={needsReconnect ? 'Googleに再接続' : '今すぐ同期'} disabled={disabled}
-        onPress={() => {
-          if (needsReconnect) void connection?.reconnect().then(account => { if (account) onToggle(true, account.subject); });
-          else onSync();
-        }} />
-    </> : null}
+    <SettingsCheckbox label={shared ? '個人の家事' : '家事の同期'} accessibilityLabel="Google Tasksの自動同期"
+      description={!enabled && connection?.ready ? '家事名・予定日・完了状態をGoogle Tasksへ送ります。' : undefined}
+      value={enabled} disabled={disabled || !connection?.ready && !enabled}
+      onValueChange={value => onToggle(value, value ? connection?.account?.subject : state?.accountSubject)} />
+    {enabled && !needsReconnect && ['syncing', 'retryPending', 'error'].includes(state.status) ? <SettingsStatus>{state.status === 'syncing' ? '同期中…'
+      : state.status === 'retryPending' ? '再試行待ち' : state.status === 'error' ? '同期エラー' : '有効'}</SettingsStatus> : null}
+    {enabled && (!needsReconnect || connection?.ready) ? <SettingsAction intent={needsReconnect ? 'normal' : 'auxiliary'} placement="panel"
+      title={needsReconnect ? 'Googleに再接続' : '今すぐ同期'} disabled={disabled} onPress={() => {
+        if (needsReconnect) void connection?.reconnect().then(account => { if (account) onToggle(true, account.subject); });
+        else onSync();
+      }} /> : null}
     {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error}</Text> : null}
   </View>;
 }

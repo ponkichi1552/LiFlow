@@ -78,5 +78,5 @@ test('private Calendar source route requires an authenticated UID before composi
     '../../hooks/use-workspace': { useWorkspace: () => ({ ready: true, userId: null }) },
     '../../platform/sharing/private-calendar-runtime': { openPrivateCalendarRuntime: () => { opens++; throw new Error('must not open'); } },
   }, navigate: (...args) => moves.push(args) });
-  assert.equal(opens, 0); await screen.press('共有用アカウントへ'); assert.deepEqual(moves.at(-1), ['replace', '/sharing']);
+  assert.equal(opens, 0); await screen.press('以前のグループの復元へ'); assert.deepEqual(moves.at(-1), ['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
 });

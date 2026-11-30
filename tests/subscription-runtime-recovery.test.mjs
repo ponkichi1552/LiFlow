@@ -26,7 +26,7 @@ async function fixture(run, options = {}) {
       '../sharing/firebase-services': { getSharingServices: () => ({ auth }) },
       '../sharing/secure-store': { sharingSecureVault: { getItem: async key => saved.get(key) ?? null,
         setItem: (key, value) => write(key, value), removeItem: async key => saved.delete(key) } },
-      'firebase/auth': { onAuthStateChanged: () => { watcherCount++; return () => { watcherCount--; }; } },
+      'firebase/auth': { onIdTokenChanged: () => { watcherCount++; return () => { watcherCount--; }; } },
     }, { setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; }, clearTimeout: id => timers.delete(id) });
     await run({ runtime, proof, saved, auth, at, timers, watcherCount: () => watcherCount,
       setWrite: fn => { write = fn; }, setReply: fn => { reply = fn; } });

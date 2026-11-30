@@ -32,6 +32,11 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
       const claim = await store.claimAnalysis(jobId);
       if (!claim) return 'deferred';
       const { admission } = claim;
+      let removingInput;
+      const discardInput = () => removingInput ??= store.discardAnalysisInput(claim).catch(() => {
+        removingInput = undefined;
+        monitor({ event: 'analysis_worker_persistence_failed', jobId, stage: 'discardInput' });
+      });
       let result = claim.result;
       if (!result) {
         let preparing = true;
@@ -78,7 +83,8 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
           clearInterval(renewal);
           phase = 'analysisStarted'; await checkpoint(phase, jobId);
           phase = 'analysis';
-          try { result = await analyze(request, createDependencies(controller.signal, { deadlineAt: admission.deadlineAt, now }), stage => {
+          try { result = await analyze(request, createDependencies(controller.signal, { deadlineAt: admission.deadlineAt, now,
+            ...(claim.inputObject ? { onInputAccepted: () => { void discardInput(); } } : {}) }), stage => {
             progress = progress.then(() => phase === 'analysis' ? store.progress(admission, stage) : undefined).catch(() => {
               monitor({ event: 'analysis_worker_persistence_failed', jobId, stage: 'progress' });
             });
@@ -91,6 +97,7 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
         }
         phase = 'resultStaged'; await checkpoint(phase, jobId);
       }
+      if (claim.inputObject) await discardInput();
       phase = 'settlement';
       await persistAnalysisResult(store, admission, result);
       return 'settled';

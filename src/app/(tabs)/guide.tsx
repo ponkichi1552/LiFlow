@@ -79,7 +79,8 @@ function PersonalChoreGuideScreen() {
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}
         retryRead={async () => { await refresh(); return !readError(); }} save={async enabled => { await setChoresEnabled(database, [chore.id], enabled); await refresh(); return { refreshed: !readError() }; }} />} />
     </View>} /> : null;
-  return <ChoreLibraryPane library={library} detail={guide ?? (isTriviaCollectionOpen ? trivia : null)} />;
+  return <ChoreLibraryPane library={library} detail={guide ?? (isTriviaCollectionOpen ? trivia : null)}
+    onDetailBack={selectedChoreId ? returnFromDetail : returnFromTrivia} />;
 }
 
 const styles = StyleSheet.create({

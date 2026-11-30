@@ -27,13 +27,13 @@ for (const platform of ['ios', 'android']) {
         '@/features/weather/use-municipality-suggestions': { useMunicipalitySuggestions: (_query, enabled) => ({ status: 'idle', candidates: enabled ? [candidate] : [] }) },
       } });
     t.after(() => { screen.unmount(); h.connection.close(); }); await flush(screen);
-    for (const title of ['表示', '通知', '天気予報・洗濯', '誕生日', 'このアプリについて']) {
+    for (const title of ['表示', '通知', '天気予報・洗濯', 'カレンダーの誕生日', 'このアプリについて']) {
       assert.ok(screen.nodes().some(node => node.props.accessibilityRole === 'header' && node.props.children === title));
     }
     assert.equal(permissions, 0); assert.equal(googleReads, 0); assert.deepEqual(routes, []);
     const query = '横浜市'; await screen.change('天気予報に使う市区町村', query); await screen.press('ダーク'); await flush(screen);
     assert.deepEqual(appearance, ['dark']); assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '天気予報に使う市区町村').props.value, query);
-    await screen.press(`地域 ${candidate.label} を選択`); await flush(screen);
+    await screen.press(candidate.label); await flush(screen);
     assert.equal(snapshot.settings.weatherLocation.municipalityId, candidate.id);
     const notify = screen.nodes().find(node => node.props.accessibilityLabel === '家事の通知を受け取る'); notify.props.onPress(); await flush(screen);
     assert.equal(permissions, 1); assert.equal(snapshot.settings.notificationsEnabled, true);

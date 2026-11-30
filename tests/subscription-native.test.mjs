@@ -26,7 +26,7 @@ test('mobile verified subscription cache presents the same account before a netw
     const runtime = load('src/platform/subscription/runtime.ts', {
       '../../features/subscription/entitlement': entitlement, '../sharing/firebase-services': { getSharingServices: () => ({ auth }) },
       '../sharing/secure-store': { sharingSecureVault: { getItem: async key => saved.get(key) ?? null, setItem: async (key, value) => saved.set(key, value) } },
-      'firebase/auth': { onAuthStateChanged: (_auth, observer) => { changed = observer; return () => {}; } },
+      'firebase/auth': { onIdTokenChanged: (_auth, observer) => { changed = observer; return () => {}; } },
     }, { setTimeout: (callback, ms) => { const value = { callback, ms }; timers.push(value); return value; }, clearTimeout() {} });
     await runtime.startSubscriptions();
     assert.equal(runtime.subscriptionSnapshot().phase, 'active', 'cached valid content does not wait for HTTPS');

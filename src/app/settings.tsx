@@ -2,11 +2,11 @@ import { NotificationPermissionRecovery, useDeviceNotificationPermission } from 
 import { useSettingsAutosave } from '@/features/settings/use-settings-autosave';
 import { BackgroundSyncDiagnostics } from '@/features/google-sync/background-diagnostics';
 import { subscribeToGoogleAccountChanges } from '@/features/google-sync/account-change-events';
-import { FormTextInput as TextInput } from '../components/form-text-input';
+import { SearchField } from '@/components/search-field';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SettingsCheckbox } from '@/components/settings-checkbox';
 
 import { AppButton, Card, Page, palette, typography } from '@/components/planner-ui';
@@ -25,6 +25,7 @@ import { usePlannerData } from '@/hooks/use-planner-data';
 import { FirstRunSetupForm } from '@/features/onboarding/first-run-setup';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 import { municipalityWeatherLocation } from '@/features/weather/municipality-search';
+import { MunicipalityChoices } from '@/features/weather/municipality-choices';
 import type { WeatherRegionCandidate } from '@/features/weather/municipality-search';
 import { useMunicipalitySuggestions } from '@/features/weather/use-municipality-suggestions';
 import {
@@ -129,7 +130,8 @@ function PersonalSetup() {
 function SettingsDataScreen({ section }: { section: SettingsCategory }) {
   const { snapshot, error: loadError, refresh, database, weatherOutcome } = usePersonalSettingsData();
   const workspace = useContext(WorkspaceContext);
-  if (!snapshot) return <PlannerLoadState title={settingsTitles[section]} message="設定を読み込んでいます。" error={loadError} retry={refresh} onBack={() => returnFromSettings(section)} />;
+  const back = () => returnFromSettings(section);
+  if (!snapshot) return <PlannerLoadState title={settingsTitles[section]} message="設定を読み込んでいます。" error={loadError} retry={refresh} onBack={back} onEdgeBack={back} />;
   if (workspace?.userId && section === 'rhythm') return <AccountSettings key={workspace.userId} section={section} userId={workspace.userId} snapshot={snapshot} loadError={loadError} refresh={refresh} database={database} />;
   return <SettingsContent key={section === 'account' ? workspace?.userId ?? 'local' : section} section={section} snapshot={snapshot} loadError={loadError} refresh={refresh} database={database} weatherOutcome={weatherOutcome} />;
 }
@@ -169,7 +171,8 @@ function AccountSettings(props: { section: SettingsCategory; userId: string; sna
       setError(pendingError);
     }, () => setError('生活リズムを読み込めませんでした。'));
   }, [database, userId, attempt]);
-  if (!source) return <PlannerLoadState header={<SettingsHeader title={settingsTitles[props.section]} onBack={() => returnFromSettings(props.section)} />} message="設定を読み込んでいます。" error={error} retry={async () => setAttempt(value => value + 1)} />;
+  const back = () => returnFromSettings(props.section);
+  if (!source) return <PlannerLoadState header={<SettingsHeader title={settingsTitles[props.section]} onBack={back} />} onEdgeBack={back} message="設定を読み込んでいます。" error={error} retry={async () => setAttempt(value => value + 1)} />;
   const timeZone = source.value.timeZone();
   return <SettingsContent key={source.formVersion} {...props} snapshot={{ ...props.snapshot, timeZone, today: sharedLocalDate(new Date(), timeZone),
     settings: { ...props.snapshot.settings, ...source.value.settings() } }} saveRhythm={source.value.save} capacity={source.value}
@@ -211,7 +214,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     heavyDailyLimit: snapshot.settings.heavyDailyLimit, normalDailyLimit: snapshot.settings.normalDailyLimit });
   const [weatherUpdating, setWeatherUpdating] = useState(false);
   const [weatherRegion, setWeatherRegion] = useState(() => {
-    const base = snapshot.settings.weatherLocation?.region ?? ''; const saved = weatherSearchDrafts.get(database);
+    const base = snapshot.settings.weatherLocation?.displayName ?? ''; const saved = weatherSearchDrafts.get(database);
     return saved?.base === base ? saved.query : base;
   });
   const [weatherSearchEnabled, setWeatherSearchEnabled] = useState(false);
@@ -464,10 +467,12 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     setWeatherMessage(null);
     try {
       await saveWeatherLocation(database, municipalityWeatherLocation(candidate, weatherRegion));
-      await refresh({ waitForWeather: true });
-      setWeatherRegion(weatherRegion.trim());
-      setWeatherResultsDismissed(false);
-      setWeatherMessage({ text: `天気を調べる地域を「${candidate.label}」に設定しました。`, kind: 'success' });
+      weatherSearchDrafts.delete(database);
+      setWeatherRegion(candidate.label);
+      setWeatherSearchEnabled(false);
+      setWeatherResultsDismissed(true);
+      Keyboard.dismiss();
+      void refresh().catch(() => undefined);
     } catch (cause) {
       setWeatherCandidate(null);
       setWeatherMessage({ text: cause instanceof Error ? cause.message : '地域を保存できませんでした。', kind: 'error' });
@@ -482,10 +487,12 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     setWeatherMessage(null);
     try {
       await clearWeatherLocation(database);
-      await refresh({ waitForWeather: true });
+      weatherSearchDrafts.delete(database);
+      setWeatherRegion('');
+      setWeatherSearchEnabled(false);
       setWeatherResultsDismissed(true);
       setWeatherCandidate(null);
-      setWeatherMessage({ text: '天気連動を停止し、保存した地域を削除しました。', kind: 'success' });
+      void refresh().catch(() => undefined);
     } catch (cause) {
       setWeatherMessage({ text: cause instanceof Error ? cause.message : '天気連動を停止できませんでした。', kind: 'error' });
     } finally {
@@ -535,25 +542,14 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
   };
 
   const calendarAvailabilityForm = !snapshot.sharing ? <View style={{ gap: 12 }}>
-            <View style={styles.notificationRow}>
-              <View style={styles.limitCopy}>
-                <Text style={section === 'account' ? typography.body : styles.featureTitle}>{section === 'account' ? '空き時間を家事配分に使う' : 'Googleカレンダーの予定を家事日調整に使う'}</Text>
-                <Text style={styles.hint}>{section === 'account' ? googleSyncState?.enabled ? 'メインカレンダーの空き時間を使います。' : 'Google Tasksに接続すると使えます。' : '予定のタイトルや内容は取得せず、予定が入っている時間帯だけを使って家事日を調整します。'}</Text>
-                {section !== 'account' ? <Text style={styles.hint}>現在はGoogleアカウントのメインカレンダーを対象にします。</Text> : null}
-              </View>
-              <SettingsCheckbox accessibilityLabel="Googleカレンダーの予定を家事日調整に使う"
-                value={Boolean(calendarAvailabilityState?.enabled)} disabled={googleBusy || !googleSyncState?.enabled}
-                onValueChange={(value) => void toggleCalendarAvailability(value)} />
-            </View>
-            {section !== 'account' || calendarAvailabilityState?.enabled || calendarAvailabilityState?.status === 'permissionRequired' || calendarAvailabilityState?.status === 'error' ? <FeatureStatus title="カレンダー連携"
-              status={calendarAvailabilityState?.status === 'permissionRequired' ? '追加の許可が必要'
-                : !calendarAvailabilityState?.enabled ? '無効'
-                  : calendarAvailabilityState.status === 'retryPending' ? '同期待ち'
-                    : calendarAvailabilityState.status === 'syncing' ? '取得中'
-                      : calendarAvailabilityState.status === 'error' ? '取得エラー' : '有効'}
-              detail={`最終取得：${formatSyncTimestamp(calendarAvailabilityState?.lastSuccessfulSyncAt)}。36時間を超えた情報は使いません。`} /> : null}
+            <SettingsCheckbox label={section === 'account' ? '空き時間を家事配分に使う' : 'Googleカレンダーの予定を家事日調整に使う'}
+              description={!googleSyncState?.enabled ? 'Google Tasksの「家事の同期」をオンにすると使えます。' : section !== 'account' ? 'メインカレンダーの空き時間だけを使います。' : undefined}
+              accessibilityLabel="Googleカレンダーの予定を家事日調整に使う"
+              value={Boolean(calendarAvailabilityState?.enabled)} disabled={googleBusy || !googleSyncState?.enabled}
+              onValueChange={value => void toggleCalendarAvailability(value)} />
+            {calendarAvailabilityState?.enabled && calendarAvailabilityState.status === 'retryPending' ? <SettingsStatus>同期待ち</SettingsStatus> : null}
             {calendarAvailabilityState?.status === 'permissionRequired' ? (
-              <AppButton title="カレンダーの許可を確認" onPress={() => void toggleCalendarAvailability(true)} disabled={googleBusy || !googleSyncState?.enabled} />
+              <SettingsAction title="カレンダーへのアクセスを許可" intent="auxiliary" placement="panel" onPress={() => void toggleCalendarAvailability(true)} disabled={googleBusy || !googleSyncState?.enabled} />
             ) : null}
             {calendarAvailabilityState?.lastErrorCode === 'calendar_api_not_enabled' ? (
               <Text style={styles.error}>空き時間を取得できません。</Text>
@@ -567,7 +563,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
         <FeatureStatus
           title="Google Tasks"
           status={googleLoadStatus === 'loading' ? '確認中…' : googleLoadStatus === 'error' ? '連携設定を読み込めませんでした' : googleConnected ? '接続済み' : googleSyncState?.enabled ? '再認証が必要' : googleOAuthConfigured ? '未接続' : 'OAuth設定待ち'}
-          detail="家事Plannerの名前と予定日をGoogle Tasksへ反映し、完了・完了の取り消しを双方へ同期します。取り消した家事は未完了に戻り、次回予定も再計算します。"
+          detail={googleConnected || googleSyncState?.enabled ? undefined : '家事名・予定日・完了状態をGoogle Tasksと同期します。'}
         />
         {!googleOAuthConfigured ? (
           <Text style={styles.hint}>現在はGoogle Tasksと連携できません。</Text>
@@ -577,14 +573,13 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
             <View style={styles.notificationRow}>
               <View style={styles.limitCopy}>
                 <Text style={styles.featureTitle}>自動同期</Text>
-                <Text style={styles.hint}>{googleSyncState?.enabled ? '設定した家事を自動同期します。' : '自動同期は一時停止中です。'}</Text>
               </View>
               <SettingsCheckbox accessibilityLabel="Google Tasksの自動同期" value={Boolean(googleSyncState?.enabled)} disabled={googleBusy} onValueChange={(value) => void toggleGoogleSync(value)} />
             </View>
             <FeatureStatus
               title="同期状態"
               status={googleSyncState?.enabled ? googleSyncStatusLabel(googleSyncState.status) : '一時停止'}
-              detail={`最終同期：${formatSyncTimestamp(googleSyncState?.lastSuccessfulSyncAt)}`}
+              detail={googleSyncState?.status === 'idle' ? undefined : `最終同期：${formatSyncTimestamp(googleSyncState?.lastSuccessfulSyncAt)}`}
             />
             {calendarAvailabilityForm}
             <View style={styles.googleActions}>
@@ -595,12 +590,13 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
         ) : (
           <SettingsAction placement="page" title={googleBusy ? '接続中…' : googleLoadStatus === 'loading' ? '接続状況を確認中…' : 'Googleと接続'} onPress={() => void connectGoogle()} disabled={googleBusy || googleLoadStatus !== 'ready' || !googleOAuthConfigured} />
         )}
-        <Text style={styles.hint}>同期する家事名と予定日をGoogleへ送信します。接続解除時もGoogle Tasks上の既存家事は削除しません。Google Tasks権限は広い範囲に適用されるため、信頼できるGoogleアカウントで接続してください。</Text>
+        {googleConnected || googleSyncState?.enabled ? <Text style={styles.hint}>接続を解除しても、Google Tasks上の家事は残ります。</Text> : null}
         {googleMessage ? <Text style={googleMessage.kind === 'success' ? styles.success : styles.error}>{googleMessage.text}</Text> : null}
   </View>;
 
+  const back = () => void autosave.navigate(() => returnFromSettings(section));
   return (
-    <Page keyboardAware={section === 'general' || section === 'weather'} header={<SettingsHeader title={settingsTitles[section]} onBack={() => void autosave.navigate(() => returnFromSettings(section))} />}>
+    <Page keyboardAware={section === 'general' || section === 'weather'} onEdgeBack={back} header={<SettingsHeader title={settingsTitles[section]} onBack={back} />}>
       {autosave.status.phase === 'error' ? <Card><Text accessibilityRole="alert" style={styles.error}>{autosave.status.error}</Text><AppButton title="保存を再試行" variant="quiet" compact onPress={() => void autosave.flush()} />
         {reloadRhythm ? <AppButton title="未保存の入力を破棄して設定を読み直す" variant="quiet" compact onPress={() => {
           for (const key of Object.keys(currentDraft.current) as (keyof typeof currentDraft.current)[]) autosave.remove(key);
@@ -635,7 +631,6 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
             );
           })}
         </View>
-        <Text style={styles.hint}>普段の休みを選択</Text>
         <SettingsPanel><View style={styles.rhythmFrequency}><Text style={styles.rhythmLabel}>家事の頻度</Text>
           <SettingsSegments wide options={modeOptions} value={mode} onValueChange={frequencyMode => changeSettings({ frequencyMode })} />
         </View></SettingsPanel>
@@ -647,10 +642,10 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
 
       <SettingsSection section={section} id="appearance"><AppearanceControls embedded /></SettingsSection>
       <SettingsSection section={section} id="notifications">
-        <SettingsCheckbox label={v2 ? '個人家事の通知' : '家事の通知'} description="開始日・期限などの未完了家事をまとめて通知。"
+        <SettingsCheckbox label={v2 ? '個人家事の通知' : '家事の通知'}
           accessibilityLabel="家事の通知を受け取る" value={snapshot.settings.notificationsEnabled} disabled={notificationUpdating} onValueChange={value => void toggleNotifications(value)} />
         {snapshot.settings.notificationsEnabled ? <CalendarField label="家事の通知時刻" mode="time" date={snapshot.today ?? localDateFromDate(new Date())}
-          minute={snapshot.settings.notificationHour * 60 + snapshot.settings.notificationMinute} commitOnDone borderless disabled={notificationUpdating}
+          minute={snapshot.settings.notificationHour * 60 + snapshot.settings.notificationMinute} commitOnDone="or-backdrop" borderless disabled={notificationUpdating}
           onMinute={minute => { void changeNotificationTime(minute); }} /> : null}
         {notificationMessage ? <Text accessibilityLiveRegion="polite" style={notificationMessage.kind === 'success' ? styles.success : styles.error}>{notificationMessage.text}</Text> : null}
         {deviceNotificationPermission === false && !notificationPermissionDenied ? <Text accessibilityLiveRegion="polite" style={styles.error}>端末の通知がオフです。</Text> : null}
@@ -667,52 +662,28 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
         <HomeWeatherSetting onEnabled={() => {
           if (snapshot.settings.weatherLocation) void refresh().catch(() => {});
         }} />
-        <Text style={styles.hint}>{snapshot.settings.weatherLocation
-          ? section === 'general' ? `対象地域：${snapshot.settings.weatherLocation.displayName}` : `対象地域：${snapshot.settings.weatherLocation.displayName}。予報更新時に、サーバー経由でMET Norwayへ地域の代表座標を送信します。`
-          : '市区町村を選ぶと、天気予報の表示と洗濯予定の調整に使えます。端末の位置情報は使いません。'}</Text>
-        <TextInput
+        {!snapshot.settings.weatherLocation ? <Text style={styles.hint}>天気予報と洗濯予定の調整に使う市区町村を選びます。</Text> : null}
+        <SearchField
           value={weatherRegion}
           editable={!weatherUpdating}
           onChangeText={(value) => {
             setWeatherRegion(value);
-            weatherSearchDrafts.set(database, { base: snapshot.settings.weatherLocation?.region ?? '', query: value });
+            weatherSearchDrafts.set(database, { base: snapshot.settings.weatherLocation?.displayName ?? '', query: value });
             setWeatherSearchEnabled(true);
             setWeatherResultsDismissed(false);
             setWeatherCandidate(null);
             setWeatherMessage(null);
           }}
-          placeholder="市区町村名を入力（例：横浜市）"
-          placeholderTextColor={palette.muted}
-          style={[styles.regionInput, { borderColor: colors.border, backgroundColor: colors.surface }]}
+          placeholder="市区町村名（例：横浜市）"
           accessibilityLabel="天気予報に使う市区町村"
-          returnKeyType="done"
         />
-        <Text style={styles.hint}>{section === 'general' ? '地域の代表座標を天気配信元へ送信します。' : '入力すると候補を検索します。候補は「市区町村、都道府県」で表示します。'}</Text>
-        <View style={styles.weatherActions}>
-          {snapshot.settings.weatherLocation ? (
-            <SettingsAction title="連動を解除" intent="destructive" onPress={() => void disableWeather()} disabled={weatherUpdating} />
-          ) : null}
-        </View>
-        {weatherSuggestions.candidates.length > 0 && !weatherResultsDismissed ? (
-          <View style={styles.regionResults}>
-            <Text style={styles.label}>候補を選択</Text>
-            {weatherSuggestions.candidates.map((candidate) => (
-              <Pressable
-                key={candidate.id}
-                accessibilityRole="button"
-                accessibilityLabel={`地域 ${candidate.label} を選択`}
-                accessibilityState={{ selected: weatherCandidate?.id === candidate.id }}
-                disabled={weatherUpdating}
-                onPress={() => void selectWeatherRegion(candidate)}
-                style={({ pressed }) => [styles.regionCandidate, weatherCandidate?.id === candidate.id && styles.regionCandidateSelected, pressed && styles.regionCandidatePressed]}
-              >
-                <Text style={styles.regionCandidateText}>{candidate.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+        {!weatherResultsDismissed ? <MunicipalityChoices candidates={weatherSuggestions.candidates} disabled={weatherUpdating}
+          selected={weatherCandidate?.id} onSelect={candidate => void selectWeatherRegion(candidate)} /> : null}
         {weatherSuggestions.status === 'empty' && !weatherResultsDismissed
           ? <Text style={styles.hint}>市区町村名を変えてください。</Text>
+          : null}
+        {snapshot.settings.weatherLocation
+          ? <SettingsAction title="地域の設定を解除" intent="destructive" onPress={() => void disableWeather()} disabled={weatherUpdating} />
           : null}
         {weatherMessage ? (
           <Text style={weatherMessage.kind === 'success' ? styles.success : styles.error}>{weatherMessage.text}</Text>
@@ -762,11 +733,11 @@ function Counter({ value, onChange, maximum, label }: {
   );
 }
 
-function FeatureStatus({ title, status, detail }: { title: string; status: string; detail: string }) {
+function FeatureStatus({ title, status, detail }: { title: string; status: string; detail?: string }) {
   return (
     <View style={styles.feature}>
       <View style={styles.featureTop}><Text style={styles.featureTitle}>{title}</Text><SettingsStatus>{status}</SettingsStatus></View>
-      <Text style={styles.hint}>{detail}</Text>
+      {detail ? <Text style={styles.hint}>{detail}</Text> : null}
     </View>
   );
 }
@@ -827,15 +798,8 @@ const styles = StyleSheet.create({
   choreSettingCopy: { flex: 1, gap: 2 },
   choreSettingTitle: { ...typography.subheading, color: palette.ink, fontWeight: '600' },
   chevron: { color: palette.accent, fontSize: 22 },
-  regionInput: { ...typography.body, minHeight: 54, borderWidth: 1, borderColor: palette.border, borderRadius: 12, paddingHorizontal: 12, color: palette.ink, backgroundColor: palette.background },
-  regionResults: { gap: 7 },
-  regionCandidate: { minHeight: 42, borderWidth: 1, borderColor: palette.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, justifyContent: 'center', backgroundColor: palette.surface },
-  regionCandidatePressed: { backgroundColor: palette.accentSoft },
-  regionCandidateSelected: { borderColor: palette.accent, backgroundColor: palette.accentSoft },
-  regionCandidateText: { ...typography.label, color: palette.ink, fontWeight: '600' },
   feature: { gap: 5, paddingVertical: 2 },
   notificationRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  weatherActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   googleActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   featureTop: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   featureTitle: { ...typography.control, color: palette.ink, fontWeight: '700' },

@@ -33,7 +33,9 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} the chore catalog restores its scrolled position after returning from a guide`, async t => {
     const chores = Array.from({ length: 40 }, (_, index) => ({ ...chore(`item-${index}`, `家事 ${index}`), recommendedCycleDays: 7 }));
+    let androidBack;
     const options = { platform, flatListItemHeight: 50,
+      focusEffect: callback => callback(), hardwareBackListener: callback => { androidBack = callback; },
       snapshot: () => ({ household: { id: 'local-household' }, chores, settings: { frequencyMode: 'balanced' } }),
       mocks: { '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children } } };
     const ui = screenHarness('src/app/(tabs)/guide.tsx', options);
@@ -51,7 +53,15 @@ for (const platform of ['ios', 'android']) {
     assert.match(ui.text(), /布で拭く/u);
     assert.equal(list(), undefined);
     assert.deepEqual(visibleRows(), [], 'background catalog rows are hidden from accessibility while reading');
-    await ui.press('戻る');
+    if (platform === 'ios') {
+      const gesture = ui.nodes().find(row => row.props.onMoveShouldSetPanResponderCapture)?.props;
+      const swipe = { moveX: 88, dx: 80, dy: 5, numberActiveTouches: 1 };
+      assert.ok(gesture?.onMoveShouldSetPanResponderCapture(null, swipe));
+      assert.equal(gesture.onMoveShouldSetPanResponderCapture(null, { ...swipe, moveX: 160 }), false);
+      assert.equal(gesture.onMoveShouldSetPanResponderCapture(null, { ...swipe, dy: 120 }), false);
+      gesture.onPanResponderRelease(null, swipe);
+    } else assert.equal(androidBack(), true);
+    await ui.flush();
     assert.deepEqual(visibleRows(), before);
     const lastOffset = 1700;
     const lastIndex = lastOffset / 50;

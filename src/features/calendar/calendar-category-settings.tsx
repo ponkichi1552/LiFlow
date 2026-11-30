@@ -4,17 +4,16 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { Text, View, useColorScheme } from 'react-native';
 import { plannerColorsForScheme } from '@/components/planner-theme';
 import { typography } from '@/components/planner-typography';
-import { SettingsAction } from '@/components/settings-controls';
+import { SettingsAction, SettingsGroup } from '@/components/settings-controls';
 import { CalendarCategoryForm, type CalendarCategoryInput } from '@/features/calendar/calendar-category-form';
 import type { CalendarCategory } from '@/features/calendar/events';
-import { SettingsList, SettingsRow } from '@/features/settings/settings-navigation';
+import { SettingsRow } from '@/features/settings/settings-navigation';
 import { readPersonalCalendarCategories, saveCalendarCategory, subscribeLocalCalendar } from '@/platform/storage/calendar-events';
 
 import { readWithDisplayRetry } from '@/platform/storage/planner-read-retry';
 
 export function CalendarCategorySettings({ database }: { database: SQLiteDatabase }) {
   const colors = plannerColorsForScheme(useColorScheme());
-  const [expanded, setExpanded] = useState(false);
   const [categories, setCategories] = useState<CalendarCategory[]>();
   const [selected, setSelected] = useState<CalendarCategory>();
   const [loadError, setLoadError] = useState(false);
@@ -23,7 +22,6 @@ export function CalendarCategorySettings({ database }: { database: SQLiteDatabas
   const [saving, setSaving] = useState(false); const pending = useRef(false);
 
   useFocusEffect(useCallback(() => {
-    if (!expanded) return;
     if (attempt > 0) setLoadError(false);
     let cancel: (() => void) | undefined;
     const refresh = () => {
@@ -34,7 +32,7 @@ export function CalendarCategorySettings({ database }: { database: SQLiteDatabas
     const unsubscribe = subscribeLocalCalendar(database, change => { if (change === 'categories') refresh(); });
     refresh();
     return () => { cancel?.(); unsubscribe(); };
-  }, [database, attempt, expanded]));
+  }, [database, attempt]));
 
   const closeEdit = () => { if (!pending.current) { setSaveError(null); setSelected(undefined); } };
   const save = async (input: CalendarCategoryInput) => {
@@ -50,10 +48,9 @@ export function CalendarCategorySettings({ database }: { database: SQLiteDatabas
     } finally { pending.current = false; setSaving(false); }
   };
 
-  return <View>
-    <SettingsRow title="分類" expanded={expanded} disabled={saving} onPress={() => { closeEdit(); setExpanded(!expanded); }} />
-    {expanded ? <View style={{ paddingLeft: 12, gap: 8 }}>
-      {categories ? <SettingsList>{categories.map(category => <View key={category.id}>
+  return <SettingsGroup title="分類">
+    <View style={{ gap: 8 }}>
+      {categories ? <View>{categories.map(category => <View key={category.id}>
         <SettingsRow title={category.name} expanded={selected?.id === category.id} disabled={saving}
           leading={<View aria-hidden style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: category.color }} />}
           onPress={() => { closeEdit(); if (selected?.id !== category.id) setSelected(category); }} />
@@ -61,9 +58,9 @@ export function CalendarCategorySettings({ database }: { database: SQLiteDatabas
           <CalendarCategoryForm initial={selected} busy={saving} onSave={input => void save(input)} />
           {saveError ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>{saveError}</Text> : null}
         </> : null}
-      </View>)}</SettingsList> : null}
+      </View>)}</View> : null}
       {loadError ? <><Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>分類を読み込めませんでした。</Text>
         <SettingsAction title="再読み込み" placement="page" onPress={() => setAttempt(value => value + 1)} /></> : null}
-    </View> : null}
-  </View>;
+    </View>
+  </SettingsGroup>;
 }

@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Text, View, useColorScheme } from 'react-native';
+import { AccordionSection } from '../../../components/accordion-section';
 import { AppButton, Card, SectionHeading } from '../../../components/planner-ui';
 import { plannerColorsForScheme } from '../../../components/planner-theme';
 import { canonicalJson } from '../operations';
@@ -29,6 +30,11 @@ import type { CalendarChoreInput } from '../../calendar/chore-registration-input
 import { initialCustomChoreOptions } from '../../chores/custom-chore-options';
 import { sharedRecipeId } from '../v2/standard-catalog';
 
+const dateScopes = [
+  { value: 'once', label: '今回だけ' }, { value: 'twoWeeks', label: '2週間' }, { value: 'oneMonth', label: '1か月' },
+  { value: 'endDate', label: '終了日を指定' }, { value: 'ongoing', label: '無期限' },
+] as const;
+const instructionLabels = { strict: '指定日時を厳守', adminLocked: '管理者による固定', forbidEarlier: '前倒しを禁止' } as const;
 const ruleIdsOf = (formal: V2SubjectPlan['formalDate']) => formal.kind === 'automatic' ? [] : formal.kind === 'manual' ? formal.equivalentRuleIds : formal.ruleIds;
 const sameIds = (a: readonly string[], b: readonly string[]) => canonicalJson([...a].sort()) === canonicalJson([...b].sort());
 type ConfirmationKind = 'recentWork' | 'highLoad' | 'calendar' | 'cancel';
@@ -55,6 +61,9 @@ function shortcutClockIssue(date: string, clock: string, timeZone: string): 'amb
   try { return v2LocalTimeChoices(date, clock, timeZone).length > 1 ? 'ambiguous' : null; }
   catch (cause) { return cause instanceof Error && cause.message.includes('存在しない時刻') ? 'missing' : null; }
 }
+function outsideExecutionWindow(day: string, round: V2PlannedOccurrence) {
+  return /^\d{4}-\d{2}-\d{2}$/u.test(day) && (day < round.windowStart || day > round.windowEnd);
+}
 function displayedState({ model, round, subject }: Props) {
   const formal = subject.formalDate;
   const ruleIds = ruleIdsOf(formal);
@@ -65,7 +74,7 @@ function displayedState({ model, round, subject }: Props) {
     expectedConfigurationIds: model.configurations.find((entry) => entry.choreId === round.choreId)?.candidates.map((entry) => entry.operationId), expectedTimeZone: model.plan.timeZone };
   let originalMissingTime = false;
   try { const source = v2DateChangeOriginal(rules.map((fact) => fact.rule), round, model.plan.timeZone); originalMissingTime = source.originalMissingTime && source.originalReferenceAt === null; } catch { /* Changed recurrence and timezone stay explicit reviews. */ }
-  return { ref, ruleIds, rules, target, mode, originalMissingTime, originalTimeZone: formal.kind === 'manual' ? formal.timeZone : model.plan.timeZone,
+  return { ref, ruleIds, rules, target, mode, currentLabel: formal.kind === 'automatic' ? `現在の候補日：${subject.suggestedDate}` : `現在：${v2TargetLabel(target, formal.kind === 'manual' ? formal.timeZone : model.plan.timeZone)}`, originalMissingTime, originalTimeZone: formal.kind === 'manual' ? formal.timeZone : model.plan.timeZone,
     timeZone: model.plan.timeZone, assignees: [...subject.assigneeIds],
     assignmentIds: [...round.assignmentOperationIds], conflictIds: [...round.assignmentConflictIds], claimIds: [...round.claimOperationIds], reviewIds: [...subject.requestReviewIds],
     needsReview: formal.kind === 'conflict' || formal.kind === 'review' || subject.requestReviewIds.length > 0,
@@ -93,8 +102,46 @@ function DateEditor(props: Props) {
   const [assigneeIds, setAssigneeIds] = useState(props.calendarInput?.group?.onceAssigneeIds ?? displayed.assignees);
   const assigneeInput = useRef(assigneeIds);
   const { mode, fields, validity, through, extension, options, reviewed } = draft;
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const zoneChanged = displayed.timeZone !== model.plan.timeZone;
+  const staleAssignment = !sameIds(displayed.assignees, subject.assigneeIds) || !sameIds(displayed.assignmentIds, round.assignmentOperationIds) || !sameIds(displayed.conflictIds, round.assignmentConflictIds)
+    || Boolean(props.renderCalendarForm && !sameIds(displayed.claimIds, round.claimOperationIds));
+  const staleDate = !sameIds(displayed.ruleIds, ruleIdsOf(subject.formalDate)) || !sameIds(displayed.reviewIds, subject.requestReviewIds);
+  const staleConfiguration = !sameIds(displayed.ref.expectedConfigurationIds ?? [], model.configurations.find((entry) => entry.choreId === round.choreId)?.candidates.map((entry) => entry.operationId) ?? []);
+  const stale = zoneChanged || staleAssignment || staleDate || staleConfiguration;
+  const showOutcome = !props.renderCalendarForm;
+  type Preview = Awaited<ReturnType<typeof actions.readDateChangePreview>>;
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [previewState, setPreviewState] = useState<{ model: V2GroupScreenModel; actions: Props['actions']; attempt: number; read: Preview | null } | null>(null);
+  const currentPreview = previewState?.model === model && previewState.attempt === previewAttempt;
+  const preview = previewState?.actions === actions && previewState.attempt === previewAttempt ? previewState.read : undefined;
+  const previewFailed = currentPreview && !previewState.read;
+  useEffect(() => {
+    if (!showOutcome || stale || !model.plan.initialized) return;
+    let current = true;
+    void actions.readDateChangePreview(displayed.ref).then(read => {
+      if (current) setPreviewState({ model, actions, attempt: previewAttempt, read });
+    }).catch(() => { if (current) setPreviewState({ model, actions, attempt: previewAttempt, read: null }); });
+    return () => { current = false; };
+  }, [actions, displayed, model, previewAttempt, showOutcome, stale]);
+  const outsideWindow = outsideExecutionWindow(fields.day, round);
+  const activeExtension = outsideWindow ? extension : 'once';
+  const outcome = useMemo(() => {
+    if (!preview) return null;
+    try {
+      const target = v2TargetFromEditedForm({ mode, ...fields, timeZone: displayed.timeZone, clockChoice: fields.clockChoice || undefined,
+        endClockChoice: fields.endClockChoice || undefined }, displayed.target, displayed.fields);
+      const recentWork = subject.minimumNextExecutionDay && fields.day < subject.minimumNextExecutionDay;
+      return preview({ mode, target, selector: v2RuleSelectorFromForm(validity, round, through),
+        options: recentWork ? { ...options, allowDuringCooldown: true } : options,
+        extensionScope: activeExtension, reviewedRequestIds: displayed.reviewIds });
+    } catch { return null; } // Partially entered dates and contested targets are validated when submitted.
+  }, [activeExtension, displayed, fields, mode, options, preview, round, subject.minimumNextExecutionDay, through, validity]);
+  const activeInstructions = (Object.keys(instructionLabels) as (keyof typeof instructionLabels)[]).filter(key => options[key]);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{ kind: ConfirmationKind; revision: number } | null>(null);
+  const confirmationOutcome = useRef<typeof outcome>(null);
   const inputRevision = useRef(0);
   const [cancelScope, setCancelScope] = useState({ validity: 'once' as V2ValidityChoice | 'source', through: '' });
   const cancelInput = useRef(cancelScope);
@@ -103,18 +150,15 @@ function DateEditor(props: Props) {
     cancelInput.current = { ...cancelInput.current, ...patch }; setCancelScope(cancelInput.current);
     inputRevision.current++; setConfirmation({ kind: 'cancel', revision: inputRevision.current }); setError(null);
   };
-  const askConfirmation = (kind: ConfirmationKind) => setConfirmation({ kind, revision: inputRevision.current });
+  const askConfirmation = (kind: ConfirmationKind) => {
+    confirmationOutcome.current ??= outcome;
+    setConfirmation({ kind, revision: inputRevision.current });
+  };
   const [calendarStatus, setCalendarStatus] = useState<'unknown' | 'clear' | 'conflict'>('unknown');
   const [success, setSuccess] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
   const confirmed = useRef({ recentWork: false, highLoad: false, calendar: false });
-  const zoneChanged = displayed.timeZone !== model.plan.timeZone;
-  const staleAssignment = !sameIds(displayed.assignees, subject.assigneeIds) || !sameIds(displayed.assignmentIds, round.assignmentOperationIds) || !sameIds(displayed.conflictIds, round.assignmentConflictIds)
-    || Boolean(props.renderCalendarForm && !sameIds(displayed.claimIds, round.claimOperationIds));
-  const staleDate = !sameIds(displayed.ruleIds, ruleIdsOf(subject.formalDate)) || !sameIds(displayed.reviewIds, subject.requestReviewIds);
-  const staleConfiguration = !sameIds(displayed.ref.expectedConfigurationIds ?? [], model.configurations.find((entry) => entry.choreId === round.choreId)?.candidates.map((entry) => entry.operationId) ?? []);
-  const stale = zoneChanged || staleAssignment || staleDate || staleConfiguration;
   const disabled = busy || saving || stale || !model.plan.initialized || Boolean(success)
     || !round.activeInPeriod || Boolean(round.assignmentConflictIds.length) || !model.plan.members.some((member) => member.active && member.userId === model.viewerUserId);
   const admin = model.viewerUserId === model.adminUserId;
@@ -126,7 +170,7 @@ function DateEditor(props: Props) {
     if (inFlight.current) return;
     inputRevision.current++; input.current = { ...input.current, ...patch }; setDraft(input.current);
     setCalendarStatus('unknown');
-    setConfirmation(null);
+    confirmationOutcome.current = null; setConfirmation(null);
     setError(null);
     confirmed.current = { recentWork: false, highLoad: false, calendar: false };
   };
@@ -146,7 +190,8 @@ function DateEditor(props: Props) {
   };
   const submit = async () => {
     if (disabled || inFlight.current) return;
-    const { validity, through, extension, options, reviewed } = input.current;
+    const { validity, through, options, reviewed } = input.current;
+    const expectedOutcome = Object.values(confirmed.current).some(Boolean) ? confirmationOutcome.current ?? outcome : outcome;
     let { mode, fields } = input.current;
     setError(null); let target: DateTarget; let selector: RuleSelector;
     try {
@@ -159,6 +204,11 @@ function DateEditor(props: Props) {
       if (displayed.rules.some((fact) => rank(fact.rule.selector.scope) > rank(selector.scope)) && canonicalJson(target) !== canonicalJson(displayed.target)) {
         throw new Error('この回の個別指定が優先されます。今回だけを選んで変更するか、元の指定を解除してから期間を指定してください。');
       }
+      if (showOutcome && !expectedOutcome) {
+        if (preview) preview({ mode, target, selector, options, extensionScope: outsideExecutionWindow(fields.day, round) ? input.current.extension : 'once',
+          reviewedRequestIds: displayed.reviewIds });
+        throw new Error('入力した日時を確認して、もう一度操作してください。');
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : '変更する日時を確認してください。'); return; }
     inFlight.current = true; setSaving(true); props.onBusyChange?.(true);
     let savedDirectly = false;
@@ -169,7 +219,7 @@ function DateEditor(props: Props) {
         if (reading.kind === 'conflict') { askConfirmation('calendar'); return; }
       }
       try {
-        const created = await actions.changeDate(displayed.ref, { mode, target, selector, options, extensionScope: extension,
+        const created = await actions.changeDate(displayed.ref, { mode, target, selector, options, extensionScope: outsideExecutionWindow(fields.day, round) ? input.current.extension : 'once', ...(expectedOutcome ? { expectedOutcome } : {}),
           expectedRuleIds: displayed.ruleIds, confirmDateConflict: reviewed, reviewedRequestIds: displayed.reviewIds,
           expectedAssigneeIds: displayed.assignees, expectedAssignmentIds: displayed.assignmentIds, expectedConflictIds: displayed.conflictIds,
           ...(props.renderCalendarForm ? { ...(admin && subject.subjectUserId === null ? { assigneeIds: assigneeInput.current } : {}), expectedClaimIds: displayed.claimIds } : {}),
@@ -244,7 +294,7 @@ function DateEditor(props: Props) {
   if (props.initialDate && !displayed.needsReview && !round.assignmentConflictIds.length) return <DatePresentation {...presentation}><View style={{ gap: 14 }}>
     {!props.renderCalendarForm ? <Text style={styles.caption}>既存の1回だけを変更します。</Text> : null}
     {!props.renderCalendarForm ? <SettingsPanel><View style={{ paddingVertical: 10, gap: 10 }}>
-      <Text style={styles.caption}>現在：{v2TargetLabel(displayed.target, displayed.originalTimeZone)}</Text>
+      <Text style={styles.caption}>{displayed.currentLabel}</Text>
       <CalendarField label="変更後の実施日" borderless commitOnDone="or-backdrop" date={fields.day as LocalDate} mode="date" minute={0} disabled={disabled} onDate={date => field('day', date)} />
     </View></SettingsPanel> : null}
     {shortcutStartIssue === 'ambiguous' ? <V2TimeDisambiguation label="開始時刻の区別" day={fields.day} clock={fields.clock} timeZone={displayed.timeZone}
@@ -260,11 +310,13 @@ function DateEditor(props: Props) {
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {confirmation && confirmation.kind !== 'cancel' ? <V2DateConfirmation kind={confirmation.kind} disabled={disabled}
       onConfirm={() => { if (confirmation.revision !== inputRevision.current) return; confirmed.current[confirmation.kind as Exclude<ConfirmationKind, 'cancel'>] = true; setConfirmation(null); void submit(); }}
-      onCancel={() => setConfirmation(null)} /> : !props.renderCalendarForm ? <SettingsAction title={admin ? 'この日に変更' : '変更を申請'} intent="primary" disabled={disabled} onPress={() => void submit()} /> : null}
+      onCancel={() => { confirmationOutcome.current = null; setConfirmation(null); }} /> : !props.renderCalendarForm && previewFailed ? <SettingsAction title="変更権限を再確認" onPress={() => setPreviewAttempt(value => value + 1)} />
+      : !props.renderCalendarForm ? <SettingsAction title={outcome === 'direct' ? 'この日に変更' : outcome === 'request' ? '変更を申請' : '日時を確認'} intent="primary" disabled={disabled || !preview} onPress={() => void submit()} /> : null}
   </View></DatePresentation>;
   return <DatePresentation {...presentation}><Card><SectionHeading title="日時の指定・変更" />
     {stale ? <Text accessibilityRole="alert" style={styles.error}>家事の日時を確認できません。家事を開き直してください。</Text> : null}
-    <Text style={styles.caption}>日時の地域：{displayed.timeZone}。基本周期と完了済みの履歴は変更しません。</Text>
+    {displayed.originalTimeZone === displayed.timeZone && !displayed.needsReview ? <Text style={styles.caption}>{displayed.currentLabel}</Text> : null}
+    {zoneChanged || mode === 'fixed' || mode === 'deadline' && fields.clock ? <Text style={styles.caption}>日時の地域：{displayed.timeZone}</Text> : null}
     {displayed.originalTimeZone !== displayed.timeZone ? <Text style={styles.caption}>現在の指定：{v2TargetLabel(displayed.target, displayed.originalTimeZone)} · {displayed.originalTimeZone}。既存の指定は元の地域を維持します。この画面で新しく指定する日時には{displayed.timeZone}を使います。</Text> : null}
     {displayed.needsReview ? <View style={{ gap: 8 }}><Text style={styles.error}>元の指定が未確定か、回答が競合しています。内容を確認して申請してください。</Text>
       {displayed.rules.map((fact) => <Text key={fact.operationId} style={styles.caption}>元の指定：{v2TargetLabel(fact.rule.target, fact.rule.timeZoneAtCreation)} · {fact.rule.timeZoneAtCreation} · {fact.rule.selector.scope === 'once' ? '今回だけ' : '繰り返しの基準回'}</Text>)}
@@ -275,22 +327,29 @@ function DateEditor(props: Props) {
       choices={[{ value: 'deadline', label: '期限までに実施' }, { value: 'day', label: 'この日に実施' }, { value: 'fixed', label: '固定日時に実施' }]} />
     <V2DateTargetFields mode={mode} fields={fields} timeZone={displayed.timeZone} disabled={disabled} onChange={field} />
     {mode === 'fixed' ? <Text style={styles.caption}>Google Calendarの競合：{calendarStatus === 'clear' ? '取得済みの本人用情報の範囲では重複なし' : calendarStatus === 'conflict' ? '本人の予定と重複' : '未確認'}。{ownCalendar ? '本人用の情報で保存前に確認します。' : ''}他の人の予定内容は表示しません。</Text> : null}
-    <V2Choices label="日時指定の適用範囲" value={validity} onChange={(value) => edit({ validity: value })} disabled={disabled}
-      choices={[{ value: 'once', label: '今回だけ' }, { value: 'twoWeeks', label: '2週間' }, { value: 'oneMonth', label: '1か月' }, { value: 'endDate', label: '終了日を指定' }, { value: 'ongoing', label: '無期限' }]} />
-    {validity === 'endDate' ? <V2TextField label="適用する最後の基準日" value={through} placeholder="YYYY-MM-DD" editable={!disabled} onChangeText={(value) => edit({ through: value })} /> : null}
-    {validity !== 'once' ? <Text style={styles.caption}>今回の基準日からの日数差と現地時刻を各回へ適用します。夏時間などで確定できない回は確認が必要です。</Text> : null}
-    <V2Choices label="期間外変更が承認された場合の実施可能期間" value={extension} onChange={(value) => edit({ extension: value })} disabled={disabled}
-      choices={[{ value: 'once', label: '今回の実施可能期間だけ' }, { value: 'future', label: '今後の実施可能期間にも適用' }]} />
-    {(['strict', 'adminLocked', 'forbidEarlier'] as const).map((key) => <V2Flag key={key} label={key === 'strict' ? '指定日時を厳守' : key === 'adminLocked' ? '管理者による固定' : '前倒しを禁止'}
-      value={options[key]} disabled={disabled || !admin} onChange={(value) => edit({ options: { ...input.current.options, [key]: value } })} />)}
-    {!admin ? <Text style={styles.caption}>元の厳守・固定・前倒し禁止の条件を維持して申請します。</Text> : null}
+    <AccordionSection plain title="日時指定の適用範囲" summary={validity === 'endDate' && through ? `${through}まで` : dateScopes.find(scope => scope.value === validity)?.label}
+      expanded={scopeOpen} onToggle={() => setScopeOpen(open => !open)}>
+      <V2Choices value={validity} onChange={(value) => edit({ validity: value })} disabled={disabled} choices={dateScopes} />
+      {validity === 'endDate' ? <V2TextField label="適用する最後の基準日" value={through} placeholder="YYYY-MM-DD" editable={!disabled} onChangeText={(value) => edit({ through: value })} /> : null}
+      {validity !== 'once' ? <Text style={styles.caption}>今回の基準日からの日数差と現地時刻を各回へ適用します。夏時間などで確定できない回は確認が必要です。</Text> : null}
+    </AccordionSection>
+    {outsideWindow ? <V2Choices label="期間外変更が承認された場合の実施可能期間" value={extension} onChange={(value) => edit({ extension: value })} disabled={disabled}
+      choices={[{ value: 'once', label: '今回の実施可能期間だけ' }, { value: 'future', label: '今後の実施可能期間にも適用' }]} /> : null}
+    {admin || activeInstructions.length ? <AccordionSection plain title="日時の条件" summary={activeInstructions.length ? activeInstructions.map(key => instructionLabels[key]).join('・') : 'なし'}
+      expanded={instructionsOpen} onToggle={() => setInstructionsOpen(open => !open)}>
+      {(Object.keys(instructionLabels) as (keyof typeof instructionLabels)[]).filter(key => admin || options[key]).map(key =>
+        <V2Flag key={key} label={instructionLabels[key]} value={options[key]} disabled={disabled || !admin}
+          onChange={value => edit({ options: { ...input.current.options, [key]: value } })} />)}
+      {!admin ? <Text style={styles.caption}>この条件は申請後も維持されます。</Text> : null}
+    </AccordionSection> : null}
     {unavailable ? <Text accessibilityRole="alert" style={styles.error}>{unavailable}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {confirmation && confirmation.kind !== 'cancel' ? <V2DateConfirmation kind={confirmation.kind} disabled={disabled}
       onConfirm={() => { if (confirmation.revision !== inputRevision.current || confirmation.kind === 'cancel') { setConfirmation(null); return; }
         confirmed.current[confirmation.kind] = true; setConfirmation(null); return submit(); }}
-      onCancel={() => { setConfirmation(null); confirmed.current = { recentWork: false, highLoad: false, calendar: false }; }} />
-      : !props.renderCalendarForm ? <AppButton title="日時を指定・申請する" disabled={disabled} onPress={submit} /> : null}
+      onCancel={() => { confirmationOutcome.current = null; setConfirmation(null); confirmed.current = { recentWork: false, highLoad: false, calendar: false }; }} />
+      : !props.renderCalendarForm && previewFailed ? <SettingsAction title="変更権限を再確認" onPress={() => setPreviewAttempt(value => value + 1)} />
+      : !props.renderCalendarForm ? <AppButton title={outcome === 'request' ? '日時変更を申請' : outcome === 'direct' ? '日時変更を保存' : '日時を確認'} disabled={disabled || !preview} onPress={submit} /> : null}
     {displayed.rules.length ? <View style={{ gap: 8 }}>
       {confirmation?.kind === 'cancel' ? <><Text style={styles.error}>次の元指定から、選択した範囲だけを解除します。実施履歴は残ります。ほかの指定が残る場合はそちらを適用します。</Text>
         {displayed.rules.map((fact) => <Text key={fact.operationId} style={styles.caption}>{fact.rule.selector.scope === 'once' ? `今回だけ：${fact.rule.selector.anchorDate}`

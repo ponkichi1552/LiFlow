@@ -3,9 +3,17 @@ import { retryPlannerDisplayRead } from '../../platform/storage/planner-read-ret
 export const HOME_LOAD_ORDER_KEY = 'liflow.home.load-order.v1';
 export const HOME_WEATHER_KEY = 'liflow.home.show-weather.v1';
 export type HomeWeatherMode = 'off' | 'today' | 'week';
+export const HOME_BACKGROUND_KEY = 'liflow.home.background.v1';
+export const HOME_BACKGROUND_OPTIONS = [
+  { id: 'standard', label: '標準' }, { id: 'sky', label: '空色' },
+  { id: 'leaf', label: '若葉' }, { id: 'wisteria', label: '藤色' },
+  { id: 'weather', label: '天気に合わせる' },
+] as const;
+export type HomeBackground = (typeof HOME_BACKGROUND_OPTIONS)[number]['id'];
+type DisplayStorage = { getItemSync(key: string): string | null; setItemSync(key: string, value: string): void };
 
 /** Device-only presentation preference; never writes a household or sync operation. */
-export function createHomeDisplayStore(storage: { getItemSync(key: string): string | null; setItemSync(key: string, value: string): void }) {
+export function createHomeDisplayStore(storage: DisplayStorage) {
   let state: { order: LoadOrder; error: string | null } = { order: 'heavy', error: null };
   const listeners = new Set<() => void>();
   const notify = () => {
@@ -53,6 +61,35 @@ export function createHomeDisplayStore(storage: { getItemSync(key: string): stri
       catch { weather = { ...weather, error: '天気予報の表示設定を保存できませんでした。' }; }
       notifyWeather();
       return weather.error === null;
+    },
+  };
+}
+
+export function createHomeBackgroundStore(storage: DisplayStorage) {
+  let value: HomeBackground = 'standard';
+  const listeners = new Set<() => void>();
+  const publish = (next: HomeBackground) => {
+    if (value === next) return;
+    value = next;
+    for (const listener of listeners) try { listener(); } catch { /* A display observer cannot invalidate the preference. */ }
+  };
+  const read = () => {
+    const saved = storage.getItemSync(HOME_BACKGROUND_KEY);
+    publish(HOME_BACKGROUND_OPTIONS.find(option => option.id === saved)?.id ?? 'standard');
+  };
+  let stopRead: (() => void) | undefined;
+  try { read(); }
+  catch {
+    stopRead = retryPlannerDisplayRead(async () => { if (stopRead) read(); return true; }, () => { stopRead = undefined; });
+  }
+  return {
+    getSnapshot: () => value,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    set(next: HomeBackground) {
+      if (value === next && !stopRead) return;
+      storage.setItemSync(HOME_BACKGROUND_KEY, next);
+      stopRead?.(); stopRead = undefined;
+      publish(next);
     },
   };
 }

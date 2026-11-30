@@ -1,8 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { selectCalendarView, scrollCalendarToDate } from './helpers/calendar-ui.mjs';
+import { openCalendarDay, selectCalendarView, scrollCalendarToDate } from './helpers/calendar-ui.mjs';
 import { newEventDraft } from '../src/features/calendar/events.ts';
+
+test('calendar forecasts annotate dates without changing date actions or adding a dock button', async t => {
+  const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar',
+    layoutEffect: effect => effect(), props: {
+      today: '2026-12-10', timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true }), renderChores: () => null,
+      weatherDays: [{ date: '2026-12-10', condition: '晴れ' }, { date: '2026-12-11', condition: '雨' }, { date: '2026-12-12', condition: null }],
+    } });
+  t.after(() => screen.unmount());
+  await openCalendarDay(screen, '2026-12-11', { chores: false });
+  assert.ok(screen.nodes().some(node => node.props.testID === 'calendar-time-heading-2026-12-11' && node.props.accessibilityLabel.endsWith('天気 雨')));
+  assert.ok(screen.button('予定を検索する'));
+  assert.ok(screen.button('カレンダーのヘルプを開く'));
+  await openCalendarDay(screen, '2026-12-12', { chores: false });
+  assert.equal(screen.nodes().some(node => node.props.testID === 'calendar-time-heading-2026-12-12'), false);
+  assert.ok(screen.nodes().some(node => node.props.accessibilityState?.selected && node.props.accessibilityLabel?.includes('12月12日') && !node.props.accessibilityLabel.includes('天気')));
+  assert.equal(screen.nodes().some(node => node.props.accessibilityLabel?.endsWith('の天気予報を開く')), false);
+});
 
 for (const platform of ['ios', 'android']) {
   const make = (extra = {}) => screenHarness('src/features/calendar/planner-calendar.tsx', { platform, exportName: 'PlannerCalendar', layoutEffect: effect => effect(), props: {
@@ -12,7 +29,9 @@ for (const platform of ['ios', 'android']) {
     for (const [button, id] of [['1日表示', 'calendar-timeline'], ['2日表示', 'calendar-timeline'], ['リスト表示', 'calendar-agenda']]) {
       const screen = make(); await selectCalendarView(screen, button); await screen.press('今日'); await screen.flush();
       assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, button.replace('表示', ''));
-      assert.ok(screen.nodes().some(node => node.props.testID === id)); assert.match(screen.text(), /10月31日/u);
+      assert.ok(screen.nodes().some(node => node.props.testID === id));
+      if (button === '1日表示') assert.ok(screen.nodes().some(node => node.props.accessibilityState?.selected && node.props.accessibilityLabel?.includes('10月31日')));
+      else assert.match(screen.text(), /10月31日/u);
       if (button === '2日表示') assert.match(screen.text(), /11月1日/u);
     }
     const year = make(); await year.press('年表示に戻る');
@@ -47,6 +66,29 @@ for (const platform of ['ios', 'android']) {
     scrollTo(boundary + 1); assert.deepEqual(changed, [2027], 'scrolling within one year does not repeatedly update the header');
     scrollTo(boundary - 1); assert.deepEqual(changed, [2027, 2026]);
     scrollTo(Number.NaN); assert.deepEqual(changed, [2027, 2026]);
+  });
+  test(`${platform} calendar month year and list swipes move to the adjacent tab without changing the date`, async t => {
+    for (const mode of ['月', '年', 'リスト']) {
+      const tabs = [], dates = [];
+      const screen = make({ onNavigate: tab => tabs.push(tab), onSelectDate: date => dates.push(date) });
+      t.after(() => screen.unmount());
+      if (mode === '年') await screen.press('年表示に戻る');
+      if (mode === 'リスト') await selectCalendarView(screen, 'リスト表示');
+      dates.length = 0;
+      const root = screen.nodes().find(node => typeof node.props.onMoveShouldSetPanResponderCapture === 'function');
+      const gesture = (dx, dy, x0 = 195) => ({ x0, dx, dy, numberActiveTouches: 1 });
+      assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, gesture(7, -120)), false);
+      assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, { ...gesture(100, 0), numberActiveTouches: 2 }), false);
+      for (const [dx, x] of [[100, 195], [-100, 195], [100, 12], [-100, 378]]) {
+        assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, gesture(dx, 4, x)), true, mode);
+        root.props.onPanResponderRelease(null, gesture(dx, 4, x));
+      }
+      root.props.onPanResponderRelease(null, gesture(20, 0));
+      assert.deepEqual(tabs, ['home', 'chores', 'home', 'chores'], mode);
+      assert.deepEqual(dates, [], mode);
+      await screen.press('カレンダーの表示を選択');
+      assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, gesture(100, 0)), false);
+    }
   });
   test(`${platform} adding from year view uses the displayed year and opens a new form independently of saved drafts`, async () => {
     const opened = [];

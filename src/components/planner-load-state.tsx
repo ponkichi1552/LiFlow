@@ -4,13 +4,14 @@ import { Text } from 'react-native';
 import { BackButton, Card, Page, ScreenHeading, palette, typography } from '@/components/planner-ui';
 import { SettingsAction } from '@/components/settings-controls';
 
-export function PlannerLoadState({ title, message, error, retry, retryTitle = 'もう一度読み込む', onBack, header, startupReady = Boolean(error) }: {
+export function PlannerLoadState({ title, message, error, retry, retryTitle = 'もう一度読み込む', onBack, onEdgeBack, header, startupReady = Boolean(error) }: {
   title?: string;
   message: string;
   error: string | null;
   retry?: () => Promise<void>;
   retryTitle?: string;
   onBack?: () => void;
+  onEdgeBack?: () => void;
   header?: ReactNode;
   startupReady?: boolean;
 }) {
@@ -20,7 +21,7 @@ export function PlannerLoadState({ title, message, error, retry, retryTitle = '�
     try { await retry?.(); } finally { setRetrying(false); }
   };
   return (
-    <Page startupReady={startupReady} header={header ?? (onBack ? <BackButton onPress={onBack} /> : undefined)}>
+    <Page startupReady={startupReady} onEdgeBack={onEdgeBack} header={header ?? (onBack ? <BackButton onPress={onBack} /> : undefined)}>
       {title ? <ScreenHeading title={title} description={error ? undefined : message} />
         : !error ? <Text style={{ ...typography.body, color: palette.muted }}>{message}</Text> : null}
       {error ? (

@@ -60,10 +60,11 @@ export async function startSubscriptions(): Promise<void> {
   const work = (async () => {
     const services = await import('../sharing/firebase-services'); const secure = await import('../sharing/secure-store');
     auth = services.getSharingServices().auth; vault = secure.sharingSecureVault;
-    const { onAuthStateChanged } = await import('firebase/auth');
-    unsubscribe = onAuthStateChanged(auth, user => { if (attempt === initializationGeneration) void selectAccount(user?.uid ?? null); });
+    const { onIdTokenChanged } = await import('firebase/auth');
+    unsubscribe = onIdTokenChanged(auth, user => { if (attempt === initializationGeneration) void selectAccount(user && !user.isAnonymous ? user.uid : null); });
     await auth.authStateReady();
-    await selectAccount(auth.currentUser?.uid ?? null);
+    const user = auth.currentUser;
+    await selectAccount(user && !user.isAnonymous ? user.uid : null);
   })().catch(() => {
     unsubscribe?.();
     if (attempt !== initializationGeneration) return;

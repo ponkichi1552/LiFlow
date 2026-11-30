@@ -173,7 +173,7 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
 
 export function startAccountDeviceForeground(userId: string): () => void {
   if (!process.env.EXPO_PUBLIC_SHARING_ACCOUNT_DEVICE_API_URL?.trim() || !isSharingConfigured()) return () => {};
-  const user = getSharingServices().auth.currentUser; if (user?.uid !== userId) return () => {};
+  const user = getSharingServices().auth.currentUser; if (user?.uid !== userId || user.isAnonymous) return () => {};
   let stopped = false, failures = 0, timer: ReturnType<typeof setTimeout> | undefined;
   let requested = false, running = false;
   let retryAt = 0, lastRevision: number | undefined;

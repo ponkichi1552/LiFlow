@@ -77,7 +77,7 @@ for (const platform of ['ios', 'android']) {
       '../../platform/sharing/private-calendar-secrets': { nativePrivatePlannerPreferences: () => { opened++; throw new Error('must not open'); } },
       '../../platform/sharing/private-calendar-runtime': { openPrivateCalendarRuntime: () => { opened++; throw new Error('must not open runtime'); } },
     }, navigate: (...args) => moves.push(args) });
-    assert.equal(opened, 0); await screen.press('共有用アカウントへ'); assert.deepEqual(moves.at(-1), ['replace', '/sharing']);
+    assert.equal(opened, 0); await screen.press('以前のグループの復元へ'); assert.deepEqual(moves.at(-1), ['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
   });
 
   test(`${platform} invalid initial private preferences show a recoverable read error instead of crashing the editor or saving defaults`, async t => {

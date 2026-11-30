@@ -39,20 +39,21 @@ export function SettingsGroup({ title, children, plain = false, action, compact 
   </View>;
 }
 
-export function SettingsSegments<T extends string>({ options, value, onValueChange, wide = false, compact = false, fullWidth = false, fitContent = false, disabled = false, tone = 'accent' }: {
-  options: readonly { id: T; label: string; disabled?: boolean }[]; value: T; onValueChange(value: T): void; wide?: boolean; compact?: boolean; fullWidth?: boolean; fitContent?: boolean; disabled?: boolean; tone?: 'accent' | 'quiet';
+export function SettingsSegments<T extends string>({ options, value, onValueChange, wide = false, compact = false, fullWidth = false, fitContent = false, disabled = false, tone = 'accent', stacked = false }: {
+  options: readonly { id: T; label: string; accessibilityLabel?: string; disabled?: boolean }[]; value: T; onValueChange(value: T): void; wide?: boolean; compact?: boolean; fullWidth?: boolean; fitContent?: boolean; disabled?: boolean; tone?: 'accent' | 'quiet'; stacked?: boolean;
 }) {
   const scheme = useColorScheme();
   const colors = plannerColorsForScheme(scheme);
   const pressColors = plannerPressColorsForScheme(scheme);
   const borderColor = disabled || tone === 'quiet' ? colors.inputBorder : colors.accent;
-  return <View style={[styles.segments, wide && { width: 224, maxWidth: '100%' }, compact && { width: 116, flexShrink: 0 }, fullWidth && { width: '100%', maxWidth: '100%' }, fitContent && { width: 'auto', maxWidth: '100%', flexShrink: 0 }, { borderColor, backgroundColor: colors.surface }]}>
+  return <View style={[styles.segments, wide && { width: 224, maxWidth: '100%' }, compact && { width: 116, flexShrink: 0 }, fullWidth && { width: '100%', maxWidth: '100%' }, fitContent && { width: 'auto', maxWidth: '100%', flexShrink: 0 },
+    stacked && styles.stacked, { borderColor, backgroundColor: colors.surface }]}>
     {options.map((option, index) => {
       const selected = option.id === value;
       const unavailable = disabled || option.disabled === true;
-      return <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected, disabled: unavailable }} disabled={unavailable}
-        onPress={() => { if (!unavailable) onValueChange(option.id); }} style={({ pressed }) => [styles.segment, fitContent && { flex: 0 },
-          index > 0 && { borderLeftWidth: 1, borderLeftColor: borderColor },
+      return <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={option.accessibilityLabel} accessibilityState={{ selected, disabled: unavailable }} disabled={unavailable}
+        onPress={() => { if (!unavailable) onValueChange(option.id); }} style={({ pressed }) => [styles.segment, (fitContent || stacked) && { flex: 0 },
+          index > 0 && (stacked ? { borderTopWidth: 1, borderTopColor: borderColor } : { borderLeftWidth: 1, borderLeftColor: borderColor }),
           selected && { backgroundColor: unavailable ? colors.elevated : colors.accentSoft },
           pressed && !unavailable && { backgroundColor: selected ? pressColors.tinted : colors.accentSoft }]}>
         <Text style={[styles.segmentLabel, { color: unavailable ? colors.disabled : selected || tone === 'accent' ? colors.accent : colors.ink }, selected && { fontWeight: '700' }]}>{option.label}</Text>
@@ -64,6 +65,7 @@ export function SettingsSegments<T extends string>({ options, value, onValueChan
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 12, borderRadius: 12 },
   segments: { flexDirection: 'row', width: 182, maxWidth: '80%', borderWidth: 1, borderRadius: 10, overflow: 'hidden', flexShrink: 1 },
+  stacked: { flexDirection: 'column' },
   segment: { minHeight: 44, minWidth: 44, paddingHorizontal: 10, paddingVertical: 8, justifyContent: 'center', alignItems: 'center', flex: 1 },
   segmentLabel: { ...typography.label, textAlign: 'center' },
 });

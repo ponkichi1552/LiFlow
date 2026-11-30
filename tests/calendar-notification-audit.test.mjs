@@ -145,3 +145,53 @@ test('a large local history schedules from its own notification horizon and reso
   assert.equal(navigations[0].params.calendarDate, '2026-09-14');
   assert.deepEqual(reads.slice(1), [{ eventId: old.id, anchorDate: old.startDate }]);
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} replacement reminders navigate once per delivery and never clear a newer tap`, async t => {
+  const date = '2026-11-19', timeZone = 'UTC';
+  const value = event('rescheduled', date, timeZone);
+  const personal = { snapshot: { events: [value], exceptions: [] }, loading: false };
+  const planner = { timeZone };
+  const workspace = { ready: true, userId: null, active: null, group: null };
+  const prefs = { settings: { enabled: false, rules: [] } };
+  const display = { peek: () => undefined, subscribe: () => () => {} };
+  const navigations = [];
+  let receive, last, cleared = 0;
+  const response = (at, scheduled = true) => ({ actionIdentifier: 'default', notification: { date: Date.parse(at), request: {
+    identifier: 'same-occurrence', content: { data: { kind: 'calendar-event', scope: 'personal', eventId: value.id,
+      anchorDate: date, date, ...(scheduled ? { __houseworkFireAt: at } : {}) } } } } });
+  const first = response('2026-11-19T08:00:00Z');
+  last = first;
+  const screen = screenHarness('src/features/calendar/calendar-notification-bridge.tsx', { platform, exportName: 'CalendarNotificationBridge',
+    effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
+      'expo-router': { router: { navigate: value => navigations.push(value.params) } },
+      'expo-notifications': {
+        addNotificationResponseReceivedListener: callback => { receive = callback; return { remove() {} }; },
+        getLastNotificationResponse: () => last,
+        clearLastNotificationResponse: () => { last = null; cleared++; },
+      },
+      '../../hooks/use-planner-data': { usePlannerData: () => ({ snapshot: planner }) },
+      '../../hooks/use-workspace': { useWorkspace: () => workspace },
+      './use-local-calendar': { useLocalCalendar: () => personal },
+      './use-calendar-reminders': { useCalendarReminders: () => prefs },
+      '../sharing/v2-ui/workspace-data': { useWorkspaceDisplay: () => display },
+      '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: {
+        hasPermission: async () => false, getScheduledRequests: async () => [],
+      } },
+    } });
+  t.after(() => screen.unmount());
+  await screen.flush();
+  receive(first);
+  assert.equal(navigations.length, 1);
+
+  const replacement = response('2026-11-19T09:00:00Z');
+  const latest = response('2026-11-19T10:00:00Z', false);
+  last = latest;
+  receive(replacement);
+  receive(replacement);
+  assert.equal(last, latest);
+  receive(latest);
+  receive(latest);
+  assert.equal(cleared, 2);
+  assert.deepEqual(navigations.map(params => params.calendarDate), [date, date, date]);
+  assert.equal(new Set(navigations.map(params => params.calendarJump)).size, 3);
+});

@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { StyleSheet, View, useColorScheme, type ColorValue } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { typography } from '@/components/planner-ui';
 import { plannerTabBarLayout } from './planner-tab-bar';
@@ -21,9 +22,12 @@ function tabIcon(name: SymbolViewProps['name']) {
 export default function AppTabs() {
   const insets = useSafeAreaInsets();
   const colors = plannerColorsForScheme(useColorScheme());
+  const reduceMotion = useReducedMotion();
   return (
     <Tabs screenOptions={{
       headerShown: false,
+      animation: reduceMotion ? 'none' : 'shift',
+      transitionSpec: { animation: 'timing', config: { duration: reduceMotion ? 0 : 150 } },
       tabBarActiveTintColor: colors.accent,
       tabBarInactiveTintColor: colors.muted,
       tabBarStyle: { ...plannerTabBarLayout(insets.bottom), backgroundColor: colors.surface, borderTopColor: colors.border, borderTopWidth: 1 },

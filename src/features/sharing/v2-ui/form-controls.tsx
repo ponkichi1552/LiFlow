@@ -18,10 +18,10 @@ export function V2FormScrollView({ children, contentContainerStyle, header, foot
 }
 
 export function V2Choices<T extends string>({ label, value, choices, onChange, disabled = false, compact = false }: {
-  label: string; value: T; choices: readonly { value: T; label: string; shortLabel?: string; weight?: number }[]; onChange: (value: T) => void; disabled?: boolean; compact?: boolean;
+  label?: string; value: T; choices: readonly { value: T; label: string; shortLabel?: string; weight?: number }[]; onChange: (value: T) => void; disabled?: boolean; compact?: boolean;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
-  return <View style={compact ? v2FormStyles.compactChoiceRow : v2FormStyles.group}><Text style={v2FormStyles.label}>{label}</Text><View style={compact ? [v2FormStyles.compactChoices, { borderColor: colors.inputBorder, backgroundColor: colors.surface }] : v2FormStyles.choices}>
+  return <View style={compact ? v2FormStyles.compactChoiceRow : v2FormStyles.group}>{label ? <Text style={v2FormStyles.label}>{label}</Text> : null}<View style={compact ? [v2FormStyles.compactChoices, { borderColor: colors.inputBorder, backgroundColor: colors.surface }] : v2FormStyles.choices}>
     {choices.map(({ value: choiceValue, label: choiceLabel, shortLabel, weight }, index) => <Pressable key={choiceValue} accessibilityRole="radio" accessibilityLabel={choiceLabel}
       accessibilityState={{ checked: value === choiceValue, disabled }} disabled={disabled} onPress={() => onChange(choiceValue)}
       style={[compact ? [v2FormStyles.compactChoice, weight !== undefined && { flex: weight, minWidth: 44 * weight }, index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.inputBorder }] : v2FormStyles.choice,

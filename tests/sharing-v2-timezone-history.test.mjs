@@ -176,10 +176,10 @@ for (const platform of ['ios', 'android']) test(`${platform} D9 cards show the o
     const props = { model, round, subject, actions: f.c.actions, busy: false, run: async (work) => { await work(); } };
     const card = screenHarness('src/features/sharing/v2-ui/round-card.tsx', { platform, exportName: 'V2RoundCard', props: { ...props, onOpen() {} } });
     assert.ok(card.text().includes('期限：10月28日 19:00')); assert.ok(card.text().includes('指定時の地域：Asia/Tokyo'));
-    const screen = screenHarness('src/features/sharing/v2-ui/date-form.tsx', { platform, exportName: 'V2DateForm', props });
+    const screen = screenHarness('src/features/sharing/v2-ui/date-form.tsx', { platform, exportName: 'V2DateForm', props, effect: fn => fn(), effectDependencies: true });
     assert.ok(screen.text().includes('現在の指定：10月28日 19:00 · Asia/Tokyo')); assert.ok(screen.text().includes('新しく指定する日時にはAmerica/New_York'));
     assert.equal(screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === '期限の時刻（任意）').props.value, '06:00');
-    await screen.change('期限の時刻（任意）', '07:00'); await screen.press('日時を指定・申請する'); assert.ok(screen.text().includes('日時指定を端末に保存'));
+    await screen.change('期限の時刻（任意）', '07:00'); await screen.press('日時変更を保存'); assert.ok(screen.text().includes('日時指定を端末に保存'));
     const rules = (await f.d.repository.readState()).assessment.view.ofType('designation');
     assert.equal(rules.length, 2); const added = rules.find((op) => op.operationId !== f.original.id).payload.configuration;
     assert.equal(added.timeZoneAtCreation, 'America/New_York'); assert.deepEqual(added.target, { precision: 'instant', at: '2026-10-28T11:00:00.000Z' });

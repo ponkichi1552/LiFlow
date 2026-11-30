@@ -239,7 +239,7 @@ import XCUIAutomation
     app.launch()
     let next = app.buttons["次へ"]
     if next.waitForExistence(timeout: 8) {
-      tap(app, "選択をすべて外す")
+      tap(app, "基本を全解除")
       next.tap()
       tap(app, "設定して始める")
     }
@@ -502,9 +502,10 @@ import XCUIAutomation
     if syncButtons.count > 0 { syncButtons.element(boundBy: syncButtons.count - 1).tap() }
     expectation(for: NSPredicate { _, _ in !app.buttons["同期中…"].firstMatch.exists }, evaluatedWith: app)
     waitForExpectations(timeout: 180)
-    for _ in 0..<3 { if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最終同期：")).firstMatch.isHittable { break }; app.swipeUp() }
-    let synced = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS %@)", "最終同期：", "まだ同期")).firstMatch
-    XCTAssertTrue(synced.waitForExistence(timeout: 180)); shot(app, "personal-google-connected")
+    let destination = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "新しい予定の保存先：")).firstMatch
+    XCTAssertTrue(destination.waitForExistence(timeout: 180))
+    XCTAssertFalse(app.buttons["Googleに再接続"].firstMatch.exists)
+    shot(app, "personal-google-connected")
   }
   func testCreateOwnPersonalGoogleDeltaProbe() throws {
     guard ProcessInfo.processInfo.environment["LIFLOW_NATIVE_GOOGLE_E2E"] == "1" else {

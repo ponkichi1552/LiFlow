@@ -17,9 +17,18 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
       <ScreenHeading title={chore.name} />
       <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel} />
       {chore.schedulingNotes?.trim() ? <Text style={styles.notes}>{chore.schedulingNotes}</Text> : null}
+      {scheduleAction}
       {description && description !== chore.name.trim() ? <Text style={styles.body}>{description}</Text> : null}
+      {tools.length ? <Card>
+        <SectionHeading title="必要な道具" />
+        <View style={styles.toolList}>{tools.map((tool) => <Text key={tool} style={styles.toolText}>・{tool}</Text>)}</View>
+      </Card> : null}
+      {cautions.length ? <Card style={styles.cautionCard}>
+        <Text style={styles.cautionHeading}>注意事項</Text>
+        {cautions.map((caution) => <Text key={caution} style={styles.cautionText}>・{caution}</Text>)}
+      </Card> : null}
       {hasSteps ? <Card>
-        <SectionHeading title="家事の手順" trailing={scheduleAction} />
+        <SectionHeading title="家事の手順" />
         {sections.length ? sections.map((section) => (
           <View key={section.title} style={styles.procedureSection}>
             {section.title.trim() ? <Text style={styles.procedureTitle}>{section.title}</Text> : null}
@@ -28,14 +37,6 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
         )) : instructions.map((step, index) => (
           <ProcedureStep key={`${index}-${step}`} step={step} index={index} />
         ))}
-      </Card> : scheduleAction ? <View style={styles.procedureAction}>{scheduleAction}</View> : null}
-      {tools.length ? <Card>
-        <SectionHeading title="必要な道具" />
-        <View style={styles.toolList}>{tools.map((tool) => <Text key={tool} style={styles.toolText}>・{tool}</Text>)}</View>
-      </Card> : null}
-      {cautions.length ? <Card style={styles.cautionCard}>
-        <Text style={styles.cautionHeading}>注意事項</Text>
-        {cautions.map((caution) => <Text key={caution} style={styles.cautionText}>・{caution}</Text>)}
       </Card> : null}
       {chore.trivia?.length ? (
         <Card style={styles.triviaCard}>
@@ -54,7 +55,6 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
 
 const styles = StyleSheet.create({
   notes: { ...typography.caption, color: palette.muted },
-  procedureAction: { alignItems: 'flex-end', paddingVertical: 4 },
   body: { ...typography.body, color: palette.ink }, procedureSection: { gap: 10 },
   procedureTitle: { ...typography.subheading, color: palette.ink, fontWeight: '700' },
   toolList: { gap: 6 }, toolText: { ...typography.body, color: palette.ink },

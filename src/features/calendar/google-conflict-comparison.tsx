@@ -2,12 +2,23 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { AppButton, palette, typography } from '../../components/planner-ui';
 import { formatJapaneseDate } from '../../domain/scheduling/local-date';
+import { customRecurrenceLabel, validateCustomRecurrence } from '../../domain/calendar/recurrence';
 import { googleImportedEvent } from './google-event-import';
 import { minuteLabel, recurrenceLabel, type EventDraft } from './events';
 import type { PersonalGoogleCalendarSync } from './personal-google-sync';
 
 export type GoogleCalendarConflict = Awaited<ReturnType<PersonalGoogleCalendarSync['readConflicts']>>[number];
 export type GoogleConflictChoice = 'local' | 'google';
+
+function exactRecurrenceLabel(value: EventDraft) {
+  if (value.recurrence !== 'custom' || !value.customRecurrence) return recurrenceLabel(value);
+  const rule = validateCustomRecurrence(value.customRecurrence);
+  if (rule.unit === 'month' && rule.on === 'dates' && rule.days.length > 5) {
+    const period = rule.interval === 1 ? '毎月' : `${rule.interval}か月ごと`;
+    return `${period}（${rule.days.join('・')}日）`;
+  }
+  return customRecurrenceLabel(rule, value.startDate);
+}
 
 export function GoogleConflictComparison({ row, onChoose, busy = false }: {
   row: GoogleCalendarConflict; onChoose?: (choice: GoogleConflictChoice) => void; busy?: boolean;
@@ -22,7 +33,9 @@ export function GoogleConflictComparison({ row, onChoose, busy = false }: {
   const showTimeZone = !compact || !local || !google || local.timeZone !== google.timeZone;
   const commonDay = compact && local && google && local.startDate === local.endDate && google.startDate === google.endDate
     && local.startDate === google.startDate ? formatJapaneseDate(local.startDate, { year: true }) : null;
-  const recurrence = (value: EventDraft) => recurrenceLabel(value) + (value.untilDate ? ` · ${formatJapaneseDate(value.untilDate, { year: true })}まで` : '');
+  const recurrencePatternDiffers = !local || !google || exactRecurrenceLabel(local) !== exactRecurrenceLabel(google);
+  const recurrence = (value: EventDraft) => (recurrencePatternDiffers ? exactRecurrenceLabel(value) : recurrenceLabel(value))
+    + (value.untilDate ? ` · ${formatJapaneseDate(value.untilDate, { year: true })}まで` : '');
   const clock = (value: EventDraft) => {
     const time = `${minuteLabel(value.startMinute)}〜${minuteLabel(value.endMinute)}${showTimeZone ? `（${value.timeZone}）` : ''}`;
     if (commonDay) return value.allDay ? '終日' : time;
@@ -33,7 +46,7 @@ export function GoogleConflictComparison({ row, onChoose, busy = false }: {
   };
   const showLocation = local?.location !== (google?.location ?? row.remote.location ?? '');
   const showNotes = local?.notes !== (google?.notes ?? row.remote.description ?? '');
-  const showRepeat = !google || (local ? recurrence(local) !== recurrence(google) : google.recurrence !== 'none');
+  const showRepeat = !google || (local ? recurrencePatternDiffers || local.untilDate !== google.untilDate : google.recurrence !== 'none');
   const remoteTitle = google?.title ?? row.remote.summary ?? '無題の予定';
   const remoteClock = google ? clock(google) : [row.remote.start?.date ?? row.remote.start?.dateTime, row.remote.end?.date ?? row.remote.end?.dateTime].filter(Boolean).join('〜');
   const localClock = local ? clock(local) : '';

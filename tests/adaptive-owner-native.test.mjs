@@ -22,6 +22,7 @@ function runtime() {
     './private-calendar-secrets': { nativePrivatePlannerPreferences: () => preferences },
     './workspaces': { readLocalAdaptiveWorkspace: async () => shared ? workspace : null, sharingLocalPlanningRevision: () => generation },
     '../storage/adaptive-owner-inputs': { setNativeAdaptiveOwnerReader: fn => { reader = fn; }, AdaptiveOwnerInputsChangedError },
+    '../storage/calendar-planning-clock': { setNativeCalendarPlanningTimeZoneReader: ownerReader => assert.equal(ownerReader, reader) },
     '../../domain/scheduling/local-date': { addDays }, '../../features/sharing/group-clock': { sharedLocalDate },
     '../../features/google-sync/planner-change-events': { notifyGooglePlannerChanges: () => calls.push('changed') },
     '../storage/calendar-event-rows': { readCalendarEventRows: async () => ({ events: [], exceptions: [] }) },

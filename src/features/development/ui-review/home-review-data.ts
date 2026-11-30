@@ -30,6 +30,8 @@ export const homeReviewScenarios = [
   { id: 'birthday', label: '誕生日と家事' },
   { id: 'weather', label: '天気で洗濯予定を調整した日' },
   { id: 'weather-unavailable', label: '天気予報を取得できない日' },
+  { id: 'weather-rain', label: 'ホームの背景・雨' },
+  { id: 'weather-clear-night', label: 'ホームの背景・晴れた夜' },
 ] as const;
 type Scenario = typeof homeReviewScenarios[number]['id'];
 
@@ -88,6 +90,8 @@ const samples: Record<Scenario, readonly Sample[]> = {
   birthday: [{ recipe: 6, shared: 'open' }, { recipe: 24, done: true }],
   weather: [{ recipe: 7, day: 1 }, { recipe: 8, day: 2 }, { recipe: 24 }],
   'weather-unavailable': [{ recipe: 7 }, { recipe: 24 }],
+  'weather-rain': [{ recipe: 1 }, { recipe: 2 }, { recipe: 7, done: true }, { recipe: 24, done: true }],
+  'weather-clear-night': [{ recipe: 1 }, { recipe: 2 }, { recipe: 7, done: true }, { recipe: 24, done: true }],
 };
 
 export interface HomeReviewEdits {
@@ -214,7 +218,7 @@ export function homeReviewData(id: string, edits: HomeReviewEdits = noEdits, rec
   const scenario = homeReviewScenarios.find(item => item.id === id)?.id ?? 'mixed';
   const recoveringPrivate = scenario === 'private-unavailable';
   const rows = recoveringPrivate && recovered ? samples.personal : samples[scenario];
-  const shared = !(['personal', 'empty', 'weather', 'weather-unavailable'] as readonly Scenario[]).includes(scenario);
+  const shared = !(['personal', 'empty', 'weather', 'weather-unavailable', 'weather-rain', 'weather-clear-night'] as readonly Scenario[]).includes(scenario);
   const differentZone = scenario === 'time-zones';
   const privateDate = differentZone ? addDays(homeReviewToday, -1) : homeReviewToday;
   const privateZone = differentZone ? 'America/Los_Angeles' : zone;

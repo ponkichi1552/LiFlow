@@ -11,6 +11,12 @@ export interface WeatherRegionCandidate {
   prefectureCode: string;
   islandGroup?: 'amami' | 'nonAmami';
 }
+
+export function weatherRegionLabel(label: string) {
+  const [name, prefecture] = label.split(', ');
+  return prefecture ? `${prefecture} ${name}` : label;
+}
+
 export const MUNICIPALITY_DATA_VERSION = data.source.sha256;
 type RegionRow = [string, string, string, string, string, string, number, number, 'amami' | 'nonAmami' | null, string, [number, number, number, number]];
 const rows = data.regions as RegionRow[];

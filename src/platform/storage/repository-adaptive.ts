@@ -17,7 +17,7 @@ import { usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalo
 import { clothingRegionFor } from '../../domain/scheduling/adaptive/seasonal.ts';
 import { resolveWeatherMunicipality } from '../../features/weather/municipality-search.ts';
 import { readRegionalWeatherInside } from './regional-weather.ts';
-import { weatherCacheFreshness } from '../../features/weather/met-server-provider.ts';
+import { weatherCacheFreshness, weatherPlanningIntervals } from '../../features/weather/met-server-provider.ts';
 import { personalChoreUsesWeather } from '../../features/weather/chore-weather.ts';
 import { readAdaptiveOwnerInputs } from './adaptive-owner-inputs.ts';
 import { sharedAdaptiveLoad } from '../../features/planner/shared-adaptive-load.ts';
@@ -167,7 +167,7 @@ export async function readPersonalAdaptiveContextInside(database: SQLiteDatabase
     assertInputsCurrent: async () => { owner?.assertCurrent(); await input.assertInputsCurrent?.(); owner?.assertCurrent(); },
     sourceRevision: personalAdaptiveSourceRevision({ mode: settings.frequency_mode, timeZone, preferences,
       calendarTiming: [adaptiveCalendarTiming(calendarInput.events, calendarInput.exceptions), privateBusy.busy, [...opaqueDates], Boolean(sharedCalendar?.conflicted),
-        weather ? [municipality?.id, weather.forecast.intervals] : null], sharedLoads: [owner?.ownerUserId ?? null, shared.loads, [...shared.suppressedPersonalChoreIds].sort()] }, adaptivePersonalDigest),
+        weather ? [municipality?.id, weatherPlanningIntervals(weather.forecast)] : null], sharedLoads: [owner?.ownerUserId ?? null, shared.loads, [...shared.suppressedPersonalChoreIds].sort()] }, adaptivePersonalDigest),
     prepareGeometry() {
       if (geometry) return geometry;
       geometry = prepareAdaptivePlacementInput({ from: today, through: addDays(today, 180), timeZone,

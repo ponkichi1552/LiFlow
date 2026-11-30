@@ -18,7 +18,6 @@ import { V2RoundCard } from './round-card';
 import { privateOverlayForViewer, privateOverlayCalendarRows } from './private-overlay';
 import type { V2PrivateOverlayState, V2PrivateTaskSource } from './private-overlay';
 import { V2PrivateTaskCard } from './private-task-card';
-import { CalendarCollectionLabels } from '../../../components/waste-type-icon';
 import { createV2WasteCalendarProjector } from '../v2/calendar-waste-policy.ts';
 import type { V2WasteOccurrence as V2WasteEntry } from '../v2/waste-state';
 import { PlannerCalendar } from '../../calendar/planner-calendar';
@@ -29,7 +28,7 @@ import { timedCalendarChoreSearchTarget } from '../../calendar/timed-chores';
 import { V2CalendarChoreRegistration } from './calendar-chore-registration';
 import type { V2DateFormProps } from './date-form';
 
-export function V2Calendar({ model, personal, privateOverlay: privateValue, privateSource, month, selectedDate, busy, actions, run, onMonth, onReloadMonth = onMonth, onSelectDate, onRound, onDate, header, feedback, local: personalLocal, onNavigate, perform, workspaceName, onGuide, readOwnCalendar }: {
+export function V2Calendar({ model, personal, privateOverlay: privateValue, privateSource, month, selectedDate, busy, actions, run, onMonth, onReloadMonth = onMonth, onSelectDate, onRound, onDate, header, feedback, local: personalLocal, onNavigate, perform, workspaceName, onGuide, readOwnCalendar, weatherDays }: {
   perform?: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; onGuide?: (choreId: string, source: 'shared' | 'personal') => void; feedback?: CompletionFeedback; local?: LocalCalendarBinding; onNavigate?: PlannerCalendarProps['onNavigate']; workspaceName?: string;
   model: V2GroupScreenModel; personal?: V2PersonalPlan; month: LocalDate; selectedDate: LocalDate; busy: boolean;
   actions: V2GroupController['actions']; run: (work: () => Promise<unknown>) => Promise<void>;
@@ -38,6 +37,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
   onDate?: (occurrenceId: string, subjectId: string, targetDate: LocalDate, anchorDate: LocalDate) => void;
   privateOverlay?: V2PrivateOverlayState; privateSource?: V2PrivateTaskSource;
   readOwnCalendar?: V2DateFormProps['readOwnCalendar'];
+  weatherDays?: PlannerCalendarProps['weatherDays'];
 }) {
   const local = useGroupCalendar(personalLocal, model, actions, perform, workspaceName ?? '共有グループ');
   const wastePlan = model.waste;
@@ -164,7 +164,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
     && (!privateReady(range.from) || !privateReady(rangeEnd)));
   const missing = sharedUnavailable ? personalUnavailable ? '個人の家事・共有予定' : '共有予定' : personalUnavailable ? '個人の家事' : null;
   return <PlannerCalendar today={model.plan.range.asOfDate} timeZone={model.plan.timeZone} selectedDate={selectedDate} local={local} busy={busy} workspaceName={workspaceName}
-    timedChores={timedChores}
+    timedChores={timedChores} weatherDays={weatherDays}
     loadSearchChores={() => {
       const timed = new Map(timedChores.map(chore => [chore.id, timedCalendarChoreSearchTarget(chore.id, chore.start, model.plan.timeZone)]));
       return [...[...projection.byDate].flatMap(([date, rows]) => loaded(date) ? rows.map(entry => {
@@ -189,8 +189,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
     dayInfo={dayInfo}
     existingChores={existingChores.map(({ round, ...chore }) => ({ ...chore,
       onOpen: () => onGuide ? onGuide(round.choreId, 'shared') : onRound(round.id, chore.id, round.anchorDate) }))}
-    renderWaste={(date, view) => wasteLoaded(date) ? <CalendarCollectionLabels narrow={view === 'week'} compact={view !== 'day' && view !== 'list'}
-      labels={wasteForDate(date).filter(entry => entry.hidden !== true).map(entry => entry.occurrence.label)} /> : null}
+    wasteLabelsForDate={date => wasteForDate(date).filter(entry => entry.hidden !== true).map(entry => entry.occurrence.label)}
     renderChores={(date, view) => {
       const entries = entriesFor(date);
       const mixedSources = entries.some(item => item.source === 'personal') && entries.some(item => item.source === 'shared');

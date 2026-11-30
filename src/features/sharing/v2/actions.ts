@@ -60,6 +60,9 @@ export class V2ActionConfirmationError extends Error {
     super(reason === 'recentWork' ? '最近実施されていますが、もう一度指定しますか？' : 'この日は家事の負荷が高くなっています。この日に指定しますか？'); this.reason = reason;
   }
 }
+type DateProposal = { mode: DesignationMode; target: DateTarget; selector?: RuleSelector; options?: Partial<DesignationOptions>;
+  extensionScope?: 'once' | 'future'; reviewedRequestIds?: string[] };
+type DateChangeOutcome = 'request' | 'direct';
 /** Every action reads authenticated state inside the same transaction that stores its signed facts and Outbox. */
 export function createV2PlannerActions(repository: ReturnType<typeof createV2EventRepository>, options: { makeId: () => string; now: () => Date }) {
   const scope = repository.scope;
@@ -99,6 +102,35 @@ export function createV2PlannerActions(repository: ReturnType<typeof createV2Eve
   const frame = (state: State, ref: V2RoundReference) => {
     expectDisplayedState(state, ref); return frameAtOperation(state.assessment.view, state.archive, point(state), ref.choreId, ref.anchorDate, ref.ruleVersion);
   };
+  function dateProposalForRound(state: State, ref: V2RoundReference, context: ReturnType<typeof frame>) {
+    const view = state.assessment.view;
+    const at = point(state);
+    const zone = view.field('settings', 'settings', 'timeZone', at)?.value as string;
+    const formalRules = state.assessment.formalRulesAt(at);
+    const rules = observedDateRules(view, at, formalRules);
+    const selected = selectManualRule(rules, context.frame, ref.subjectUserId, zone);
+    const originals = selected.kind === 'conflict' ? selected.candidates : selected.kind === 'selected' ? [selected.fact] : [];
+    const { original, unresolved } = v2DateChangeOriginal(originals.map(fact => fact.rule), context.frame, zone);
+    const basisRuleIds = selected.kind === 'selected' ? selected.equivalentOperationIds : originals.map(fact => fact.operationId);
+    const requests = new Map(state.assessment.requestStates.map(entry => [entry.requestId, entry]));
+    function evaluate(input: DateProposal, operationId: string) {
+      const selector = input.selector ?? { scope: 'once' as const, occurrenceId: context.frame.id, anchorDate: ref.anchorDate };
+      const proposedOptions = { strict: originals.some(fact => fact.rule.strict), adminLocked: originals.some(fact => fact.rule.adminLocked),
+        forbidEarlier: originals.some(fact => fact.rule.forbidEarlier), ...input.options };
+      const payload = json({ requesterUserId: scope.userId, choreId: ref.choreId, anchorDate: ref.anchorDate, occurrenceId: context.frame.id,
+        subjectUserId: ref.subjectUserId, originalDesignationId: selected.kind === 'selected' ? selected.fact.operationId : null,
+        original, proposed: input.target, proposedMode: input.mode, proposedOptions, selector, extensionScope: input.extensionScope ?? 'once',
+        ...(basisRuleIds.length ? { basisRuleIds } : {}), ...(input.reviewedRequestIds?.length ? { reviewedRequestIds: input.reviewedRequestIds } : {}) });
+      const request: SharedOperationDraft = { entityType: 'changeRequest', operationId, entityId: operationId, operationType: 'patch', payload };
+      const permission = dateChangeContextAtOperation(view, state.archive, { ...at, ...request }, undefined, formalRules, requests,
+        { receipts: state.receipts, epochs: state.assessment.receiptEpochs }).permission;
+      if (permission.kind === 'denied') throw new Error(permission.reason === 'fixedConflict' ? 'この時間帯は別の家事を行う必要があります。別の時間帯を指定してください'
+        : permission.reason === 'dependency' ? '先に必要な家事の実施日時を確認してください。' : 'この日時を変更する権限を確認してください。');
+      const outcome: DateChangeOutcome = permission.kind !== 'allowed' || permission.needsRequest || input.extensionScope === 'future' ? 'request' : 'direct';
+      return { request, selector, proposedOptions, outcome };
+    }
+    return { zone, basisRuleIds, needsReview: selected.kind === 'conflict' || unresolved, evaluate };
+  }
   function expectAssignment(context: ReturnType<typeof frame>, edit: V2AssignmentEdit) {
     if (edit.expectedAssignmentIds && !sameIds(edit.expectedAssignmentIds, context.assignmentOperationIds)
       || edit.expectedConflictIds && !sameIds(edit.expectedConflictIds, context.assignmentConflictIds)
@@ -519,13 +551,16 @@ export function createV2PlannerActions(repository: ReturnType<typeof createV2Eve
       return { operations, fields: Object.fromEntries(prepared.map(entry => [entry.payload.userId, entry.changed
         ? editableDateRightsFromOperations(operations.filter(operation => operation.entityId === entry.entityId)) : entry.current])) };
     },
-    changeDate: (ref: V2RoundReference, input: { mode: DesignationMode; target: DateTarget; selector?: RuleSelector; options?: Partial<DesignationOptions>;
-      extensionScope?: 'once' | 'future'; reviewedRequestIds?: string[]; expectedRuleIds?: string[]; confirmDateConflict?: boolean;
+    readDateChangePreview: async (ref: V2RoundReference) => {
+      const state = await repository.readState();
+      const proposal = dateProposalForRound(state, ref, frame(state, ref));
+      return (input: DateProposal) => proposal.evaluate(input, 'local-read-point').outcome;
+    },
+    changeDate: (ref: V2RoundReference, input: DateProposal & { expectedOutcome?: DateChangeOutcome; expectedRuleIds?: string[]; confirmDateConflict?: boolean;
       expectedAssigneeIds?: readonly string[]; expectedAssignmentIds?: readonly string[]; expectedConflictIds?: readonly string[]; expectedRequestReviewIds?: readonly string[];
       confirmRecentWork?: boolean; confirmHighLoad?: boolean; assigneeIds?: readonly string[]; expectedClaimIds?: readonly string[] }) => repository.commitCurrent(async (state) => {
       const context = frame(state, ref); expectAssignment(context, input);
       if (input.expectedAssigneeIds && !sameIds(input.expectedAssigneeIds, ref.subjectUserId === null ? context.assigneeIds : [ref.subjectUserId])) throw new V2StaleSettingsError();
-      const view = state.assessment.view; const at = point(state);
       const assignmentChanged = input.assigneeIds !== undefined && !sameIds(input.assigneeIds, context.assigneeIds);
       if (assignmentChanged) {
         if (scope.userId !== state.archive.at(-1)!.body.ownerUserId || ref.subjectUserId !== null || context.config.policy.completion !== 'one') throw new Error('この回の担当を変更する権限を確認してください。');
@@ -534,17 +569,11 @@ export function createV2PlannerActions(repository: ReturnType<typeof createV2Eve
         if (new Set(input.assigneeIds).size !== input.assigneeIds!.length || input.assigneeIds!.some(id => !members.has(id))) throw new Error('担当者を選び直してください。');
         if (context.assignmentConflictIds.length || context.claims.activeClaimOperationIds.length) throw new Error('担当の申請・引き受け状況を確認してから変更してください。');
       }
-      const zone = view.field('settings', 'settings', 'timeZone', at)?.value as string;
+      const proposal = dateProposalForRound(state, ref, context);
+      const { zone, basisRuleIds } = proposal;
       const target = validateDesignationTarget(input.mode, input.target);
-      const rules = observedDateRules(view, at, state.assessment.formalRulesAt(at)); const selected = selectManualRule(rules, context.frame, ref.subjectUserId, zone);
-      const originals = selected.kind === 'conflict' ? selected.candidates : selected.kind === 'selected' ? [selected.fact] : [];
-      const { original, unresolved } = v2DateChangeOriginal(originals.map((fact) => fact.rule), context.frame, zone);
-      const basisRuleIds = selected.kind === 'selected' ? selected.equivalentOperationIds : originals.map((fact) => fact.operationId);
       if (input.expectedRuleIds && canonicalJson([...input.expectedRuleIds].sort()) !== canonicalJson([...basisRuleIds].sort())) throw new V2StaleSettingsError();
-      if ((selected.kind === 'conflict' || unresolved) && (!input.confirmDateConflict || !input.expectedRuleIds)) throw new V2StaleSettingsError();
-      const selector = input.selector ?? { scope: 'once', occurrenceId: context.frame.id, anchorDate: ref.anchorDate };
-      const proposedOptions = { strict: originals.some((fact) => fact.rule.strict), adminLocked: originals.some((fact) => fact.rule.adminLocked),
-        forbidEarlier: originals.some((fact) => fact.rule.forbidEarlier), ...input.options };
+      if (proposal.needsReview && (!input.confirmDateConflict || !input.expectedRuleIds)) throw new V2StaleSettingsError();
       const plan = buildV2CommonPlan(state, { from: ref.anchorDate, through: ref.anchorDate, asOfDate: ref.anchorDate });
       const subject = plan.occurrences.find((round) => round.id === context.frame.id)?.subjects.find((slot) => slot.subjectUserId === ref.subjectUserId);
       if (input.expectedRequestReviewIds && !sameIds(input.expectedRequestReviewIds, subject?.requestReviewIds ?? [])) throw new V2StaleSettingsError();
@@ -552,20 +581,12 @@ export function createV2PlannerActions(repository: ReturnType<typeof createV2Eve
       if (subject?.dependencyNotBefore && civil < subject.dependencyNotBefore) throw new Error('先に必要な家事の実施日より後を指定してください。');
       if (subject?.dependencyBlocked && !subject.dependencyNotBefore) throw new Error('先に必要な家事の予定を確認してください。');
       const placement = datePlacementReview(state, ref, target, plan, assignmentChanged ? input.assigneeIds : undefined);
-      if (placement.recentWork) {
-        if (!input.confirmRecentWork) throw new V2ActionConfirmationError('recentWork'); proposedOptions.allowDuringCooldown = true;
-      }
+      if (placement.recentWork && !input.confirmRecentWork) throw new V2ActionConfirmationError('recentWork');
       if (placement.highLoad && !input.confirmHighLoad) throw new V2ActionConfirmationError('highLoad');
-      const request = draft('changeRequest', null, { requesterUserId: scope.userId, choreId: ref.choreId, anchorDate: ref.anchorDate,
-        occurrenceId: context.frame.id, subjectUserId: ref.subjectUserId, originalDesignationId: selected.kind === 'selected' ? selected.fact.operationId : null,
-        original, proposed: target, proposedMode: input.mode, proposedOptions, selector, extensionScope: input.extensionScope ?? 'once',
-        ...(basisRuleIds.length ? { basisRuleIds } : {}), ...(input.reviewedRequestIds?.length ? { reviewedRequestIds: input.reviewedRequestIds } : {}) });
-      const probe = { ...at, ...request };
-      const permission = dateChangeContextAtOperation(view, state.archive, probe, undefined, state.assessment.formalRulesAt(at), new Map(state.assessment.requestStates.map((entry) => [entry.requestId, entry])),
-        { receipts: state.receipts, epochs: state.assessment.receiptEpochs }).permission;
-      if (permission.kind === 'denied') throw new Error(permission.reason === 'fixedConflict' ? 'この時間帯は別の家事を行う必要があります。別の時間帯を指定してください'
-        : permission.reason === 'dependency' ? '先に必要な家事の実施日時を確認してください。' : 'この日時を変更する権限を確認してください。');
-      if (permission.kind !== 'allowed' || permission.needsRequest || input.extensionScope === 'future') {
+      const { request, selector, proposedOptions, outcome } = proposal.evaluate({ ...input, target,
+        options: placement.recentWork ? { ...input.options, allowDuringCooldown: true } : input.options }, options.makeId());
+      if (input.expectedOutcome && input.expectedOutcome !== outcome) throw new V2StaleSettingsError();
+      if (outcome === 'request') {
         if (assignmentChanged) throw new Error('日時の承認が必要です。日時と担当を分けて申請してください。');
         return [request];
       }

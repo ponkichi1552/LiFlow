@@ -89,6 +89,45 @@ test('receipt sends coalesce within one account and host but never make a new ac
   } finally { release?.(); globalThis.fetch = original; }
 });
 
+test('a server-rejected receipt does not hold back a different saved result or bypass the background request limit', async t => {
+  const { analysisReceiptRetryAt, flushAnalysisReceipts } = await import('../src/features/appliance-care/api-client.ts');
+  const baseUrl = 'https://api.example.test';
+  const a = 'a'.repeat(64), b = 'b'.repeat(64);
+  const session = { userId: 'synthetic-owner', headers: async () => ({ authorization: 'Bearer synthetic' }) };
+  const sent = [];
+  let rejection = Response.json({ acknowledged: false }, { status: 404 });
+  t.mock.method(globalThis, 'fetch', async url => {
+    const id = url.split('/').at(-2);
+    sent.push(id);
+    return id === a ? rejection.clone() : Response.json({ acknowledged: true });
+  });
+  const queue = () => {
+    const ids = new Set([a, b]);
+    return { ids, pending: async () => [...ids].map(jobId => ({ jobId, baseUrl,
+      receipt: { token: 'c'.repeat(64), digest: 'd'.repeat(64), expiresAt: Date.now() + 300_000 } })),
+    acknowledged: async (owner, id) => { assert.equal(owner, session.userId); ids.delete(id); } };
+  };
+  const foreground = queue();
+  await flushAnalysisReceipts(foreground, session, baseUrl);
+  assert.deepEqual(sent.splice(0), [a, b]);
+  assert.equal(foreground.ids.size, 0);
+  assert.equal(analysisReceiptRetryAt(foreground, session.userId, baseUrl), 0);
+
+  const background = queue();
+  await flushAnalysisReceipts(background, session, baseUrl, true);
+  assert.deepEqual(sent.splice(0), [a]);
+  assert.deepEqual([...background.ids], [b]);
+  await flushAnalysisReceipts(background, session, baseUrl, true);
+  assert.deepEqual(sent.splice(0), [b]);
+
+  rejection = Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 });
+  const wrongEndpoint = queue();
+  await assert.rejects(flushAnalysisReceipts(wrongEndpoint, session, baseUrl), /receipt not accepted/u);
+  assert.deepEqual(sent, [a]);
+  assert.deepEqual([...wrongEndpoint.ids], [a, b]);
+  assert.ok(analysisReceiptRetryAt(wrongEndpoint, session.userId, baseUrl) > Date.now());
+});
+
 test('an explicit reanalysis replaces the ordinary local result cache so a later read needs no request and cannot revive the earlier result', async () => {
   const { analysisDeliveryJson } = await import('../server/appliance-care-api/src/analysis-delivery-contract.mjs');
   const { publicKey } = await import('../server/appliance-care-api/src/public-access.mjs');

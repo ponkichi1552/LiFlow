@@ -5,12 +5,12 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { AppButton, Page, palette, typography } from '@/components/planner-ui';
 import { parseSharedInvitation } from '@/features/sharing/invitations';
 import { requestSharingWorkspace, enableSharingSession, isWorkspaceCopyInvitation, sharingFailureMessage, sharingSessionUser } from '@/platform/sharing/workspaces';
-import { isSharingAppleSignInAvailable, signInSharingWithApple, signInSharingWithGoogle } from '@/platform/sharing/auth';
+import { startSharingOnDevice } from '@/platform/sharing/auth';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { SettingsHeader } from '@/features/settings/settings-navigation';
+import { groupSignInCancelled } from '@/features/sharing/group-settings-status';
 
 const isInvitationURL = (value: string | null): value is string => Boolean(value?.startsWith('houseworkplanner://sharing/join'));
-type SignInMethod = 'google' | 'apple';
 function validInvitation(link: string) {
   try { parseSharedInvitation(link, Date.now()); return true; } catch { return false; }
 }
@@ -23,7 +23,6 @@ export default function SharingJoinScreen() {
   const [openedAt] = useState(() => Date.now());
   if (isInvitationURL(url) && url !== invitationURL) setInvitationURL(url);
   const [failure, setFailure] = useState<{ url: string; message: string; retry: boolean } | null>(null);
-  const [appleAvailable, setAppleAvailable] = useState(false);
   const [busy, setBusy] = useState(false); const inFlight = useRef<{ url: string } | null>(null);
   const attempted = useRef<string | null>(null); const context = useRef(workspace); const target = useRef(invitationURL);
   const alive = useRef(true);
@@ -47,17 +46,10 @@ export default function SharingJoinScreen() {
       () => { if (current) setCopy({ lookup, eligible: false }); });
     return () => { current = false; };
   }, [lookup, workspace.userId, sourceId, groupId]);
-  const needsSignIn = Boolean(workspace.ready && !workspace.userId && groupId && !blocked);
-  useEffect(() => {
-    if (!needsSignIn) return;
-    let visible = true;
-    void isSharingAppleSignInAvailable().then(available => { if (visible) setAppleAvailable(available); }).catch(() => {});
-    return () => { visible = false; };
-  }, [needsSignIn]);
-  const join = useCallback(async (link: string, method?: SignInMethod, confirmCopy = false) => {
+  const join = useCallback(async (link: string, allowDeviceIdentity = false, confirmCopy = false) => {
     if (!alive.current || inFlight.current || !context.current.ready) return;
     const initialOwner = context.current.userId;
-    if (!initialOwner && !method) return;
+    if (!initialOwner && !allowDeviceIdentity) return;
     const operation = { url: link }; inFlight.current = operation; setBusy(true); setFailure(null);
     attempted.current = link;
     const ownsScreen = () => alive.current && inFlight.current === operation && target.current === link;
@@ -73,7 +65,7 @@ export default function SharingJoinScreen() {
       const user = await sharingSessionUser();
       if (!ownsScreen()) return;
       if (initialOwner ? user?.uid !== initialOwner : Boolean(user)) throw new Error('ログイン中のアカウントが変わりました。もう一度お試しください。');
-      const owner = user?.uid ?? (await (method === 'apple' ? signInSharingWithApple() : signInSharingWithGoogle())).uid;
+      const owner = user?.uid ?? (await startSharingOnDevice()).uid;
       if (!await current(owner)) return;
       // Consent can outlive the invitation. Never submit a link that expired during login.
       parseSharedInvitation(link, Date.now());
@@ -92,7 +84,7 @@ export default function SharingJoinScreen() {
     } catch (cause) {
       if (!ownsScreen()) return;
       const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
-      if (code === 'ERR_REQUEST_CANCELED' || cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError') return;
+      if (groupSignInCancelled(cause)) return;
       const invalid = !validInvitation(link) || ['sharing/invitation-rejected', 'sharing/invitation-ended'].includes(code);
       setFailure({ url: link, message: invalid ? '新しい招待リンクが必要です。'
         : code ? sharingFailureMessage(cause) : '参加を申請できませんでした。', retry: !invalid });
@@ -109,19 +101,17 @@ export default function SharingJoinScreen() {
     {blocked ? copyEligible && invitationURL ? <>
       {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.warning }]}>{message}</Text> : null}
       <Text style={typography.body}>元のグループを残して、新しいグループへ参加します。</Text>
-      {currentFailure?.retry !== false ? <AppButton title="引き継ぎ先に参加" disabled={busy} onPress={() => void join(invitationURL, undefined, true)} /> : null}
+      {currentFailure?.retry !== false ? <AppButton title="引き継ぎ先に参加" disabled={busy} onPress={() => void join(invitationURL, false, true)} /> : null}
     </> : lookup && copy?.lookup !== lookup ? <ActivityIndicator accessibilityLabel="招待を確認中" color={palette.accent} />
       : <Text style={typography.body}>参加できるグループは一つです。現在のグループから退出するか、申請を取り消してから参加してください。</Text>
       : !groupId ? <Text accessibilityRole="alert" style={typography.body}>管理者から新しい招待リンクを受け取ってください。</Text>
       : !workspace.ready || busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><ActivityIndicator color={palette.accent} />
-        <Text style={typography.body}>{!workspace.ready ? 'ログイン状態を確認しています…' : '参加を申請しています…'}</Text></View>
+        <Text style={typography.body}>{!workspace.ready ? '参加状態を確認しています…' : '参加を申請しています…'}</Text></View>
       : <>
         {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.warning }]}>{message}</Text> : null}
-        {needsSignIn && invitationURL && currentFailure?.retry !== false ? <>
-          <Text style={typography.body}>参加に使うアカウントでログインしてください。</Text>
-          <AppButton title="Googleで続ける" onPress={() => void join(invitationURL, 'google')} />
-          {appleAvailable ? <AppButton title="Appleで続ける" variant="secondary" onPress={() => void join(invitationURL, 'apple')} /> : null}
-        </> : currentFailure?.retry ? <AppButton title="再試行" onPress={() => { if (invitationURL) void join(invitationURL); }} /> : null}
+        {!workspace.userId && invitationURL && currentFailure?.retry !== false
+          ? <AppButton title="参加を申請" onPress={() => void join(invitationURL, true)} />
+          : currentFailure?.retry ? <AppButton title="再試行" onPress={() => { if (invitationURL) void join(invitationURL); }} /> : null}
       </>}
     {!busy ? <AppButton title={blockingGroup ? '現在のグループを開く' : 'グループ画面へ'} compact variant="quiet"
       onPress={() => router.replace(blockingGroup

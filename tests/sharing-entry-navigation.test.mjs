@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
-function entry(platform, context, workspaces = {}, routes = []) {
-  return screenHarness('src/app/sharing/index.tsx', { platform, layoutEffect: callback => callback(),
+function entry(platform, context, workspaces = {}, routes = [], params = {}) {
+  return screenHarness('src/app/sharing/index.tsx', { params, platform, layoutEffect: callback => callback(),
     navigate: (...args) => routes.push(args), mocks: { '@/features/settings/chore-settings-sources': { ChoreSettingsSources: () => assert.fail('entry flow must not render native group chore settings') },
       '@/hooks/use-workspace': { useWorkspace: () => context }, 'expo-image': { Image: 'Image' },
       '@/platform/sharing/firebase-services': { isSharingConfigured: () => true },
@@ -39,8 +39,19 @@ for (const [platform, draftsName, joiningName] of [
     await ui.press('参加する'); assert.equal(input(ui, '招待リンク').props.value, '');
     assert.equal(ui.button('参加を申請').props.disabled, true);
     context.userId = null; await ui.flush();
-    assert.equal(input(ui, '招待リンク'), undefined); assert.equal(input(ui, 'グループ名'), undefined);
+    assert.ok(input(ui, '招待リンク')); assert.equal(input(ui, 'グループ名'), undefined);
+    assert.throws(() => ui.button('Googleで続ける'), /missing button/u);
+    await ui.press('以前のグループの復元を開く');
     ui.button('Googleで続ける');
+  });
+
+  test(`${platform} the restore link opens the existing account recovery controls without signing in`, async () => {
+    const context = { userId: null, group: null, active: null, ready: true };
+    const routes = [];
+    const ui = entry(platform, context, {}, routes, { entry: 'restore' });
+    assert.equal(ui.button('以前のグループの復元を閉じる').props.accessibilityState.expanded, true);
+    ui.button('Googleで続ける');
+    assert.deepEqual(routes, []);
   });
 
   test(joiningName, async () => {

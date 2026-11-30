@@ -11,6 +11,17 @@ const toggle = async (screen, label) => {
 const hook = value => ({ useGoogleConnection: () => value });
 const connected = () => ({ account, ready: true, loading: false, busy: false, reconnect: async () => assert.fail('feature toggle reopened authorization') });
 
+test('account settings offer reconnection when the native session is gone and Calendar is still enabled', async t => {
+  const screen = screenHarness('src/features/settings/google-connection.tsx', { exportName: 'GoogleConnectionProvider', platform: 'ios',
+    props: { database: {} }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
+      '../../platform/google-tasks/google-sign-in-gateway': { readGoogleSyncConnection: async () => null },
+      '../../platform/storage/personal-google-calendar': { readPersonalGoogleCalendarControl: async () => ({ enabled: true, subject: account.subject }) },
+    } });
+  t.after(() => screen.unmount());
+  await settle(screen);
+  assert.equal(screen.button('Googleに再接続').props.disabled, false);
+});
+
 test('account settings distinguish a missing iOS build configuration from a Google permission failure', async t => {
   const message = 'このアプリにはGoogle接続の設定がありません。';
   const missingConfiguration = () => { throw Object.assign(new Error(message), { name: 'GoogleOAuthConfigurationError' }); };

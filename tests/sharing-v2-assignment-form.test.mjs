@@ -43,7 +43,7 @@ for (const platform of ['ios', 'android']) {
       screen.nodes().find((node) => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '担当：member').props.onPress();
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
       await screen.flush();
-      await screen.press('担当変更を保存'); assert.ok(screen.text().includes('端末に保存しました'));
+      await screen.press('担当変更を保存'); assert.ok(screen.text().includes('担当変更を保存しました'));
       const state = await f.owner.repository.readState(); const op = state.assessment.view.ofType('assignmentRule').at(-1);
       assert.equal(op.payload.scope, 'once'); assert.deepEqual(op.payload.memberIds, ['owner']); assert.equal(Object.hasOwn(op.payload, 'expectedAssignmentIds'), false);
       const model = await f.a.readModel(range); const round = (day) => model.plan.occurrences.find((entry) => entry.choreId === 'floor' && entry.anchorDate === day);
@@ -55,9 +55,10 @@ for (const platform of ['ios', 'android']) {
     try {
       await f.a.actions.patchChoreConfiguration('floor', 1, { anchorDate: '2026-10-29', intervalDays: 3 }, '2026-10-29');
       const { screen } = await form(f, 'owner', platform);
+      await screen.press('担当変更の適用範囲を開く');
       const choice = screen.nodes().find((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '次回から');
       await choice.props.onPress(); await screen.flush();
-      assert.ok(screen.text().includes('適用する基準日：2026-10-29から'));
+      assert.equal(screen.button('担当変更の適用範囲を閉じる').props.accessibilityValue.text, '次回から · 2026/10/29');
       await flag(screen, '担当：owner', true); await flag(screen, '担当：member', false); await screen.press('担当変更を保存');
       const op = (await f.owner.repository.readState()).assessment.view.ofType('assignmentRule').at(-1);
       assert.equal(op.payload.fromAnchorDate, '2026-10-29'); assert.equal(op.payload.ruleVersion, 2); assert.equal(op.payload.scope, 'from');
@@ -69,11 +70,13 @@ for (const platform of ['ios', 'android']) {
       await f.a.actions.assign(ref, ['owner'], 'next', false);
       const { screen } = await form(f, 'owner', platform);
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
+      await screen.press('担当変更の適用範囲を開く');
       const next = screen.nodes().find(node => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === '次回から');
       await next.props.onPress(); await screen.flush();
       const switches = label => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label).props.accessibilityState.checked;
       assert.equal(switches('担当：owner'), true);
       assert.equal(switches('担当：member'), false);
+      await screen.press('担当の固定を開く');
       assert.equal(switches('管理者による固定担当にする'), false);
       assert.equal(screen.button('担当変更を保存').props.disabled, true);
       await screen.button('担当変更を保存').props.onPress();
@@ -86,7 +89,7 @@ for (const platform of ['ios', 'android']) {
     try {
       await f.a.actions.assign(ref, ['member'], 'this', true); await f.deliver(f.owner);
       const member = await form(f, 'member', platform); await flag(member.screen, '担当：member', false);
-      await member.screen.press('担当変更を申請'); assert.ok(member.screen.text().includes('元の担当を維持'));
+      await member.screen.press('担当変更を申請'); assert.ok(member.screen.text().includes('管理者の承認後に反映されます'));
       let model = await f.b.readModel(range); assert.equal(model.assignmentRequests[0].kind, 'pendingDelivery');
       assert.deepEqual(model.plan.occurrences.find((round) => round.id === member.props.round.id).assigneeIds, ['member']); await f.deliver(f.member);
       const owner = await requests(f, 'owner', platform); await owner.screen.press('担当変更を承認');

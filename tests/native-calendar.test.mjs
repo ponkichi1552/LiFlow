@@ -15,6 +15,18 @@ async function fixture(t) {
     refresh: async () => { local.snapshot = await store.readLocalCalendar(h.database); } };
   return { ...h, local };
 }
+function swipeCalendarDay(screen, x, delta) {
+  const gesture = screen.nodes().find(node => node.type === 'NativeGestureDetector').props.gesture;
+  gesture.onActivate({ x, translationX: Math.sign(delta) * 16, numberOfPointers: 1 });
+  gesture.onDeactivate({ x, translationX: delta, translationY: 0, numberOfPointers: 1, canceled: false });
+  screen.render();
+}
+function selectedStripDate(screen, date) {
+  const label = new Intl.DateTimeFormat('ja-JP', { timeZone: 'UTC', dateStyle: 'full' }).format(new Date(date));
+  const day = screen.button(`${label.replace(/([日月火水木金土])曜日$/u, '（$1）')}を表示`);
+  assert.equal(day.props.accessibilityState.selected, true);
+  assert.match(day.props.accessibilityValue.text, /選択日/u);
+}
 for (const platform of ['ios', 'android']) {
   test(`${platform} an unbrowsed month has one scroll owner across notice resizing and browsing alone enables native anchoring`, async () => {
     const calls = [];
@@ -82,11 +94,11 @@ for (const platform of ['ios', 'android']) {
     scroll('calendar-agenda'); await selectCalendarView(screen, '2日表示');
     assert.ok(screen.text().includes('10月30日 金')); assert.ok(screen.text().includes('10月31日 土'));
     scroll('calendar-timeline'); await selectCalendarView(screen, '1日表示');
-    assert.ok(screen.text().includes('10月30日 金'));
+    selectedStripDate(screen, '2026-10-30');
     scroll('calendar-timeline');
-    const gesture = screen.nodes().find(node => typeof node.props.onPanResponderRelease === 'function');
-    gesture.props.onPanResponderRelease({}, { x0: 200, dx: -140, dy: 0 }); screen.render();
-    assert.ok(screen.text().includes('10月31日 土'), 'the next day starts with its own scroll state');
+    swipeCalendarDay(screen, 200, -140);
+    selectedStripDate(screen, '2026-10-31');
+    assert.ok(screen.nodes().some(node => node.props.testID === 'calendar-detail-time:2026-10-31'), 'the next day starts with its own scroll state');
     await selectCalendarView(screen, 'リスト表示'); await screen.press('2026年10月31日の家事を開く');
     assert.ok(screen.text().includes('家事：2026-10-31'));
   });
@@ -127,7 +139,7 @@ for (const platform of ['ios', 'android']) {
     await openCalendarDay(screen, today, { chores: false }); assert.equal(opened, 0);
     await screen.press('2026年10月30日の家事を開く'); assert.ok(opened > 0); assert.equal(dates.at(-1), today);
     await screen.press('月表示に戻る'); await moveCalendarMonth(screen, 1); await selectCalendarView(screen, '1日表示');
-    assert.ok(screen.text().includes('11月30日')); assert.equal(screen.text().includes('11月1日（'), false);
+    selectedStripDate(screen, '2026-11-30');
     await screen.press('月表示に戻る'); await screen.press('年表示に戻る');
     assert.equal(screen.nodes().filter(node => node.props.accessibilityLabel?.match(/^2026年\d+月を表示$/)).length, 12);
     await screen.press('2026年12月を表示'); assert.ok(screen.nodes().some(node => node.props.testID === 'calendar-weeks'));
@@ -163,7 +175,7 @@ for (const platform of ['ios', 'android']) {
     const draft = (await store.readLocalCalendar(h.database)).draft; assert.equal(draft.value.title, '通院'); assert.equal(draft.value.recurrence, 'biweekly'); assert.equal(draft.value.categoryId, category.id);
     assert.equal((await store.readLocalCalendar(h.database)).events.length, 0, 'closing a draft never creates an event');
   });
-  test(`${platform} dates use OS pickers and calendar gestures reserve tab motion for screen edges`, async t => {
+  test(`${platform} dates use OS pickers and detail calendar gestures move by day at the edges too`, async t => {
     let params; let date; const field = screenHarness('src/features/calendar/calendar-field.tsx', { exportName: 'CalendarField', platform, datePicker: value => { params = value; },
       props: { label: '開始日', date: today, minute: 540, mode: 'date', onDate: value => { date = value; } } });
     await field.press('開始日を選択');
@@ -179,9 +191,10 @@ for (const platform of ['ios', 'android']) {
       today, timeZone: 'Asia/Tokyo', local: h.local, onNavigate: tab => navigation.push(tab), onSelectDate: value => chosen.push(value), dayInfo: () => ({ loaded: true, pending: 0 }), renderChores: () => null,
     } });
     await selectCalendarView(screen, '1日表示');
-    const swipe = (x0, dx, dy = 1) => { const root = screen.nodes().find(node => node.props.onPanResponderRelease); root.props.onPanResponderRelease({}, { x0, dx, dy }); screen.render(); };
-    swipe(150, -100); assert.equal(chosen.at(-1), '2026-10-31'); assert.deepEqual(navigation, []);
-    swipe(10, 100); assert.deepEqual(navigation, ['home']); swipe(385, -100); assert.deepEqual(navigation, ['home', 'chores']);
+    swipeCalendarDay(screen, 150, -100); assert.equal(chosen.at(-1), '2026-10-31');
+    swipeCalendarDay(screen, 10, 100); assert.equal(chosen.at(-1), '2026-10-30');
+    swipeCalendarDay(screen, 385, -100); assert.equal(chosen.at(-1), '2026-10-31');
+    assert.deepEqual(navigation, []);
   });
   test(`${platform} saving an event in another month brings its actual date into the month viewport`, async t => {
     const h = await fixture(t); let picker;
@@ -192,7 +205,8 @@ for (const platform of ['ios', 'android']) {
     await screen.press('予定を保存'); for (let n = 0; n < 20 && screen.nodes().some(node => node.props.accessibilityLabel === '予定を保存'); n++) await screen.flush();
     assert.ok(screen.text().includes('2028年10月'));
     assert.ok(screen.nodes().some(node => node.props.accessibilityLabel?.startsWith('2028年10月31日、')));
-    await selectCalendarView(screen, '1日表示'); assert.ok(screen.text().includes('10月31日'));
+    await selectCalendarView(screen, '1日表示'); selectedStripDate(screen, '2028-10-31');
+    screen.button('将来の表示確認を編集');
   });
   test(`${platform} native month callbacks during editor dismissal cannot move the saved event to another month`, async t => {
     const h = await fixture(t); const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: {

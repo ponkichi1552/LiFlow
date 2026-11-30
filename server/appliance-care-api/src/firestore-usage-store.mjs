@@ -1,10 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { PUBLIC_API_POLICY, PublicApiError, publicJobId, publicKey, publicUsage, usagePeriods } from './public-access.mjs';
-import { prepareAnalysisQueueInput, prepareEncryptedAnalysisQueueInput, decodeAnalysisQueueInput, captureAnalysisQueueKeys } from './analysis-queue-input.mjs';
+import { prepareAnalysisQueueInput, prepareEncryptedAnalysisQueueInput, decodeAnalysisQueueInput, captureAnalysisQueueKeys, encryptedAnalysisQueueChunks } from './analysis-queue-input.mjs';
 import { analysisDeliveryJson, validAnalysisDelivery } from './analysis-delivery-contract.mjs';
 import { manualPreflightErrorCodes } from './manual-upload-server.mjs';
 import { deviceProofTemporary } from './native-device-authorization.mjs';
+import { analysisInputStagingExpiresAt } from './supabase-analysis-input.mjs';
 
 const interrupted = { status: 'error', code: 'ANALYSIS_INTERRUPTED',
   message: '解析が中断されました。受付済みの1回分は記録されています。時間をおいて再試行してください。' };
@@ -16,15 +17,17 @@ const shouldRefundAnalysis = (job, result, receivedAt) => encryptedAndUnstarted(
 const expiredAdmission = () => new PublicApiError(409, 'REQUEST_CONFLICT', 'この受付IDの結果保存期間は終了しました。新しい操作としてやり直してください。');
 const MAX_PRUNE_BATCH_WRITES = 500;
 const workStates = ['resultReady', 'queued', 'preparing', 'executing'];
+const queuedAnalysis = job => job.queueVersion === 1 || job.queueVersion === 2;
 const installationDigest = principal => publicKey(JSON.stringify([principal.deviceId, principal.installationId]));
 const canReadJob = (job, principal) => job?.owner === principal.uid
   && (job.installationDigest === undefined || job.installationDigest === installationDigest(principal));
 
 /** Server-only documents. All counters and the job reservation commit together before any paid work begins. */
-export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLICY, now = Date.now, analysisQueueKeys, manualUploadPrivateKeys }) {
+export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLICY, now = Date.now, analysisQueueKeys, manualUploadPrivateKeys, analysisInputStore }) {
   const queueKeys = captureAnalysisQueueKeys(analysisQueueKeys);
-  const canDecrypt = manifest => manifest?.version === 3 ? manualUploadPrivateKeys?.has(manifest.keyId)
-    : [1, 2].includes(manifest?.version) && queueKeys?.keys.has(manifest.keyId);
+  const canDecrypt = job => (!job.inputObject || (analysisInputStore && job.inputStorage === analysisInputStore.identity)) && (job.inputManifest?.version === 3
+    ? manualUploadPrivateKeys?.has(job.inputManifest.keyId)
+    : [1, 2].includes(job.inputManifest?.version) && queueKeys?.keys.has(job.inputManifest.keyId));
   for (const key of Object.keys(PUBLIC_API_POLICY)) {
     if (!Number.isSafeInteger(policy[key]) || policy[key] < 1) throw new Error('Invalid public API policy');
   }
@@ -185,7 +188,7 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     if (remaining.length !== active.length) transaction.update(globalRef, { active: remaining });
   }
   function deleteAnalysisInput(transaction, jobId, job) {
-    if (job.queueVersion === 1 && job.inputManifest) {
+    if (job.queueVersion === 1 && job.inputManifest && !job.inputObject) {
       for (let index = 0; index < job.inputManifest.chunks; index++) transaction.delete(chunkRef(jobId, index));
     }
   }
@@ -216,7 +219,7 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         transaction.set(cleanupRef, { nonce, nextAttemptAt: at + 120_000 }); return nonce;
       });
       if (!claimed) return 0;
-      const count = await store.prune();
+      const count = await store.prune() + (manualUploadPrivateKeys?.size && analysisInputStore ? await analysisInputStore.prune(now()) : 0);
       await firestore.runTransaction(async transaction => {
         const current = (await transaction.get(cleanupRef)).data();
         if (current?.nonce === claimed) transaction.set(cleanupRef, { nextAttemptAt: count >= 50 ? now() : now() + 60 * 60_000 });
@@ -254,15 +257,31 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
       if (input.encryptedInput) captured.queuedInput = prepareEncryptedAnalysisQueueInput(input.encryptedInput, input.requestKey);
       else if (input.analysisRequest) captured.queuedInput = prepareAnalysisQueueInput(input.analysisRequest, input.requestKey, queueKeys,
         { owner: principal.uid, jobId: publicJobId(principal, input.idempotencyKey), requestDigest: publicKey(input.requestKey) });
-      const pending = store.reserve(captured); admitting.set(key, pending);
+      const pending = (async () => {
+        if (!analysisInputStore || !input.encryptedInput) return store.reserve(captured);
+        const inputObject = await analysisInputStore.put(input.encryptedInput);
+        const inputExpiresAt = analysisInputStagingExpiresAt(now());
+        let admission;
+        try {
+          admission = await store.reserve({ ...captured, inputObject, inputExpiresAt });
+        } catch (error) {
+          // A lost commit response is ambiguous. The worker or the expiry sweep owns removal then.
+          if (error instanceof PublicApiError) await analysisInputStore.remove(inputObject).catch(() => undefined);
+          throw error;
+        }
+        if (!admission.created) await analysisInputStore.remove(inputObject).catch(() => undefined);
+        return admission;
+      })();
+      admitting.set(key, pending);
       try { return await pending; } finally { if (admitting.get(key) === pending) admitting.delete(key); }
     },
-    async reserve({ principal, requestKey, forceReanalysis, idempotencyKey, queuedInput }) {
+    async reserve({ principal, requestKey, forceReanalysis, idempotencyKey, queuedInput, inputObject, inputExpiresAt }) {
       checkPrincipal(principal);
       // Identity and request data are copied by the HTTP boundary before this asynchronous transaction.
       const requestDigest = publicKey(JSON.stringify([requestKey, forceReanalysis]));
       const admission = await firestore.runTransaction(async transaction => {
         const at = now(); const periods = usagePeriods(at);
+        if (inputObject && at >= inputExpiresAt) throw new PublicApiError(503, 'TEMPORARY_NETWORK_ERROR', '説明書の受付を完了できませんでした。');
         checkPrincipal(principal, at);
         const id = publicJobId(principal, idempotencyKey); const ref = jobRef(id);
         // A result disappears after the requesting installation saves it. Giving
@@ -312,7 +331,8 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
           const { version, keyId } = queuedInput.manifest;
           const heartbeat = (await transaction.get(version === 3 ? keyedWorkerRef(keyId) : workerRef)).data();
           if (!Number.isSafeInteger(heartbeat?.seenAt) || heartbeat.readyUntil !== heartbeat.seenAt + 90_000
-            || heartbeat.seenAt > at + 30_000 || heartbeat.readyUntil <= at) {
+            || heartbeat.seenAt > at + 30_000 || heartbeat.readyUntil <= at
+            || inputObject && heartbeat.inputStorage !== analysisInputStore.identity) {
             throw new PublicApiError(503, 'ANALYSIS_WORKER_UNAVAILABLE', '解析の準備ができていません。時間をおいてお試しください。');
           }
         }
@@ -341,8 +361,9 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         transaction.set(reuseRef, { jobId: id, expiresAt: new Date(at + policy.retentionMs) });
         transaction.create(ref, { owner: principal.uid, installationDigest: installationDigest(principal), requestDigest, runId, stage: 'product_verification', done: false,
           createdAt: at, deadlineAt, usage, expiresAt: new Date(at + policy.retentionMs),
-          ...(queuedInput ? { queueVersion: 1, executionState: 'queued', inputManifest: queuedInput.manifest, inputRequestKey: publicKey(requestKey) } : {}) });
-        if (queuedInput) for (const [index, bytes] of queuedInput.chunks.entries()) transaction.create(chunkRef(id, index), {
+          ...(queuedInput ? { queueVersion: inputObject ? 2 : 1, executionState: 'queued', inputManifest: queuedInput.manifest, inputRequestKey: publicKey(requestKey) } : {}),
+          ...(inputObject ? { inputObject, inputStorage: analysisInputStore.identity } : {}) });
+        if (queuedInput && !inputObject) for (const [index, bytes] of queuedInput.chunks.entries()) transaction.create(chunkRef(id, index), {
           jobId: id, index, runId, bytes, expiresAt: new Date(deadlineAt) });
         return { jobId: id, created: true, runId, deadlineAt, usage };
       });
@@ -388,7 +409,7 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
           requestDigest: job.requestDigest, runId: job.runId, stage: job.stage,
           done: true, createdAt: job.createdAt, deadlineAt: job.deadlineAt, usage: job.usage, expiresAt: new Date(job.expiresAt.toMillis()),
           deliveredAt: at, deliveryProof: { tokenDigest, digest: delivery.digest } });
-        if (job.inputManifest) for (let i = 0; i < job.inputManifest.chunks; i++) transaction.delete(chunkRef(id, i));
+        deleteAnalysisInput(transaction, id, job);
         return true;
       });
     },
@@ -396,7 +417,7 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     /** A separate request-independent worker owns these server-only operations. */
     async heartbeatAnalysisWorker() {
       const at = now(); if (!Number.isSafeInteger(at)) throw new Error('Invalid worker clock');
-      const lease = { seenAt: at, readyUntil: at + 90_000 };
+      const lease = { seenAt: at, readyUntil: at + 90_000, ...(analysisInputStore ? { inputStorage: analysisInputStore.identity } : {}) };
       await firestore.runTransaction(async transaction => {
         if (queueKeys || !manualUploadPrivateKeys?.size) transaction.set(workerRef, lease);
         for (const keyId of manualUploadPrivateKeys?.keys() ?? []) transaction.set(keyedWorkerRef(keyId), lease);
@@ -408,13 +429,13 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
       // worker to see actionable jobs even when the first rows use a different upload key.
       const snapshot = await root.collection('jobs').where('executionState', 'in', workStates)
         .limit(policy.maxConcurrent + limit)
-        .select('executionState', 'deadlineAt', 'claimExpiresAt', 'queueVersion', 'done', 'inputManifest').get();
+        .select('executionState', 'deadlineAt', 'claimExpiresAt', 'queueVersion', 'done', 'inputManifest', 'inputObject', 'inputStorage').get();
       const at = now();
       return snapshot.docs.flatMap(doc => {
         const job = doc.data(); const state = job.executionState;
-        if (job.queueVersion !== 1 || job.done || state === 'executing' && job.deadlineAt > at
+        if (!queuedAnalysis(job) || job.done || state === 'executing' && job.deadlineAt > at
           || state === 'preparing' && job.claimExpiresAt > at) return [];
-        if ((state === 'queued' || state === 'preparing') && job.deadlineAt > at && !canDecrypt(job.inputManifest)) return [];
+        if ((state === 'queued' || state === 'preparing') && job.deadlineAt > at && !canDecrypt(job)) return [];
         return [{ id: doc.id, priority: workStates.indexOf(state), deadline: job.deadlineAt }];
       }).sort((left, right) => left.priority - right.priority || left.deadline - right.deadline).slice(0, limit).map(job => job.id);
     },
@@ -422,21 +443,24 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
       if (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id)) throw new Error('Invalid analysis job');
       return firestore.runTransaction(async transaction => {
         const ref = jobRef(id); const job = (await transaction.get(ref)).data(); const at = now();
-        if (!job || job.queueVersion !== 1 || job.done) return null;
+        if (!job || !queuedAnalysis(job) || job.done) return null;
         const admission = { jobId: id, runId: job.runId, deadlineAt: job.deadlineAt };
-        if (job.executionState === 'resultReady') return { admission, result: job.result };
+        const inputLocation = job.inputObject && job.inputStorage === analysisInputStore?.identity
+          ? { inputObject: job.inputObject, inputStorage: job.inputStorage } : {};
+        if (job.executionState === 'resultReady') return { admission, result: job.result, ...inputLocation };
         if (job.deadlineAt <= at && ['queued', 'preparing', 'executing'].includes(job.executionState)) {
           const result = encryptedAndUnstarted(job) ? unstarted : interrupted;
           transaction.update(ref, { executionState: 'resultReady', result, resultReceivedAt: at });
-          return { admission, result };
+          return { admission, result, ...inputLocation };
         }
         if (job.executionState !== 'queued' && !(job.executionState === 'preparing' && job.claimExpiresAt <= at)) return null;
-        if (!canDecrypt(job.inputManifest)) return null;
+        if (!canDecrypt(job)) return null;
         // Input preparation can be leased safely; the separate start transition
         // fences this claim immediately before the first possible paid request.
         const claimId = randomUUID();
         transaction.update(ref, { executionState: 'preparing', claimId, claimExpiresAt: Math.min(at + 30_000, job.deadlineAt) });
-        return { admission: { ...admission, claimId }, owner: job.owner, createdAt: job.createdAt, inputManifest: job.inputManifest, requestKey: job.inputRequestKey };
+        return { admission: { ...admission, claimId }, owner: job.owner, createdAt: job.createdAt, inputManifest: job.inputManifest, requestKey: job.inputRequestKey,
+          ...inputLocation };
       });
     },
     async renewAnalysisPreparation(admission) {
@@ -452,9 +476,9 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     async startAnalysis(admission) {
       return firestore.runTransaction(async transaction => {
         const ref = jobRef(admission.jobId); const job = (await transaction.get(ref)).data(); const at = now();
-        if (!job || job.queueVersion !== 1 || job.done || job.executionState !== 'preparing' || job.runId !== admission.runId
+        if (!job || !queuedAnalysis(job) || job.done || job.executionState !== 'preparing' || job.runId !== admission.runId
           || job.claimId !== admission.claimId || job.claimExpiresAt <= at || job.deadlineAt <= at) return false;
-        // Preparation has loaded the verified input. No claimant may send it again after this commit.
+        // Legacy chunks are removed atomically. External input stays encrypted until the provider accepts it.
         deleteAnalysisInput(transaction, admission.jobId, job);
         transaction.update(ref, { executionState: 'executing', startedAt: at, inputManifest: null, inputRequestKey: null });
         return true;
@@ -463,20 +487,28 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     async readAnalysisInput(claim) {
       const { admission, inputManifest } = claim;
       if (!Number.isSafeInteger(inputManifest?.chunks) || inputManifest.chunks < 1 || inputManifest.chunks > 18) throw new Error('Invalid analysis input manifest');
+      const context = { owner: claim.owner, jobId: admission.jobId, requestDigest: claim.requestKey };
+      if (claim.inputObject) {
+        if (!analysisInputStore || claim.inputStorage !== analysisInputStore.identity || inputManifest.version !== 3) throw new Error('Analysis input storage mismatch');
+        const bytes = await analysisInputStore.read(claim.inputObject, inputManifest.bytes);
+        return decodeAnalysisQueueInput(inputManifest, encryptedAnalysisQueueChunks(bytes), queueKeys, context, manualUploadPrivateKeys);
+      }
       const documents = await firestore.getAll(...Array.from({ length: inputManifest.chunks }, (_, i) => chunkRef(admission.jobId, i)));
       const chunks = documents.map((doc, i) => {
         const value = doc.data();
         if (!value || value.jobId !== admission.jobId || value.runId !== admission.runId || value.index !== i) throw new Error('Missing analysis input');
         return value.bytes;
       });
-      return decodeAnalysisQueueInput(inputManifest, chunks, queueKeys,
-        { owner: claim.owner, jobId: admission.jobId, requestDigest: claim.requestKey }, manualUploadPrivateKeys);
+      return decodeAnalysisQueueInput(inputManifest, chunks, queueKeys, context, manualUploadPrivateKeys);
+    },
+    async discardAnalysisInput(claim) {
+      if (claim.inputObject && claim.inputStorage === analysisInputStore?.identity) await analysisInputStore.remove(claim.inputObject);
     },
     async stageAnalysisResult(admission, result, { beforeStart = false } = {}) {
       if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 700 * 1024) result = { status: 'error', code: 'ANALYSIS_FAILED', message: '解析結果の保存上限を超えました。' };
       return firestore.runTransaction(async transaction => {
         const ref = jobRef(admission.jobId); const job = (await transaction.get(ref)).data();
-        if (!job || job.queueVersion !== 1 || job.runId !== admission.runId || job.done) return false;
+        if (!job || !queuedAnalysis(job) || job.runId !== admission.runId || job.done) return false;
         if (job.executionState === 'resultReady') return true;
         const at = now();
         if (job.claimId !== admission.claimId) return false;
@@ -497,18 +529,19 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         const [jobDoc, globalDoc, decisionDoc] = await transaction.getAll(jobRef(admission.jobId), globalRef, chargeRef(admission.jobId));
         const job = jobDoc.data(); if (!job || job.runId !== admission.runId || job.done) return;
         const at = now();
-        if (job.queueVersion === 1) {
+        if (queuedAnalysis(job)) {
           if (job.executionState !== 'resultReady' || !job.result) throw new Error('An analysis result must be durable before settlement');
           result = job.result;
         }
-        const receivedAt = job.queueVersion === 1 ? job.resultReceivedAt : at;
+        const receivedAt = queuedAnalysis(job) ? job.resultReceivedAt : at;
         const neverStarted = encryptedAndUnstarted(job);
         const refund = shouldRefundAnalysis(job, result, receivedAt);
         if (decisionDoc.exists) transaction.update(chargeRef(admission.jobId), { state: refund ? 'refunded' : 'charged' });
         const output = receivedAt >= job.deadlineAt ? (neverStarted ? unstarted : interrupted) : result;
         transaction.update(jobRef(admission.jobId), { done: true, result: output,
           delivery: { token: randomBytes(32).toString('hex'), digest: publicKey(analysisDeliveryJson(output)), expiresAt: job.expiresAt.toMillis() },
-          ...(job.queueVersion === 1 ? { executionState: 'finished', inputManifest: null, inputRequestKey: null } : {}) });
+          ...(queuedAnalysis(job) ? { executionState: 'finished', inputManifest: null, inputRequestKey: null } : {}),
+          ...(job.inputObject ? { inputObject: null, inputStorage: null } : {}) });
         deleteAnalysisInput(transaction, admission.jobId, job);
         releaseActiveRun(transaction, globalDoc.data(), admission.jobId, admission.runId);
       });

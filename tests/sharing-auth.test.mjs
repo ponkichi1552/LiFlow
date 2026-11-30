@@ -9,19 +9,21 @@ function fixture(platform = 'android') {
   const user = { uid: 'firebase-uid', providerData: [{ providerId: 'apple.com' }] }; const auth = { name: 'isolated-sharing-auth', currentUser: user, authStateReady: async () => {},
     beforeAuthStateChanged: handler => { beforeChange = handler; return () => { beforeChange = undefined; }; } };
   let credentialUser = user;
+  const anonymous = { uid: 'guest-uid', isAnonymous: true, providerData: [] };
   let linkError;
   class OAuthProvider { constructor(provider) { this.provider = provider; } credential(value) { return { provider: this.provider, ...value }; } }
   const module = loadNativeModule('src/platform/sharing/auth.ts', {
     'firebase/auth': { GoogleAuthProvider: { credential: (idToken) => ({ provider: 'google', idToken }) }, OAuthProvider,
       async linkWithCredential(target, credential) {
-        assert.equal(target, user); events.push(['link-provider', credential]); if (linkError) throw linkError;
-        user.providerData.push({ providerId: 'google.com' }); return { user };
+        assert.equal(target, auth.currentUser); events.push(['link-provider', credential]); if (linkError) throw linkError;
+        target.providerData.push({ providerId: 'google.com' }); target.isAnonymous = false; return { user: target };
       },
+      async signInAnonymously(target) { assert.equal(target, auth); events.push(['start-device-session']); auth.currentUser = anonymous; return { user: anonymous }; },
       async signInWithCredential(target, credential) {
         assert.equal(target, auth); events.push(['credential', credential]); if (rejectCredential) throw new Error('synthetic auth failure');
         await beforeChange?.(credentialUser); auth.currentUser = credentialUser; return { user: credentialUser };
       }, async signOut(target) { assert.equal(target, auth); events.push(['firebase-sign-out']); },
-      onAuthStateChanged(target, listener) { assert.equal(target, auth); listener(user); return () => events.push(['unsubscribe']); } },
+      onAuthStateChanged(target, listener) { assert.equal(target, auth); listener(auth.currentUser); return () => events.push(['unsubscribe']); } },
     'expo-apple-authentication': { async isAvailableAsync() { return true; }, AppleAuthenticationScope: { FULL_NAME: 'name' },
       async signInAsync(options) { events.push(['apple', options]); return { identityToken: 'synthetic-apple-id-token' }; } },
     'expo-crypto': { async getRandomBytesAsync(n) { return new Uint8Array(n).fill(9); }, CryptoDigestAlgorithm: { SHA256: 'SHA256' },
@@ -83,7 +85,7 @@ test('Google sharing sign-in uses only a basic ID token, binds the device key to
   const h = fixture();
   const users = await Promise.all(Array.from({ length: 30 }, () => h.module.signInSharingWithGoogle()));
   assert.ok(users.every((user) => user === h.user));
-  assert.deepEqual(h.events.map(([name]) => name), ['native-basic-identity', 'clear-saved-home', 'credential', 'protected-device-identity', 'enable-account-restore']);
+  assert.deepEqual(h.events.map(([name]) => name), ['native-basic-identity', 'credential', 'protected-device-identity', 'enable-account-restore']);
 });
 
 test('a rejected Google login preserves the saved workspace selection', async () => {
@@ -160,4 +162,26 @@ test('provider linking never merges another account and stops before Firebase if
   let resolve; h.block(new Promise(done => { resolve = done; })); const pending = h.module.linkSharingWithGoogle(); await new Promise(setImmediate);
   h.auth.currentUser = { uid: 'someone-else' }; resolve(); await assert.rejects(pending, /切り替わり/);
   assert.equal(h.events.filter(([name]) => name === 'link-provider').length, 1);
+});
+
+test('device-only sharing creates one UID and optional Google recovery links to that UID without replacing the workspace', async () => {
+  const h = fixture();
+  h.auth.currentUser = null;
+  const [guest, duplicate] = await Promise.all([h.module.startSharingOnDevice(), h.module.startSharingOnDevice()]);
+  assert.equal(guest, duplicate);
+  assert.equal(guest.isAnonymous, true);
+  assert.equal(h.events.filter(([name]) => name === 'start-device-session').length, 1);
+  const history = [];
+  const unsubscribe = h.module.observeSharingUser(user => history.push([user.uid, user.isAnonymous]));
+  try {
+    h.linkError({ code: 'auth/credential-already-in-use' });
+    await assert.rejects(h.module.signInSharingWithGoogle({ existingSubject: 'connected' }), /別のLiFlow/u);
+    assert.equal(h.auth.currentUser.isAnonymous, true);
+    h.linkError(null);
+    const linked = await h.module.signInSharingWithGoogle({ existingSubject: 'connected' });
+    assert.equal(linked.uid, guest.uid);
+    assert.deepEqual(history, [[guest.uid, true], [guest.uid, false]]);
+    assert.ok(h.identityOptions.every(value => value.existingSubject === 'connected'));
+    assert.ok(h.events.every(([name]) => !['credential', 'clear-saved-home', 'firebase-sign-out'].includes(name)));
+  } finally { unsubscribe(); }
 });

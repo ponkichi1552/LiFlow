@@ -283,6 +283,9 @@ async function sendAnalysisReceipt(delivery: SavedAnalysisDelivery, session: App
       body: JSON.stringify(delivery.receipt), signal: controller.signal,
     }), controller.signal);
     const body = await abortApplianceWait(() => response.json(), controller.signal);
+    // The authenticated receipt endpoint does not accept this proof anymore.
+    // Retire the receipt without removing the locally saved result.
+    if (response.status === 404 && isRecord(body) && body.acknowledged === false) return;
     if (!response.ok || !isRecord(body) || body.acknowledged !== true) throw new Error('Analysis receipt not accepted');
   } finally { clearTimeout(timer); }
 }

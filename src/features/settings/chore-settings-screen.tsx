@@ -116,12 +116,8 @@ function ChoreSettingsContent({
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
       <SettingsPanel>
-        <View style={rowStyle}>
-          <View style={styles.settingCopy}>
-            <Text style={styles.settingTitle}>予定に追加</Text>
-          </View>
-          <SettingsCheckbox value={enabled} accessibilityLabel="家事を有効にする" onValueChange={autosave.changeEnabled} disabled={chore.requiresCycleSelection && parseSettingInteger(cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined} />
-        </View>
+        <SettingsCheckbox label="定期予定に入れる" value={enabled} accessibilityLabel="家事を有効にする" onValueChange={autosave.changeEnabled}
+          disabled={chore.requiresCycleSelection && parseSettingInteger(cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined} />
         {seasonal || monthly ? <View style={rowStyle}><Text style={styles.settingTitle}>周期</Text><Text style={styles.body}>{choreCadenceLabel(chore, snapshot.settings.frequencyMode)}</Text></View> : <View style={rowStyle}>
           <View style={[styles.settingCopy, styles.cycleCopy]}>
             <Text style={styles.settingTitle}>周期</Text>

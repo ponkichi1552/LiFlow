@@ -538,6 +538,18 @@
       },
       {
         "file": "tests/calendar-week.test.mjs",
+        "name": "${platform} week grid puts each hour on the closest free central rule, clear of short cards and continuations"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
+        "name": "${platform} swiping shifts all seven visible days by one and keeps the selected day in its column"
+      },
+      {
+        "file": "tests/calendar-navigation-ux.test.mjs",
+        "name": "${platform} calendar month year and list swipes move to the adjacent tab without changing the date"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
         "name": "ios three day mode keeps all three dates selected across a week boundary and slides by one day"
       },
       {
@@ -770,7 +782,7 @@
       },
       {
         "file": "tests/usability-search-and-notification-time.test.mjs",
-        "name": "ios personal notification time commits only on confirmation without requesting permission and retains failed saves"
+        "name": "ios personal notification time commits on done or backdrop without requesting permission and retains failed saves"
       },
       {
         "file": "tests/usability-search-and-notification-time.test.mjs",
@@ -1513,6 +1525,18 @@
         "name": "the shared home setup route saves in the personal database and returns to the existing home"
       },
       {
+        "file": "tests/ui-review-onboarding.test.mjs",
+        "name": "first run saves previous dates for the selected chores after revisiting the page"
+      },
+      {
+        "file": "tests/ui-review-onboarding.test.mjs",
+        "name": "first run keeps extra chores optional and selected extras survive collapse, basic reset and navigation"
+      },
+      {
+        "file": "tests/ui-review-onboarding.test.mjs",
+        "name": "first run scrolls once to reveal additional categories on opening and respects reduced motion"
+      },
+      {
         "file": "tests/ui-review-affordances.test.mjs",
         "name": "${platform} unsupported shared single registrations explain the disabled save and offer the update destination without writing"
       },
@@ -2191,13 +2215,45 @@
     "manualReview": "docs/testing-strategy.md"
   },
   {
+    "feature": "home-background-preference",
+    "tests": [
+      {
+        "file": "tests/home-ux.test.mjs",
+        "name": "home background starts with the standard color and changes only after a local save"
+      },
+      {
+        "file": "tests/home-ux.test.mjs",
+        "name": "weather background persists independently of the forecast row and can return to standard"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "home weather decoration uses current forecast periods and stops when they expire"
+      }
+    ],
+    "manualReview": "docs/testing-strategy.md"
+  },
+  {
     "feature": "home-weather-forecast-display",
     "tests": [
       { "file": "tests/home-ux.test.mjs", "name": "home weather display is opt-in and persists locally without affecting sort order" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "home forecast uses the shortest current interval and never substitutes past or expired measurements" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "weekly home forecast uses Japanese dates and preserves gaps at local noon" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "home forecast details preserve provider periods and distinguish unavailable results from zero rain" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weather detail displays one rain probability with its exact window and keeps gaps between multiple windows" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weather swipes turn one day from a forecast panel while keeping it at the same reading position" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weather day swipes retain a selected clock time through missing readings and days" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "detailed MET measurements survive transport and preserve the period and the unavailable fields" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "official short-range weather and probability take priority without modifying MET planning data" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "either source can fill a missing daily field but a partial forecast is not a daily extreme" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "elapsed forecasts survive refresh during the same Japanese day and disappear after midnight" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "local three-hour forecasts fill measurement gaps without replacing exact MET readings or inventing wind speeds" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "expiry of one weather feed leaves the other feed available for display" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "Open-Meteo supplies actual three-hour windows only on days without official rain probability" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "the Supabase transport only reads the additional source when the primary probability forecast has a gap" },
+      { "file": "tests/met-adaptive-weather.test.mjs", "name": "temperature axes use readable steps and do not exaggerate constant or tiny changes" },
       { "file": "tests/met-adaptive-weather.test.mjs", "name": "the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged" },
-      { "file": "tests/ui-review-home-data.test.mjs", "name": "home weather can be turned off and on without changing the chores" }
+      { "file": "tests/ui-review-home-data.test.mjs", "name": "home weather can be turned off and on without changing the chores" },
+      { "file": "tests/calendar-navigation-ux.test.mjs", "name": "calendar forecasts annotate dates without changing date actions or adding a dock button" }
     ],
     "manualReview": "docs/testing-strategy.md"
   },
@@ -3153,6 +3209,10 @@
   {
     "feature": "sharing-workspace-screen",
     "tests": [
+      {
+        "file": "tests/sharing-entry-navigation.test.mjs",
+        "name": "${platform} the restore link opens the existing account recovery controls without signing in"
+      },
       {
         "file": "tests/sharing-screens.test.mjs",
         "name": "sharing screen keeps login optional and exposes only the current group without switching or a second join"
@@ -4670,6 +4730,14 @@
       {
         "file": "tests/sharing-v2-date-form.test.mjs",
         "name": "v2 date form keeps fixed-date member changes as unsent requests and never treats local saving as approval"
+      },
+      {
+        "file": "tests/sharing-v2-date-form.test.mjs",
+        "name": "date scope and extension retain their draft choices without applying a hidden extension"
+      },
+      {
+        "file": "tests/sharing-v2-date-form.test.mjs",
+        "name": "an assignee can save directly while an administrator sees consent requirements and cannot bypass a change of policy"
       },
       {
         "file": "tests/sharing-v2-date-form.test.mjs",
@@ -9177,7 +9245,7 @@
       },
       {
         "file": "tests/native-calendar.test.mjs",
-        "name": "${platform} dates use OS pickers and calendar gestures reserve tab motion for screen edges"
+        "name": "${platform} dates use OS pickers and detail calendar gestures move by day at the edges too"
       },
       {
         "file": "tests/calendar-navigation-ux.test.mjs",
@@ -9875,6 +9943,10 @@
   {
     "feature": "one-appliance-library-with-private-and-shared-storage",
     "tests": [
+      {
+        "file": "tests/appliance-library.test.mjs",
+        "name": "unavailable PDF analysis leaves saved appliances visible"
+      },
       {
         "file": "tests/appliance-library.test.mjs",
         "name": "${platform} one appliance library opens personal and group items by scope even when their IDs match"
@@ -12349,7 +12421,7 @@
     "tests": [
       {
         "file": "tests/personal-catalog-spec.test.mjs",
-        "name": "personal first setup offers only the eight basic jobs while explicit alternative bulk activation rejects duplicate work atomically"
+        "name": "personal first setup keeps the eight basic jobs separate from independent additions and rejects duplicate work atomically"
       },
       {
         "file": "tests/personal-catalog-storage.test.mjs",
@@ -15849,6 +15921,10 @@
     "feature": "chore-library-omits-empty-guides-without-changing-plans",
     "tests": [
       {
+        "file": "tests/chore-guide-content.test.mjs",
+        "name": "shared round instructions keep preparations and safety information ahead of the original work sequence"
+      },
+      {
         "file": "tests/guide-empty-sections.test.mjs",
         "name": "${platform} an empty guide omits unused sections while its plan action and later supplied content remain usable"
       },
@@ -16361,6 +16437,10 @@
   {
     "feature": "google-unified-account-consent-and-feature-toggles",
     "tests": [
+      {
+        "file": "tests/google-unified-connection.test.mjs",
+        "name": "account settings offer reconnection when the native session is gone and Calendar is still enabled"
+      },
       {
         "file": "tests/google-unified-connection.test.mjs",
         "name": "${platform} unified connection authorizes once without enabling features and rejects stale completion after navigation"
@@ -16898,6 +16978,10 @@
       },
       {
         "file": "tests/calendar-everyday-usability.test.mjs",
+        "name": "${platform} agenda groups only known empty dates within each month"
+      },
+      {
+        "file": "tests/calendar-everyday-usability.test.mjs",
         "name": "${platform} chore search candidates are loaded only when search opens"
       },
       {
@@ -17137,7 +17221,7 @@
     "tests": [
       {
         "file": "tests/sharing-join-lifecycle.test.mjs",
-        "name": "${platform} signed-out invitation waits for explicit ${method} sign-in before submitting"
+        "name": "${platform} invitation creates a device session only after a person chooses to join"
       },
       {
         "file": "tests/sharing-join-pages.test.mjs",

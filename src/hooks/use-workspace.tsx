@@ -35,6 +35,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const activeRef = useRef<SharedWorkspace | null>(null);
   const [group, setGroup] = useState<SharingWorkspaceRecord | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [restoration, setRestoration] = useState<'waiting' | 'failed' | null>(null);
   const [initialSyncPending, setInitialSyncPending] = useState(false);
@@ -56,6 +57,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const user = await traceStartup('workspace.authentication', sharingSessionUser);
     if (!alive.current || current !== revision.current) return;
     clearForeignDisplay(user?.uid ?? null);
+    setAnonymous(user?.isAnonymous === true);
+    if (!user || user.isAnonymous) setRestoration(null);
     const check = async () => {
       if (!alive.current || current !== revision.current) return false;
       if ((await sharingSessionUser())?.uid !== user?.uid) { void refresh(); return false; }
@@ -181,7 +184,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       try { subscriptions.push(startPrivateCalendarForeground(userId)); } catch { /* Private failure does not block the group. */ }
       try {
         const module = await import('@/platform/sharing/account-device-runtime');
-        if (live()) {
+        if (live() && !anonymous) {
           const update = () => { if (live()) setRestoration(module.accountDeviceRestoreStatus(userId)?.phase ?? null); };
           subscriptions.push(module.subscribeAccountDeviceRestoreStatus(update), module.startAccountDeviceForeground(userId));
           update();
@@ -217,8 +220,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (state === 'active') void start().catch(() => undefined); else stop();
     });
     return () => { stopped = true; stop(); subscription.remove(); };
-  }, [active, displayGate, groupKey, ready, sessionStarted, userId]);
-  const value = useMemo(() => ({ active, group, userId, ready, error, refreshSharing, completeInitialDisplay, startupDisplay, restoration: initialSyncPending ? 'waiting' as const : restoration }), [active, group, userId, ready, error, refreshSharing, completeInitialDisplay, startupDisplay, restoration, initialSyncPending]);
+  }, [active, anonymous, displayGate, groupKey, ready, sessionStarted, userId]);
+  const value = useMemo(() => ({ active, group, userId, anonymous, ready, error, refreshSharing, completeInitialDisplay, startupDisplay, restoration: initialSyncPending ? 'waiting' as const : restoration }), [active, group, userId, anonymous, ready, error, refreshSharing, completeInitialDisplay, startupDisplay, restoration, initialSyncPending]);
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
 

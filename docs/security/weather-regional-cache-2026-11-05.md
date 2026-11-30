@@ -79,3 +79,13 @@ Cloud Run `liflow-weather`は公開予報のGETとhealthだけを扱う。家電
 通常ReleaseのAndroidから、公開Yokohama endpointへの実際のGETをCloud Runログで確認した。2026-11-05T05:59:41.996592Z、okhttp/4.9.2、HTTP200、受付から応答まで約1.566秒。端末内の読取専用照合では、同じ地域の予報キャッシュ224区間・checkedAt04:51:36Zを確認した。キャッシュのcheckedAtは上流の取得時刻であり、端末の受信時刻とは区別する。`weather-native-request-observations.json`と`android-v10-weather-state-before.log`。予報を端末へ注入せず、通常Providerから受け取った保存を検査している。
 
 これはAndroidの実HTTPS取得・保存の確認であり、その時の天気で家事が移動した証拠やiPhoneでの成功とは扱わない。
+
+## 2026年11月30日のSupabase構成
+
+東京の `liflow-weather` では、`supabase/migrations/20261129155724_supabase_weather_latest.sql` が公開予報専用のStorageと取得制御を定義する。`weather-refresh` を配備し、`supabase/weather-cron.sql` で気象庁の定時取得を登録する。Vaultには関数のURLを `liflow_weather_url`、スケジューラー用認証値を `liflow_weather_cron_token` として置き、後者と同じ値をEdge Functionの `LIFLOW_WEATHER_CRON_TOKEN` に設定する。アプリは `EXPO_PUBLIC_WEATHER_SUPABASE_URL` のプロジェクトから予報を取得する。予報取得にGoogle Cloudは使わない。
+
+Storageは市区町村ごとのMET予報と予報官署ごとの短期・週間の固定キーを上書きする。各オブジェクトは192,000バイト以下、合計は400 MB未満に制限する。当日の過ぎた時間帯は同日中の更新でも保持する。日本時間の日付が変わると端末の予報画面から前日を除き、保存コピーからは次の更新で除く。古い予報ファイル全体は定時処理で整理する。
+
+2026年11月30日、気象庁の降水確率がない日だけOpen-Meteo公開データのNOAA GEFS 0.25度を追加した。Open-Meteoの商用公開APIやVisual Crossingへのアクセスは発生しない。S3の時間系列を部分取得し、値と3時間区間を維持する。Supabaseに保管するのは1地域につき最大2,048バイトの最新スナップショット。気象庁の確率があればそちらを使い、家事配分や日別の降水確率には混ぜない。
+
+受付・家電解析用の `liflow-appliance` は同じ東京の無料組織の別プロジェクト。公開Data APIを無効にし、新規テーブルは自動でRLSを有効にする。家電の利用枠、実行キュー、端末暗号化済みPDFと解析結果を移す際は、キューと本文が同じトランザクションで確定または削除できることを検査する。PDFの図表描画・OCRと20分のAPI期限は既存のNodeワーカーを維持する構成で検証する。

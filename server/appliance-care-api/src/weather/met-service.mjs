@@ -1,7 +1,8 @@
-import { parseMetForecast, validMetForecast, weatherCacheFreshness } from './forecast.mjs';
+import { weatherCacheFreshness } from './forecast.mjs';
+import { parseDetailedMetForecast, validDetailedMetForecast } from './forecast-details.mjs';
 import { weatherRegion } from './regional-store.mjs';
 import { Buffer } from 'node:buffer';
-const ROOT = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
+const ROOT = 'https://api.met.no/weatherapi/locationforecast/2.0/complete';
 const MAX_BODY = 512 * 1024;
 export function identifyingMetUserAgent(value) {
   return typeof value === 'string' && value.length <= 200 && /LiFlow/iu.test(value) && !/[\r\n]|example\.|localhost|your[-_ ]?(?:email|domain)/iu.test(value)
@@ -17,7 +18,8 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
       initial.searchParams.set('lat', claim.region.latitude.toFixed(4));
       initial.searchParams.set('lon', claim.region.longitude.toFixed(4));
       const headers = { 'User-Agent': userAgent, Accept: 'application/json' };
-      if (claim.cache?.lastModified) headers['If-Modified-Since'] = claim.cache.lastModified;
+      // Older caches came from the compact representation.
+      if (claim.cache?.forecast.points && claim.cache.lastModified) headers['If-Modified-Since'] = claim.cache.lastModified;
       const response = await fetcher(initial.toString(), { headers, signal: controller.signal, redirect: 'manual' });
       if (controller.signal.aborted) { discard(response); throw new Error('met_timeout'); }
       // The canonical endpoint is pinned. An unexpected redirect is not a
@@ -36,14 +38,14 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
       const expiresAt = Number.isFinite(Date.parse(expiresHeader)) ? new Date(Date.parse(expiresHeader)).toISOString() : null;
       const lastModified = Number.isFinite(Date.parse(lastModifiedHeader)) && Date.parse(lastModifiedHeader) <= stamp ? lastModifiedHeader : null;
       if (response.status === 304) {
-        if (!claim.cache || !validMetForecast(claim.cache.forecast)) return { code: 'met_invalid_not_modified' };
+        if (!claim.cache?.forecast.points || !validDetailedMetForecast(claim.cache.forecast)) return { code: 'met_invalid_not_modified' };
         return { notModified: true, cache: { ...claim.cache, checkedAt: new Date(stamp).toISOString(), expiresAt: expiresAt ?? claim.cache.expiresAt,
           lastModified: lastModified ?? claim.cache.lastModified } };
       }
       const body = await limitedJson(response, controller.signal);
       if (controller.signal.aborted) throw new Error('met_timeout');
-      const forecast = parseMetForecast(body);
-      if (!validMetForecast(forecast) || Date.parse(forecast.generatedAt) > now() + 5 * 60_000) return { code: 'met_invalid_forecast' };
+      const forecast = parseDetailedMetForecast(body);
+      if (!validDetailedMetForecast(forecast) || Date.parse(forecast.generatedAt) > now() + 5 * 60_000) return { code: 'met_invalid_forecast' };
       if (claim.cache && Date.parse(forecast.generatedAt) < Date.parse(claim.cache.forecast.generatedAt)) return { code: 'met_regressing_forecast' };
       if (response.status === 203) alert({ code: 'met_deprecated' });
       return { cache: { forecast, body, fetchedAt: new Date(stamp).toISOString(), checkedAt: new Date(stamp).toISOString(),
@@ -61,10 +63,10 @@ export function createMetWeatherService({ store, userAgent, fetcher = fetch, now
       if (!weatherRegion(id)) return { status: 404, code: 'weather_region_unknown' };
       if (!configured) return { status: 503, code: 'weather_not_configured' };
       const value = await store.reference(id); const cache = value?.cache;
-      if (value?.error === 'met_forbidden' && (!cache || !validMetForecast(cache.forecast) || !weatherCacheFreshness(cache, now()).display)) {
+      if (value?.error === 'met_forbidden' && (!cache || !validDetailedMetForecast(cache.forecast) || !weatherCacheFreshness(cache, now()).display)) {
         return { status: 503, code: 'weather_provider_forbidden' };
       }
-      if (!cache || !validMetForecast(cache.forecast) || !weatherCacheFreshness(cache, now()).display) return { status: 202, code: 'weather_pending' };
+      if (!cache || !validDetailedMetForecast(cache.forecast) || !weatherCacheFreshness(cache, now()).display) return { status: 202, code: 'weather_pending' };
       return { status: 200, value: { schemaVersion: 1, regionId: id, revision: cache.revision, fetchedAt: cache.fetchedAt,
         checkedAt: cache.checkedAt, expiresAt: cache.expiresAt, lastModified: cache.lastModified, forecast: cache.forecast } };
     },

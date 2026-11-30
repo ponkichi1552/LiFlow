@@ -38,7 +38,7 @@ for (const platform of ['ios', 'android']) {
     const props = { name: '暖房器具の使用前点検', enabled: false, requiresCycleSelection: true,
       onConfigure: () => { configured++; }, save: async () => { saves++; } };
     const screen = screenHarness('src/features/chores/chore-plan-toggle.tsx', { exportName: 'ChorePlanToggle', platform, props });
-    const control = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '暖房器具の使用前点検を予定に追加');
+    const control = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === '暖房器具の使用前点検を定期予定に入れる');
     control().props.onPress(); await screen.flush();
     assert.equal(configured, 1); assert.equal(saves, 0); assert.equal(control().props.accessibilityState.checked, false);
     props.readOnly = true; screen.render();

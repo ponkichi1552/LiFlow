@@ -21,6 +21,7 @@ import { MANUAL_REREAD_NAME } from '../server/appliance-care-api/src/manual-rere
 import { citedPage, MANUAL_SOURCE_REVIEW_NAME } from '../server/appliance-care-api/src/manual-source-review.mjs';
 import { MANUAL_REGION_REVIEW_NAME, MANUAL_REGION_SELECTION_NAME } from '../server/appliance-care-api/src/manual-region-review.mjs';
 import { MANUAL_ROW_READ_NAME, MANUAL_ROW_REVIEW_NAME } from '../server/appliance-care-api/src/manual-row-review.mjs';
+import { MIN_MANUAL_UPLOAD_BYTES } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
 
 test('manual upload HPKE matches the RFC 9180 X25519 AES-256-GCM reference vector', () => {
   // CFRG HPKE test-vectors.json, base mode 0, KEM 32, KDF 1, AEAD 2, first message.
@@ -101,6 +102,70 @@ test('a paid execution claim deletes the queued PDF and the worker releases deco
   assert.equal(batch.settled, 1);
   assert.equal((await f.restart().read(principal, receipt.jobId)).result.status, 'verified');
   assert.equal((await f.store.usage(principal)).used, 1);
+});
+
+test('the streamed OpenAI draft acknowledges PDF input before emitting the structured result', async () => {
+  const encoder = new TextEncoder();
+  let stream;
+  const client = new OpenAIResponsesClient({ apiKey: 'synthetic', fetchImpl: async (_url, options) => {
+    const request = JSON.parse(options.body);
+    assert.equal(request.stream, true);
+    assert.equal(request.store, false);
+    return new Response(new ReadableStream({ start(controller) { stream = controller; } }), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  } });
+  let accepted = 0;
+  let complete = false;
+  let acknowledged;
+  const notified = new Promise(resolve => { acknowledged = resolve; });
+  const response = client.createStructured({ name: 'synthetic_pdf', schema: {}, input: [], onInputAccepted() {
+    accepted++;
+    acknowledged();
+  } }).then(result => { complete = true; return result; });
+  stream.enqueue(encoder.encode('event: response.created\r\ndata: {"type":"response.'));
+  stream.enqueue(encoder.encode('created","response":{"id":"synthetic"}}\r\n\r\n'));
+  await notified;
+  assert.equal(complete, false);
+  const done = { type: 'response.completed', response: { output_text: '{"done":true}' } };
+  stream.enqueue(encoder.encode(`data: ${JSON.stringify(done)}\n\n`));
+  stream.close();
+  assert.equal(accepted, 1);
+  assert.deepEqual((await response).value, { done: true });
+});
+
+test('concurrent Supabase admissions leave only the winning encrypted object and require a compatible worker', async () => {
+  const f = publicStoreFixture();
+  const keyId = publicKey('synthetic-supabase-worker');
+  const requestDigest = publicKey('synthetic-supabase-request');
+  const encryptedInput = Buffer.alloc(MIN_MANUAL_UPLOAD_BYTES);
+  Buffer.from(keyId, 'hex').copy(encryptedInput);
+  Buffer.from(requestDigest, 'hex').copy(encryptedInput, 64);
+  const admission = { principal, encryptedInput, requestKey: 'encrypted-manual-v1:' + requestDigest, idempotencyKey: 'supabase-atomic-admission' };
+  const blobs = new Map();
+  let serial = 0;
+  const analysisInputStore = {
+    identity: 'synthetic-private-bucket',
+    async put(bytes) { const name = String(++serial); blobs.set(name, bytes); return name; },
+    async remove(name) { blobs.delete(name); },
+  };
+  const makeStore = options => createFirestoreUsageStore({ firestore: f.firestore, ...options });
+  const legacyWorker = makeStore({ manualUploadPrivateKeys: new Map([[keyId, 'fixture only']]) });
+  const gateway = () => makeStore({ analysisInputStore });
+  await legacyWorker.heartbeatAnalysisWorker();
+  await assert.rejects(gateway().admit(admission), error => error.code === 'ANALYSIS_WORKER_UNAVAILABLE');
+  assert.equal(blobs.size, 0);
+  assert.equal((await gateway().usage(principal)).used, 0);
+  const compatible = makeStore({ analysisInputStore, manualUploadPrivateKeys: new Map([[keyId, 'fixture only']]) });
+  await compatible.heartbeatAnalysisWorker();
+  const receipts = await Promise.all([gateway().admit(admission), gateway().admit(admission)]);
+  assert.equal(receipts[0].jobId, receipts[1].jobId);
+  assert.equal(receipts.filter(receipt => receipt.created).length, 1);
+  assert.equal(blobs.size, 1);
+  assert.equal([...f.records.keys()].some(path => path.includes('/analysisInputChunks/')), false);
+  assert.deepEqual(await legacyWorker.listAnalysisWork(), []);
+  assert.deepEqual(await compatible.listAnalysisWork(), [receipts[0].jobId]);
+  assert.equal((await gateway().usage(principal)).used, 1);
 });
 
 test('one uploaded PDF can correct a grounded clause and recover a missing warning within the same paid admission', async () => {

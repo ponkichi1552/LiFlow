@@ -10,6 +10,7 @@ import { readManualUploadKeyIds, readManualUploadPrivateKeys } from './manual-up
 import { configureAppleApplianceDevice } from './apple-appliance-device.mjs';
 import { configureAndroidApplianceDevice } from './android-appliance-device.mjs';
 import { createNativeDeviceAuthorization } from './native-device-authorization.mjs';
+import { createSupabaseAnalysisInputStore } from './supabase-analysis-input.mjs';
 
 export function createFirebasePublicRuntime(env = process.env, { worker = false } = {}) {
   const projectId = env.APPLIANCE_CARE_FIREBASE_PROJECT_ID;
@@ -38,7 +39,8 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false 
   const analysisQueueKeys = worker ? readAnalysisQueueKeys(env) : undefined;
   const manualUploadPrivateKeys = worker ? readManualUploadPrivateKeys(env) : undefined;
   const analysisQueueReady = worker ? Boolean(analysisQueueKeys || manualUploadPrivateKeys?.size) : uploadKeyIds.length > 0;
-  const store = createFirestoreUsageStore({ firestore, policy, analysisQueueKeys, manualUploadPrivateKeys });
+  const analysisInputStore = createSupabaseAnalysisInputStore(env);
+  const store = createFirestoreUsageStore({ firestore, policy, analysisQueueKeys, manualUploadPrivateKeys, analysisInputStore });
   const billingEnabled = env.LIFLOW_SUBSCRIPTIONS_ENABLED === 'true';
   if (worker) {
     const entitlements = billingEnabled ? createFirestoreEntitlementReader({ firestore }) : null;

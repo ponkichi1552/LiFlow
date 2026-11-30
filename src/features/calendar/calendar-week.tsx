@@ -1,38 +1,51 @@
-import { useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ScrollView } from 'react-native-gesture-handler';
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, type usePanGesture } from 'react-native-gesture-handler';
 import { useAnimatedRef, useScrollOffset } from 'react-native-reanimated';
 import { palette, typography } from '../../components/planner-ui';
 import { Chevron } from '../../components/chevron';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
-import { addDays } from '../../domain/scheduling/local-date';
 import type { LocalDate } from '../../domain/shared/types';
 import type { CalendarDragColumn } from './direct-actions';
-import { timelineDayMinutes } from './layout';
-import { calendarWeekDays, calendarWeekLabel } from './week-layout';
+import { minuteLabel } from './events';
+import { timelineDayMinutes, type TimelineEntry } from './layout';
+import { calendarWeekDays, calendarWeekLabel, weekHourLabelColumns, weekHours } from './week-layout';
 import { CalendarDayPanels, CalendarTimelineShift, type layoutCalendarDayPanels } from './calendar-day-panels';
 import { calendarDragColumn, calendarTimelineOffset } from './timeline-origin';
 
 export type WeekRecenter = (minute?: number | null) => void;
 const timePadding = 9;
-const weekHours = Array.from({ length: 25 }, (_, hour) => hour);
+const clockLineHeight = 14;
 
 /** The month calendar's seven columns, extended vertically by appointment time. */
-export function CalendarWeek({ date, height, currentMinute, defaultMinute, endMinute = timelineDayMinutes, dragging, activeDay, hourHeight,
-  renderHeading, layoutPanels, renderChores, renderSummary, renderDay, onSelect, onReady, onScroll }: {
+export function CalendarWeek({ date, rangeStart, height, currentDay, currentMinute, defaultMinute, endMinute = timelineDayMinutes, dragging, activeDay, hourHeight,
+  timelineColumns, simultaneousWith, renderHeading, layoutPanels, renderChores, renderSummary, renderDay, onChangeWeek, onReady, onScroll }: {
   date: LocalDate; height: number; currentMinute: number | null; defaultMinute: number; dragging: boolean; activeDay: LocalDate | null; hourHeight: number;
-  endMinute?: number;
+  rangeStart?: LocalDate; currentDay?: LocalDate; endMinute?: number;
+  simultaneousWith?: ReturnType<typeof usePanGesture>;
+  timelineColumns: ReadonlyMap<LocalDate, { groups: readonly (readonly TimelineEntry[])[] }>;
   renderHeading(day: LocalDate): ReactNode;
   layoutPanels?(days: readonly LocalDate[], height: number): ReturnType<typeof layoutCalendarDayPanels>;
   renderChores?(day: LocalDate, height: number): ReactNode;
   renderSummary?(day: LocalDate): ReactNode;
   renderDay(day: LocalDate, days: readonly LocalDate[], columnWidth: number, dragColumns: () => readonly CalendarDragColumn[]): ReactNode;
-  onSelect(date: LocalDate): void; onReady(recenter: WeekRecenter | null): void; onScroll(): void;
+  onChangeWeek(offset: -7 | 7): void; onReady(recenter: WeekRecenter | null): void; onScroll(): void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
-  const days = calendarWeekDays(date), start = days[0];
+  const days = useMemo(() => calendarWeekDays(date, rangeStart), [date, rangeStart]), start = days[0];
   const [width, setWidth] = useState(0), [viewportHeight, setViewportHeight] = useState(0);
   const [headingHeight, setHeadingHeight] = useState(0), [navigationHeight, setNavigationHeight] = useState(44);
+  const { fontScale } = useWindowDimensions();
+  const columnWidth = width / days.length;
+  const clockScaleLimit = Math.max(1, Math.min(1.5, (columnWidth - 8) / 33));
+  const clockHeight = Math.ceil(clockLineHeight * Math.min(fontScale, clockScaleLimit));
+  const clockClearance = (clockHeight / 2 + 2) / hourHeight * 60;
+  const nearestHour = currentMinute === null ? null : Math.round(currentMinute / 60) * 60;
+  const markedHour = nearestHour !== null && currentMinute !== null && Math.abs(currentMinute - nearestHour) < clockClearance ? nearestHour : null;
+  const labelColumns = useMemo(() => weekHourLabelColumns(days, (day, minute) =>
+    (day === currentDay && minute === markedHour) || (timelineColumns.get(day)?.groups.some(group =>
+      group.some(({ top, bottom }) => top < minute + clockClearance && bottom > minute - clockClearance)) ?? false)),
+  [days, timelineColumns, clockClearance, currentDay, markedHour]);
   const bodyHeight = viewportHeight || Math.max(0, height - navigationHeight - headingHeight);
   const panels = layoutPanels?.(days, bodyHeight);
   const columns = panels?.columns ?? days.map(day => ({ day, height: 0 }));
@@ -49,32 +62,43 @@ export function CalendarWeek({ date, height, currentMinute, defaultMinute, endMi
     if (viewportHeight <= 0) return;
     const requested = pendingPosition.current;
     if (requested || positioned.current !== start) {
+      const preserveClock = !requested && Boolean(positioned.current && rangeStart);
+      positioned.current = start;
+      if (preserveClock) return;
       const pane = columns.find(column => column.day === date);
       const y = calendarTimelineOffset(requested?.minute ?? currentMinute ?? defaultMinute, viewportHeight, pane?.height ?? 0, timePadding, hourHeight);
       vertical.current?.scrollTo({ y, animated: false });
-      positioned.current = start; pendingPosition.current = null; onScroll();
+      pendingPosition.current = null; onScroll();
     }
   };
   useLayoutEffect(() => { onReady(minute => position(true, minute)); position(); });
   useLayoutEffect(() => () => onReady(null), [onReady]);
   return <View testID="calendar-week" style={styles.root} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
     <View style={styles.navigation} onLayout={event => setNavigationHeight(event.nativeEvent.layout.height)}>
-      <Pressable accessibilityRole="button" accessibilityLabel="前の7日間" disabled={dragging} onPress={() => onSelect(addDays(date, -7))} style={styles.arrow}><Chevron direction="left" /></Pressable>
-      <Text accessibilityRole="header" style={styles.range}>{calendarWeekLabel(date)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="次の7日間" disabled={dragging} onPress={() => onSelect(addDays(date, 7))} style={styles.arrow}><Chevron direction="right" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="前の7日間" disabled={dragging} onPress={() => onChangeWeek(-7)} style={styles.arrow}><Chevron direction="left" /></Pressable>
+      <Text accessibilityRole="header" style={styles.range}>{calendarWeekLabel(date, rangeStart)}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="次の7日間" disabled={dragging} onPress={() => onChangeWeek(7)} style={styles.arrow}><Chevron direction="right" /></Pressable>
     </View>
     <View testID="calendar-week-heading" style={styles.headerRow} onLayout={event => setHeadingHeight(event.nativeEvent.layout.height)}>
       {days.map(day => <View key={day} style={styles.column}>{renderHeading(day)}</View>)}
     </View>
     <View style={styles.vertical}>
       {panels && renderChores ? <CalendarDayPanels layout={panels} dragging={dragging} renderChores={renderChores} renderSummary={renderSummary} /> : null}
-      <ScrollView ref={vertical} testID="calendar-week-time-scroll" style={styles.vertical} nestedScrollEnabled enabled={!dragging} scrollEnabled={!dragging} bounces={false} overScrollMode="never"
+      <ScrollView ref={vertical} testID="calendar-week-time-scroll" style={styles.vertical} simultaneousWith={simultaneousWith} disallowInterruption={false} nestedScrollEnabled enabled={!dragging} scrollEnabled={!dragging} bounces={false} overScrollMode="never"
         onLayout={event => setViewportHeight(event.nativeEvent.layout.height)} onContentSizeChange={() => position()} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={styles.timeContent}>
         <View testID="calendar-week-grid" style={[styles.columns, { height: hourHeight * endMinute / 60 + 16 }]}>
           {columns.map(({ day, height }) => <View key={day} style={[styles.column, activeDay === day && { zIndex: 1 }]}>
             <CalendarTimelineShift testID={`calendar-week-time:${day}`} panelHeight={height} hourHeight={hourHeight} scrollOffset={scrollOffset} style={styles.vertical}>
-              {weekHours.map(hour => <View key={hour} pointerEvents="none" style={[styles.rule, { top: hour * hourHeight }]} />)}
-              {renderDay(day, days, width / days.length, dragColumns)}
+              {weekHours.map(hour => columnWidth >= 41 && labelColumns[hour] === day
+                ? <View key={hour} pointerEvents="none" style={[styles.clockRow, { top: hour * hourHeight - (clockHeight - 1) / 2, height: clockHeight }]}>
+                  <View style={styles.clockRule} />
+                  <Text testID={`calendar-week-hour-${hour}`} style={styles.clock} maxFontSizeMultiplier={clockScaleLimit} numberOfLines={1}>
+                    {minuteLabel(hour * 60)}
+                  </Text>
+                  <View style={styles.clockRule} />
+                </View>
+                : <View key={hour} pointerEvents="none" style={[styles.rule, { top: hour * hourHeight }]} />)}
+              {renderDay(day, days, columnWidth, dragColumns)}
             </CalendarTimelineShift>
           </View>)}
         </View>
@@ -89,4 +113,7 @@ const baseStyles = StyleSheet.create({
   headerRow: { flexDirection: 'row', borderBottomWidth: 1, borderColor: palette.border }, columns: { flexDirection: 'row' }, column: { flex: 1, minWidth: 0, borderRightWidth: 1, borderColor: palette.border },
   vertical: { flex: 1, minHeight: 0 }, timeContent: { paddingTop: timePadding, paddingBottom: 76 },
   rule: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: palette.border },
+  clockRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' },
+  clockRule: { flex: 1, height: 1, backgroundColor: palette.border },
+  clock: { color: palette.muted, fontSize: 11, lineHeight: clockLineHeight, fontVariant: ['tabular-nums'], includeFontPadding: false, marginHorizontal: 3 },
 });
