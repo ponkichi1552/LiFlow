@@ -107,7 +107,7 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
       footer={footer}
       action={assignmentAction ? <Pressable accessibilityRole="button" accessibilityLabel={assignmentAction.label}
         accessibilityHint={canRelease ? `${chore.name}の担当から外れます` : `${chore.name}を自分の担当にします`}
-        accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void run(assignmentAction.apply)}
+        accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => run(assignmentAction.apply)}
         style={({ pressed }) => [styles.claimTarget, pressed && styles.claimPressed]}>
         <Text style={[styles.claimText, busy && styles.claimDisabled]}>{assignmentAction.label}</Text>
       </Pressable> : undefined}
