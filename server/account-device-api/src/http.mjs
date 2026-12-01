@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { AccountDeviceApiError } from './service.mjs';
+import { ACCOUNT_DELETION_HANDOVER_MAX_BYTES } from '../../../src/features/sharing/account-deletion-handover.ts';
 
 const paths = new Map([
   ['/v1/sharing-recovery/start', 'startRecoveryLock'],
@@ -10,8 +11,10 @@ const paths = new Map([
   ['/v1/restore/acknowledge', 'acknowledge'],
   ['/v1/private-calendar/authority', 'writePrivateCalendarAuthority'],
   ['/v1/account-deletion/status', 'readAccountDeletion'],
+  ['/v1/account-deletion/resolve-group', 'resolveAccountDeletionGroup'],
   ['/v1/account-deletion/request', 'requestAccountDeletion'],
   ['/v1/account-deletion/receipt', 'readAccountDeletionReceipt'],
+  ['/v1/account-deletion/apple-notification', 'receiveAppleAccountNotification'],
 ]);
 export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcurrent = 8 }) {
   if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 32) throw new Error('Invalid account device concurrency');
@@ -47,12 +50,14 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
       return;
     }
     const receiptOnly = method === 'readAccountDeletionReceipt';
+    const appleNotification = method === 'receiveAppleAccountNotification';
+    const requiresFirebase = !receiptOnly && !appleNotification;
     const bearer = /^Bearer ([A-Za-z0-9._-]{1,12000})$/u.exec(String(request.headers.authorization ?? ''));
-    if (!receiptOnly && !bearer) { reply(response, 401, { code: 'identity_required' }); return; }
+    if (requiresFirebase && !bearer) { reply(response, 401, { code: 'identity_required' }); return; }
     active++;
     try {
       let actor;
-      if (!receiptOnly) {
+      if (requiresFirebase) {
         let claims;
         try { claims = await verifyIdToken(bearer[1], true); } catch { throw new AccountDeviceApiError(401, 'identity_required'); }
         if (typeof claims.uid !== 'string' || !/^[A-Za-z0-9_.:-]{1,200}$/u.test(claims.uid)) throw new AccountDeviceApiError(401, 'identity_required');
@@ -62,7 +67,10 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
       let length = 0; const chunks = [];
       for await (const chunk of request) {
         length += chunk.length;
-        if (length > (receiptOnly ? 256 : method === 'requestAccountDeletion' ? 4300 : 256000)) throw new AccountDeviceApiError(413, 'request_too_large');
+        if (length > (receiptOnly ? 256 : appleNotification ? 16_064 : method === 'requestAccountDeletion' ? 4300
+          : method === 'resolveAccountDeletionGroup' ? ACCOUNT_DELETION_HANDOVER_MAX_BYTES : 256000)) {
+          throw new AccountDeviceApiError(413, 'request_too_large');
+        }
         chunks.push(chunk);
       }
       let input;

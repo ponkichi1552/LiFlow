@@ -22,6 +22,12 @@
 
 有効化すると、ワーカーは最も近い招待期限を監視する。Firestoreの時刻で期限を確認し、付随する参加申請を32件ずつ消したあとで招待書類を削除する。稼働中は期限に合わせて起動し、停止中に期限を迎えた招待は再起動後に処理する。実行ログの `sharing_invitation_erased` と `sharing_invitation_cleanup_failed` で削除と再試行を確認できる。
 
+既存の配送ワーカーを維持しながら招待期限だけを別ホストで処理する場合は、招待専用の `npm --prefix server/account-device-api run invitations:work` を使う。このプロセスは配送ポリシーや暗号化本文を読み取らない。`LIFLOW_FIREBASE_PROJECT_ID`、対象DBにアクセスするApplication Default Credentials、明示的な `LIFLOW_ENABLE_INVITATION_ERASURE=1` が必要。先に隔離環境で検証し、既存ワーカー側の招待消去を無効のままにして、同じ期限を監視するプロセスを重複させない。
+
+このコマンドはNode.js 24を使用し、専用の公開URLは不要。既存のコンテナでも実行コマンドを `node --experimental-strip-types server/account-device-api/src/sharing-delivery-main.mjs --invitations-only` に差し替えて実行できる。復旧APIのコンテナは別のHTTPサービスとして実行する。ホストを移してもFirestoreの読み取り・削除・転送は同じFirebaseプロジェクトの使用量に加算される。
+
+復旧APIを同じサーバーのHTTPSリバースプロキシ経由で公開する場合、Node.jsを `LIFLOW_HTTP_BIND_ADDRESS=127.0.0.1` で起動する。クライアントはビルド時に設定したHTTPS URLを使い、別ホストへのリダイレクトを受け付けない。接続先を変更する場合は実際のアプリで復旧まで確認する。
+
 ## 共有の復旧ロックを更新する場合
 
 管理者端末が復旧の開始・中断それぞれに署名し、アカウントAPIが現行の承認履歴と照合する。Firestore Rulesと削除ワーカーは、APIが確認したロックだけを使用する。端末のみで作成した旧ロックは開始し直せる。グループの履歴や復旧用の原本を削除する手順は不要。

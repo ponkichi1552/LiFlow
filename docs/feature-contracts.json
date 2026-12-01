@@ -11,6 +11,10 @@
         "name": "account deletion receipt can be checked after sign-out without sending Firebase credentials"
       },
       {
+        "file": "tests/account-deletion-api.test.mjs",
+        "name": "the deletion transport requests only a scoped handover position with the recent Firebase proof"
+      },
+      {
         "file": "tests/sharing-auth.test.mjs",
         "name": "Apple-linked deletion reauthenticates the current UID and returns the native code without changing the workspace"
       },
@@ -37,6 +41,10 @@
       {
         "file": "tests/sharing-group-maintenance.test.mjs",
         "name": "resignation resumes a committed ownership handover before revoking the previous owner"
+      },
+      {
+        "file": "tests/sharing-group-maintenance.test.mjs",
+        "name": "account deletion prepares the complete encrypted local ledger without reading or updating ordinary sharing"
       },
       {
         "file": "tests/sharing-roster.test.mjs",
@@ -67,6 +75,26 @@
       {
         "file": "tests/account-deletion-cloud.integration.mjs",
         "name": "account retirement waits for the successor rekey and keeps the active household signed ledger"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "an expired member can revoke only their own current membership during recent-auth account deletion"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "an expired owner explicitly closes only their current group using the approved owner signature"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "an expired owner can atomically hand over an intact signed ledger and leave the group to its successor"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "sharing history backfill resumes after more than 256 legacy revisions and indexes signed former members"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "sharing history backfill replays roster writes behind the legacy cursor and keeps its cursor on a broken chain"
       }
     ]
   },
@@ -76,6 +104,10 @@
       {
         "file": "tests/account-deletion-service.test.mjs",
         "name": "automatic account deletion uses six calendar months and fresh verified terminal history"
+      },
+      {
+        "file": "tests/account-deletion-service.test.mjs",
+        "name": "Apple notification proof requires a signed, current permanent deletion for the configured audience"
       },
       {
         "file": "tests/subscription-security.test.mjs",
@@ -102,6 +134,10 @@
       {
         "file": "tests/subscription-cloud.integration.mjs",
         "name": "real Firestore refreshes due verified dormancy and fences subscription changes after account retirement"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "verified Apple account deletion stays subject-bound and requires the full automatic retirement policy"
       }
     ]
   },

@@ -2,9 +2,10 @@ import './helpers/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groupMaintenanceFixture, flush } from './helpers/sharing-group-maintenance.mjs';
-import { createDeviceIdentity, sharedDocumentDigest } from '../src/features/sharing/crypto.ts';
+import { createDeviceIdentity, sharedDocumentDigest, unwrapGroupKey } from '../src/features/sharing/crypto.ts';
 import { createSharedInvitation, createSharedJoinRequest } from '../src/features/sharing/invitations.ts';
-import { sharedRosterDigest, verifySharedRosterArchive } from '../src/features/sharing/roster.ts';
+import { sharedAuthorIdentity, sharedRosterDigest, verifySharedRosterArchive } from '../src/features/sharing/roster.ts';
+import { openEncryptedSharedSnapshot } from '../src/features/sharing/snapshots.ts';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { loadSharedFacts, listSharingOutbox } from '../src/platform/storage/sharing-ledger.ts';
 
@@ -177,6 +178,30 @@ test('explicit group closure ends every membership and preserves the unbroken si
   assert.equal(h.keyDigest(closed.body.keyVersion), null);
   assert.equal(h.counters.prepare, 0);
   assert.equal(h.counters.commit, 1);
+  await h.verifyOriginals();
+});
+
+test('account deletion prepares the complete encrypted local ledger without reading or updating ordinary sharing', async t => {
+  const h = await groupMaintenanceFixture(t);
+  const group = h.metadata().group;
+  const successor = { userId: 'member', deviceId: h.f.member.deviceId };
+  const position = { rosterDigest: sharedRosterDigest(h.state.roster), headSequence: group.headSequence, snapshotId: group.snapshotId };
+  const originalCounters = { ...h.counters };
+  await assert.rejects(h.manager.prepareAccountDeletionHandover(successor, { ...position, headSequence: position.headSequence + 1 }), { code: 'sharing/cloud-changed' });
+  const plan = await h.manager.prepareAccountDeletionHandover(successor, position);
+  assert.deepEqual(h.counters, originalCounters);
+  assert.equal(plan.roster.body.ownerUserId, 'member');
+  assert.deepEqual(plan.keys.map(key => key.recipientUserId), ['member']);
+  assert.equal(h.keyDigest(plan.roster.body.keyVersion), null);
+  const archive = [...h.state.archive, plan.roster];
+  const key = await unwrapGroupKey(crypto, plan.keys[0], h.f.member, 'member', plan.roster.signer, plan.groupId, plan.roster.body.keyVersion);
+  try {
+    const opened = await openEncryptedSharedSnapshot(crypto, plan.snapshot, key, plan.roster, (uid, device, epoch) =>
+      sharedAuthorIdentity(archive[epoch - 1], uid, device, epoch), archive);
+    assert.equal(opened.throughSequence, position.headSequence);
+    assert.equal(opened.base.operationIndex.length, 106);
+    assert.equal(sharedDocumentDigest(opened.facts), h.originalDigest);
+  } finally { key.fill(0); }
   await h.verifyOriginals();
 });
 

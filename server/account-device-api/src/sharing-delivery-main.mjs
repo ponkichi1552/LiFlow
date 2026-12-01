@@ -11,10 +11,17 @@ try {
     || [process.env.GCLOUD_PROJECT, process.env.GOOGLE_CLOUD_PROJECT].some(value => value && value !== projectId)) {
     throw new Error('Delivery Firestore target is invalid');
   }
-  const [command, kind, scopeId, ...extra] = process.argv.slice(2);
+  const [mode, ...argumentsAfterMode] = process.argv.slice(2);
+  const invitationsOnly = mode === '--invitations-only';
+  const [command, kind, scopeId, ...extra] = invitationsOnly ? [] : [mode, ...argumentsAfterMode];
+  if (invitationsOnly && argumentsAfterMode.length) throw new Error('Invalid invitation worker command');
   if (extra.length || (command && !['--status', '--enroll', '--enable', '--pause'].includes(command))
     || (!command || command === '--status') && (kind || scopeId)) throw new Error('Invalid delivery command');
-  if (!command && process.env.LIFLOW_ENABLE_DELIVERY_ERASURE !== '1') throw new Error('Erasure process has not been enabled');
+  const eraseExpiredInvitations = process.env.LIFLOW_ENABLE_INVITATION_ERASURE === '1';
+  if (invitationsOnly && !eraseExpiredInvitations) throw new Error('Invitation erasure has not been enabled');
+  if (!command && !invitationsOnly && process.env.LIFLOW_ENABLE_DELIVERY_ERASURE !== '1') {
+    throw new Error('Delivery erasure has not been enabled');
+  }
   const app = initializeApp({ projectId, credential: applicationDefault() }, 'liflow-sharing-delivery');
   const firestore = getFirestore(app);
   const report = value => process.stdout.write(JSON.stringify(value) + '\n');
@@ -25,7 +32,8 @@ try {
     } finally { await firestore.terminate(); }
   } else {
     const stop = startSharedDeliveryWorker(firestore, report, projectId, {
-      eraseExpiredInvitations: process.env.LIFLOW_ENABLE_INVITATION_ERASURE === '1',
+      eraseDeliveries: !invitationsOnly,
+      eraseExpiredInvitations,
     });
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
       stop();

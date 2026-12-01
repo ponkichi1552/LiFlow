@@ -17,6 +17,11 @@ const blockedMessages: Record<string, string> = {
   analysis_review_required: '説明書の解析が終わってから削除できます。',
   apple_revocation_required: 'Appleで本人確認できる端末から手続きしてください。',
 };
+const handoverMessages: Record<string, string> = {
+  'sharing/cloud-changed': 'この端末に最新の共有データがありません。',
+  group_rekey_required: '共有鍵を更新してから引き継げます。',
+  request_too_large: '共有履歴がこの手続きで扱える容量を超えています。',
+};
 
 export function AccountDeletionScreen({ userId, onBack }: { userId: string | null; onBack(): void }) {
   const colors = plannerColorsForScheme(useColorScheme());
@@ -46,16 +51,23 @@ export function AccountDeletionScreen({ userId, onBack }: { userId: string | nul
         const next = await session.read();
         if (!current()) return;
         setStatus(next); setSuccessors([]);
-        const candidates = await session.successors(next);
-        if (current()) setSuccessors(candidates);
+        try {
+          const candidates = await session.successors(next);
+          if (current()) setSuccessors(candidates);
+        } catch {
+          if (current()) setMessage('引き継ぐ相手を確認できませんでした。');
+        }
       } else {
         const next = await session.request(choice === 'request' ? undefined : choice);
         if (current()) { setStatus(next); setSuccessors([]); }
       }
-    } catch {
+    } catch (error) {
       if (current()) {
+        const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+        const handoverMessage = typeof choice === 'object' && choice.kind === 'transfer' ? handoverMessages[code] : undefined;
         setStatus(null); setSuccessors([]);
-        setMessage(choice === 'read' ? '削除の状態を確認できませんでした。' : '手続きの結果を確認できませんでした。');
+        setMessage(choice === 'read' ? '削除の状態を確認できませんでした。'
+          : handoverMessage ?? '手続きの結果を確認できませんでした。');
       }
     } finally {
       if (current()) { operation.current = null; setBusy(false); }
@@ -75,30 +87,30 @@ export function AccountDeletionScreen({ userId, onBack }: { userId: string | nul
     ]);
   };
   const absent = !status && !busy && !message;
-  const owner = status?.status === 'blocked' && status.groupAction === 'owner';
-  const member = status?.status === 'blocked' && status.groupAction === 'member';
+  const ownerGroup = status?.status === 'blocked' && status.groupAction === 'owner' ? status.groupId : undefined;
+  const memberGroup = status?.status === 'blocked' && status.groupAction === 'member' ? status.groupId : undefined;
   const confirmed = status?.status === 'pending' || status?.status === 'completed';
   return <Page header={<SettingsHeader title="アカウントを削除" onBack={onBack} />} onEdgeBack={onBack} contentStyle={{ gap: 14 }}>
     {busy && !status ? <ActivityIndicator accessibilityLabel="削除の状態を確認中" color={colors.accent} /> : null}
     {absent ? <SettingsStatus>{accountDeletionEnabled ? 'この端末に確認できる削除申請はありません。' : '現在、このビルドでは退会受付を利用できません。'}</SettingsStatus> : null}
     {confirmed ? <SettingsStatus>{status.status === 'completed' ? 'アカウントを削除しました。' : '削除を受け付けました。'}</SettingsStatus> : null}
     {message ? <Text accessibilityRole="alert" style={{ ...typography.body, color: colors.warning }}>{message}</Text> : null}
-    {message || status?.status === 'pending' || status?.status === 'blocked' && !owner && !member ? <SettingsAction title="削除の状態を確認"
+    {message || status?.status === 'pending' || status?.status === 'blocked' && !ownerGroup && !memberGroup ? <SettingsAction title="削除の状態を確認"
       placement="page" disabled={busy} onPress={() => void run('read')} /> : null}
     {status && !confirmed ? <Text style={{ ...typography.body, color: colors.ink }}>月額契約の解約は購入したストアで行ってください。</Text> : null}
     {status?.status === 'ready' ? <SettingsAction title="アカウントを削除" intent="destructive" disabled={busy}
       onPress={() => confirm('request', status.retainsSharedHistory ? 'アカウントデータを削除します。共有グループの履歴は残ります。' : 'LiFlowに保存されたアカウントデータを削除します。')} /> : null}
-    {member ? <SettingsAction title="グループを退出して削除" intent="destructive" disabled={busy}
-      onPress={() => confirm({ kind: 'leave' }, '共有グループから退出し、アカウントを削除します。共有履歴は残ります。')} /> : null}
-    {owner ? <>
+    {memberGroup ? <SettingsAction title="グループを退出して削除" intent="destructive" disabled={busy}
+      onPress={() => confirm({ kind: 'leave', groupId: memberGroup }, '共有グループから退出し、アカウントを削除します。共有履歴は残ります。')} /> : null}
+    {ownerGroup ? <>
       {successors.length ? <SettingsGroup title="引き継ぐ相手を選ぶ">
         {successors.map(successor => <SettingsAction key={successor.deviceId} title={successor.label} disabled={busy}
-          onPress={() => confirm({ kind: 'transfer', successor }, `${successor.label}に管理者を引き継ぎ、アカウントを削除します。共有履歴は残ります。`)} />)}
+          onPress={() => confirm({ kind: 'transfer', groupId: ownerGroup, successor }, `${successor.label}に管理者を引き継ぎ、アカウントを削除します。共有履歴は残ります。`)} />)}
       </SettingsGroup> : null}
       <SettingsAction title="グループを削除して退会" intent="destructive" disabled={busy}
-        onPress={() => confirm({ kind: 'close' }, '共有グループが全員に使えなくなります。LiFlowのアカウントも削除します。')} />
+        onPress={() => confirm({ kind: 'close', groupId: ownerGroup }, '共有グループが全員に使えなくなります。LiFlowのアカウントも削除します。')} />
     </> : null}
-    {status?.status === 'blocked' && !owner && !member ? <SettingsStatus>
+    {status?.status === 'blocked' && !ownerGroup && !memberGroup ? <SettingsStatus>
       {blockedMessages[status.reason ?? ''] ?? '現在、削除を受け付けられません。'}
     </SettingsStatus> : null}
   </Page>;

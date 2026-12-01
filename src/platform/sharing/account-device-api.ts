@@ -21,7 +21,7 @@ export function createAccountDeviceTransport(input: AccountDeviceTransportOption
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/'
     || !(base.protocol === 'https:' || input.testLoopback === true && base.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(base.hostname))) throw new Error('Invalid account restoration endpoint');
   const transport = input.fetch ?? fetch, budgetMs = Math.max(1000, Math.min(input.budgetMs ?? 15_000, 20_000));
-  return async function post(path: `/v1/${string}`, body: unknown) {
+  return async function post(path: `/v1/${string}`, body: unknown, maxRequestBytes = 256_000) {
     input.assertCurrent(); const controller = new AbortController(); let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
@@ -33,7 +33,7 @@ export function createAccountDeviceTransport(input: AccountDeviceTransportOption
         const token = await input.getToken(); check();
         if (!token || token.length > 12000 || !/^[A-Za-z0-9._-]+$/u.test(token)) throw new AccountDeviceRequestError('identity_required');
         const encoded = canonicalJson(body);
-        if (new TextEncoder().encode(encoded).length > 256000) throw new AccountDeviceRequestError('request_too_large');
+        if (new TextEncoder().encode(encoded).length > maxRequestBytes) throw new AccountDeviceRequestError('request_too_large');
         const response = await transport(new URL(path, base).href, { method: 'POST', redirect: 'error',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: encoded, signal: controller.signal });
         check();

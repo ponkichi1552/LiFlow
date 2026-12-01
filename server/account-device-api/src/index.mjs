@@ -5,8 +5,9 @@ import { createAccountDeviceService, sharingBillingMode } from './service.mjs';
 import { createAccountDeviceHttpServer } from './http.mjs';
 import { createPrivateCalendarAuthorityService } from './private-calendar-authority.mjs';
 import { createAccountDeletionService } from './account-deletion.mjs';
-import { createAppleAccountRevocation } from './account-deletion-apple.mjs';
+import { createAppleAccountNotificationVerifier, createAppleAccountRevocation } from './account-deletion-apple.mjs';
 import { createAccountDeletionTree } from './account-deletion-tree.mjs';
+import { startAccountRetirementWorker } from './account-retirement-worker.mjs';
 
 function workerConfig(projectId, firestore, auth, emulatorAllowed) {
   // The worker uses this process's CPU between requests. The deployment must keep it running.
@@ -20,6 +21,11 @@ function workerConfig(projectId, firestore, auth, emulatorAllowed) {
     keyId: process.env.LIFLOW_ACCOUNT_DELETION_APPLE_KEY_ID,
     privateKey: process.env.LIFLOW_ACCOUNT_DELETION_APPLE_PRIVATE_KEY,
   }) : undefined;
+  const appleNotificationAudience = process.env.LIFLOW_ACCOUNT_RETIREMENT_APPLE_NOTIFICATION_AUDIENCE;
+  const verifyAppleNotification = appleNotificationAudience && !emulatorAllowed
+    ? createAppleAccountNotificationVerifier({ audience: appleNotificationAudience }) : undefined;
+  const appleAutomaticEnabled = automaticEnabled && Boolean(verifyAppleNotification)
+    && process.env.LIFLOW_ACCOUNT_RETIREMENT_APPLE_NOTIFICATION_VERIFIED === 'true';
   const enabled = manualEnabled || automaticEnabled;
   const root = `projects/${projectId}/databases/(default)/documents/`;
   const emulatorPaths = emulatorAllowed ? {
@@ -34,25 +40,15 @@ function workerConfig(projectId, firestore, auth, emulatorAllowed) {
     close: async () => {},
   } : undefined;
   const tree = enabled ? createAccountDeletionTree(projectId, emulatorPaths) : undefined;
-  const deletion = createAccountDeletionService({ firestore, auth, tree, revokeApple, manualEnabled, automaticEnabled });
+  const deletion = createAccountDeletionService({ firestore, auth, tree, revokeApple, manualEnabled, automaticEnabled,
+    verifyAppleNotification, appleNotificationAudience, appleAutomaticEnabled });
   if (!enabled) return { deletion, stop: () => Promise.resolve() };
 
-  let active;
-  let cycles = 0;
-  const run = async () => {
-    try { await deletion.workOnce(); } catch {
-      process.stderr.write(JSON.stringify({ event: 'account_retirement_retry_needed' }) + '\n');
-    }
-    if (cycles++ % 4 !== 0) return;
-    try { await deletion.nominateAutomatic(); } catch {
-      process.stderr.write(JSON.stringify({ event: 'account_retirement_review_retry_needed' }) + '\n');
-    }
-  };
-  const timer = setInterval(() => {
-    if (!active) active = run().finally(() => { active = undefined; });
-  }, 15000);
-  timer.unref();
-  return { deletion, async stop() { clearInterval(timer); await active; await tree.close(); } };
+  const stopWorker = startAccountRetirementWorker(firestore, deletion, {
+    automaticEnabled,
+    report: event => process.stderr.write(JSON.stringify({ event }) + '\n'),
+  });
+  return { deletion, async stop() { await stopWorker(); await tree.close(); } };
 }
 
 try {
@@ -61,6 +57,8 @@ try {
   const authEmulator = process.env.FIREBASE_AUTH_EMULATOR_HOST, firestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST;
   const emulatorAllowed = process.env.NODE_ENV !== 'production' && projectId.startsWith('demo-')
     && [authEmulator, firestoreEmulator].every(value => /^127\.0\.0\.1:\d+$/u.test(value ?? ''));
+  const bindAddress = process.env.LIFLOW_HTTP_BIND_ADDRESS ?? (emulatorAllowed ? '127.0.0.1' : '0.0.0.0');
+  if (!['127.0.0.1', '0.0.0.0'].includes(bindAddress)) throw new Error('Invalid account device bind address');
   if (Boolean(authEmulator || firestoreEmulator) !== emulatorAllowed || projectId.startsWith('demo-') && !emulatorAllowed
     || [process.env.GCLOUD_PROJECT, process.env.GOOGLE_CLOUD_PROJECT].some(value => value && value !== projectId)) {
     throw new Error('Account device authority target is invalid');
@@ -76,7 +74,7 @@ try {
     writePrivateCalendarAuthority: createPrivateCalendarAuthorityService({ firestore }),
   };
   const server = createAccountDeviceHttpServer({ service, verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
-  server.listen(port, '0.0.0.0');
+  server.listen(port, bindAddress);
   process.once('SIGTERM', () => { server.close(() => { void stop().finally(() => firestore.terminate()); }); });
 } catch {
   process.stderr.write(JSON.stringify({ event: 'account_device_service_startup_refused' }) + '\n');

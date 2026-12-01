@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { accountBillingDeletionAllowed, sixMonthsAfter } from '../server/account-device-api/src/account-deletion.mjs';
-import { createAppleAccountRevocation } from '../server/account-device-api/src/account-deletion-apple.mjs';
+import { createAppleAccountNotificationVerifier, createAppleAccountRevocation, InvalidAppleAccountNotification } from '../server/account-device-api/src/account-deletion-apple.mjs';
 
 const ended = Date.parse('2026-08-31T15:00:00Z');
 const now = Date.parse('2027-02-28T15:00:00Z');
@@ -64,4 +64,42 @@ test('Apple account deletion revokes only a fresh Apple token for the exact Fire
   assert.deepEqual(paths.splice(0), ['/auth/token']);
   await revoke('test-code', 'provider-subject');
   assert.deepEqual(paths, ['/auth/token', '/auth/keys', '/auth/revoke']);
+});
+
+test('Apple notification proof requires a signed, current permanent deletion for the configured audience', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const issuer = 'https://appleid.apple.com';
+  const audience = 'com.example.synthetic';
+  const iat = Math.floor(now / 1000);
+  const event = { type: 'account-deleted', sub: 'synthetic-subject', event_time: iat - 10 };
+  const claims = { iss: issuer, aud: audience, iat, jti: 'synthetic-event', events: event };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  function signed(payload = claims, header = { alg: 'RS256', kid: 'apple-fixture' }) {
+    const body = `${encode(header)}.${encode(payload)}`;
+    return `${body}.${sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')}`;
+  }
+  let keyRequests = 0;
+  const verify = createAppleAccountNotificationVerifier({ audience, now: () => now, fetchImpl: async (url, options) => {
+    keyRequests++;
+    assert.equal(url, `${issuer}/auth/keys`);
+    assert.equal(options.redirect, 'error');
+    return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'apple-fixture', alg: 'RS256', use: 'sig' }] });
+  } });
+
+  const expected = { subject: event.sub, audience, eventAt: event.event_time * 1000 };
+  assert.deepEqual(await verify(signed()), expected);
+  assert.deepEqual(await verify(signed({ ...claims, events: JSON.stringify({ ...event, event_time: expected.eventAt }) })), expected);
+  for (const type of ['consent-revoked', 'email-enabled', 'email-disabled']) {
+    assert.equal(await verify(signed({ ...claims, events: { ...event, type } })), null);
+  }
+  const modified = signed().split('.');
+  modified[1] = encode({ ...claims, events: { ...event, sub: 'different-subject' } });
+  for (const invalid of [modified.join('.'), signed({ ...claims, aud: 'different.example' }),
+    signed({ ...claims, iat: iat - 86_400 }), signed({ ...claims, exp: iat }),
+    signed({ ...claims, iat: iat + 1 }), signed({ ...claims, events: { ...event, event_time: iat + 1 } }),
+    signed({ ...claims, events: [event] }), signed(claims, { alg: 'none', kid: 'apple-fixture' }),
+    signed(claims, { alg: 'RS256', kid: 'untrusted-key' })]) {
+    await assert.rejects(verify(invalid), InvalidAppleAccountNotification);
+  }
+  assert.equal(keyRequests, 1);
 });

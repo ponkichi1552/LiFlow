@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node --experimental-strip-types src/index.mjs",
     "delivery:work": "node --experimental-strip-types src/sharing-delivery-main.mjs",
+    "invitations:work": "node --experimental-strip-types src/sharing-delivery-main.mjs --invitations-only",
     "delivery:status": "node --experimental-strip-types src/sharing-delivery-main.mjs --status"
   },
   "dependencies": {

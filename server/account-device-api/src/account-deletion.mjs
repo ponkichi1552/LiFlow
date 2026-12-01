@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { AccountDeviceApiError, sharingBillingMode } from './service.mjs';
 import { inspectAccountSharing } from './account-deletion-groups.mjs';
+import { InvalidAppleAccountNotification } from './account-deletion-apple.mjs';
+import { createAccountDeletionGroupAction } from './account-deletion-group-action.mjs';
 
 const minute = 60_000;
 const day = 1440 * minute;
@@ -65,6 +67,14 @@ function authIdentity(user) {
   return { linked: new Map(linked), digest: hash(JSON.stringify([user.metadata.creationTime, linked])) };
 }
 
+function appleEventFollowsAuthActivity(user, eventAt, at) {
+  const { creationTime, lastSignInTime, lastRefreshTime } = user.metadata;
+  const lastActivity = Math.max(Date.parse(creationTime), Date.parse(lastSignInTime),
+    lastRefreshTime == null ? 0 : Date.parse(lastRefreshTime));
+  // Firebase publishes whole seconds. Keep ambiguous activity in the same second protected.
+  return Number.isSafeInteger(eventAt) && eventAt <= at && eventAt >= lastActivity + 1000;
+}
+
 function accountQuotaRefs(firestore, uid, at) {
   const refs = [];
   const seenMonths = new Set();
@@ -82,7 +92,8 @@ function accountQuotaRefs(firestore, uid, at) {
 }
 
 export function createAccountDeletionService({ firestore, auth, tree, revokeApple, now = Date.now, manualEnabled = false,
-  automaticEnabled = false, inspectSharing = inspectAccountSharing }) {
+  automaticEnabled = false, verifyAppleNotification, appleNotificationAudience, appleAutomaticEnabled = false,
+  inspectSharing = inspectAccountSharing }) {
   const retirements = firestore.collection('accountRetirements');
   const receipts = firestore.collection('accountRetirementReceipts');
   const accounts = firestore.collection('billingAccounts');
@@ -103,6 +114,14 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
       throw error;
     }
   }
+  async function hasCurrentAppleProof(uid, identityDigest, proof) {
+    if (!appleAutomaticEnabled || !verifyAppleNotification || proof?.audience !== appleNotificationAudience
+      || proof?.identityDigest !== identityDigest) return false;
+    const user = await readUser(uid);
+    if (!user || user.uid !== uid || user.disabled || !appleEventFollowsAuthActivity(user, proof.eventAt, now())) return false;
+    try { return authIdentity(user).digest === identityDigest; } catch { return false; }
+  }
+
   async function identity(actor, recent) {
     const user = await readUser(actor?.uid ?? '');
     if (!user || user.uid !== actor.uid || user.disabled) refuse(403, 'identity_required');
@@ -146,7 +165,7 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
     const sharing = await inspectSharing(firestore, tx, uid, at);
     if (sharing.reason) return { status: 'blocked', ...sharing };
     if (type === 'automatic' && (sharing.retainsSharedHistory || sharing.hasOtherParticipants)) return blocked('group_review_required');
-    return { status: 'ready', sharing, hasBillingAccount: account.exists };
+    return { status: 'ready', sharing, hasBillingAccount: account.exists, appleProof: account.get('appleAccountDeletionProof') };
   }
 
   function applySharing(tx, uid, sharing) {
@@ -165,17 +184,19 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
       const decision = await inspect(tx, uid, type, at, authState.anonymous);
       if (decision.status !== 'ready') return decision;
       const apple = authState.linked.get('apple.com');
-      if (apple && (type === 'automatic' || !revokeApple || commit && expectedApple !== apple)) return blocked('apple_revocation_required');
+      if (apple && type === 'manual' && (!revokeApple || commit && expectedApple !== apple)) return blocked('apple_revocation_required');
+      const confirmAppleRetirement = Boolean(apple && type === 'automatic');
+      if (confirmAppleRetirement && !await hasCurrentAppleProof(uid, authState.digest, decision.appleProof)) return blocked('apple_revocation_required');
       const { retainsSharedHistory, awaitingGroup } = decision.sharing;
       const retained = retainsSharedHistory ? { retainsSharedHistory: true } : {};
       if (!commit) return { status: 'ready', ...(apple && { appleAuthorizationRequired: true }), ...retained };
 
-      const trees = awaitingGroup ? [] : applySharing(tx, uid, decision.sharing);
+      const trees = awaitingGroup || confirmAppleRetirement ? [] : applySharing(tx, uid, decision.sharing);
       const token = type === 'manual' ? capability() : null;
       tx.create(ref, { schemaVersion: 1, type, stage: 'queued', identityDigest: authState.digest, queuedAt: at,
-        nextAttemptAt: at + minute, trees, receiptToken: token, awaitingGroup, ...retained });
+        nextAttemptAt: at + minute, trees, receiptToken: token, awaitingGroup, ...(confirmAppleRetirement && { confirmAppleRetirement }), ...retained });
       if (token) tx.create(receiptRef(token), { status: 'pending' });
-      if (decision.hasBillingAccount) tx.update(accounts.doc(uid), { nextDormancyCheckAt: null });
+      if (decision.hasBillingAccount && !confirmAppleRetirement) tx.update(accounts.doc(uid), { nextDormancyCheckAt: null });
       return { status: 'pending', ...(token && { receiptToken: token }), ...retained };
     }, commit ? undefined : { readOnly: true });
   }
@@ -204,6 +225,21 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
   const soon = (tx, row) => tx.update(row.ref, { nextAttemptAt: now(), lease: null });
 
   async function serviceOne(row) {
+    if (row.type === 'automatic' && row.confirmAppleRetirement === true) {
+      // The nominated row fences writes while the worker confirms the latest authority.
+      // Removing it here releases that fence before any user data has been removed.
+      await advance(row, async tx => {
+        const decision = await inspect(tx, row.uid, 'automatic', now(), false);
+        if (decision.status !== 'ready' || !await hasCurrentAppleProof(row.uid, row.identityDigest, decision.appleProof)) {
+          tx.delete(row.ref);
+          return;
+        }
+        const trees = applySharing(tx, row.uid, decision.sharing);
+        tx.update(accounts.doc(row.uid), { nextDormancyCheckAt: null });
+        tx.update(row.ref, { trees, confirmAppleRetirement: false, nextAttemptAt: now(), lease: null });
+      });
+      return;
+    }
     const user = await readUser(row.uid);
     if (user && authIdentity(user).digest !== row.identityDigest) throw new Error('Account identity changed during retirement');
     if (row.awaitingGroup) {
@@ -321,11 +357,49 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
       if (!user || user.disabled) continue;
       let authState;
       try { authState = authIdentity(user); } catch { continue; }
-      if (authState.linked.has('apple.com') || !authState.linked.has('google.com')) continue;
+      if (!authState.linked.size || authState.linked.has('apple.com') && !appleAutomaticEnabled) continue;
       await prepare(account.id, { ...authState, anonymous: false }, { type: 'automatic', commit: true });
     }
   }
+
+  async function receiveAppleAccountNotification(_actor, input) {
+    if (!cleanInput(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'payload')) refuse(400, 'invalid_request');
+    let event;
+    try {
+      event = await verifyAppleNotification(input.payload);
+    } catch (error) {
+      if (error instanceof InvalidAppleAccountNotification) refuse(401, 'invalid_apple_notification');
+      throw error;
+    }
+    const accepted = { status: 'accepted' };
+    if (!event || event.audience !== appleNotificationAudience) return accepted;
+
+    let user;
+    try {
+      user = await auth.getUserByProviderUid('apple.com', event.subject);
+    } catch (error) {
+      if (error?.code === 'auth/user-not-found') return accepted;
+      throw error;
+    }
+    if (!user || user.disabled || !uidPattern.test(user.uid) || !appleEventFollowsAuthActivity(user, event.eventAt, now())) return accepted;
+    let observed;
+    try { observed = authIdentity(user); } catch { return accepted; }
+    if (observed.linked.get('apple.com') !== event.subject) return accepted;
+
+    const account = accounts.doc(user.uid);
+    await firestore.runTransaction(async tx => {
+      const [saved, retirement] = await Promise.all([tx.get(account), tx.get(retirements.doc(user.uid))]);
+      if (saved.get('userId') !== user.uid || retirement.exists) return;
+      const previous = saved.get('appleAccountDeletionProof');
+      if (previous?.audience === event.audience && previous.identityDigest === observed.digest && previous.eventAt >= event.eventAt) return;
+      tx.update(account, { appleAccountDeletionProof: { audience: event.audience, identityDigest: observed.digest, eventAt: event.eventAt } });
+    });
+    return accepted;
+  }
+
   return {
+    ...(verifyAppleNotification && { receiveAppleAccountNotification }),
+    resolveAccountDeletionGroup: createAccountDeletionGroupAction({ firestore, retirements, identity, inspect, now, manualEnabled }),
     async readAccountDeletion(actor, input) {
       if (!manualEnabled) refuse(503, 'retry_later');
       if (!cleanInput(input) || Object.keys(input).length) refuse(400, 'invalid_request');

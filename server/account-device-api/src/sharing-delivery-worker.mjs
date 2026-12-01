@@ -395,7 +395,10 @@ export async function pruneDeliveryRequests(root, result, now, firestore, claim)
 }
 
 /** Wakes only for changes or a known expiry. Listener failures retry with backoff. */
-export function startSharedDeliveryWorker(firestore, monitor = () => {}, projectId = projectIdFrom(firestore), { eraseExpiredInvitations = false } = {}) {
+export function startSharedDeliveryWorker(firestore, monitor = () => {}, projectId = projectIdFrom(firestore), {
+  eraseDeliveries = true,
+  eraseExpiredInvitations = false,
+} = {}) {
   const groups = new Map(); let stopped = false;
   const queuedSweeps = new Set(); let activeSweeps = 0;
   function dispatch() {
@@ -429,7 +432,7 @@ export function startSharedDeliveryWorker(firestore, monitor = () => {}, project
     const root = document.ref.parent.parent;
     return root && document.id === 'policy' && ['sharingGroups', 'privateCalendars'].includes(root.parent.id) ? root : null;
   };
-  const discovery = observe(firestore.collectionGroup('deliveryControl').where('enabled', '==', true), (snapshot, initial) => {
+  const discovery = eraseDeliveries ? observe(firestore.collectionGroup('deliveryControl').where('enabled', '==', true), (snapshot, initial) => {
     if (initial && groups.size) {
       const enabled = new Set(snapshot.docs.flatMap(document => {
         const root = deliveryTarget(document);
@@ -499,7 +502,7 @@ export function startSharedDeliveryWorker(firestore, monitor = () => {}, project
       } });
       wake();
     }
-  });
+  }) : undefined;
   let invitation, invitationTimer, invitationRunning = false, invitationFailures = 0, invitationRetryAt = 0;
   function scheduleInvitation() {
     clearTimeout(invitationTimer);
@@ -542,7 +545,7 @@ export function startSharedDeliveryWorker(firestore, monitor = () => {}, project
     stopped = true;
     invitations?.();
     scheduleInvitation();
-    discovery();
+    discovery?.();
     for (const group of groups.values()) group.stop();
     groups.clear();
   };

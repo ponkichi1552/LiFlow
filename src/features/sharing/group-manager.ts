@@ -13,6 +13,8 @@ import type { AuthenticatedSharedOperation, WrappedGroupKey } from './crypto';
 import type { EncryptedSharedSnapshot } from './snapshots';
 import type { SharedCloudGroup } from './cloud-contract';
 import type { SignedWorkspaceCopy } from './v2/workspace-copy-source';
+import { ACCOUNT_DELETION_HANDOVER_MAX_CHUNKS, type AccountDeletionGroupAction, type AccountDeletionHandoverPosition } from './account-deletion-handover.ts';
+import { verifyWorkspaceArchive } from './workspace-protocol.ts';
 type SnapshotTransform = (replica: SharedReplica, context: { group: SharedCloudGroup; archive: readonly VerifiedSharedRoster[]; facts: AuthenticatedSharedOperation[] }) => Promise<SharedReplica>;
 type OwnershipSuccessor = { userId: string; deviceId: string };
 
@@ -46,6 +48,19 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
     const roster = archive.at(-1)!;
     if (roster.body.ownerUserId !== deps.userId || roster.body.ownerDeviceId !== deps.identity.deviceId) throw new SharingAccessError('この操作は管理者の端末から行ってください。');
     return { ...metadata, roster, archive };
+  }
+  async function membershipSnapshot(next: VerifiedSharedRoster, archive: readonly VerifiedSharedRoster[], key: Uint8Array, through: number,
+    transform?: (replica: SharedReplica, facts: AuthenticatedSharedOperation[]) => Promise<SharedReplica>) {
+    const published = await loadPublishedSharedReplica(deps.database, deps.groupId);
+    const facts = await loadSharedFacts(deps.database, deps.groupId);
+    const replica = transform ? await transform(published, facts) : published;
+    const history = [...archive, next];
+    return createEncryptedSharedSnapshot(deps.crypto, replica, facts, next, deps.identity, key, `snapshot.${deps.makeId()}`, through,
+      (uid, device, version) => {
+        const epoch = history.find(item => item.body.keyVersion === version);
+        if (!epoch) throw new Error('Missing historical membership');
+        return sharedAuthorIdentity(epoch, uid, device, version);
+      }, history, await deps.workspaceCopyForSnapshot?.());
   }
   async function rotate(change: (roster: VerifiedSharedRoster, revoked: string[]) => VerifiedSharedRoster,
     approval?: { invitation: SignedSharedInvitation; request: SharedJoinRequest }, maintenance?: { budgetMs: number; transform: SnapshotTransform }) {
@@ -85,17 +100,11 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
           wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, device.identity, member.userId))));
         let snapshot = pending?.snapshot;
         if (!snapshot) {
-          let published = await loadPublishedSharedReplica(deps.database, deps.groupId);
-          const facts = await loadSharedFacts(deps.database, deps.groupId);
-          if (maintenance) published = await maintenance.transform(published, { group, archive, facts });
-          remaining();
-          const history = [...archive, next];
-          snapshot = await createEncryptedSharedSnapshot(deps.crypto, published, facts, next, deps.identity, key, `snapshot.${deps.makeId()}`, group.headSequence,
-            (uid, device, version) => {
-              const epoch = history.find((item) => item.body.keyVersion === version);
-              if (!epoch) throw new Error('Missing historical membership');
-              return sharedAuthorIdentity(epoch, uid, device, version);
-            }, history, await deps.workspaceCopyForSnapshot?.());
+          snapshot = await membershipSnapshot(next, archive, key, group.headSequence, async (replica, facts) => {
+            const result = maintenance ? await maintenance.transform(replica, { group, archive, facts }) : replica;
+            remaining();
+            return result;
+          });
           if (!maintenance) {
             const localKey = keys.find(wrapped => wrapped.recipientDeviceId === deps.identity.deviceId)
               ?? await wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, deps.identity, deps.userId);
@@ -160,6 +169,26 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
     })),
     repairDepartures: () => serial(repairDepartures),
     transferOwnership: (successor: OwnershipSuccessor) => serial(() => transferOwnership(successor)),
+    prepareAccountDeletionHandover: (successor: OwnershipSuccessor, expected: AccountDeletionHandoverPosition) => serial(() => exclusive(async (): Promise<Extract<AccountDeletionGroupAction, { action: 'transfer' }>> => {
+      if (successor.userId === deps.userId) throw new SharingAccessError('別のメンバーを引き継ぎ先に選んでください。');
+      const archive = verifyWorkspaceArchive(await deps.readRecord());
+      const previous = archive?.at(-1);
+      if (!archive || !previous || previous.body.ownerUserId !== deps.userId || previous.body.ownerDeviceId !== deps.identity.deviceId) {
+        throw new SharingAccessError('管理者として登録した端末から手続きしてください。');
+      }
+      const checkpoint = await readSharingCheckpoint(deps.database, deps.groupId);
+      if (sharedRosterDigest(previous) !== expected.rosterDigest || checkpoint.sequence !== expected.headSequence
+        || checkpoint.snapshotId !== expected.snapshotId) throw new SharingCloudChangedError('この端末に最新の共有データがありません。');
+      const next = transferSharedOwnership(previous, deps.identity, successor);
+      const key = await deps.crypto.randomBytes(32);
+      try {
+        const keys = await Promise.all(next.body.members.filter(member => member.userId !== deps.userId).flatMap(member => member.devices.map(device =>
+          wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, device.identity, member.userId))));
+        const snapshot = await membershipSnapshot(next, archive, key, checkpoint.sequence);
+        if (snapshot.chunks.length > ACCOUNT_DELETION_HANDOVER_MAX_CHUNKS) throw Object.assign(new Error('共有履歴がこの手続きで扱える容量を超えています。'), { code: 'request_too_large' });
+        return { action: 'transfer', groupId: deps.groupId, previousSnapshotId: checkpoint.snapshotId, roster: next, keys, snapshot };
+      } finally { key.fill(0); }
+    })),
     transferOwnershipAndLeave: (successor: OwnershipSuccessor) => serial(async () => {
       if (successor.userId === deps.userId) throw new Error('別のメンバーを引き継ぎ先に選んでください。');
       const { group, roster } = await deps.cloud.readGroup(deps.groupId);

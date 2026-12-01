@@ -124,6 +124,15 @@
       "indexes": []
     },
     {
+      "collectionGroup": "rosters",
+      "fieldPath": "createdAt",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
       "collectionGroup": "keyEnvelopes",
       "fieldPath": "wrappedKeyJson",
       "indexes": []

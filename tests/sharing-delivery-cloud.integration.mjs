@@ -1110,7 +1110,18 @@ test('the delivery worker erases past invitations and wakes at the next deadline
   batch.set(next.collection('requests').doc('current-applicant'), { requestJson: 'synthetic' });
   batch.set(active.collection('requests').doc('active-applicant'), { requestJson: 'synthetic' });
   await batch.commit();
-  const stop = startSharedDeliveryWorker(store, undefined, undefined, { eraseExpiredInvitations: true });
+  const invitationStore = {
+    projectId: store.projectId,
+    collection(name) {
+      assert.equal(name, 'sharingInvites');
+      return store.collection(name);
+    },
+    runTransaction: store.runTransaction.bind(store),
+  };
+  const stop = startSharedDeliveryWorker(invitationStore, undefined, undefined, {
+    eraseDeliveries: false,
+    eraseExpiredInvitations: true,
+  });
   try {
     await eventually(async () => !(await past.get()).exists, 'expired invite was not processed at startup');
     await eventually(async () => !(await next.get()).exists, 'the worker did not wake at the next deadline');
