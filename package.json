@@ -64,7 +64,10 @@
     "zod": "4.6.7",
     "glob": "14.0.6",
     "cross-spawn@^7": "7.1.0",
-    "minimatch@>=7": "11.0.5"
+    "minimatch@>=7": "11.0.8",
+    "websocket-driver": "0.8.0",
+    "ws@^7": "7.5.14",
+    "ws@^8": "8.23.0"
   },
   "scripts": {
     "postinstall": "node ./scripts/patch-hermes-podspec-encoding.cjs && node ./scripts/patch-expo-widget-open-app.cjs && node ./scripts/patch-expo-widget-durable-input.cjs && node ./scripts/patch-google-signin-silent-tokens.cjs && node ./scripts/patch-expo-task-manager-headless.cjs && node ./scripts/patch-expo-symbols-android-alignment.cjs && node ./scripts/patch-react-native-android-ui-manager.cjs && node ./scripts/verify-glob-security.cjs && node ./scripts/patch-firestore-auth-network.cjs",

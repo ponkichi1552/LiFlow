@@ -44,6 +44,8 @@ Googleの未承認購入は、検証済み利用権・所有者の確定と同�
 
 共有プロジェクトは配備前に `serviceConfiguration/billing` を確認する。有料プロジェクトには `enforced: true`、内部検査用プロジェクトには `enforced: false` と `allowPreview: true` を管理者が明示する。未設定のプロジェクトでは共有接続が閉じる。本人用カレンダーの端末追加・変更には、署名と直前の版を検証するアカウント端末APIの配備が必要。利用中のアプリ・APIと組み合わせた導入手順を確認してからFirestore Rulesを切り替える。
 
+2026年12月2日の読み取り確認で、既存ユーザーが使うFirebaseにこの設定文書は存在しなかった。既存のCloud Runアカウント端末APIで稼働を維持している。既存端末に対応するFirestore Rulesには、共有の鍵更新で失効済みメンバーが再び名簿に入らない条件を追加した。新しいAPIの起動とFirestore Rulesの全体切替は、検証済みの利用権設定と対応端末を揃えた後に行う。期限切れ招待とアカウントの自動削除も、対象の復旧と端末保存後の確認を満たした範囲から有効にする。
+
 ## iOSのTestFlight・App Review向けStoreKit検証
 
 TestFlightとApp ReviewのStoreKitはSandboxを使う。配布用バックエンドは `LIFLOW_APPLE_STORE_ENVIRONMENT=Production` を維持し、Apple公式検証器がアプリと署名を検証して環境の不一致を返した場合に限り、許可済みのログインをSandboxで再検証する。商品ID・`appAccountToken`・最新の購読状態も照合する。Appleの環境はFirestoreの購入・利用権行に保存し、Sandboxの元取引IDは専用の名前空間を使う。端末向け署名データは既存の形式を使用する。
