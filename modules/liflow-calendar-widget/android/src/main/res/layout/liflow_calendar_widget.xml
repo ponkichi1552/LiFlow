@@ -1,0 +1,20 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@android:id/background"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <TextView
+    android:id="@+id/liflow_calendar_widget_preview"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FFFFFF"
+    android:gravity="center"
+    android:text="@string/liflow_calendar_widget_name"
+    android:textColor="#292C3B"
+    android:textSize="16sp" />
+  <ImageView
+    android:id="@+id/liflow_calendar_widget_content"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:scaleType="fitXY"
+    android:visibility="gone" />
+</FrameLayout>

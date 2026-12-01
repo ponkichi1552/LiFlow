@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { WorkspaceTab } from '@/components/workspace-tab';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -30,6 +30,7 @@ export default function CalendarScreen() {
 }
 
 function PersonalCalendarScreen() {
+  const { calendarJump } = useLocalSearchParams<{ calendarJump?: string }>();
   const { snapshot, error, refresh, database, readError } = usePlannerData();
   const forecast = useHomeForecast(database, snapshot, 'calendar');
   const local = useLocalCalendar(database);
@@ -44,7 +45,7 @@ function PersonalCalendarScreen() {
     // The compatibility completion controller keeps one projector while its optimistic revision changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [snapshot, today, completion.project, completion.overrides]);
-  if (!snapshot) return <PlannerLoadState title="カレンダー" message="予定を読み込んでいます。" error={error} retry={refresh} />;
+  if (!snapshot) return <PlannerLoadState title="カレンダー" message="予定を読み込んでいます。" error={error} retry={refresh} startupReady={calendarJump?.startsWith('widget:') || Boolean(error)} />;
   const chores = new Map(snapshot.chores.map(chore => [chore.id, chore]));
   const displayThrough = calendarChoreDisplayThrough(today);
   const rowsFor = (date: LocalDate) => tasksFor(date).filter(task => date > displayThrough

@@ -14,6 +14,7 @@ import { PlannerLoadState } from '@/components/planner-load-state';
 import { syncGoogleTasksAfterLocalCompletion } from '@/features/google-sync/coordinator';
 import { PlannerDataProvider, usePlannerData } from '@/hooks/use-planner-data';
 import { addWidgetUserInteractionListener } from '../platform/widgets/widget-interaction-listener';
+import { CalendarWidgetBridge } from '../platform/widgets/CalendarWidgetBridge';
 import { PlannerSystemBars } from '@/components/planner-system-bars';
 import { NotificationWorkspaceBridge } from '@/components/notification-workspace-bridge';
 import { WorkspaceProvider, ActiveWorkspaceScope } from '@/hooks/use-workspace';
@@ -119,6 +120,7 @@ export default function RootLayout() {
                   <>
                     <PlannerSystemBars />
                     <WidgetInteractionBridge />
+                    <CalendarWidgetBridge />
                     <NotificationWorkspaceBridge />
                     <CalendarNotificationBridge />
                     <AnalysisReceiptBridge />

@@ -2229,6 +2229,46 @@
       {
         "file": "tests/widget-layout.test.mjs",
         "name": "widget completion updates the row and preserves pending actions"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the small iOS chore widget fits two tasks and shows a recent check"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the iOS calendar widget opens its displayed day and hides expired titles"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the Android chore widget shows priority and remaining count"
+      },
+      {
+        "file": "tests/calendar-widget-snapshot.test.mjs",
+        "name": "calendar widget keeps consecutive short appointments on the same lane"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the iOS large calendar widget keeps short consecutive appointments readable"
+      },
+      {
+        "file": "tests/calendar-widget-snapshot.test.mjs",
+        "name": "calendar widget schedules the next active event"
+      },
+      {
+        "file": "tests/calendar-widget-snapshot.test.mjs",
+        "name": "calendar widget uses the display timezone"
+      },
+      {
+        "file": "tests/calendar-widget-snapshot.test.mjs",
+        "name": "calendar widget uses the app card colors and opens the axis"
+      },
+      {
+        "file": "tests/calendar-widget-android.test.mjs",
+        "name": "Android calendar widget registers a private resizable provider"
+      },
+      {
+        "file": "tests/calendar-widget-android.test.mjs",
+        "name": "Android calendar widget publishes dated and expiring snapshots"
       }
     ]
   },

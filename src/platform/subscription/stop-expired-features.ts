@@ -1,4 +1,5 @@
 import { lockSubscriptionWidget } from '../widgets/expo-widget-gateway';
+import { lockCalendarWidget } from '../widgets/calendar-widget-output';
 import { subscriptionSnapshot } from './runtime';
 import { expoLocalNotificationGateway } from '../notifications/expo-local-notification-gateway';
 import { withLocalNotificationOperation } from '../../features/notifications/reconcile-local-notifications';
@@ -33,7 +34,8 @@ export function stopExpiredSubscriptionFeatures(): Promise<void> {
     }).catch(error => { failures.push(error); });
     // The two outputs fail independently; a failed notification must not leave the widget open.
     const widget = current() ? lockSubscriptionWidget().catch(error => { failures.push(error); }) : Promise.resolve();
-    await Promise.all([notifications, widget]);
+    const calendarWidget = current() ? lockCalendarWidget().catch(error => { failures.push(error); }) : Promise.resolve();
+    await Promise.all([notifications, widget, calendarWidget]);
     if (current() && failures.length) throw failures[0];
   })();
   running = work; runningState = requested;

@@ -79,7 +79,7 @@
             {
               "name": "NextChoreWidget",
               "displayName": "次の家事",
-              "description": "今日の家事を最大3件表示します",
+              "description": "次にやる家事を確認して、完了を記録できます",
               "ios": {
                 "supportedFamilies": [
                   "systemSmall",
@@ -89,9 +89,20 @@
               },
               "android": {
                 "targetCellWidth": 2,
-                "targetCellHeight": 2,
+                "targetCellHeight": 1,
+                "minHeight": 54,
                 "initialLayout": "src/platform/widgets/NextChoreWidget.android.tsx"
               }
+            },
+            {
+              "name": "TodayCalendarWidget",
+              "displayName": "今日の予定",
+              "description": "今日の予定を確認し、その日のカレンダーを開けます",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
+                "initialLayout": "src/platform/widgets/TodayCalendarWidget.ios.tsx"
+              },
+              "android": null
             }
           ]
         }

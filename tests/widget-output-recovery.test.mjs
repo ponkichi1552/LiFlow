@@ -7,11 +7,11 @@ import { withLocalNotificationOperation } from '../src/features/notifications/re
 import * as localDate from '../src/domain/scheduling/local-date.ts';
 import * as groupClock from '../src/features/sharing/group-clock.ts';
 
-function widgetFixture() {
+function widgetFixture(platform = 'ios') {
   const locked = { phase: 'locked', userId: 'owner' }; let state = locked;
   const writes = []; let read = async () => []; let fail = false;
   const module = loadNativeModule('src/platform/widgets/expo-widget-gateway.ts', {
-    'react-native': { Platform: { OS: 'ios' } },
+    'react-native': { Platform: { OS: platform } },
     '../subscription/runtime': { subscriptionRequired: true, subscriptionAccessDeadline: async () => Date.now() + 60_000, subscriptionSnapshot: () => state },
     '@/platform/widgets/NextChoreWidget': { __esModule: true, default: {
       async getTimeline() { return read(); },
@@ -23,6 +23,21 @@ function widgetFixture() {
     read(next) { read = next; }, fail(next) { fail = next; } };
 }
 const snapshot = { chores: [{ id: 'round', name: '家事', completed: false }], remainingCount: 0, updatedAt: '2026-11-05T00:00:00Z' };
+
+test('Android sends a JSON-only chore snapshot to the Kotlin widget bridge', async () => {
+  const fixture = widgetFixture('android');
+  fixture.active();
+  await fixture.expoWidgetGateway.updateNextChore({
+    ...snapshot,
+    householdCreatedAt: undefined,
+    chores: [{ ...snapshot.chores[0], entry: { id: 'round', calendarTime: undefined } }],
+    upcomingChore: { heading: '明日の家事', dateLabel: '11月6日（金）', name: '洗濯', estimatedMinutes: undefined },
+  });
+  const [{ props }] = fixture.writes;
+  assert.ok(!Object.hasOwn(props, 'householdCreatedAt'));
+  assert.deepEqual(props.chores[0].entry, { id: 'round' });
+  assert.deepEqual(props.upcomingChore, { heading: '明日の家事', dateLabel: '11月6日（金）', name: '洗濯' });
+});
 
 test('a queued widget publication cannot relabel the previous accounts chore data as a newly signed-in account',async()=>{
   const h=widgetFixture();let enter;let release;
@@ -68,7 +83,7 @@ test('a native widget output failure reaches the refresh controller and retries 
 
 function stopFixture() {
   const state = { value: { phase: 'locked', userId: 'first' } }; const pending = new Set(['one', 'two']);
-  const cancelled = []; let locks = 0; let dismissals = 0; let failList = false; let failLock = false; let failCancel = true; let afterList;
+  const cancelled = []; let locks = 0; let calendarLocks = 0; let dismissals = 0; let failList = false; let failLock = false; let failCancel = true; let afterList;
   const gateway = { async getScheduledRequests() {
     if (failList) throw new Error('list failed');
     const list = [...pending].map(key => ({ key }));
@@ -81,9 +96,10 @@ function stopFixture() {
     '../notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: gateway },
     '../../features/notifications/reconcile-local-notifications': { withLocalNotificationOperation },
     '../widgets/expo-widget-gateway': { async lockSubscriptionWidget() { locks++; if (failLock) throw new Error('lock failed'); } },
+    '../widgets/calendar-widget-output': { async lockCalendarWidget() { calendarLocks++; } },
     '../sharing/v2-reminders': { async dismissSubscriptionSharedNotices(check) { check(); dismissals++; } },
   }).stopExpiredSubscriptionFeatures;
-  return { state, pending, cancelled, stop, locks: () => locks, dismissals: () => dismissals,
+  return { state, pending, cancelled, stop, locks: () => locks, calendarLocks: () => calendarLocks, dismissals: () => dismissals,
     recover() { failCancel = false; failList = false; failLock = false; },
     failList() { failList = true; }, failLock() { failLock = true; }, afterList(value) { afterList = value; } };
 }
@@ -98,7 +114,7 @@ test('expiry cancellation attempts independent notifications and widget outputs 
 test('a failed notification listing still locks the widget and widget failure does not prevent notification cleanup', async () => {
   const h = stopFixture(); h.failList(); await assert.rejects(h.stop(), /list failed/); assert.equal(h.locks(), 1);
   h.recover(); h.failLock(); await assert.rejects(h.stop(), /lock failed/); assert.equal(h.pending.size, 0);
-  h.recover(); await h.stop(); assert.equal(h.locks(), 3);
+  h.recover(); await h.stop(); assert.equal(h.locks(), 3); assert.equal(h.calendarLocks(), 3);
 });
 
 test('an old expiry cleanup cannot cancel renewed or another accounts notifications after its delayed native read', async () => {

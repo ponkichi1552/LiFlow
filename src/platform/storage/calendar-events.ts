@@ -170,7 +170,14 @@ export async function readLocalCalendar(database: SQLiteDatabase, owner?: DraftR
     return readStableCalendar(database, () => readCalendarProjection(database, owner, range));
   });
 }
-async function readCalendarProjection(database: SQLiteDatabase, owner?: DraftReadOwner, range?: CalendarEventReadRange): Promise<LocalCalendarSnapshot> {
+/** The widget and calendar use the same account-scoped category colors. */
+export function readLocalCalendarDisplaySource(database: SQLiteDatabase, range: CalendarEventReadRange) {
+  return withPlannerDatabaseOperation(database, async () => {
+    await personal(database); await migrateLocalDatabase(database);
+    return readStableCalendar(database, () => readCalendarProjection(database, undefined, range, false));
+  });
+}
+async function readCalendarProjection(database: SQLiteDatabase, owner?: DraftReadOwner, range?: CalendarEventReadRange, includeDrafts = true): Promise<LocalCalendarSnapshot> {
     const { events, exceptions } = await readCalendarEventRows(database, range);
     const googleOwner = readGoogleCalendarOwnerScope();
     let categories = await readCalendarCategories(database);
@@ -190,7 +197,7 @@ async function readCalendarProjection(database: SQLiteDatabase, owner?: DraftRea
         } else categories = categories.filter(category => !category.id.startsWith('google.'));
       } catch { categories = categories.filter(category => !category.id.startsWith('google.')); }
     }
-    const drafts = await readDrafts(database, owner);
+    const drafts = includeDrafts ? await readDrafts(database, owner) : { draft: null };
     if (googleOwner !== readGoogleCalendarOwnerScope()) throw new Error('Googleカレンダーのアカウントが変わりました。');
     return { events, exceptions, categories, ...drafts };
 }

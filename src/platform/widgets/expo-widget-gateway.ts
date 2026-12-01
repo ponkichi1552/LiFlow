@@ -25,24 +25,29 @@ export const expoWidgetGateway: WidgetGateway = {
   updateNextChore(snapshot: NextChoreWidgetSnapshot): Promise<void> {
     const captured = ++revision;
     const account = subscriptionRequired ? subscriptionSnapshot() : undefined;
-    const owned = { ...snapshot, chores: snapshot.chores.map(chore => ({ ...chore })) };
+    const owned = { ...snapshot, chores: snapshot.chores.map(chore => ({ ...chore })),
+      ...(snapshot.upcomingChore ? { upcomingChore: { ...snapshot.upcomingChore } } : {}) };
     return ordered(async () => {
       if (captured !== revision || subscriptionRequired && subscriptionSnapshot() !== account) return;
       const deadline = subscriptionRequired ? await subscriptionAccessDeadline() : Infinity;
       if (captured !== revision || deadline <= Date.now() || subscriptionRequired && subscriptionSnapshot() !== account) return;
       const scope = subscriptionRequired ? account?.userId : 'local-development';
       if (!scope) return;
-      const signature = JSON.stringify([owned.chores, owned.remainingCount, owned.displayDate, owned.displayTimeZone, owned.contentUntil, owned.householdCreatedAt, deadline, scope]);
+      const signature = JSON.stringify([owned.chores, owned.remainingCount, owned.pendingCount, owned.upcomingChore,
+        owned.displayDate, owned.displayTimeZone, owned.contentUntil, owned.householdCreatedAt, deadline, scope]);
       if (signature === publishedSignature) return;
       const props: NextChoreWidgetDisplayProps = { ...owned, pendingWidgetCompletionIds: [], remainingCount: Math.max(0, owned.remainingCount),
         widgetAccountScope: scope, subscriptionEnforced: subscriptionRequired, publishedAtMs: Date.now(),
         ...(subscriptionRequired ? { accessUntil: deadline } : {}) };
       if (Platform.OS === 'ios' && (subscriptionRequired || owned.contentUntil !== undefined)) {
         const boundaries = [...new Set([deadline, owned.contentUntil ?? Infinity].filter(at => Number.isFinite(at) && at > Date.now()))].sort((a, b) => a - b);
-        const entries = [{ date: new Date(), props }, ...boundaries.map(at => ({ date: new Date(at), props: { ...props, chores: [], remainingCount: 0,
+        const entries = [{ date: new Date(), props }, ...boundaries.map(at => ({ date: new Date(at), props: { ...props, chores: [], upcomingChore: undefined, remainingCount: 0,
           ...(at >= deadline ? { subscriptionLocked: true } : {}), ...(at >= (owned.contentUntil ?? Infinity) ? { contentStale: true } : {}) } }))];
         NextChoreWidget.updateTimeline(entries);
-      } else NextChoreWidget.updateSnapshot(props);
+      } else {
+        // Expo's Android bridge rejects undefined, including inside a chore row.
+        NextChoreWidget.updateSnapshot(JSON.parse(JSON.stringify(props)) as NextChoreWidgetDisplayProps);
+      }
       publishedSignature = signature;
     });
   },

@@ -68,7 +68,10 @@ class NextChoreWidgetProvider : ExpoWidgetsAppWidgetProvider("NextChoreWidget") 
     super.onReceive(context, intent)
   }
   private fun deliver(context: Context, intent: Intent, accepted: Boolean) {
-    if (accepted) super.onReceive(context, intent)
+    if (accepted) {
+      super.onReceive(context, intent)
+      return
+    }
     context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launchIntent ->
       launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
       context.startActivity(launchIntent)

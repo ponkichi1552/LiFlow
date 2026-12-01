@@ -173,6 +173,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const [dockHeight, setDockHeight] = useState(44);
   const [expanded, setExpanded] = useState(() => new Set<LocalDate>(preview?.initialExpandedDay ? [preview.initialExpandedDay] : []));
   const [listDays, setListDays] = useState(28);
+  const agendaLength = Math.min(listDays, 365);
   const [choreContentHeights, setChoreContentHeights] = useState<Record<string, number>>({});
   const [dayHeadingHeight, setDayHeadingHeight] = useState(0);
   const [timelineWidth, setTimelineWidth] = useState(width - timeGutter);
@@ -301,7 +302,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     return () => clearTimeout(timer);
   }, [month, choreThrough, busy, monthLoaded, onMonth]);
   const weeks = useMemo(() => Array.from({ length: bounds.through - bounds.from + 1 }, (_, index) => addDays(anchor, (bounds.from + index) * 7)), [anchor, bounds]);
-  const range = view === 'list' ? { from: date, through: addDays(date, Math.min(listDays, 365)) }
+  const range = view === 'list' ? { from: date, through: addDays(date, agendaLength) }
     : { from: calendarMonth(month, -1), through: addDays(calendarMonth(month, 2), -1) };
   const requestRange = local?.requestRange; const loadRange = local?.loadRange;
   useFocusEffect(useCallback(() => { void loadRange?.(range.from, range.through); }, [loadRange, range.from, range.through]));
@@ -371,7 +372,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     ...(dateWaste.weeklyByColumn[parseLocalDate(day).getUTCDay()] ?? []).filter(name => !dateWaste.hiddenWeeklyByDate.get(day)?.includes(name)),
     ...(dateWaste.byDate.get(day) ?? []),
   ] : [];
-  const agendaRows = view === 'list' ? calendarAgendaRows(date, Math.min(listDays, 365), day => {
+  const agendaRows = view === 'list' ? calendarAgendaRows(date, agendaLength, day => {
     const counts = showChores(day) ? props.dayInfo(day) : undefined;
     const dateWaste = wasteForDate(day);
     return !local?.loading && !local?.error && !eventErrorOn(day) && dateWaste !== null
@@ -455,14 +456,19 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const minute = calendarMinute === '' ? null : Number(calendarMinute);
     if (minute !== null && (!Number.isInteger(minute) || minute < 0 || minute >= 1440)) return;
     const delivery = setTimeout(() => {
-      const detail = display.detail;
-      const openDetail = () => display.openDetail(detail);
-      if (date === day && view === detail) {
-        // The same timeline may stay mounted and never publish another layout.
-        positioned.current = '';
-        openDetail();
-      } else navigateMonth(calendarMonth(day), Number(day.slice(-2)), detail, openDetail);
-      searchPosition.current = detail === 'list' ? null : { date: day, minute };
+      setAgendaTop(null);
+      if (jump.startsWith('widget:')) {
+        navigateMonth(calendarMonth(day), Number(day.slice(-2)), view);
+      } else {
+        const detail = display.detail;
+        const openDetail = () => display.openDetail(detail);
+        if (date === day && view === detail) {
+          // The same timeline may stay mounted and never publish another layout.
+          positioned.current = '';
+          openDetail();
+        } else navigateMonth(calendarMonth(day), Number(day.slice(-2)), detail, openDetail);
+        searchPosition.current = detail === 'list' ? null : { date: day, minute };
+      }
       clearTimeout(todayTimer.current); todayTimer.current = setTimeout(() => recenter.current(), 0);
       notificationJump.current = jump;
     }, 0);

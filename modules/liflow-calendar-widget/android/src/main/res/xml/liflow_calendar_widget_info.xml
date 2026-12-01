@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/liflow_calendar_widget_description"
+  android:initialLayout="@layout/liflow_calendar_widget"
+  android:previewLayout="@layout/liflow_calendar_widget"
+  android:minWidth="108dp"
+  android:minHeight="54dp"
+  android:minResizeWidth="108dp"
+  android:minResizeHeight="54dp"
+  android:targetCellWidth="2"
+  android:targetCellHeight="1"
+  android:resizeMode="horizontal|vertical"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen" />

@@ -44,5 +44,6 @@ test('Android widget completion receiver refuses external broadcasts while keepi
   for (const field of ['widgetAccountScope', 'subscriptionEnforced', 'accessUntil', 'contentUntil', 'publishedAtMs', 'displayDate']) assert.ok(kotlin.includes(field));
   const provider = readFileSync(new URL('../plugins/with-android-widget-completion.js', import.meta.url), 'utf8');
   assert.match(provider, /val pending = goAsync\(\)/); assert.match(provider, /inputs\.execute/); assert.match(provider, /pending\.finish\(\)/);
+  assert.match(provider, /if \(accepted\) \{\s*super\.onReceive\(context, intent\)\s*return\s*\}\s*context\.packageManager\.getLaunchIntentForPackage/);
   assert.ok(JSON.parse(readFileSync(new URL('../app.json', import.meta.url))).expo.plugins.includes('./plugins/with-android-widget-completion'));
 });

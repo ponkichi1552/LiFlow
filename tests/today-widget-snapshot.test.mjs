@@ -29,7 +29,7 @@ function snapshot(entries, chores, completions = [], date = today) {
   return createTodayWidgetSnapshot(entries, chores, completions, date, updatedAt);
 }
 
-test('widget displays at most three today chores in scheduler priority order', () => {
+test('widget queues today chores in scheduler priority order', () => {
   const entries = [
     entry('future', { status: 'scheduled', windowStart: '2026-10-26', windowEnd: '2026-10-28', suggestedDate: '2026-10-27' }),
     entry('normal', { status: 'scheduled' }),
@@ -39,7 +39,7 @@ test('widget displays at most three today chores in scheduler priority order', (
   ];
   const chores = [
     { id: 'future', name: '明後日の家事' },
-    { id: 'normal', name: '洗濯' },
+    { id: 'normal', name: '洗濯', estimatedMinutes: 15 },
     { id: 'overdue', name: '期限超過の家事' },
     { id: 'window', name: '実施期間中の家事' },
     { id: 'initial', name: '初回の家事' },
@@ -49,9 +49,21 @@ test('widget displays at most three today chores in scheduler priority order', (
     { id: 'entry-overdue', name: '期限超過の家事', completed: false },
     { id: 'entry-window', name: '実施期間中の家事', completed: false },
     { id: 'entry-initial', name: '初回の家事', completed: false },
+    { id: 'entry-normal', name: '洗濯', completed: false, estimatedMinutes: 15 },
   ]);
-  assert.equal(result.remainingCount, 1);
+  assert.equal(result.remainingCount, 0);
   assert.equal(result.updatedAt, updatedAt);
+});
+
+test('widget finds the next scheduled active chore within one week', () => {
+  const future = (id, date) => entry(id, { windowStart: date, windowEnd: date, suggestedDate: date });
+  const alreadyToday = { ...future('today-window', '2026-10-25'), windowStart: today };
+  const entries = [future('archived', '2026-10-25'), alreadyToday, future('next', '2026-10-26'), future('later', '2026-11-01')];
+  const chores = [{ id: 'archived', name: '非表示', archived: true }, { id: 'next', name: '洗濯' },
+    { id: 'later', name: '来月の家事' }, { id: 'today-window', name: '今日もできる家事' }];
+  assert.deepEqual(snapshot(entries, chores).upcomingChore, { dateLabel: '10月26日（月）', heading: '10月26日の家事', name: '洗濯' });
+  assert.equal(snapshot(entries.filter(item => item.choreId !== 'next'), chores).upcomingChore, undefined);
+  assert.equal(snapshot([future('next', '2026-10-25')], chores).upcomingChore?.heading, '明日の家事');
 });
 
 test('widget includes the whole execution window and only one day after its end', () => {
@@ -78,14 +90,14 @@ test('completed chores remain checked below pending chores and become unchecked 
   assert.equal(snapshot(entries, chores).chores.find((row) => row.id === 'entry-done').completed, false);
 });
 
-test('a checked row stays visible when more than three chores remain pending', () => {
+test('the published queue keeps pending chores ahead of earlier completions', () => {
   const ids = ['done', 'one', 'two', 'three', 'four'];
   const entries = ids.map((id) => entry(id));
   const chores = ids.map((id) => ({ id, name: id }));
   const result = snapshot(entries, chores, [completion('done-record', 'done', { scheduleEntryId: 'entry-done' })]);
-  assert.deepEqual(result.chores.map((row) => row.name), ['one', 'two', 'done']);
-  assert.equal(result.chores[2].completed, true);
-  assert.equal(result.remainingCount, 2);
+  assert.deepEqual(result.chores.map((row) => row.name), ['one', 'two', 'three', 'four', 'done']);
+  assert.equal(result.chores[4].completed, true);
+  assert.equal(result.pendingCount, 4);
 });
 
 test('regenerated schedules show one checked row today without completing the next occurrence', () => {
@@ -117,9 +129,9 @@ test('several recent daily occurrences only consume one widget row', () => {
 });
 
 test('missing chore definitions do not consume widget rows or inflate the remaining count', () => {
-  const chores = ['one', 'two', 'three', 'four'].map((id) => ({ id, name: id }));
+  const chores = Array.from({ length: 13 }, (_, index) => ({ id: `row-${String(index).padStart(2, '0')}`, name: `行${index}` }));
   const result = snapshot([entry('removed'), ...chores.map((chore) => entry(chore.id))], chores);
-  assert.deepEqual(result.chores.map((row) => row.name), ['one', 'two', 'three']);
+  assert.deepEqual(result.chores.map((row) => row.name), chores.slice(0, 12).map((row) => row.name));
   assert.equal(result.remainingCount, 1);
   assert.deepEqual(snapshot([entry('removed')], []).chores, []);
   assert.equal(snapshot([entry('removed')], []).remainingCount, 0);

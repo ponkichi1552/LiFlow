@@ -6,14 +6,24 @@ export interface TodayWidgetChore {
   id: string;
   name: string;
   completed: boolean;
+  estimatedMinutes?: number;
   /** Frozen native input target, never displayed. */
   entry?: ChoreScheduleEntry;
   completionGeneration?: number;
 }
 
+interface UpcomingWidgetChore {
+  dateLabel: string;
+  heading?: string;
+  name: string;
+  estimatedMinutes?: number;
+}
+
 export interface NextChoreWidgetSnapshot {
   chores: readonly TodayWidgetChore[];
   remainingCount: number;
+  pendingCount?: number;
+  upcomingChore?: UpcomingWidgetChore;
   updatedAt: ISODateTime;
   displayDate?: LocalDate;
   displayTimeZone?: string;
@@ -23,8 +33,11 @@ export interface NextChoreWidgetSnapshot {
 
 export interface NextChoreWidgetDisplayProps {
   chores: readonly TodayWidgetChore[];
+  lastWidgetCompletionId?: string;
   pendingWidgetCompletionIds: readonly string[];
   remainingCount: number;
+  pendingCount?: number;
+  upcomingChore?: UpcomingWidgetChore;
   updatedAt: ISODateTime;
   accessUntil?: number;
   subscriptionLocked?: boolean;
