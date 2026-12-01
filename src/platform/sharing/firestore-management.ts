@@ -41,6 +41,9 @@ function invitationData(raw: Record<string, unknown> | undefined) {
     || raw.invitationPublicKey !== invitation.body.invitationPublicKey || raw.expiresAt.toMillis() !== invitation.body.expiresAt) throw new Error('招待情報が変更されています。');
   return { invitation, status: raw.status as 'open' | 'used' | 'revoked', usedBy: raw.usedBy as string | null };
 }
+function invitationEnded(message = 'この招待は終了しました。新しい招待コードで参加してください。') {
+  return Object.assign(new Error(message), { code: 'sharing/invitation-ended' });
+}
 function snapshotFields(manifest: SignedSharedSnapshotManifest) {
   return { keyVersion: manifest.body.keyVersion, throughSequence: manifest.body.throughSequence,
     ...retentionFields(manifest),
@@ -67,6 +70,7 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
   };
   const readInvitation = async (inviteId: string) => {
     checkAccount(); const result = await getDocFromServer(inviteRef(inviteId)); checkAccount();
+    if (!result.exists()) throw invitationEnded();
     return invitationData(result.data());
   };
   const readSnapshotManifest = async (groupId: string, snapshotId: string, trustedArchive: readonly VerifiedSharedRoster[]): Promise<SignedSharedSnapshotManifest> => {
@@ -162,32 +166,58 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       checkAccount();
     },
     async submitJoinRequest(invitation: SignedSharedInvitation, request: SharedJoinRequest): Promise<void> {
-      checkAccount(); const actual = await readInvitation(invitation.body.inviteId);
-      const now = Date.now();
-      if (canonicalJson(actual.invitation) !== canonicalJson(invitation) || actual.status !== 'open' || invitation.body.expiresAt <= now) {
-        const message = actual.status === 'revoked' ? 'この招待は取り消されています。' : 'この招待は終了しました。新しい招待コードで参加してください。';
-        throw Object.assign(new Error(message), { code: 'sharing/invitation-ended' });
-      }
-      verifySharedJoinRequest(request, invitation, userId, now);
-      const rejected = await runTransaction(firestore, async transaction => {
+      checkAccount();
+      const invitationRef = inviteRef(invitation.body.inviteId);
+      const membershipRef = doc(firestore, 'sharingUsers', userId, 'memberships', 'current');
+      const outcome = await runTransaction(firestore, async transaction => {
         checkAccount();
-        const ref = doc(inviteRef(invitation.body.inviteId), 'requests', userId);
-        const membershipRef = doc(firestore, 'sharingUsers', userId, 'memberships', 'current');
+        const stored = await transaction.get(invitationRef);
+        checkAccount();
+        if (!stored.exists()) return 'missing';
+        const actual = invitationData(stored.data());
+        const now = Date.now();
+        const matches = canonicalJson(actual.invitation) === canonicalJson(invitation);
+        if (matches && actual.status === 'used' && actual.usedBy === userId) return 'used';
+        if (!matches || actual.status !== 'open' || invitation.body.expiresAt <= now) {
+          throw invitationEnded(actual.status === 'revoked' ? 'この招待は取り消されています。' : undefined);
+        }
+        verifySharedJoinRequest(request, invitation, userId, now);
+        const ref = doc(invitationRef, 'requests', userId);
         const membership = await transaction.get(membershipRef);
         const old = await transaction.get(ref);
+        checkAccount();
         if (old.exists()) {
           if (old.data().requestJson !== canonicalJson(request)) throw new Error('このアカウントには別の端末の参加要求があります。');
-          return false;
+          return 'pending';
         }
         const previous = membership.data();
         // The pointer and request were created atomically. If the owner removed the
         // request, retain that decision instead of automatically sending it again.
-        if (previous?.groupId === invitation.body.groupId && previous.invitationId === invitation.body.inviteId) return true;
+        if (previous?.groupId === invitation.body.groupId && previous.invitationId === invitation.body.inviteId) return 'rejected';
         transaction.set(membershipRef, { groupId: invitation.body.groupId, invitationId: invitation.body.inviteId, createdAt: serverTimestamp() });
         transaction.set(ref, { userId, deviceId: request.body.identity.deviceId, requestJson: canonicalJson(request), createdAt: serverTimestamp() });
-        return false;
+        return 'pending';
       }); checkAccount();
-      if (rejected) throw Object.assign(new Error('参加が承認されませんでした。新しい招待コードで参加してください。'), { code: 'sharing/invitation-rejected' });
+      if (outcome === 'missing' || outcome === 'used') {
+        // Approval has already written the signed roster. A device that was
+        // offline at approval can resume after the expired invite is erased.
+        const { body } = request;
+        if (body.userId === userId && body.groupId === invitation.body.groupId && body.inviteId === invitation.body.inviteId) {
+          const approved = await readGroup(body.groupId).then(({ roster }) => roster.body.members
+            .find(member => member.userId === userId)?.devices.some(device => canonicalJson(device.identity) === canonicalJson(body.identity)),
+          async (error: unknown) => {
+            if ((error as { code?: string }).code !== 'permission-denied') throw error;
+            checkAccount();
+            // Lost subscription access must leave a previously approved join recoverable.
+            await getDocFromServer(membershipRef);
+            return false;
+          });
+          checkAccount();
+          if (approved) return;
+        }
+        throw invitationEnded();
+      }
+      if (outcome === 'rejected') throw Object.assign(new Error('参加が承認されませんでした。新しい招待コードで参加してください。'), { code: 'sharing/invitation-rejected' });
     },
     async listInvitations(groupId: string, options: { activeAtMs?: number } = {}) {
       const activeAt = options.activeAtMs;

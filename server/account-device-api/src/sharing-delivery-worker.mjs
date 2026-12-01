@@ -4,6 +4,7 @@ import { DELIVERY_PROOF_COLLECTION, DELIVERY_TTL_MS, parseDeliveryPolicy, readSi
 import { sharedDocumentDigest } from '../../../src/features/sharing/crypto.ts';
 import { assertSharedIdentifier } from '../../../src/features/sharing/identifier.ts';
 import { verifiedDeliveryAuthority } from './delivery-authority.mjs';
+import { eraseExpiredSharingInvitation, nextSharingInvitation } from './sharing-invitation-cleanup.mjs';
 import { randomBytes } from 'node:crypto';
 
 const requestBatch = 32;
@@ -394,7 +395,7 @@ export async function pruneDeliveryRequests(root, result, now, firestore, claim)
 }
 
 /** Wakes only for changes or a known expiry. Listener failures retry with backoff. */
-export function startSharedDeliveryWorker(firestore, monitor = () => {}, projectId = projectIdFrom(firestore)) {
+export function startSharedDeliveryWorker(firestore, monitor = () => {}, projectId = projectIdFrom(firestore), { eraseExpiredInvitations = false } = {}) {
   const groups = new Map(); let stopped = false;
   const queuedSweeps = new Set(); let activeSweeps = 0;
   function dispatch() {
@@ -499,8 +500,48 @@ export function startSharedDeliveryWorker(firestore, monitor = () => {}, project
       wake();
     }
   });
+  let invitation, invitationTimer, invitationRunning = false, invitationFailures = 0, invitationRetryAt = 0;
+  function scheduleInvitation() {
+    clearTimeout(invitationTimer);
+    queuedSweeps.delete(runInvitation);
+    if (stopped || !invitation || invitationRunning) return;
+    const delay = Math.max(0, Math.max(invitation.at, invitationRetryAt) - Date.now());
+    invitationTimer = setTimeout(() => {
+      if (Date.now() < invitation.at || Date.now() < invitationRetryAt) { scheduleInvitation(); return; }
+      queuedSweeps.add(runInvitation);
+      dispatch();
+    }, Math.min(2_147_483_647, delay));
+  }
+  async function runInvitation() {
+    const current = invitation;
+    invitationRunning = true;
+    try {
+      const result = await eraseExpiredSharingInvitation(firestore, current.ref);
+      invitationFailures = 0;
+      invitationRetryAt = 0;
+      if (invitation === current) {
+        invitation = result.retryIn === null ? undefined : { ...current, at: Date.now() + result.retryIn };
+      }
+      if (result.deleted) monitor({ event: 'sharing_invitation_erased', records: result.deleted });
+    } catch (error) {
+      invitationRetryAt = Date.now() + Math.min(30 * 60_000, 30_000 * 2 ** Math.min(invitationFailures++, 6));
+      monitor({ event: 'sharing_invitation_cleanup_failed', ...(Number.isInteger(error?.code) ? { code: error.code } : {}) });
+    } finally {
+      invitationRunning = false;
+      scheduleInvitation();
+    }
+  }
+  const invitations = eraseExpiredInvitations ? observe(nextSharingInvitation(firestore), snapshot => {
+    const first = snapshot.docs[0];
+    const expiresAt = time(first?.get('expiresAt'));
+    const observedAt = time(snapshot.readTime);
+    invitation = Number.isFinite(expiresAt) ? { ref: first.ref, at: Math.min(expiresAt, Date.now() + Math.max(0, expiresAt - observedAt)) } : undefined;
+    scheduleInvitation();
+  }) : undefined;
   return () => {
     stopped = true;
+    invitations?.();
+    scheduleInvitation();
     discovery();
     for (const group of groups.values()) group.stop();
     groups.clear();

@@ -54,6 +54,36 @@
       "indexes": []
     },
     {
+      "collectionGroup": "receipts",
+      "fieldPath": "authorDeviceId",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "receipts",
+      "fieldPath": "authorProofDigest",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "receipts",
+      "fieldPath": "authorUserId",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "receipts",
+      "fieldPath": "createdAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "receipts",
+      "fieldPath": "keyVersion",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "receipts",
+      "fieldPath": "schemaVersion",
+      "indexes": []
+    },
+    {
       "collectionGroup": "snapshotChunks",
       "fieldPath": "envelopeJson",
       "indexes": []

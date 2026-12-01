@@ -423,6 +423,13 @@ async function submitWorkspaceJoin(context: WorkspaceOpenContext, record: Sharin
     await context.cloud.submitJoinRequest(invitation, request);
   } catch (error) {
     const actual = await context.cloud.readInvitation(invitation.body.inviteId).catch(async cause => {
+      if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'sharing/invitation-ended') {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'sharing/invitation-ended') throw error;
+        // The invite can disappear between a failed request and this read.
+        // Retry the confirmed-missing path to recover an intervening approval.
+        await context.cloud.submitJoinRequest(invitation, request);
+        return null;
+      }
       if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'permission-denied') {
         // Prove that this account can still read its own membership before
         // interpreting the invitation-specific denial as a closed link.
@@ -431,7 +438,7 @@ async function submitWorkspaceJoin(context: WorkspaceOpenContext, record: Sharin
       }
       throw error;
     });
-    if (actual.status !== 'used' || actual.usedBy !== context.selection.userId) throw error;
+    if (actual && (actual.status !== 'used' || actual.usedBy !== context.selection.userId)) throw error;
   }
 }
 

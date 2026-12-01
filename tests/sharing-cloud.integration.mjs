@@ -178,6 +178,24 @@ test('a new device is explicitly approved with a fresh key and restores existing
   await assert.rejects(client('third').cloud.submitJoinRequest(h.link.invitation, h.request));
 });
 
+test('a returning approved device can resume its join after the expired invitation is erased', async () => {
+  const h = await approvedFixture();
+  await h.memberStore.cloud.submitJoinRequest(h.link.invitation, h.request);
+  await env.withSecurityRulesDisabled(context => deleteDoc(doc(context.firestore(), 'sharingInvites', h.link.invitation.body.inviteId)));
+
+  await assert.rejects(h.memberStore.cloud.readInvitation(h.link.invitation.body.inviteId), { code: 'sharing/invitation-ended' });
+  await h.memberStore.cloud.submitJoinRequest(h.link.invitation, h.request);
+  assert.equal(await h.memberStore.cloud.readMembership(), 'group-test');
+  const key = await h.memberStore.cloud.readGroupKey('group-test', 2, h.member.deviceId);
+  assert.deepEqual(await unwrapGroupKey(crypto, key, h.member, 'member', h.owner, 'group-test', 2), h.nextKey);
+
+  const secondDevice = await createDeviceIdentity(crypto);
+  await assert.rejects(h.memberStore.cloud.submitJoinRequest(h.link.invitation, createSharedJoinRequest(h.link, 'member', secondDevice, Date.now())),
+    { code: 'sharing/invitation-ended' });
+  await assert.rejects(client('other-applicant').cloud.submitJoinRequest(h.link.invitation, createSharedJoinRequest(h.link, 'other-applicant', secondDevice, Date.now())),
+    { code: 'sharing/invitation-ended' });
+});
+
 test('voluntary departure stops all sending and a retained device rotates future keys while preserving former authors in the encrypted history', async () => {
   const h = await approvedFixture();
   const completion = operation(h.member, 1, { operationId: 'completed-by-member', authorUserId: 'member', keyVersion: 2,

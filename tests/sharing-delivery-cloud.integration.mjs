@@ -21,6 +21,7 @@ import { bindV2ServerReceipt, v2AuthorProofDigest } from '../src/features/sharin
 import { buildSharedReplica } from '../src/features/sharing/replica.ts';
 import { createEncryptedSharedSnapshot, openEncryptedSharedSnapshot } from '../src/features/sharing/snapshots.ts';
 import { sweepSharedDeliveries, sweepPrivateDeliveries, startSharedDeliveryWorker, inspectDeliveryReadiness, setDeliveryPolicyState } from '../server/account-device-api/src/sharing-delivery-worker.mjs';
+import { eraseExpiredSharingInvitation } from '../server/account-device-api/src/sharing-invitation-cleanup.mjs';
 import { privatePlannerSyncFixture, privatePreferenceInput } from './helpers/private-planner-sync.mjs';
 import { createPrivateDelivery } from '../src/platform/sharing/private-delivery.ts';
 import { createPrivateDeliveryArchive } from '../src/platform/storage/private-delivery-archive.ts';
@@ -1089,4 +1090,56 @@ test('delivery cleanup observes an abandoned snapshot upload without a root upda
     await until(async () => (await root.collection('snapshotChunks').get()).empty);
     assert.equal((await root.get()).updateTime.toMillis(), before, 'no group change was needed to trigger expiry');
   } finally { stop?.(); f.close(); }
+});
+
+test('the delivery worker erases past invitations and wakes at the next deadline without a group cleanup policy', async () => {
+  const invitations = store.collection('sharingInvites');
+  const past = invitations.doc('expired-legacy');
+  const next = invitations.doc('expiring-current');
+  const active = invitations.doc('still-usable');
+  const invalid = invitations.doc('unrecognized-expiry');
+  const member = store.doc('sharingUsers/approved-user/memberships/current');
+  const now = Date.now();
+  const batch = store.batch();
+  batch.set(past, { expiresAt: new Date(now - 1_000), status: 'revoked' });
+  batch.set(next, { expiresAt: new Date(now + 1_500), status: 'open' });
+  batch.set(active, { expiresAt: new Date(now + 60_000), status: 'open' });
+  batch.set(invalid, { expiresAt: 0 });
+  batch.set(member, { groupId, invitationId: null });
+  batch.set(past.collection('requests').doc('expired-applicant'), { requestJson: 'synthetic' });
+  batch.set(next.collection('requests').doc('current-applicant'), { requestJson: 'synthetic' });
+  batch.set(active.collection('requests').doc('active-applicant'), { requestJson: 'synthetic' });
+  await batch.commit();
+  const stop = startSharedDeliveryWorker(store, undefined, undefined, { eraseExpiredInvitations: true });
+  try {
+    await eventually(async () => !(await past.get()).exists, 'expired invite was not processed at startup');
+    await eventually(async () => !(await next.get()).exists, 'the worker did not wake at the next deadline');
+    assert.equal((await past.collection('requests').get()).size, 0);
+    assert.equal((await next.collection('requests').get()).size, 0);
+    assert.equal((await active.get()).exists, true);
+    assert.equal((await active.collection('requests').get()).size, 1);
+    assert.equal((await invalid.get()).exists, true);
+    assert.deepEqual((await member.get()).data(), { groupId, invitationId: null });
+  } finally { stop(); }
+});
+
+test('an expired invitation with a large request queue is erased in bounded transactions and a replacement survives', async () => {
+  const ref = store.doc('sharingInvites/paged-invite');
+  const expired = new Date(Date.now() - 1_000);
+  const initial = store.batch();
+  initial.set(ref, { expiresAt: expired, status: 'used' });
+  for (let n = 0; n < 65; n++) initial.set(ref.collection('requests').doc(String(n)), { requestJson: 'synthetic' });
+  await initial.commit();
+  assert.equal((await eraseExpiredSharingInvitation(store, ref)).deleted, 32);
+  assert.equal((await ref.collection('requests').get()).size, 33);
+  const replacementExpiry = new Date(Date.now() + 60_000);
+  await ref.set({ expiresAt: replacementExpiry, status: 'open' });
+  assert.equal((await eraseExpiredSharingInvitation(store, ref)).deleted, 0);
+  assert.equal((await ref.collection('requests').get()).size, 33);
+  await ref.set({ expiresAt: expired, status: 'revoked' });
+  assert.equal((await eraseExpiredSharingInvitation(store, ref)).deleted, 32);
+  assert.equal((await eraseExpiredSharingInvitation(store, ref)).deleted, 2);
+  assert.equal((await eraseExpiredSharingInvitation(store, ref)).deleted, 0);
+  assert.equal((await ref.get()).exists, false);
+  assert.equal((await ref.collection('requests').get()).size, 0);
 });

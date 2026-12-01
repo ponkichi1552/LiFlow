@@ -24,7 +24,9 @@ try {
         : await setDeliveryPolicyState(firestore, { kind, scopeId, action: command.slice(2) }, projectId));
     } finally { await firestore.terminate(); }
   } else {
-    const stop = startSharedDeliveryWorker(firestore, report, projectId);
+    const stop = startSharedDeliveryWorker(firestore, report, projectId, {
+      eraseExpiredInvitations: process.env.LIFLOW_ENABLE_INVITATION_ERASURE === '1',
+    });
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
       stop();
       await firestore.terminate();

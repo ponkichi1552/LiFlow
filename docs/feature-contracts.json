@@ -3149,6 +3149,20 @@
         "file": "tests/sharing-invitations.test.mjs",
         "name": "shared invitations keep their one-time secret in the app-link fragment and verify both possession and account-bound device signatures"
       }
+    ],
+    "cloudTests": [
+      {
+        "file": "tests/sharing-cloud.integration.mjs",
+        "name": "a returning approved device can resume its join after the expired invitation is erased"
+      },
+      {
+        "file": "tests/sharing-delivery-cloud.integration.mjs",
+        "name": "the delivery worker erases past invitations and wakes at the next deadline without a group cleanup policy"
+      },
+      {
+        "file": "tests/sharing-delivery-cloud.integration.mjs",
+        "name": "an expired invitation with a large request queue is erased in bounded transactions and a replacement survives"
+      }
     ]
   },
   {
