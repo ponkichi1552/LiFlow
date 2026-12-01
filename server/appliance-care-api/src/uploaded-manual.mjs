@@ -74,7 +74,8 @@ export function uploadedManualReference(bytes) {
 /** Parse untrusted PDF structure off the HTTP thread, with a memory/time limit and no inherited credentials. */
 const inspected = new Map();
 const inspecting = new Set();
-export async function inspectUploadedManual(bytes, { waitForSlot = false, verifiedReference, collectIntervalText = false, collectReviewLayout = false } = {}) {
+export async function inspectUploadedManual(bytes, { waitForSlot = false, verifiedReference, collectIntervalText = false,
+  collectReviewLayout = false, inspectionTimeoutMs = 5000 } = {}) {
   collectIntervalText ||= collectReviewLayout;
   const key = /^liflow-manual:\/\/sha256\/([a-f0-9]{64})$/u.exec(verifiedReference ?? '')?.[1] ?? publicKey(bytes);
   const at = Date.now();
@@ -85,7 +86,7 @@ export async function inspectUploadedManual(bytes, { waitForSlot = false, verifi
     await Promise.race(inspecting).catch(() => undefined);
     if (!collectIntervalText && inspected.has(key)) return inspected.get(key).promise;
   }
-  const promise = inspect(bytes, collectIntervalText, collectReviewLayout).finally(() => { inspecting.delete(promise); });
+  const promise = inspect(bytes, collectIntervalText, collectReviewLayout, inspectionTimeoutMs).finally(() => { inspecting.delete(promise); });
   inspecting.add(promise);
   if (collectIntervalText) return promise;
   inspected.set(key, { promise, expiresAt: at + 3600_000 });
@@ -98,7 +99,7 @@ const pdfWorker = workerData => new Worker(new URL('./uploaded-manual-worker.mjs
   resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
 });
 
-async function inspect(bytes, collectIntervalText, collectReviewLayout) {
+async function inspect(bytes, collectIntervalText, collectReviewLayout, timeoutMs) {
   return new Promise((resolve, reject) => {
     const worker = pdfWorker({ bytes, collectIntervalText, collectReviewLayout });
     let ended = false; let confirmedPages;
@@ -113,7 +114,7 @@ async function inspect(bytes, collectIntervalText, collectReviewLayout) {
     const unavailable = () => new PublicApiError(503, 'TEMPORARY_NETWORK_ERROR', '説明書の検査を完了できませんでした。時間をおいて再試行してください。');
     const stop = () => confirmedPages === undefined ? finish(unavailable())
       : finish(null, { pages: confirmedPages, intervalTextByPage: [] });
-    const timer = setTimeout(stop, 5000);
+    const timer = setTimeout(stop, timeoutMs);
     worker.on('message', result => {
       if (collectIntervalText && confirmedPages !== undefined) {
         finish(null, { pages: confirmedPages, intervalTextByPage: Array.isArray(result?.intervalTextByPage) ? result.intervalTextByPage : [],

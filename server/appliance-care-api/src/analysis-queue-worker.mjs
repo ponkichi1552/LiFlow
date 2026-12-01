@@ -76,8 +76,12 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
             phase = 'input';
             request = await store.readAnalysisInput(claim);
             if (encrypted) {
+              // Northflank's free jobs have a fraction of a CPU. Give the already admitted
+              // inspection more time without extending the job or the public upload deadline.
+              const inspectionTimeoutMs = hostedDispatch?.provider === 'northflank'
+                ? Math.max(1, Math.min(30_000, admission.deadlineAt - now())) : undefined;
               const manual = await inspectUploadedManual(request.manual.bytes, { waitForSlot: true,
-                verifiedReference: request.manual.reference, collectIntervalText: true, collectReviewLayout });
+                verifiedReference: request.manual.reference, collectIntervalText: true, collectReviewLayout, inspectionTimeoutMs });
               request.manual.pages = manual.pages;
               intervalTextByPage = manual.intervalTextByPage;
               if (collectReviewLayout) reviewLayout = manual.layout ?? [];
