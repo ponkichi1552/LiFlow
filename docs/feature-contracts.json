@@ -10426,6 +10426,14 @@
     "feature": "startup-local-display-priority",
     "tests": [
       {
+        "file": "tests/mobile-navigation.test.mjs",
+        "name": "${platform} the configured personal home opens navigation before the planner snapshot arrives"
+      },
+      {
+        "file": "tests/mobile-navigation.test.mjs",
+        "name": "${platform} a direct personal tab link reveals navigation while its body is loading"
+      },
+      {
         "file": "tests/planner-refresh-controller.test.mjs",
         "name": "the first personal plan is usable before native projections and explicit widget actions supersede the pending display work"
       },

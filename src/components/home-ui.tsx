@@ -102,20 +102,22 @@ export function HomeExpiredHeading({ count, expanded, onToggle }: { count: numbe
 }
 
 export function HomeHeader({ today, birthdayDate = today, workspaceName, forecast, onGroup = () => router.push('/sharing') }: {
-  today: LocalDate; birthdayDate?: LocalDate; workspaceName?: string; forecast?: ReactNode; onGroup?: () => void;
+  today?: LocalDate; birthdayDate?: LocalDate; workspaceName?: string; forecast?: ReactNode; onGroup?: () => void;
 }) {
   const birthday = useOwnBirthday(birthdayDate);
   return <HomeHeaderContent today={today} birthday={birthday} workspaceName={workspaceName} forecast={forecast} onLayout={recordHomeFirstLayout}
     onHelp={() => router.push('/help')} onGroup={onGroup} onSettings={() => router.push('/settings')} />;
 }
 export function HomeHeaderContent({ today, birthday, workspaceName, forecast, onLayout, onHelp, onGroup, onSettings }: {
-  today: LocalDate; birthday: boolean; workspaceName?: string; forecast?: ReactNode; onLayout?: () => void;
+  today?: LocalDate; birthday: boolean; workspaceName?: string; forecast?: ReactNode; onLayout?: () => void;
   onHelp: () => void; onGroup: () => void; onSettings: () => void;
 }) {
-  const weekday = WEEKDAY_NAMES[calendarWeekday(today)];
+  const weekday = today ? WEEKDAY_NAMES[calendarWeekday(today)] : undefined;
   const supportingColor = useHomeSupportingColor();
   return <View onLayout={onLayout}><View style={styles.header}>
-    <View style={styles.identity}><Text style={styles.date} accessibilityLabel={`${formatJapaneseDate(today, { year: true })}${weekday}曜日`}>{today.replaceAll('-', '/')}・{weekday}</Text>
+    <View style={styles.identity}><Text style={styles.date} accessibilityLabel={today ? `${formatJapaneseDate(today, { year: true })}${weekday}曜日` : undefined}>
+      {today ? `${today.replaceAll('-', '/')}・${weekday}` : 'ホーム'}
+    </Text>
       {forecast}{workspaceName ? <Text numberOfLines={1} style={[styles.workspace, { color: supportingColor }]}>{workspaceName}</Text> : null}</View>
     <View style={styles.actions}>
       <Pressable accessibilityRole="button" accessibilityLabel="ヘルプを開く" onPress={onHelp} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>

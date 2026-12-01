@@ -101,9 +101,10 @@ export function plannerGenerationRange(today: LocalDate) {
 }
 
 type HouseholdIdentity = Pick<Household, 'id' | 'createdAt'>;
-const initializedHouseholds = new WeakMap<SQLiteDatabase, HouseholdIdentity>();
+type InitializedHousehold = HouseholdIdentity & { setupCompleted: boolean };
+const initializedHouseholds = new WeakMap<SQLiteDatabase, InitializedHousehold>();
 /** Captured by the personal database bootstrap, before a planner snapshot is ready. */
-export function initializedPersonalHousehold(database: SQLiteDatabase) {
+export function initializedPersonalHousehold(database: SQLiteDatabase): InitializedHousehold | undefined {
   return initializedHouseholds.get(database);
 }
 const operationTails = new WeakMap<SQLiteDatabase, Promise<unknown>>();
@@ -417,14 +418,15 @@ async function ensureLocalHouseholdImpl(database: SQLiteDatabase): Promise<void>
   if (await database.getFirstAsync("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sharing_workspace_metadata'")) {
     throw new Error('共有DBはアカウントとグループを確認してから開いてください。');
   }
-  const existing = await database.getFirstAsync<HouseholdIdentity & { built_in_chore_catalog_version: number }>(
-    `SELECT h.id,h.created_at AS createdAt,s.built_in_chore_catalog_version FROM household_settings s
+  const existing = await database.getFirstAsync<HouseholdIdentity & { built_in_chore_catalog_version: number; setup_completed: number }>(
+    `SELECT h.id,h.created_at AS createdAt,s.built_in_chore_catalog_version,s.setup_completed FROM household_settings s
      JOIN households h ON h.id=s.household_id
      JOIN household_members m ON m.household_id=h.id AND m.id=?
      WHERE s.household_id=?`, LOCAL_MEMBER_ID, LOCAL_HOUSEHOLD_ID,
   );
   if (existing && existing.built_in_chore_catalog_version >= PERSONAL_CHORE_CATALOG_VERSION) {
-    initializedHouseholds.set(database, { id: existing.id, createdAt: existing.createdAt }); return;
+    initializedHouseholds.set(database, { id: existing.id, createdAt: existing.createdAt, setupCompleted: existing.setup_completed === 1 });
+    return;
   }
   const now = new Date().toISOString();
   const household = await withAdaptiveOwnerTransaction(database, async () => {
@@ -448,9 +450,10 @@ async function ensureLocalHouseholdImpl(database: SQLiteDatabase): Promise<void>
     // Catalogue6 removes retired built-ins, but custom/appliance history survives.
     // Preserve the one-time repair required by older private completion records.
     if (existing && existing.built_in_chore_catalog_version < 2) await repairRetainedFutureCompletionStates(database);
-    const row = await database.getFirstAsync<HouseholdIdentity>('SELECT id,created_at AS createdAt FROM households WHERE id=?', LOCAL_HOUSEHOLD_ID);
+    const row = await database.getFirstAsync<HouseholdIdentity & { setup_completed: number }>(`SELECT h.id,h.created_at AS createdAt,s.setup_completed
+      FROM households h JOIN household_settings s ON s.household_id=h.id WHERE h.id=?`, LOCAL_HOUSEHOLD_ID);
     if (!row) throw new Error('Local household could not be initialized');
-    return row;
+    return { id: row.id, createdAt: row.createdAt, setupCompleted: row.setup_completed === 1 };
   });
   initializedHouseholds.set(database, household);
 }
@@ -1074,6 +1077,8 @@ async function completeFirstSetupImpl(database: SQLiteDatabase, submission: Setu
     for (const schedule of wasteSchedules) await saveWeeklyWasteScheduleImpl(database, schedule);
     await synchronizeAdaptiveRepositoryInside(database);
   });
+  const household = initializedHouseholds.get(database);
+  if (household) household.setupCompleted = true;
 }
 
 async function updatePlannerSettingsImpl(

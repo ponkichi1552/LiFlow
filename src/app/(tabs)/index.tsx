@@ -1,6 +1,6 @@
 import { Redirect, Tabs, router } from 'expo-router';
 import { WorkspaceTab } from '@/components/workspace-tab';
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useState, type ReactNode } from 'react';
 import { Platform, Settings, StyleSheet, Text, View } from 'react-native';
 import { HomeMotionRow, HomeRowMotionScope } from '@/components/home-row-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +28,8 @@ import { useCommonChoreHistory } from '@/hooks/use-common-chore-history';
 import { uiReviewBuild } from '@/features/development/ui-review/enabled';
 import { HomeGoogleConflictReview } from '@/features/calendar/google-conflict-review';
 import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '@/features/weather/home-forecast-row';
+import type { HomeForecastBackdrop } from '@/features/weather/home-forecast';
+import { initializedPersonalHousehold } from '@/platform/storage/repository';
 
 export default function HomeScreen() {
   if (uiReviewBuild) {
@@ -49,9 +51,23 @@ function WorkspaceHome() {
   </>;
 }
 
+function PersonalHomeFrame({ children, today, workspaceName, forecast, backdrop, footer }: {
+  children: ReactNode; today?: LocalDate; workspaceName?: string; forecast?: ReactNode;
+  backdrop?: HomeForecastBackdrop | null; footer?: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  return <HomeRowMotionScope>
+    <Tabs.Screen options={{ tabBarStyle: { ...plannerTabBarLayout(insets.bottom), backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: 1 } }} />
+    <Page header={<HomeHeaderFrame workspaceName={workspaceName} atScreenTop forecastBackdrop={backdrop}>
+      <HomeHeader today={today} workspaceName={workspaceName} forecast={forecast} />
+    </HomeHeaderFrame>} headerStyle={styles.homeHeaderSlot} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={footer}>
+      {children}
+    </Page>
+  </HomeRowMotionScope>;
+}
+
 function PersonalHomeScreen() {
   const taskListStyle = homeChoreListCorners(true, true, true);
-  const insets = useSafeAreaInsets();
   const workspace = useContext(WorkspaceContext);
   const display = useHomeDisplay();
   const scoped = usePlannerData();
@@ -83,7 +99,20 @@ function PersonalHomeScreen() {
   const actionError = completion.error;
   const [weekScope, setWeekScope] = useState<HomeWeekScope>('current');
   const [expiredExpanded, setExpiredExpanded] = useState(false);
+  const [retryRequested, setRetryRequested] = useState(false);
   if (!snapshot) {
+    const personalWorkspace = workspace?.ready && !workspace.active && !workspace.startupDisplay && !workspace.error && !workspace.restoration
+      && (!workspace.group || workspace.group.status === 'left' || workspace.group.status === 'removed');
+    if (personalWorkspace && initializedPersonalHousehold(database)?.setupCompleted) {
+      return <PersonalHomeFrame>
+        {error && !retrying && !retryRequested ? <Card><Text accessibilityRole="alert" style={styles.error}>家事を読み込めませんでした。</Text>
+          <AppButton title="もう一度読み込む" variant="quiet" compact onPress={() => {
+            setRetryRequested(true);
+            void refresh({ force: true }).finally(() => setRetryRequested(false));
+          }} /></Card>
+          : <Text style={styles.noticeBody}>家事を読み込んでいます。</Text>}
+      </PersonalHomeFrame>;
+    }
     return <><Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} /><PlannerLoadState title="今日の家事" message="家事を読み込んでいます。"
       error={error && !retrying ? '家事を読み込めませんでした。' : null} startupReady={Boolean(error)} /></>;
   }
@@ -160,12 +189,9 @@ function PersonalHomeScreen() {
   };
 
   return (
-    <HomeRowMotionScope>
-      <Tabs.Screen options={{ tabBarStyle: { ...plannerTabBarLayout(insets.bottom), backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: 1 } }} />
-      <Page header={<HomeHeaderFrame workspaceName={snapshot.sharing ? groupName : undefined} atScreenTop forecastBackdrop={forecast.backdrop}>
-        <HomeHeader today={today} workspaceName={snapshot.sharing ? groupName : undefined}
-          forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={today} onOpen={() => router.push('/weather-forecast')} /> : null} />
-      </HomeHeaderFrame>} headerStyle={styles.homeHeaderSlot} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
+    <PersonalHomeFrame today={today} workspaceName={snapshot.sharing ? groupName : undefined} backdrop={forecast.backdrop}
+      forecast={forecast.today ? <HomeForecastRow {...forecast.today} headerDate={today} onOpen={() => router.push('/weather-forecast')} /> : null}
+      footer={completion.undoAvailable ? <CompletionToast onUndo={() => void completion.undoLast()} /> : undefined}>
         {actionError ? <Card><Text accessibilityRole="alert" style={styles.error}>{actionError}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact
           disabled={completion.reading} onPress={() => void completion.retryRead()} /></Card> : null}
         {error && !retrying && !actionError ? <Text accessibilityRole="alert" style={styles.error}>最新の家事を表示できませんでした。</Text> : null}
@@ -204,8 +230,7 @@ function PersonalHomeScreen() {
       ) : null}
 
       <HomeLinks onHistory={() => router.push('/history')} onWaste={() => router.push('/waste')} />
-      </Page>
-    </HomeRowMotionScope>
+    </PersonalHomeFrame>
   );
 }
 

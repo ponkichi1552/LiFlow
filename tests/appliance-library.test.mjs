@@ -22,12 +22,13 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} one appliance library opens personal and group items by scope even when their IDs match`, async () => {
     const calls = []; const row = { id: 'same-id', manufacturer: 'Maker', modelNumber: 'M1' };
     const screen = screenHarness('src/features/appliance-care/appliance-library.tsx', { exportName: 'ApplianceLibrary', platform, props: {
-      joined: true, items: [{ ...row, source: 'personal', displayName: '自分の家電' }, { ...row, source: 'shared', displayName: '共有の家電' }],
+      joined: true, busy: true, items: [{ ...row, source: 'personal', displayName: '自分の家電' }, { ...row, source: 'shared', displayName: '共有の家電' }],
       onOpen: (...args) => calls.push(args), onAdd() {},
     } });
     assert.match(screen.text(), /自分の家電/u); assert.match(screen.text(), /共有の家電/u);
     await screen.press('自分の家電のお手入れを開く（個人）'); await screen.press('共有の家電のお手入れを開く（グループ）');
     assert.deepEqual(calls, [['personal', 'same-id'], ['shared', 'same-id']]);
+    assert.equal(screen.button('共有家電を追加').props.disabled, true);
     const list = screen.nodes().find(node => node.type === 'FlatList'); assert.equal(new Set(list.props.data.map(list.props.keyExtractor)).size, 2);
   });
   test(`${platform} adding a joined appliance opens PDF registration directly without product input or duplicate navigation`, async () => {

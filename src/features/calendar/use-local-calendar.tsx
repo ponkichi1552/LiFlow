@@ -31,10 +31,10 @@ function groupDraftAuth() {
 const noSubscription = () => {};
 const LocalCalendarContext = createContext<LocalCalendarBinding | null>(null);
 /** Home uses the existing startup cache; no extra database read or sync is needed. */
-export function useOwnBirthday(date: LocalDate) {
+export function useOwnBirthday(date?: LocalDate) {
   const snapshot = useContext(LocalCalendarContext)?.snapshot;
   const events = snapshot?.events; const exceptions = snapshot?.exceptions;
-  return useMemo(() => events ? isOwnBirthdayOn(date, events, exceptions) : false, [date, events, exceptions]);
+  return useMemo(() => date && events ? isOwnBirthdayOn(date, events, exceptions) : false, [date, events, exceptions]);
 }
 /** Loads local events once at app startup and keeps every page on the same subscription. */
 export function LocalCalendarProvider({ children }: { children: ReactNode }) {

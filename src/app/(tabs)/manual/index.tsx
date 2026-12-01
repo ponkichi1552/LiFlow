@@ -24,7 +24,7 @@ function PersonalManualScreen() {
   const analysis = useAnalysisWorkList(database, userId);
   const hasAnalysis = analysis.items.length > 0 || Boolean(analysis.failed);
   const openAnalysis = (applianceId?: string, workId?: string) => router.push({ pathname: '/manual/appliance-care', params: { applianceId, ...(workId ? { workId } : {}), returnTo: '/manual' } });
-  if (!snapshot && !hasAnalysis) return <PlannerLoadState title="家電" message="家電を読み込んでいます。" error={error} retry={refresh} />;
+  if (!snapshot && !hasAnalysis) return <PlannerLoadState title="家電" message="家電を読み込んでいます。" error={error} retry={refresh} startupReady />;
   return <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: palette.background }} onLayout={finishStartupDisplay}>
     <ApplianceLibrary items={visibleLocalAppliances(snapshot?.appliances ?? [], isCurrentManualViewer(userId) ? userId : null).map(appliance => ({ ...appliance, source: 'personal' as const }))} personalReady={Boolean(snapshot)} hasAnalysis={hasAnalysis} analysisAvailable={applianceAnalysisConfigured()}
       header={<>{error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : null}

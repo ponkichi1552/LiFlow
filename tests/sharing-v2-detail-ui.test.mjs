@@ -134,8 +134,9 @@ for (const platform of ['ios', 'android']) {
       const model = await f.controller.readModel(range);
       model.plan.chores = Array.from({ length: 1000 }, (_, index) => ({ ...model.plan.chores[0], id: `ui-only-${index}`, name: `共有家事${index}` }));
       const opened = [];
-      const props = { model, busy: false, onDetails: (id) => opened.push(id), onConfiguration: () => { throw new Error('member cadence entry'); }, onAdd: () => {} };
+      const props = { model, busy: true, onDetails: (id) => opened.push(id), onConfiguration: () => { throw new Error('member cadence entry'); }, onAdd: () => {} };
       const screen = screenHarness('src/features/sharing/v2-ui/chore-list.tsx', { exportName: 'V2ChoreList', platform, props });
+      assert.equal(screen.button('新しい共有家事を追加').props.disabled, true);
       await screen.press(`${model.plan.chores[0].category}、1000件`);
       const list = screen.nodes().find((node) => node.type === 'FlatList');
       assert.equal(list.props.data.filter(row => row.kind === 'chore').length, 1000);

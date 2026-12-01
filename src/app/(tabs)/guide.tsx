@@ -60,7 +60,7 @@ function PersonalChoreGuideScreen() {
   if (!snapshot) {
     const header = selectedChoreId ? <SettingsHeader title="家事の説明" onBack={returnFromDetail} />
       : isTriviaCollectionOpen ? <SettingsHeader title="豆知識" onBack={returnFromTrivia} backAccessibilityLabel="家事一覧に戻る" /> : undefined;
-    return <PlannerLoadState header={header} title={header ? undefined : '家事の説明'} message="家事を読み込んでいます。" error={error && !retrying ? '家事を読み込めませんでした。' : null} retry={refresh} />;
+    return <PlannerLoadState header={header} title={header ? undefined : '家事の説明'} message="家事を読み込んでいます。" error={error && !retrying ? '家事を読み込めませんでした。' : null} retry={refresh} startupReady />;
   }
 
   const trivia = <SafeAreaView style={styles.safeArea} edges={['top']}>
