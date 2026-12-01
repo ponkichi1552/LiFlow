@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { toolchainSecurityInventory } from '../scripts/toolchain-security-inventory.mjs';
 const require = createRequire(import.meta.url);
 const { verify } = require('../scripts/verify-glob-security.cjs');
+const modernMinimatchVersion = '11.0.8';
 for (const format of ['commonjs', 'esm']) {
   const directory = name => join(import.meta.dirname, '../node_modules', name, 'dist', format);
   const minimatch = format === 'commonjs' ? require(join(directory('minimatch'), 'index.js')) : await import(pathToFileURL(join(directory('minimatch'), 'index.js')).href);
@@ -50,7 +51,7 @@ test('official toolchain security versions verify without mutation and reject un
   const before = toolchainSecurityInventory(); verify(); verify(); assert.deepEqual(toolchainSecurityInventory(), before);
   const root = await mkdtemp(join(tmpdir(), 'liflow-dependency-version-'));
   try {
-    for (const [name, version] of [['glob', '13.0.6'], ['minimatch', '11.0.5']]) {
+    for (const [name, version] of [['glob', '13.0.6'], ['minimatch', modernMinimatchVersion]]) {
       await mkdir(join(root, name)); await writeFile(join(root, name, 'package.json'), JSON.stringify({ version }));
     }
     assert.throws(() => verify(root), /glob changed/);
@@ -65,7 +66,7 @@ test('official toolchain security versions verify without mutation and reject un
 test('every resolved legacy minimatch copy avoids amplification without replacing its callable ESLint API', () => {
   const inventory = toolchainSecurityInventory();
   assert.ok(inventory.some(row => row.name === 'glob'));
-  assert.ok(inventory.some(row => row.name === 'minimatch' && row.version === '11.0.5'));
+  assert.ok(inventory.some(row => row.name === 'minimatch' && row.version === modernMinimatchVersion));
   for (const row of inventory) {
     assert.ok(row.files.every(file => /^[a-f0-9]{64}$/u.test(file.sha256)));
     if (row.name === 'glob') {
@@ -73,7 +74,7 @@ test('every resolved legacy minimatch copy avoids amplification without replacin
       assert.equal(row.path, 'node_modules/glob');
       continue;
     }
-    assert.ok(['3.1.5', '11.0.5'].includes(row.version), 'new versions need an explicit security/behavior review');
+    assert.ok(['3.1.5', modernMinimatchVersion].includes(row.version), 'new versions need an explicit security/behavior review');
     if (row.version !== '3.1.5') { assert.equal(row.path, 'node_modules/minimatch'); continue; }
     const child = spawnSync(process.execPath, ['-e', `
       const assert = require('node:assert/strict'); const m = require(process.argv[1]);
