@@ -5,6 +5,7 @@ import type { OpenMeteoDetails } from '../../../server/appliance-care-api/src/we
 
 const hour = 3600;
 const day = 24 * hour;
+const gfsRunInterval = 6 * hour;
 const chunkLength = 481;
 const grid025 = { width: 1440, height: 721, dx: 0.25, dy: 0.25 };
 // The published grid uses the coordinate transform in Open-Meteo's GfsDomain.
@@ -105,9 +106,15 @@ export async function fetchOpenMeteoDetails(latitude: number, longitude: number,
   const length = (through - from) / hour + 1;
   if (length < 1) return null;
 
+  async function readSeries(reader: NonNullable<typeof surface>, name: string, byteLimit: number) {
+    const last = Math.min(through, reader.end - hour);
+    const read = () => reader.read(name, from, last, byteLimit);
+    try { return await read(); }
+    catch { return signal.aborted ? [] : read().catch(() => []); }
+  }
   const names = [...Object.keys(measurements), 'wind_u_component_10m', 'wind_v_component_10m', 'shortwave_radiation'];
-  const inputs = await Promise.allSettled(names.map(name => surface.read(name, from, through, 512 * 1024)));
-  const raw = new Map(names.map((name, i) => [name, inputs[i].status === 'fulfilled' ? inputs[i].value : []]));
+  const inputs = await Promise.all(names.map(name => readSeries(surface, name, 512 * 1024)));
+  const raw = new Map(names.map((name, i) => [name, inputs[i]]));
   const series: OpenMeteoDetails['series'] = {};
   function add(metric: string, valueAt: (index: number) => number) {
     const values = Array.from({ length }, (_, i) => {
@@ -118,10 +125,16 @@ export async function fetchOpenMeteoDetails(latitude: number, longitude: number,
   }
   const field = (name: string, index: number) => raw.get(name)?.[index] ?? NaN;
   for (const [source, metric] of Object.entries(measurements)) add(metric, i => field(source, i));
-  for (const [source, metric] of [['pressure_msl', 'air_pressure_at_sea_level'], ['wind_gusts_10m', 'wind_speed_of_gust']]) {
-    if (!pressure || pressure.issued !== surface.issued) continue;
-    const values = await pressure.read(source, from, Math.min(through, pressure.end - hour), 128 * 1024).catch(() => []);
-    add(metric, i => values[i]);
+  let issued = surface.issued;
+  // The two GFS grids publish separately. Their readings share a validity time even if one run arrived earlier.
+  if (pressure && Math.abs(pressure.issued - surface.issued) <= gfsRunInterval) {
+    const [seaLevelPressure, gusts] = await Promise.all([
+      readSeries(pressure, 'pressure_msl', 128 * 1024),
+      readSeries(pressure, 'wind_gusts_10m', 128 * 1024),
+    ]);
+    add('air_pressure_at_sea_level', i => seaLevelPressure[i]);
+    add('wind_speed_of_gust', i => gusts[i]);
+    if (series.air_pressure_at_sea_level || series.wind_speed_of_gust) issued = Math.min(issued, pressure.issued);
   }
   const wind = (i: number) => Math.hypot(field('wind_u_component_10m', i), field('wind_v_component_10m', i));
   add('wind_speed', wind);
@@ -141,5 +154,5 @@ export async function fetchOpenMeteoDetails(latitude: number, longitude: number,
     const absorbed = Math.max(0, 0.1 * (field('shortwave_radiation', i) - 550));
     return temperature + 0.348 * vapour - 0.7 * windAtTwoMetres + 0.7 * absorbed / (10 + windAtTwoMetres) - 4.25;
   });
-  return Object.keys(series).length ? { issued: surface.issued * 1000, checked: now, from: from * 1000, length, series } : null;
+  return Object.keys(series).length ? { issued: issued * 1000, checked: now, from: from * 1000, length, series } : null;
 }

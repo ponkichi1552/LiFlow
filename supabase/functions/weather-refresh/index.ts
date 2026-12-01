@@ -16,6 +16,7 @@ const bucket = 'weather-latest';
 const objectLimit = 192_000;
 const supplementalObjectLimit = 18_000;
 const day = 86_400_000;
+const supplementalRetryMs = 15 * 60_000;
 const storage = `${origin}/storage/v1/object`;
 const regions = new Map(municipalities.regions.map(row => [String(row[0]), { lat: Number(row[6]), lon: Number(row[7]) }]));
 const offices = new Set(Object.values(areaMapping).map(value => value[0]));
@@ -77,6 +78,13 @@ async function writeObject(path: string, value: object, limit = objectLimit) {
   await response.body?.cancel();
 }
 
+function detailRefreshAt(details: NonNullable<OpenMeteoRain['details']>) {
+  const expires = openMeteoDetailsExpires(details);
+  const essential = ['air_temperature', 'apparent_air_temperature', 'relative_humidity', 'wind_speed',
+    'air_pressure_at_sea_level', 'wind_speed_of_gust'];
+  return essential.every(metric => details.series[metric]) ? expires : Math.min(expires, details.checked + supplementalRetryMs);
+}
+
 async function requestOpenMeteo(id: string, region: { lat: number; lon: number }, wantsRain: boolean, wantsDetails: boolean) {
   if (!wantsRain && !wantsDetails) return reply({ code: 'weather_source_required' }, 400);
   const path = `open-meteo/${id}.json`;
@@ -85,19 +93,20 @@ async function requestOpenMeteo(id: string, region: { lat: number; lon: number }
   const stamp = Date.now();
   const rainFresh = previous?.values.some(value => value !== null) && stamp < openMeteoRainExpires(previous);
   const details = previous?.details;
-  const detailsFresh = details && stamp < openMeteoDetailsExpires(details);
+  const detailsFresh = details && stamp < detailRefreshAt(details);
   if (previous && (!wantsRain || rainFresh) && (!wantsDetails || detailsFresh)) return reply(previous);
   const key = `open-meteo:${id}`;
   const lease = await database<string | null>('weather_claim', { p_region: key });
   if (!lease) return previous ? reply(previous) : reply({ code: 'weather_pending' }, 202);
-  let due = stamp + 15 * 60_000;
+  let due = stamp + supplementalRetryMs;
   try {
     const { fetchOpenMeteoRain, fetchOpenMeteoDetails } = await import('./open-meteo.ts');
     const [rain, measurements] = await Promise.all([
       rainFresh ? previous : wantsRain ? fetchOpenMeteoRain(id, region.lat, region.lon, stamp).catch(() => null) : null,
       detailsFresh ? details : wantsDetails ? fetchOpenMeteoDetails(region.lat, region.lon, stamp).catch(() => null) : null,
     ]);
-    const validDetails = validOpenMeteoDetails(measurements) ? measurements : null;
+    const validDetails = validOpenMeteoDetails(measurements) ? measurements
+      : details && stamp < openMeteoDetailsExpires(details) ? details : null;
     const validRain = rain && validOpenMeteoRain(rain, id) && rain.values.length > 0 ? rain : null;
     if (!validRain && !validDetails) return reply({ code: 'weather_unavailable' }, 503);
     const value: OpenMeteoRain = {
@@ -111,7 +120,10 @@ async function requestOpenMeteo(id: string, region: { lat: number; lon: number }
     if (!validOpenMeteoRain(value, id)) return reply({ code: 'weather_unavailable' }, 503);
     await writeObject(path, value, supplementalObjectLimit);
     // Keep a single lease per region. Permit a later details request after a rain-only refresh.
-    if (validRain && validDetails) due = Math.min(openMeteoRainExpires(value), openMeteoDetailsExpires(validDetails));
+    if (validRain && validDetails) {
+      const detailDue = detailRefreshAt(validDetails);
+      due = Math.min(openMeteoRainExpires(value), detailDue > stamp ? detailDue : stamp + supplementalRetryMs);
+    }
     else if (!(wantsRain && wantsDetails)) due = stamp;
     return reply(value);
   } finally {
