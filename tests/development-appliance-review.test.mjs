@@ -69,7 +69,7 @@ for (const platform of ['ios', 'android']) {
     await screen.press('この家電を再解析');
     await screen.press('取扱説明書PDFを選ぶ');
     await screen.press('見本_QA-KETTLE-0_取扱説明書.pdf');
-    await screen.press('PDFを再解析');
+    await screen.press('送信に同意して再解析');
     assert.match(screen.text(), /お手入れ 1項目/u);
     assert.match(screen.text(), /水位窓を確認する/u);
     await screen.press('戻る');
@@ -80,11 +80,11 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} unreadable appliance sample retries locally and retains only the chosen shared task`, async t => {
     const { screen, switchTo } = openPreview(t, platform, 'manual-error');
     assert.match(screen.text(), /文字を読み取れませんでした/u);
-    assert.doesNotMatch(screen.text(), /PDFを解析/u);
+    assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
     await screen.press('PDFを変更');
     await screen.press(goodPdf);
     assert.doesNotMatch(screen.text(), /文字を読み取れませんでした/u);
-    await screen.press('PDFを解析');
+    await screen.press('送信に同意して解析');
     assert.equal(screen.button('確認した解析結果を共有する').props.disabled, true);
     await screen.press('水量表示を確認するへ移動');
     await check(screen, '「水量表示を確認する」を無効の共有家事として追加');
@@ -101,7 +101,7 @@ for (const platform of ['ios', 'android']) {
     await screen.press('この共有家電を再解析');
     await screen.press('取扱説明書PDFを選ぶ');
     await screen.press(goodPdf);
-    await screen.press('PDFを再解析');
+    await screen.press('送信に同意して再解析');
     await check(screen, 'メーカー・型番・手順・注意事項を確認した');
     await screen.press('確認した解析結果を共有する');
     assert.match(screen.text(), /登録した共有家事水量表示を確認する/u);
@@ -114,10 +114,10 @@ for (const platform of ['ios', 'android']) {
     const { screen, switchTo } = openPreview(t, platform, 'empty');
     assert.match(screen.text(), /登録した家電はありません/u);
     await screen.press('家電を追加');
-    assert.doesNotMatch(screen.text(), /PDFを解析/u);
+    assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
     await screen.press('取扱説明書PDFを選ぶ');
     await screen.press(goodPdf);
-    await screen.press('PDFを解析');
+    await screen.press('送信に同意して解析');
     await screen.change('タンクの外側を拭くの周期', '0');
     await screen.press('周期の変更を保存');
     assert.match(screen.text(), /1〜3650日の整数/u);

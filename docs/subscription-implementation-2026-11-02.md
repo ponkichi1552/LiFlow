@@ -43,3 +43,15 @@ Googleの未承認購入は、検証済み利用権・所有者の確定と同�
 アプリを起動し直すと、HTTPS応答で現在時刻と利用権を確認して通常画面を開く。同じ起動中は確認済みの期限までオフラインでも使える。期限を超えた場合と利用者が切り替わった場合は動作中のGoogle同期を止める。
 
 共有プロジェクトは配備前に `serviceConfiguration/billing` を確認する。有料プロジェクトには `enforced: true`、内部検査用プロジェクトには `enforced: false` と `allowPreview: true` を管理者が明示する。未設定のプロジェクトでは共有接続が閉じる。本人用カレンダーの端末追加・変更には、署名と直前の版を検証するアカウント端末APIの配備が必要。利用中のアプリ・APIと組み合わせた導入手順を確認してからFirestore Rulesを切り替える。
+
+## iOSのTestFlight・App Review向けStoreKit検証
+
+TestFlightとApp ReviewのStoreKitはSandboxを使う。配布用バックエンドは `LIFLOW_APPLE_STORE_ENVIRONMENT=Production` を維持し、Apple公式検証器がアプリと署名を検証して環境の不一致を返した場合に限り、許可済みのログインをSandboxで再検証する。商品ID・`appAccountToken`・最新の購読状態も照合する。Appleの環境はFirestoreの購入・利用権行に保存し、Sandboxの元取引IDは専用の名前空間を使う。端末向け署名データは既存の形式を使用する。
+
+1. 購読API、説明書解析ワーカー、アカウント端末API、Firestore Rulesをこの対応を含む版に揃える。前のSandbox専用検査プロジェクトの購読データは配布用Firebaseへ取り込まず、専用の検査アカウントで購入し直す。
+2. 審査・TestFlight用に、共有先を検査データに限定したLiFlowアカウントを用意する。審査担当者が利用できるログイン方法を確認し、Firebase AuthenticationでそのUIDを照合する。
+3. Firebase管理者が有料プロジェクトの `serviceConfiguration/billing` に `enforced: true` と `appleSandboxUserIds: ["審査用Firebase UID", "検査用Firebase UID"]` を設定する。許可一覧の未設定・空配列ではSandboxを受け付けない。アクセスを外すときは対象UIDを削除する。クラウドは次の判定から拒否し、端末が既に受け取った署名済み利用権は、次のサーバー確認または既存の期限まで有効。
+4. App Store ConnectのApp Store Server Notifications V2では、本番URLを `/api/subscriptions/notifications/apple`、Sandbox URLを `/api/subscriptions/notifications/apple-sandbox` にする。両方とも配布用購読APIのHTTPSホストを使う。Sandbox通知はAppleが署名した `appAccountToken` と許可UIDを照合してから保存する。
+5. Paid Apps Agreementが有効で、対象商品がSandboxから取得できることを確認する。配布署名の同じBundle IDで、審査用ログイン、価格表示、Sandbox購入、契約復元、期限切れ・無効化、利用許可外のUIDでの拒否を確認する。審査情報には再現できるログイン方法と購入・復元の手順を準備する。
+
+参照 [App Reviewの購入検査](https://developer.apple.com/help/app-review/before-submitting-for-review/configure-in-app-purchases/)・[TestFlightとSandbox](https://developer.apple.com/documentation/storekit/testing-in-app-purchases-with-sandbox)・[Appleのサーバー通知設定](https://developer.apple.com/documentation/appstoreservernotifications/enabling-app-store-server-notifications)。

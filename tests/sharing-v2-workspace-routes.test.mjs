@@ -222,9 +222,9 @@ for (const platform of ['ios', 'android']) {
           assert.equal(f.sessionInputs.at(-1).groupId, f.context.active.groupId, 'routes retain the authenticated group without repeating its name on every page');
           assert.equal(r.screen.text().includes('クラウドへ送信しません'), false);
           if (file === 'appliance-review') {
-            assert.doesNotMatch(r.screen.text(), /PDFを解析/u);
+            assert.doesNotMatch(r.screen.text(), /送信に同意して解析/u);
             await r.screen.press('取扱説明書PDFを選ぶ'); await r.screen.flush();
-            assert.equal(r.screen.button('PDFを解析').props.disabled, false);
+            assert.equal(r.screen.button('送信に同意して解析').props.disabled, false);
           }
         } finally { r.leave?.(); }
       }

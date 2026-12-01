@@ -2,6 +2,7 @@ import { createHash, randomUUID, sign, createPrivateKey, createPublicKey } from 
 
 const WINDOW_MS = 24 * 60 * 60_000;
 const statusOrder = ['active', 'grace', 'pending', 'onHold', 'revoked', 'expired', 'none'];
+export const MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT = 8;
 export class SubscriptionError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
@@ -10,10 +11,25 @@ export function subscriptionUserId(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_.:@-]{1,128}$/u.test(value)) throw new SubscriptionError(403, 'SUBSCRIPTION_ACCOUNT_INVALID', '契約するアカウントを確認してください。');
   return value;
 }
-export function assertSubscriptionEntitlement(saved, userId, at) {
+export function appleSandboxAllowed(configuration, userId) {
+  return configuration?.enforced === true && Array.isArray(configuration.appleSandboxUserIds)
+    && configuration.appleSandboxUserIds.includes(userId);
+}
+export function assertSubscriptionPurchaseLimit(records) {
+  const sandboxCount = records.filter(record => record.appleEnvironment === 'Sandbox').length;
+  if (sandboxCount > MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT
+    || records.length - sandboxCount > MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT) {
+    throw new SubscriptionError(409, 'SUBSCRIPTION_REVIEW_REQUIRED', '契約の確認が必要です。');
+  }
+}
+function environmentAllowed(saved, canUseSandbox) {
+  return saved.appleEnvironment === undefined || saved.store === 'apple'
+    && (saved.appleEnvironment === 'Production' || saved.appleEnvironment === 'Sandbox' && canUseSandbox);
+}
+export function assertSubscriptionEntitlement(saved, userId, at, canUseSandbox = false) {
   if (saved?.schemaVersion !== 1 || saved.userId !== userId || !['active', 'grace'].includes(saved.status)
     || !Number.isSafeInteger(saved.expiresAt) || !Number.isSafeInteger(saved.validUntil)
-    || saved.expiresAt <= at || saved.validUntil <= at) {
+    || saved.expiresAt <= at || saved.validUntil <= at || !environmentAllowed(saved, canUseSandbox)) {
     throw new SubscriptionError(402, 'SUBSCRIPTION_REQUIRED', '有効なLiFlowの契約が必要です。');
   }
 }
@@ -28,17 +44,23 @@ export function createSubscriptionSigner(pem) {
   return { publicKey: Buffer.from(publicKey.x, 'base64url').toString('hex'),
     sign: body => ({ body, signature: sign(null, Buffer.from(subscriptionSigningText(body)), key).toString('hex') }) };
 }
-function chosenEntitlement(userId, records, revision, now) {
-  const normalized = records.map(record => ({ ...record,
+function chosenEntitlement(userId, records, revision, now, canUseSandbox) {
+  const normalized = records.filter(record => environmentAllowed(record, canUseSandbox)).map(record => ({ ...record,
     status: ['active', 'grace'].includes(record.status) && (record.expiresAt <= now || record.verifiedAt + WINDOW_MS <= now) ? 'expired' : record.status }));
   const priority = status => ['active', 'grace'].includes(status) ? 0 : statusOrder.indexOf(status);
   const validUntil = record => record && priority(record.status) === 0 ? Math.min(record.expiresAt, (record.verifiedAt ?? now) + WINDOW_MS) : 0;
-  normalized.sort((a, b) => priority(a.status) - priority(b.status) || validUntil(b) - validUntil(a)
+  normalized.sort((a, b) => priority(a.status) - priority(b.status)
+    || Number(a.appleEnvironment === 'Sandbox') - Number(b.appleEnvironment === 'Sandbox') || validUntil(b) - validUntil(a)
     || b.expiresAt - a.expiresAt || a.key.localeCompare(b.key));
   const best = normalized[0];
   return { schemaVersion: 1, userId, revision, status: best?.status ?? 'none', store: best?.store ?? null,
     productId: best?.productId ?? null, autoRenew: Boolean(best?.autoRenew), checkedAt: now,
-    expiresAt: best?.expiresAt ?? 0, validUntil: validUntil(best) };
+    expiresAt: best?.expiresAt ?? 0, validUntil: validUntil(best),
+    ...(best?.appleEnvironment === undefined ? {} : { appleEnvironment: best.appleEnvironment }) };
+}
+function purchaseKey(store, purchaseId, appleEnvironment) {
+  // A Sandbox transaction with the same original ID cannot own or refresh a Production purchase.
+  return `${store}-${subscriptionHash(appleEnvironment === 'Sandbox' ? `Sandbox:${purchaseId}` : purchaseId)}`;
 }
 export const displacesPreviousPurchase = (record, at) => record.linkedPurchaseId
   && ['active', 'grace'].includes(record.status) && record.expiresAt > at;
@@ -47,13 +69,19 @@ export const displacesPreviousPurchase = (record, at) => record.linkedPurchaseId
 export function createSubscriptionService({ store, providers, signer, now = Date.now }) {
   if (!store || !signer || !providers) throw new Error('Subscription verification is not configured');
   const pendingNotices = new Map();
+  const signEntitlement = saved => {
+    const body = { ...saved };
+    delete body.appleEnvironment;
+    return signer.sign(body);
+  };
   const check = record => {
     if (!record || !['apple', 'google'].includes(record.store) || typeof record.purchaseId !== 'string'
       || !record.purchaseId.length || record.purchaseId.length > 4096 || !statusOrder.includes(record.status)
       || !Number.isSafeInteger(record.expiresAt) || record.expiresAt < 0
       || typeof record.productId !== 'string' || !/^[A-Za-z0-9_.-]{1,200}$/u.test(record.productId)
-      || typeof record.autoRenew !== 'boolean' || record.retired === true && !['expired', 'revoked'].includes(record.status)) throw new SubscriptionError(502, 'STORE_RESPONSE_INVALID', 'ストアの契約状態を確認できませんでした。');
-    return { ...record, key: `${record.store}-${subscriptionHash(record.purchaseId)}` };
+      || typeof record.autoRenew !== 'boolean' || !environmentAllowed(record, true)
+      || record.retired === true && !['expired', 'revoked'].includes(record.status)) throw new SubscriptionError(502, 'STORE_RESPONSE_INVALID', 'ストアの契約状態を確認できませんでした。');
+    return { ...record, key: purchaseKey(record.store, record.purchaseId, record.appleEnvironment) };
   };
   async function refresh(userId, evidence, verifying = false, claimedAcknowledgement, onlyKey) {
     subscriptionUserId(userId);
@@ -65,12 +93,14 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     if (verifying && !providers[evidence.store]) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', 'このストアでの購入はまだ準備中です。');
     const attempt = await store.begin(userId);
     const existing = await store.purchases(userId);
-    if (existing.length > 8) throw new SubscriptionError(409, 'SUBSCRIPTION_REVIEW_REQUIRED', '契約の確認が必要です。');
+    assertSubscriptionPurchaseLimit(existing);
     const verified = [];
     const checkedKeys = new Set();
     let failure;
     let submittedKey;
     let confirmedTarget = false;
+    let sandboxAccess;
+    const canUseSandbox = () => sandboxAccess ??= store.canUseAppleSandbox(userId);
     const writeVerified = (record, expectedKey) => {
       const saved = { ...check(record), verifiedAt: now() };
       if (expectedKey && saved.key !== expectedKey) {
@@ -81,10 +111,18 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       return saved.key;
     };
     if (evidence) {
-      submittedKey = writeVerified(await providers[evidence.store].verify(evidence.proof, attempt.account));
+      const record = await providers[evidence.store].verify(evidence.proof, attempt.account, canUseSandbox);
+      if (record?.appleEnvironment === 'Sandbox' && !await canUseSandbox()) {
+        throw new SubscriptionError(403, 'PURCHASE_NOT_OWNED', '購入元・商品・購入したアカウントを確認できません。');
+      }
+      submittedKey = writeVerified(record);
     }
     for (const current of existing) {
       if (verified.some(record => record.key === current.key)) continue;
+      if (current.appleEnvironment === 'Sandbox' && !await canUseSandbox()) {
+        verified.push(current);
+        continue;
+      }
       // A previously authoritative terminal Google purchase is not queryable
       // after 60 days. Retire its refresh pointer, never its ownership binding.
       if (current.key !== onlyKey && current.store === 'google' && ['expired', 'revoked'].includes(current.status)
@@ -95,7 +133,7 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       if (!onlyKey || onlyKey === current.key) {
         try {
           if (!providers[current.store]) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', '契約の確認先が設定されていません。');
-          const checkedKey = writeVerified(await providers[current.store].refresh(current, attempt.account), onlyKey);
+          const checkedKey = writeVerified(await providers[current.store].refresh(current, attempt.account), current.key);
           if (checkedKey === onlyKey) confirmedTarget = true;
           continue;
         } catch (error) { failure ??= error; }
@@ -112,8 +150,8 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       throw failure ?? new SubscriptionError(503, 'STORE_REFRESH_PENDING', 'ストアの契約状態を確認できませんでした。');
     }
     if (failure && !checkedKeys.size) throw failure;
-    const committed = await store.commit(userId, attempt.generation, verified, (at, current = verified) =>
-      chosenEntitlement(userId, current, attempt.account.revision + 1, at), now());
+    const committed = await store.commit(userId, attempt.generation, verified, (at, current, sandboxAllowed) =>
+      chosenEntitlement(userId, current, attempt.account.revision + 1, at, sandboxAllowed), now());
     // Do not finish an unverified/pending purchase. A failed acknowledgement is retried from the saved purchase.
     const replaced = new Set(verified.filter(record => displacesPreviousPurchase(record, now())).map(record => `${record.store}-${subscriptionHash(record.linkedPurchaseId)}`));
     for (const record of verified) if (checkedKeys.has(record.key) && ['active', 'grace'].includes(record.status) && record.expiresAt > now() && !replaced.has(record.key)) {
@@ -136,7 +174,7 @@ export function createSubscriptionService({ store, providers, signer, now = Date
         await store.settleNotification(submittedKey, pending, now()); return result;
       }
     }
-    return { entitlement: signer.sign(committed), account: {
+    return { entitlement: signEntitlement(committed), account: {
       appAccountToken: attempt.account.appAccountToken, obfuscatedAccountId: attempt.account.obfuscatedAccountId,
     } };
   }
@@ -148,8 +186,9 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       const account = cached ? await store.account(userId) : null;
       // Reading a recent authoritative record never extends its offline deadline or hides a newer stored revocation.
       if (!force && cached && account && cached.userId === userId && cached.checkedAt <= now()
-        && now() - cached.checkedAt < 5 * 60_000 && (!['active', 'grace'].includes(cached.status) || cached.validUntil > now())) {
-        return { entitlement: signer.sign(cached), account: { appAccountToken: account.appAccountToken, obfuscatedAccountId: account.obfuscatedAccountId } };
+        && now() - cached.checkedAt < 5 * 60_000 && (!['active', 'grace'].includes(cached.status) || cached.validUntil > now())
+        && environmentAllowed(cached, cached.appleEnvironment === 'Sandbox' && await store.canUseAppleSandbox(userId))) {
+        return { entitlement: signEntitlement(cached), account: { appAccountToken: account.appAccountToken, obfuscatedAccountId: account.obfuscatedAccountId } };
       }
       return refresh(userId);
     },
@@ -177,17 +216,21 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     },
     async assertActive(userId) {
       const saved = await store.entitlement(subscriptionUserId(userId));
-      assertSubscriptionEntitlement(saved, userId, now());
+      const sandboxAllowed = saved?.appleEnvironment === 'Sandbox' && await store.canUseAppleSandbox(userId);
+      assertSubscriptionEntitlement(saved, userId, now(), sandboxAllowed);
     },
-    async reconcile(storeName, purchaseId, event) {
-      const key = `${storeName}-${subscriptionHash(purchaseId)}`;
+    async reconcile(storeName, purchaseId, event, { appleEnvironment, appAccountToken } = {}) {
+      const key = purchaseKey(storeName, purchaseId, appleEnvironment);
       const id = event ? `${key}:${event}` : key;
       const existing = pendingNotices.get(id); if (existing) return existing;
       const work = (async () => {
+        const sandbox = appleEnvironment === 'Sandbox';
+        const sandboxUserId = sandbox ? await store.appleSandboxAccount(appAccountToken) : null;
+        if (sandbox && !sandboxUserId) return;
         const notice = event && store.recordNotification ? await store.recordNotification(key, event, now()) : null;
         if (event && store.recordNotification && !notice) return;
         const owner = await store.owner(key);
-        if (owner) {
+        if (owner && (!sandbox || owner === sandboxUserId)) {
           await refresh(owner, undefined, false, undefined, key);
           if (notice) await store.settleNotification(key, notice, now());
         }

@@ -212,7 +212,7 @@ test('feature screen contract: verified appliance analysis auto-saves maker inte
       }).mocks,
     });
     await screen.press('取扱説明書PDFを選ぶ'); await screen.flush();
-    await screen.press('PDFを解析');
+    await screen.press('送信に同意して解析');
     for (let n = 0; n < 10 && !screen.text().includes('解析結果を保存しました'); n++) await screen.flush();
     assert.equal(sent.identifyFromManual, true);
     const saved = await repository.loadPlannerSnapshot(h.database, today);
@@ -244,7 +244,7 @@ test('feature screen contract: verified appliance analysis auto-saves maker inte
     assert.equal(noMaker.enabled, true, 'setting a previously missing interval must make the task schedulable');
     await screen.press('PDFを変更'); await screen.flush();
     assert.doesNotMatch(screen.text(), /この解析は見つかりませんでした/u);
-    await screen.press('PDFを再解析');
+    await screen.press('送信に同意して再解析');
     for (let n = 0; n < 12 && !screen.text().includes('解析結果を保存しました'); n++) await screen.flush();
     assert.equal(sent.forceReanalysis, true);
     const replaced = (await repository.loadPlannerSnapshot(h.database, today)).appliances;

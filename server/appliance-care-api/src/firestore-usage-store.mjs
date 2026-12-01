@@ -7,6 +7,7 @@ import { analysisDeliveryJson, validAnalysisDelivery } from './analysis-delivery
 import { manualPreflightErrorCodes } from './manual-upload-server.mjs';
 import { deviceProofTemporary } from './native-device-authorization.mjs';
 import { analysisInputStagingExpiresAt } from './supabase-analysis-input.mjs';
+import { validHostedAnalysisTicket } from './analysis-worker-routing.mjs';
 
 const interrupted = { status: 'error', code: 'ANALYSIS_INTERRUPTED',
   message: '解析が中断されました。受付済みの1回分は記録されています。時間をおいて再試行してください。' };
@@ -29,8 +30,10 @@ const canReadJob = (job, principal) => job?.owner === principal.uid
   && job.installationDigest === installationDigest(principal);
 
 /** Server-only documents. All counters and the job reservation commit together before any paid work begins. */
-export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLICY, now = Date.now, analysisQueueKeys, manualUploadPrivateKeys, analysisInputStore }) {
+export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLICY, now = Date.now, analysisQueueKeys,
+  manualUploadPrivateKeys, analysisInputStore, hostedAnalysis = false, dispatchKeyIds = [] }) {
   const queueKeys = captureAnalysisQueueKeys(analysisQueueKeys);
+  const dispatchKeys = new Set(dispatchKeyIds);
   const canDecrypt = job => (!job.inputObject || (analysisInputStore && job.inputStorage === analysisInputStore.identity)) && (job.inputManifest?.version === 3
     ? manualUploadPrivateKeys?.has(job.inputManifest.keyId)
     : [1, 2].includes(job.inputManifest?.version) && queueKeys?.keys.has(job.inputManifest.keyId));
@@ -40,8 +43,10 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
   const root = firestore.collection('applianceApi').doc('v1');
   const globalRef = root.collection('control').doc('global');
   const workerRef = root.collection('control').doc('analysisWorker');
+  const northflankRef = root.collection('control').doc('analysisNorthflankSlot');
   const cleanupRef = root.collection('control').doc('analysisCleanup');
   const keyedWorkerRef = keyId => root.collection('control').doc(`analysisWorker.${keyId}`);
+  const dispatchHeartbeatRef = keyId => root.collection('control').doc(`analysisDispatcher.${keyId}`);
   const dayRef = day => root.collection('dailyUsage').doc(day);
   const dailyPrincipalRef = (day, kind, id) =>
     root.collection('dailyUsage').doc(publicKey(JSON.stringify([day, kind, id])));
@@ -59,6 +64,14 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
   const stateRef = id => root.collection('quotaStates').doc(id);
   const immutableStates = new Map(); const terminalCharges = new Map();
   const admitting = new Map();
+  const canDispatch = (job, at) => job && queuedAnalysis(job) && !job.done && job.executionState === 'queued'
+    && job.deadlineAt > at && job.inputObject && job.inputStorage === analysisInputStore?.identity
+    && job.inputManifest?.version === 3 && dispatchKeys.has(job.inputManifest.keyId);
+  async function hostedAnalysisDispatchRef(ticket) {
+    if (!validHostedAnalysisTicket(ticket)) throw new Error('Invalid hosted dispatch ticket');
+    const matches = await root.collection('jobs').where('hostedDispatchTicket', '==', ticket).limit(2).select('hostedDispatchTicket').get();
+    return matches.docs.length === 1 ? matches.docs[0].ref : null;
+  }
   function checkPrincipal(principal, at = now()) {
     if (!principal || typeof principal.uid !== 'string' || !principal.uid || principal.anonymous !== false
       || !/^[a-f0-9]{64}$/u.test(principal.deviceId) || typeof principal.installationId !== 'string'
@@ -272,7 +285,7 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         transaction.set(cleanupRef, { nonce, nextAttemptAt: at + 120_000 }); return nonce;
       });
       if (!claimed) return 0;
-      const count = await store.prune() + (manualUploadPrivateKeys?.size && analysisInputStore ? await analysisInputStore.prune(now()) : 0);
+      const count = await store.prune() + ((manualUploadPrivateKeys?.size || dispatchKeys.size) && analysisInputStore ? await analysisInputStore.prune(now()) : 0);
       await firestore.runTransaction(async transaction => {
         const current = (await transaction.get(cleanupRef)).data();
         if (current?.nonce === claimed) transaction.set(cleanupRef, { nextAttemptAt: count >= 50 ? now() : now() + 60 * 60_000 });
@@ -435,7 +448,11 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         }
         if (queuedInput) {
           const { version, keyId } = queuedInput.manifest;
-          const heartbeat = (await transaction.get(version === 3 ? keyedWorkerRef(keyId) : workerRef)).data();
+          if (hostedAnalysis && (version !== 3 || !analysisInputStore)) {
+            throw new PublicApiError(503, 'ANALYSIS_WORKER_UNAVAILABLE', '解析の準備ができていません。時間をおいてお試しください。');
+          }
+          const readiness = hostedAnalysis ? dispatchHeartbeatRef(keyId) : version === 3 ? keyedWorkerRef(keyId) : workerRef;
+          const heartbeat = (await transaction.get(readiness)).data();
           if (!Number.isSafeInteger(heartbeat?.seenAt) || heartbeat.readyUntil !== heartbeat.seenAt + 90_000
             || heartbeat.seenAt > at + 30_000 || heartbeat.readyUntil <= at
             || (prepareUpload || inputObject) && heartbeat.inputStorage !== analysisInputStore.identity) {
@@ -502,7 +519,8 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
           createdAt: at, deadlineAt, usage, expiresAt: new Date(at + policy.retentionMs),
           ...(Number.isSafeInteger(principal.authTimeMs) && principal.authTimeMs > 0 ? { authTimeMs: principal.authTimeMs } : {}),
           ...(queuedInput ? { queueVersion: inputObject ? 2 : 1, executionState: 'queued', inputManifest: queuedInput.manifest, inputRequestKey: publicKey(requestKey) } : {}),
-          ...(inputObject ? { inputObject, inputStorage: analysisInputStore.identity } : {}) });
+          ...(inputObject ? { inputObject, inputStorage: analysisInputStore.identity } : {}),
+          ...(hostedAnalysis && queuedInput ? { hostedAnalysis: true } : {}) });
         if (queuedInput && !inputObject) for (const [index, bytes] of queuedInput.chunks.entries()) transaction.create(chunkRef(id, index), {
           jobId: id, index, runId, bytes, expiresAt: new Date(deadlineAt) });
         return { jobId: id, created: true, runId, deadlineAt, usage };
@@ -560,6 +578,122 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
       });
     },
     async usage(principal) { return synchronize(principal); },
+    async heartbeatAnalysisDispatcher() {
+      const at = now();
+      if (!dispatchKeys.size || !analysisInputStore || !Number.isSafeInteger(at)) throw new Error('Dispatcher is not configured');
+      await firestore.runTransaction(async transaction => {
+        for (const keyId of dispatchKeys) transaction.set(dispatchHeartbeatRef(keyId), {
+          seenAt: at, readyUntil: at + 90_000, inputStorage: analysisInputStore.identity,
+        });
+      });
+    },
+    async listHostedAnalysisDispatches() {
+      const at = now();
+      const active = (await globalRef.get()).data()?.active ?? [];
+      const refs = active.filter(item => item.uploadDay === undefined && item.deadlineAt > at).map(item => jobRef(item.jobId));
+      if (!refs.length) return [];
+      const snapshots = await firestore.getAll(...refs, { fieldMask: ['done', 'queueVersion', 'executionState', 'deadlineAt',
+        'inputObject', 'inputStorage', 'inputManifest', 'hostedDispatch'] });
+      return snapshots.flatMap(doc => {
+        const job = doc.data();
+        if (!canDispatch(job, now())) return [];
+        const dispatch = job.hostedDispatch;
+        const awaitingNorthflank = dispatch?.provider === 'northflank' && dispatch.status === 'accepted' && !dispatch.taken;
+        if (dispatch && dispatch.status !== 'northflankRejected' && !awaitingNorthflank) return [];
+        return [{ jobId: doc.id, deadlineAt: job.deadlineAt, awaitingNorthflank,
+          northflankRejected: dispatch?.status === 'northflankRejected' }];
+      }).sort((left, right) => left.deadlineAt - right.deadlineAt);
+    },
+    async getNorthflankAnalysisSlot() {
+      const slot = (await northflankRef.get()).data();
+      // A timed-out submission may have reached the provider just before its connection closed.
+      return slot && { ...slot, pastDeadline: slot.deadlineAt + 30_000 <= now() };
+    },
+    async releaseNorthflankAnalysisSlot(ticket, { runConcluded = false } = {}) {
+      return firestore.runTransaction(async transaction => {
+        const slot = (await transaction.get(northflankRef)).data();
+        if (slot?.ticket !== ticket) return null;
+        const ref = runConcluded && slot.jobId ? jobRef(slot.jobId) : null;
+        const job = ref && (await transaction.get(ref)).data();
+        transaction.delete(northflankRef);
+        if (!canDispatch(job, now()) || job.hostedDispatchTicket !== ticket
+          || job.hostedDispatch?.status !== 'accepted' || job.hostedDispatch.taken) return null;
+        transaction.update(ref, { hostedDispatchTicket: null,
+          hostedDispatch: { provider: 'northflank', status: 'northflankRejected' } });
+        return slot.jobId;
+      });
+    },
+    async reserveHostedAnalysisDispatch(jobId, provider) {
+      const ticket = randomUUID();
+      return firestore.runTransaction(async transaction => {
+        const ref = jobRef(jobId);
+        const job = (await transaction.get(ref)).data();
+        if (!canDispatch(job, now())) return null;
+        if (job.hostedDispatch && !(provider === 'modal' && job.hostedDispatch.status === 'northflankRejected')) return null;
+        if (provider === 'northflank') {
+          if ((await transaction.get(northflankRef)).exists) return 'busy';
+          transaction.create(northflankRef, { ticket, jobId, deadlineAt: job.deadlineAt });
+        }
+        transaction.update(ref, { hostedDispatchTicket: ticket, hostedDispatch: { provider, status: 'submitting' } });
+        return { jobId, provider, ticket, deadlineAt: job.deadlineAt };
+      });
+    },
+    async recordHostedAnalysisSubmission({ jobId, provider, ticket }, { status, id }) {
+      if (status !== 'accepted' && status !== 'rejected') return;
+      await firestore.runTransaction(async transaction => {
+        const ref = jobRef(jobId);
+        const job = (await transaction.get(ref)).data();
+        const slot = provider === 'northflank' ? (await transaction.get(northflankRef)).data() : null;
+        const matching = job?.hostedDispatchTicket === ticket && job.hostedDispatch?.provider === provider;
+        if (status === 'accepted') {
+          if (slot?.ticket === ticket) transaction.update(northflankRef, { remoteId: id });
+          if (matching) transaction.update(ref, { hostedDispatch: { ...job.hostedDispatch, status } });
+          return;
+        }
+        // A worker acknowledgement takes precedence over even a reported rejection.
+        if (!matching || job.hostedDispatch.taken || job.hostedDispatch.spawning || job.hostedDispatch.status !== 'submitting') return;
+        if (slot?.ticket === ticket) transaction.delete(northflankRef);
+        const at = now();
+        transaction.update(ref, { hostedDispatchTicket: null,
+          hostedDispatch: { provider, status: provider === 'northflank' ? 'northflankRejected' : 'rejected' },
+          ...(provider === 'modal' && canDispatch(job, at)
+            ? { executionState: 'resultReady', result: unstarted, resultReceivedAt: at } : {}) });
+      });
+    },
+    async takeHostedModalSubmission(ticket) {
+      const ref = await hostedAnalysisDispatchRef(ticket);
+      if (!ref) return false;
+      return firestore.runTransaction(async transaction => {
+        const job = (await transaction.get(ref)).data();
+        const dispatch = job?.hostedDispatch;
+        if (job?.hostedDispatchTicket !== ticket || dispatch?.provider !== 'modal' || dispatch.spawning
+          || job.done || job.deadlineAt <= now() || job.executionState !== 'queued') return false;
+        transaction.update(ref, { hostedDispatch: { ...dispatch, spawning: true } });
+        return true;
+      });
+    },
+    async takeHostedAnalysisDispatch(ticket, provider) {
+      const ref = await hostedAnalysisDispatchRef(ticket);
+      if (!ref) return null;
+      return firestore.runTransaction(async transaction => {
+        const job = (await transaction.get(ref)).data();
+        const dispatch = job?.hostedDispatch;
+        if (job?.hostedDispatchTicket !== ticket || dispatch?.provider !== provider || dispatch.taken
+          || provider === 'modal' && !dispatch.spawning
+          || job.done || job.deadlineAt <= now() || job.executionState !== 'queued' || !canDecrypt(job)) return null;
+        if (provider === 'northflank' && (await transaction.get(northflankRef)).data()?.ticket !== ticket) return null;
+        transaction.update(ref, { hostedDispatch: { ...dispatch, taken: true } });
+        return { jobId: ref.id, provider, ticket };
+      });
+    },
+    async finishHostedAnalysisWorker({ provider, ticket }) {
+      if (provider !== 'northflank') return;
+      await firestore.runTransaction(async transaction => {
+        if ((await transaction.get(northflankRef)).data()?.ticket === ticket) {
+          transaction.update(northflankRef, { workerFinished: true });
+        }
+      });
+    },
     /** A separate request-independent worker owns these server-only operations. */
     async heartbeatAnalysisWorker() {
       const at = now(); if (!Number.isSafeInteger(at)) throw new Error('Invalid worker clock');
@@ -569,23 +703,25 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         for (const keyId of manualUploadPrivateKeys?.keys() ?? []) transaction.set(keyedWorkerRef(keyId), lease);
       });
     },
-    async listAnalysisWork(limit = 3) {
+    async listAnalysisWork(limit = 3, { settlementOnly = false } = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10) throw new Error('Invalid worker limit');
       // Non-due production leases are bounded by admission concurrency. Extra slots allow this
       // worker to see actionable jobs even when the first rows use a different upload key.
       const snapshot = await root.collection('jobs').where('executionState', 'in', workStates)
         .limit(policy.maxConcurrent + limit)
-        .select('executionState', 'deadlineAt', 'claimExpiresAt', 'queueVersion', 'done', 'inputManifest', 'inputObject', 'inputStorage').get();
+        .select('executionState', 'deadlineAt', 'claimExpiresAt', 'queueVersion', 'done', 'inputManifest', 'inputObject', 'inputStorage',
+          'hostedAnalysis', 'hostedDispatch').get();
       const at = now();
       return snapshot.docs.flatMap(doc => {
         const job = doc.data(); const state = job.executionState;
         if (!queuedAnalysis(job) || job.done || state === 'executing' && job.deadlineAt > at
           || state === 'preparing' && job.claimExpiresAt > at) return [];
-        if ((state === 'queued' || state === 'preparing') && job.deadlineAt > at && !canDecrypt(job)) return [];
+        if (state !== 'resultReady' && job.deadlineAt > at
+          && (settlementOnly || job.hostedAnalysis || job.hostedDispatch || !canDecrypt(job))) return [];
         return [{ id: doc.id, priority: workStates.indexOf(state), deadline: job.deadlineAt }];
       }).sort((left, right) => left.priority - right.priority || left.deadline - right.deadline).slice(0, limit).map(job => job.id);
     },
-    async claimAnalysis(id) {
+    async claimAnalysis(id, { settlementOnly = false, hostedDispatch } = {}) {
       if (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id)) throw new Error('Invalid analysis job');
       return firestore.runTransaction(async transaction => {
         const ref = jobRef(id); const job = (await transaction.get(ref)).data(); const at = now();
@@ -598,6 +734,11 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
           const result = encryptedAndUnstarted(job) ? unstarted : interrupted;
           transaction.update(ref, { executionState: 'resultReady', result, resultReceivedAt: at });
           return { admission, result, ...inputLocation };
+        }
+        if (settlementOnly) return null;
+        if (job.hostedAnalysis || job.hostedDispatch || hostedDispatch) {
+          if (!hostedDispatch || job.hostedDispatchTicket !== hostedDispatch.ticket
+            || job.hostedDispatch?.provider !== hostedDispatch.provider || !job.hostedDispatch.taken) return null;
         }
         if (job.executionState !== 'queued' && !(job.executionState === 'preparing' && job.claimExpiresAt <= at)) return null;
         if (!canDecrypt(job)) return null;

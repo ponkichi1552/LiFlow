@@ -27,6 +27,7 @@ export function createFirebaseSubscriptionRuntime({ firestore, auth, env = proce
   const tokenKey = readFileSync(required('LIFLOW_BILLING_TOKEN_KEY_FILE'));
   const store = createFirestoreSubscriptionStore({ firestore, tokenKey });
   const providers = {};
+  let appleSandboxProvider;
   const appleProduct = env.LIFLOW_APPLE_SUBSCRIPTION_PRODUCT_ID?.trim();
   if (appleProduct) {
     const bundleId = iosStoreIdentity.bundleIdentifier;
@@ -36,10 +37,16 @@ export function createFirebaseSubscriptionRuntime({ firestore, auth, env = proce
     const appleId = environment === Environment.PRODUCTION ? Number(required('LIFLOW_APPLE_APPLICATION_ID')) : undefined;
     if (appleId !== undefined && (!Number.isSafeInteger(appleId) || appleId <= 0)) throw new Error('Invalid Apple application ID');
     const roots = required('LIFLOW_APPLE_ROOT_CERTIFICATE_FILES').split(',').map(path => readFileSync(path.trim()));
-    const verifier = new SignedDataVerifier(roots, true, environment, bundleId, appleId);
-    const client = new BoundedAppleSubscriptionClient(readFileSync(required('LIFLOW_APPLE_IAP_KEY_FILE'), 'utf8'),
-      required('LIFLOW_APPLE_IAP_KEY_ID'), required('LIFLOW_APPLE_IAP_ISSUER_ID'), bundleId, environment);
-    providers.apple = createAppleSubscriptionProvider({ client, verifier, bundleId, productId: appleProduct, environment });
+    const key = readFileSync(required('LIFLOW_APPLE_IAP_KEY_FILE'), 'utf8');
+    const keyId = required('LIFLOW_APPLE_IAP_KEY_ID');
+    const issuerId = required('LIFLOW_APPLE_IAP_ISSUER_ID');
+    const provider = (storeEnvironment, sandboxProvider) => createAppleSubscriptionProvider({
+      client: new BoundedAppleSubscriptionClient(key, keyId, issuerId, bundleId, storeEnvironment),
+      verifier: new SignedDataVerifier(roots, true, storeEnvironment, bundleId, storeEnvironment === Environment.PRODUCTION ? appleId : undefined),
+      bundleId, productId: appleProduct, environment: storeEnvironment, sandboxProvider,
+    });
+    appleSandboxProvider = provider(Environment.SANDBOX);
+    providers.apple = environment === Environment.PRODUCTION ? provider(environment, appleSandboxProvider) : appleSandboxProvider;
   }
   const googleProduct = env.LIFLOW_GOOGLE_SUBSCRIPTION_PRODUCT_ID?.trim();
   if (googleProduct) {
@@ -58,5 +65,5 @@ export function createFirebaseSubscriptionRuntime({ firestore, auth, env = proce
   }
   if (!providers.apple && !providers.google) throw new Error('At least one real subscription verifier is required');
   const service = createSubscriptionService({ store, providers, signer });
-  return createSubscriptionHttp({ service, providers, verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
+  return createSubscriptionHttp({ service, providers, appleSandboxProvider, verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
 }

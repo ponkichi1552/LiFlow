@@ -1,3 +1,4 @@
+import { VerificationException, VerificationStatus } from '@apple/app-store-server-library';
 import { SubscriptionError } from './subscription-service.mjs';
 
 function invalid() { return new SubscriptionError(403, 'PURCHASE_NOT_OWNED', '購入元・商品・購入したアカウントを確認できません。'); }
@@ -12,7 +13,7 @@ function id(value) {
 }
 
 /** Uses Apple's official SignedDataVerifier and Server API client. No unverified JWS decoding grants access. */
-export function createAppleSubscriptionProvider({ client, verifier, bundleId, productId, environment }) {
+export function createAppleSubscriptionProvider({ client, verifier, bundleId, productId, environment, sandboxProvider }) {
   function match(transaction, account) {
     if (transaction.bundleId !== bundleId || transaction.productId !== productId || transaction.environment !== environment
       || transaction.type !== 'Auto-Renewable Subscription' || transaction.inAppOwnershipType !== 'PURCHASED'
@@ -33,7 +34,7 @@ export function createAppleSubscriptionProvider({ client, verifier, bundleId, pr
       if (!status) throw invalid();
       if (transaction.revocationDate !== undefined) status = 'revoked';
       const expiresAt = milliseconds(status === 'grace' ? renewal?.gracePeriodExpiresDate : transaction.expiresDate);
-      candidates.push({ store: 'apple', purchaseId: originalId, proof: originalId, productId, status, expiresAt,
+      candidates.push({ store: 'apple', appleEnvironment: environment, purchaseId: originalId, proof: originalId, productId, status, expiresAt,
         autoRenew: renewal?.autoRenewStatus === 1, signedAt: milliseconds(transaction.signedDate) });
     }
     candidates.sort((a, b) => b.signedAt - a.signedAt);
@@ -41,11 +42,26 @@ export function createAppleSubscriptionProvider({ client, verifier, bundleId, pr
     return candidates[0];
   }
   return {
-    async verify(proof, account) {
-      const original = await verifier.verifyAndDecodeTransaction(proof); match(original, account);
+    async verify(proof, account, canUseSandbox) {
+      if (environment === 'Sandbox' && !await canUseSandbox?.()) throw invalid();
+      let original;
+      try {
+        original = await verifier.verifyAndDecodeTransaction(proof);
+      } catch (error) {
+        // The official verifier reports this only after validating the JWS and its bundle ID.
+        if (sandboxProvider && error instanceof VerificationException && error.status === VerificationStatus.INVALID_ENVIRONMENT) {
+          return sandboxProvider.verify(proof, account, canUseSandbox);
+        }
+        throw error;
+      }
+      match(original, account);
       return latest(id(original.originalTransactionId), account);
     },
-    refresh: (record, account) => latest(record.purchaseId, account),
+    async refresh(record, account) {
+      if (record.appleEnvironment === 'Sandbox' && sandboxProvider) return sandboxProvider.refresh(record, account);
+      if ((record.appleEnvironment === undefined ? 'Production' : record.appleEnvironment) !== environment) throw invalid();
+      return latest(record.purchaseId, account);
+    },
     async notification(body) {
       if (!body || Object.keys(body).join() !== 'signedPayload' || typeof body.signedPayload !== 'string' || body.signedPayload.length > 100_000) throw invalid();
       const event = await verifier.verifyAndDecodeNotification(body.signedPayload);
@@ -54,7 +70,8 @@ export function createAppleSubscriptionProvider({ client, verifier, bundleId, pr
       if (!event.data?.signedTransactionInfo) throw invalid();
       const transaction = await verifier.verifyAndDecodeTransaction(event.data.signedTransactionInfo);
       if (transaction.bundleId !== bundleId || transaction.productId !== productId || transaction.environment !== environment) throw invalid();
-      return id(transaction.originalTransactionId);
+      const purchaseId = id(transaction.originalTransactionId);
+      return environment === 'Sandbox' ? { purchaseId, appleEnvironment: environment, appAccountToken: transaction.appAccountToken } : purchaseId;
     },
   };
 }

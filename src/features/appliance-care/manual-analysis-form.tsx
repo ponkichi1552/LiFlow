@@ -47,8 +47,8 @@ export function ManualAnalysisControls({ retained, hasManual, filename, disabled
     {hasDocument || phase ? <SettingsGroup title="取扱説明書" compact>{picker}</SettingsGroup> : picker}
     {renderAccount?.(showAnalysis)}
     {showAnalysis && canAnalyze && !disabled ? <View style={{ gap: 8 }}>
-      <Text style={[typography.caption, { color: palette.muted }]}>解析のためPDFをAI提供元へ送信します。{shared ? '' : '結果は個人用に保存します。'}</Text>
-      <SettingsAction intent="primary" placement="page" compact={false} title={reanalysis ? 'PDFを再解析' : 'PDFを解析'}
+      <Text style={[typography.caption, { color: palette.muted }]}>解析するPDFをOpenAIへ送信します。{shared ? '' : '結果は個人用に保存します。'}</Text>
+      <SettingsAction intent="primary" placement="page" compact={false} title={reanalysis ? '送信に同意して再解析' : '送信に同意して解析'}
         disabled={inputDisabled || picking} onPress={onAnalyze} />
     </View> : null}
   </View>;

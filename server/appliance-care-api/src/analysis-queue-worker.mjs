@@ -23,15 +23,18 @@ async function authorizeClaim(authorize, claim) {
  * can be retried/taken over. No user text or upstream error is ever logged.
  */
 export async function runAnalysisQueueBatch({ store, createDependencies, authorize, analyze = analyzeUploadedManual, limit = 3,
-  now = Date.now, monitor = report, signal, collectReviewLayout = false, checkpoint = async () => {} }) {
-  if (typeof authorize !== 'function') throw new Error('Worker authorization is required');
-  await store.heartbeatAnalysisWorker();
-  const heartbeat = setInterval(() => { void store.heartbeatAnalysisWorker().catch(() => {
-    monitor({ event: 'analysis_worker_persistence_failed', stage: 'heartbeat' });
-  }); }, 30_000);
-  heartbeat.unref();
+  now = Date.now, monitor = report, signal, collectReviewLayout = false, checkpoint = async () => {}, hostedDispatch, settlementOnly = false }) {
+  if (!settlementOnly && typeof authorize !== 'function') throw new Error('Worker authorization is required');
+  let heartbeat;
+  if (!hostedDispatch && !settlementOnly) {
+    await store.heartbeatAnalysisWorker();
+    heartbeat = setInterval(() => { void store.heartbeatAnalysisWorker().catch(() => {
+      monitor({ event: 'analysis_worker_persistence_failed', stage: 'heartbeat' });
+    }); }, 30_000);
+    heartbeat.unref();
+  }
   try {
-    const ids = await store.listAnalysisWork(limit);
+    const ids = hostedDispatch ? [hostedDispatch.jobId] : await store.listAnalysisWork(limit, { settlementOnly });
     const outcomes = await Promise.all(ids.map(async jobId => {
       let phase = 'claim';
       let timeout;
@@ -42,7 +45,7 @@ export async function runAnalysisQueueBatch({ store, createDependencies, authori
       let reviewLayout;
       try {
         if (signal?.aborted) return 'deferred';
-        const claim = await store.claimAnalysis(jobId);
+        const claim = await store.claimAnalysis(jobId, { settlementOnly, hostedDispatch });
         if (!claim) return 'deferred';
         const { admission } = claim;
         let removingInput;

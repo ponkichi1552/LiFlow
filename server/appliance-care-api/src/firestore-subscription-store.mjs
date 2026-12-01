@@ -1,16 +1,20 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
-import { newSubscriptionAccount, SubscriptionError, subscriptionUserId, subscriptionHash, assertSubscriptionEntitlement, displacesPreviousPurchase } from './subscription-service.mjs';
+import { newSubscriptionAccount, SubscriptionError, subscriptionUserId, subscriptionHash, appleSandboxAllowed, assertSubscriptionEntitlement,
+  assertSubscriptionPurchaseLimit, displacesPreviousPurchase, MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT } from './subscription-service.mjs';
 
 export function createFirestoreEntitlementReader({ firestore }) {
+  const policy = firestore.collection('serviceConfiguration').doc('billing');
   return {
     async ready() {
-      const config = (await firestore.collection('serviceConfiguration').doc('billing').get()).data();
+      const config = (await policy.get()).data();
       if (config?.enforced !== true) throw new Error('Paid Firestore access must be enabled before public startup');
     },
     async assertActive(userId) {
       const ref = firestore.collection('billingEntitlements').doc(subscriptionUserId(userId));
-      const [document] = await firestore.getAll(ref, { fieldMask: ['schemaVersion', 'userId', 'status', 'expiresAt', 'validUntil'] });
-      assertSubscriptionEntitlement(document.data(), userId, Date.now());
+      const [document] = await firestore.getAll(ref, { fieldMask: ['schemaVersion', 'userId', 'status', 'store', 'expiresAt', 'validUntil', 'appleEnvironment'] });
+      const entitlement = document.data();
+      const sandboxAllowed = entitlement?.appleEnvironment === 'Sandbox' && appleSandboxAllowed((await policy.get()).data(), userId);
+      assertSubscriptionEntitlement(entitlement, userId, Date.now(), sandboxAllowed);
     },
   };
 }
@@ -23,7 +27,11 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
   const entitlements = firestore.collection('billingEntitlements');
   const acknowledgements = firestore.collection('billingAcknowledgements');
   const notifications = firestore.collection('billingNotifications');
+  const policy = firestore.collection('serviceConfiguration').doc('billing');
   const noticeTtl = 24 * 60 * 60_000;
+  async function canUseAppleSandbox(userId) {
+    return appleSandboxAllowed((await policy.get()).data(), userId);
+  }
   function encrypt(key, value) {
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', tokenKey, nonce, { authTagLength: 16 });
@@ -41,6 +49,13 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
   }
   return {
     ready: createFirestoreEntitlementReader({ firestore }).ready,
+    canUseAppleSandbox,
+    async appleSandboxAccount(appAccountToken) {
+      if (typeof appAccountToken !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(appAccountToken)) return null;
+      const { docs } = await accounts.where('appAccountToken', '==', appAccountToken.toLowerCase()).limit(1).get();
+      const account = docs[0];
+      return account && account.id === account.data().userId && await canUseAppleSandbox(account.id) ? account.id : null;
+    },
     async begin(userId) {
       const ref = accounts.doc(subscriptionUserId(userId));
       return firestore.runTransaction(async tx => {
@@ -54,7 +69,9 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
     async purchases(userId) {
       const account = (await accounts.doc(subscriptionUserId(userId)).get()).data();
       if (!account) return [];
-      if (!Array.isArray(account.purchaseKeys) || account.purchaseKeys.length > 8) throw new Error('Invalid purchase index');
+      if (!Array.isArray(account.purchaseKeys) || account.purchaseKeys.length > 2 * MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT) {
+        throw new Error('Invalid purchase index');
+      }
       const snapshots = account.purchaseKeys.length ? await firestore.getAll(...account.purchaseKeys.map(key => purchases.doc(key))) : [];
       return snapshots.map(snapshot => {
         const record = snapshot.data();
@@ -75,11 +92,14 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
         }
         const linked = new Set(records.filter(record => displacesPreviousPurchase(record, at)).map(record => `${record.store}-${subscriptionHash(record.linkedPurchaseId)}`));
         const current = records.filter(record => !linked.has(record.key));
+        const sandboxAllowed = current.some(record => record.appleEnvironment === 'Sandbox')
+          && appleSandboxAllowed((await tx.get(policy)).data(), userId);
         // Remove only old pointers. Permanent purchase ownership records still prevent token reuse by another UID.
-        const nextKeys = current.filter(record => record.retired !== true
-          && (!['expired', 'revoked'].includes(record.status) || record.expiresAt > at - 60 * 24 * 60 * 60_000)).map(record => record.key);
-        if (nextKeys.length > 8) throw new SubscriptionError(409, 'SUBSCRIPTION_REVIEW_REQUIRED', '契約の確認が必要です。');
-        const body = entitlement(at, current);
+        const indexed = current.filter(record => record.retired !== true
+          && (!['expired', 'revoked'].includes(record.status) || record.expiresAt > at - 60 * 24 * 60 * 60_000));
+        assertSubscriptionPurchaseLimit(indexed);
+        const nextKeys = indexed.map(record => record.key);
+        const body = entitlement(at, current, sandboxAllowed);
         if (body.revision !== account.revision + 1) throw new Error('Invalid subscription revision');
         const pending = new Set(current.filter(record => record.store === 'google' && record.acknowledgementPending === true
           && ['active', 'grace'].includes(record.status) && record.expiresAt > at).map(record => record.key));
@@ -92,6 +112,7 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
           } else if (previous) tx.delete(acknowledgements.doc(key));
         }
         for (const record of records) tx.set(purchases.doc(record.key), { userId, store: record.store,
+          ...(record.appleEnvironment === undefined ? {} : { appleEnvironment: record.appleEnvironment }),
           ...(nextKeys.includes(record.key) ? { encryptedProof: encrypt(record.key, record), updatedAt: at } : {}) });
         for (const key of linked) if (!records.some(record => record.key === key) && old.some(row => row.exists && row.id === key)) {
           tx.set(purchases.doc(key), { userId, store: key.split('-')[0] });

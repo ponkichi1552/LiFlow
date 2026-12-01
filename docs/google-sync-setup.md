@@ -32,7 +32,7 @@ GoogleのモバイルSDKとExpoのバックグラウンド制約を確認する�
 2. Google Tasks APIを有効にします。
 3. OAuth consent screenを設定し、開発中はアプリをTestingにして利用するGoogleアカウントをtest usersに加えます。公開・検証要件はGoogle Cloud Consoleの表示に従ってください。
 4. Web application OAuth client IDを作成します。ネイティブSDKの `webClientId` として使います。
-5. iOS OAuth client IDを作成します。Bundle IDは `jp.jphacks.tkb2633` です。iOS clientのReversed client IDも控えます。
+5. iOS OAuth client IDを作成します。開発時は対象ビルドのBundle IDを使います。既定値は `jp.jphacks.tkb2633` です。App Store向けは [iOS配布IDの設定](../server/appliance-care-api/src/ios-store-identity.json) の `bundleIdentifier` をGoogle側のiOSクライアントに登録します。ビルドするBundle IDに紐付いたクライアントのIDとReversed client IDを使い、署名した配布用ビルドでGoogleログインとアプリへの復帰まで確認します。
 6. Android OAuth clientを作成し、package name `jp.jphacks.tkb2633` と、実際に使う開発・配布署名鍵のSHA-1 fingerprintを登録します。EAS credentialsを使う場合は `npx eas-cli@latest credentials -p android` で署名情報を確認してください。
 
 ### Calendar連携を使う場合

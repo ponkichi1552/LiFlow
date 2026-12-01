@@ -2,6 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // Only an explicitly configured preview permits access without a subscription.
+    function subscriptionEnvironmentAccess(policy, access) {
+      let environment = access.get('appleEnvironment', '');
+      let sandboxUsers = policy.get('appleSandboxUserIds', []);
+      return !('appleEnvironment' in access) || access.get('store', '') == 'apple' && (
+        environment == 'Production' || environment == 'Sandbox' && sandboxUsers is list && request.auth.uid in sandboxUsers);
+    }
     function subscriptionAccess() {
       let configuration = /databases/$(database)/documents/serviceConfiguration/billing;
       let entitlement = /databases/$(database)/documents/billingEntitlements/$(request.auth.uid);
@@ -12,7 +18,8 @@ service cloud.firestore {
           && get(entitlement).data.schemaVersion == 1 && get(entitlement).data.userId == request.auth.uid
           && get(entitlement).data.status in ['active', 'grace']
           && get(entitlement).data.validUntil > request.time.toMillis()
-          && get(entitlement).data.expiresAt > request.time.toMillis());
+          && get(entitlement).data.expiresAt > request.time.toMillis()
+          && subscriptionEnvironmentAccess(policy, get(entitlement).data));
     }
     function signedIn() { return request.auth != null && subscriptionAccess(); }
     function groupPath(groupId) { return /databases/$(database)/documents/sharingGroups/$(groupId); }

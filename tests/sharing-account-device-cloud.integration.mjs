@@ -179,6 +179,18 @@ test('valid refreshed Firebase sessions need no repeated 24-hour login but malfo
   assert.equal((await h.service.read(h.actor, { groupId })).records.length, 1);
 });
 
+test('account device API rechecks the Apple Sandbox review allowlist for a verified entitlement', async () => {
+  const h = await fixture();
+  await h.submit();
+  const policy = db.doc('serviceConfiguration/billing');
+  await policy.set({ enforced: true, appleSandboxUserIds: [h.who.uid] });
+  await db.doc(`billingEntitlements/${h.who.uid}`).set({ schemaVersion: 1, userId: h.who.uid, store: 'apple', appleEnvironment: 'Sandbox',
+    status: 'active', validUntil: Date.now() + 60_000, expiresAt: Date.now() + 60_000 });
+  assert.equal((await h.service.read(h.actor, { groupId })).records.length, 1);
+  await policy.update({ appleSandboxUserIds: [] });
+  await assert.rejects(h.service.read(h.actor, { groupId }), error => error.code === 'subscription_required');
+});
+
 test('the metadata HTTP service verifies real Firebase Google tokens with revocation checks without returning credentials', async () => {
   const h = await fixture(); let verified = 0;
   const server = createAccountDeviceHttpServer({ service: h.service, verifyIdToken: async (token, revoked) => {

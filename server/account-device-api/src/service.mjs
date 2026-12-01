@@ -28,9 +28,12 @@ export function sharingBillingMode(configuration) {
 export function assertSharingEntitlement(configuration, access, uid, at) {
   const mode = sharingBillingMode(configuration);
   if (mode === 'unconfigured') refuse(503, 'subscription_unavailable');
+  const environment = access?.appleEnvironment;
+  const environmentAllowed = environment === undefined || access.store === 'apple' && (environment === 'Production'
+    || environment === 'Sandbox' && Array.isArray(configuration.appleSandboxUserIds) && configuration.appleSandboxUserIds.includes(uid));
   if (mode === 'paid' && (access?.schemaVersion !== 1 || access.userId !== uid
     || !['active', 'grace'].includes(access.status) || !Number.isSafeInteger(access.validUntil)
-    || !Number.isSafeInteger(access.expiresAt) || access.validUntil <= at || access.expiresAt <= at)) {
+    || !Number.isSafeInteger(access.expiresAt) || access.validUntil <= at || access.expiresAt <= at || !environmentAllowed)) {
     refuse(403, 'subscription_required');
   }
 }

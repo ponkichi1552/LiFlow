@@ -189,7 +189,7 @@ test('public store builds reject missing billing setup and keep the native Googl
     'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_BASE_PLAN_ID', 'EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY', 'EXPO_PUBLIC_APPLIANCE_CARE_API_URL', 'EXPO_PUBLIC_LIFLOW_TERMS_URL', 'EXPO_PUBLIC_LIFLOW_PRIVACY_URL',
     'EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY', 'EXPO_PUBLIC_FIREBASE_API_KEY', 'EXPO_PUBLIC_FIREBASE_PROJECT_ID', 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN',
     'EXPO_PUBLIC_FIREBASE_APP_ID', 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID', 'EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID', 'EXPO_PUBLIC_APPLIANCE_NATIVE_PROOF',
-    'EXPO_PUBLIC_APPLIANCE_PLAY_PROJECT_NUMBER', 'EAS_BUILD_PLATFORM'];
+    'EXPO_PUBLIC_APPLIANCE_PLAY_PROJECT_NUMBER', 'EAS_BUILD_PLATFORM', 'EXPO_PUBLIC_APPLE_SHARING_ENABLED'];
   const old = fields.map(key => process.env[key]);
   try {
     fields.forEach(key => delete process.env[key]); process.env.EAS_BUILD_PROFILE = 'production';
@@ -197,7 +197,7 @@ test('public store builds reject missing billing setup and keep the native Googl
     process.env.EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS = 'required'; assert.throws(() => configure({ config: {} }), /require appliance app attestation/);
     const values = ['production', 'required', 'monthly', 'monthly', 'month', 'a'.repeat(64), 'https://api.example.invalid', 'https://example.invalid/terms', 'https://example.invalid/privacy',
       'b'.repeat(64), 'fake-api-key', 'fake-project', 'fake-project.firebaseapp.com', 'firebase-app-id', 'web.apps.googleusercontent.com', 'ios.apps.googleusercontent.com', 'required',
-      '100000000', 'android'];
+      '100000000', 'android', 'false'];
     fields.forEach((key, i) => { process.env[key] = values[i]; });
     const base = require('../app.json').expo;
     const config = configure({ config: base }); const plugin = config.plugins.find(item => Array.isArray(item) && item[0] === 'expo-iap');
@@ -212,10 +212,16 @@ test('public store builds reject missing billing setup and keep the native Googl
     assert.deepEqual(extension.entitlements['com.apple.security.application-groups'], [widget.groupIdentifier]);
     assert.equal(config.ios.entitlements['com.apple.developer.devicecheck.appattest-environment'], 'production');
     process.env.EAS_BUILD_PLATFORM = 'ios';
+    assert.throws(() => configure({ config: base }), /require Sign in with Apple/);
+    process.env.EXPO_PUBLIC_APPLE_SHARING_ENABLED = 'true';
     delete process.env.EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID;
     delete process.env.EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_BASE_PLAN_ID;
     delete process.env.EXPO_PUBLIC_APPLIANCE_PLAY_PROJECT_NUMBER;
-    assert.equal(configure({ config: base }).ios.bundleIdentifier, config.ios.bundleIdentifier);
+    const ios = configure({ config: base });
+    assert.equal(ios.ios.bundleIdentifier, config.ios.bundleIdentifier);
+    assert.equal(ios.ios.usesAppleSignIn, true);
+    const applePlugin = ios.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === './plugins/with-optional-apple-sign-in');
+    assert.equal(applePlugin?.[1].enabled, true);
     delete process.env.EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID;
     assert.throws(() => configure({ config: base }), /EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID/);
     process.env.EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID = 'monthly';

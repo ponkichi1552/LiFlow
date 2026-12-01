@@ -80,6 +80,29 @@ test('real paid Firestore access refuses unpaid expired held and forged grants w
   }
 });
 
+test('Firestore keeps Apple Sandbox shared access bound to an administrator-allowlisted Firebase UID', async () => {
+  const policy = firestore.doc('serviceConfiguration/billing');
+  await firestore.doc('sharingGroups/sandbox-house').set({ memberIds: ['person-a'], revokedUserIds: [], closed: false });
+  await firestore.doc('sharingGroups/another-house').set({ memberIds: ['person-b'], revokedUserIds: [], closed: false });
+  const entitlement = firestore.doc('billingEntitlements/person-a');
+  await entitlement.set({ schemaVersion: 1, userId: 'person-a', store: 'apple', appleEnvironment: 'Sandbox', status: 'active',
+    expiresAt: Date.now() + 60_000, validUntil: Date.now() + 60_000 });
+  const group = () => doc(env.authenticatedContext('person-a').firestore(), 'sharingGroups/sandbox-house');
+  for (const appleSandboxUserIds of [undefined, ['person-b'], 'person-a', []]) {
+    await policy.set({ enforced: true, ...(appleSandboxUserIds === undefined ? {} : { appleSandboxUserIds }) });
+    await assertFails(getDocFromServer(group()));
+  }
+  await policy.set({ enforced: true, appleSandboxUserIds: ['person-a'] });
+  await assertSucceeds(getDocFromServer(group()));
+  const client = env.authenticatedContext('person-a').firestore();
+  await assertFails(getDocFromServer(doc(client, 'sharingGroups/another-house')));
+  await assertFails(setDoc(doc(client, 'serviceConfiguration/billing'), { enforced: true, appleSandboxUserIds: ['person-a', 'person-b'] }));
+  await policy.update({ appleSandboxUserIds: [] });
+  await assertFails(getDocFromServer(group()));
+  await entitlement.update({ appleEnvironment: 'Production' });
+  await assertSucceeds(getDocFromServer(group()));
+});
+
 test('real Firestore atomically binds one store purchase to one account across server restarts and concurrent requests', async () => {
   const a = service(), b = service();
   const results = await Promise.allSettled([a.value.verify('person-a', { store: 'google', proof: 'synthetic-shared-token' }), b.value.verify('person-b', { store: 'google', proof: 'synthetic-shared-token' })]);

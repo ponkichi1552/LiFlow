@@ -1,4 +1,4 @@
-import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createPublicApiAccess, PUBLIC_API_POLICY } from './public-access.mjs';
@@ -13,16 +13,33 @@ import { createNativeDeviceAuthorization } from './native-device-authorization.m
 import { createSupabaseAnalysisInputStore } from './supabase-analysis-input.mjs';
 import { QueuedAnalysisAuthorizationError } from './analysis-queue-worker.mjs';
 import { SubscriptionError } from './subscription-service.mjs';
+import { hostedAnalysisRouting } from './analysis-worker-routing.mjs';
 
-export function createFirebasePublicRuntime(env = process.env, { worker = false } = {}) {
+function firebasePublicApp(env) {
   const projectId = env.APPLIANCE_CARE_FIREBASE_PROJECT_ID;
   if (typeof projectId !== 'string' || !/^[a-z][a-z0-9-]{4,62}$/u.test(projectId)) throw new Error('Public API Firebase project is required');
   if (env.NODE_ENV?.trim().toLowerCase() === 'production' && (env.FIREBASE_AUTH_EMULATOR_HOST || env.FIRESTORE_EMULATOR_HOST)) {
     throw new Error('Production authentication cannot use an emulator');
   }
   const name = 'liflow-appliance-api';
-  const app = getApps().find(value => value.name === name) ?? initializeApp({ projectId, credential: applicationDefault() }, name);
+  const hostedCredential = env.APPLIANCE_CARE_ANALYSIS_ROUTING === hostedAnalysisRouting && env.APPLIANCE_CARE_HOSTED_FIREBASE_ADC_JSON;
+  const app = getApps().find(value => value.name === name) ?? initializeApp({ projectId,
+    credential: hostedCredential ? cert(JSON.parse(hostedCredential)) : applicationDefault() }, name);
   if (app.options.projectId !== projectId) throw new Error('Public API Firebase project changed during execution');
+  return app;
+}
+
+export function createFirebaseHostedModalIntake(env = process.env) {
+  if (env.APPLIANCE_CARE_ANALYSIS_ROUTING !== hostedAnalysisRouting) throw new Error('Hosted routing is required');
+  return createFirestoreUsageStore({ firestore: getFirestore(firebasePublicApp(env)) });
+}
+
+export function createFirebasePublicRuntime(env = process.env, { worker = false, dispatcher = false } = {}) {
+  const hostedAnalysis = env.APPLIANCE_CARE_ANALYSIS_ROUTING === hostedAnalysisRouting;
+  if (env.APPLIANCE_CARE_ANALYSIS_ROUTING && !hostedAnalysis || dispatcher && (!hostedAnalysis || worker)) {
+    throw new Error('Invalid analysis routing configuration');
+  }
+  const app = firebasePublicApp(env);
   if (env.NODE_ENV?.trim().toLowerCase() === 'production' && env.LIFLOW_SUBSCRIPTIONS_ENABLED !== 'true') {
     throw new Error('Verified subscriptions are required for the public service');
   }
@@ -40,9 +57,12 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false 
   const uploadKeyIds = worker ? [] : readManualUploadKeyIds(env);
   const analysisQueueKeys = worker ? readAnalysisQueueKeys(env) : undefined;
   const manualUploadPrivateKeys = worker ? readManualUploadPrivateKeys(env) : undefined;
-  const analysisQueueReady = worker ? Boolean(analysisQueueKeys || manualUploadPrivateKeys?.size) : uploadKeyIds.length > 0;
   const analysisInputStore = createSupabaseAnalysisInputStore(env);
-  const store = createFirestoreUsageStore({ firestore, policy, analysisQueueKeys, manualUploadPrivateKeys, analysisInputStore });
+  const analysisQueueReady = (worker ? Boolean(hostedAnalysis ? manualUploadPrivateKeys?.size : analysisQueueKeys || manualUploadPrivateKeys?.size)
+    : uploadKeyIds.length > 0) && (!hostedAnalysis || Boolean(analysisInputStore));
+  const store = createFirestoreUsageStore({ firestore, policy, analysisQueueKeys, manualUploadPrivateKeys, analysisInputStore,
+    hostedAnalysis, dispatchKeyIds: dispatcher ? uploadKeyIds : [] });
+  if (dispatcher) return Object.freeze({ store, analysisQueueReady });
   const billingEnabled = env.LIFLOW_SUBSCRIPTIONS_ENABLED === 'true';
   if (worker) {
     const entitlements = billingEnabled ? createFirestoreEntitlementReader({ firestore }) : null;

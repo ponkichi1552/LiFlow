@@ -16,9 +16,10 @@ import { syntheticAnalysisQueueKeys } from './helpers/appliance-public-store.mjs
 import { createApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
 import { createFirebasePublicRuntime } from '../server/appliance-care-api/src/firebase-public-runtime.mjs';
 import { runAnalysisQueueBatch } from '../server/appliance-care-api/src/analysis-queue-worker.mjs';
+import { runHostedAnalysisDispatcher } from '../server/appliance-care-api/src/analysis-worker-routing.mjs';
 import { analysisRequestKey } from '../server/appliance-care-api/src/analysis-runner.mjs';
 import { decodeUploadedManual, MAX_MANUAL_BYTES } from '../server/appliance-care-api/src/uploaded-manual.mjs';
-import { MANUAL_HEADER_BYTES, MANUAL_UPLOAD_CONTENT_TYPE, manualHpkeInfo, manualUploadAad } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
+import { MANUAL_HEADER_BYTES, MANUAL_UPLOAD_CONTENT_TYPE, MIN_MANUAL_UPLOAD_BYTES, manualHpkeInfo, manualUploadAad } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
 import { deriveManualAead } from '../server/appliance-care-api/src/manual-hpke.mjs';
 import { encryptedManualRequestKey, readManualUploadPrivateKeys } from '../server/appliance-care-api/src/manual-upload-server.mjs';
 import { expand, extract } from '@noble/hashes/hkdf.js';
@@ -42,6 +43,49 @@ after(async () => { await firestore?.terminate(); await deleteApp(admin); await 
 const who = (uid, device = uid, installationId = 'synthetic-installation-0001') => ({ uid, anonymous: false, deviceId: publicKey(device), installationId });
 const input = (uid, key, forceReanalysis = false) => ({ principal: who(uid), requestKey: key, forceReanalysis, idempotencyKey: `request-${key}-synthetic` });
 const output = { status: 'not_found', code: 'PRODUCT_NOT_FOUND', message: '合成した検査用製品です。' };
+
+test('real Firestore serializes hosted provider submissions and fences duplicate starts after a lost response', async () => {
+  const keyId = publicKey('hosted-integration-key');
+  const requestDigest = publicKey('hosted-integration-request');
+  const encryptedInput = Buffer.alloc(MIN_MANUAL_UPLOAD_BYTES);
+  Buffer.from(keyId, 'hex').copy(encryptedInput);
+  Buffer.from(requestDigest, 'hex').copy(encryptedInput, 64);
+  let at = Date.parse('2026-11-30T00:00:00Z');
+  const now = () => at;
+  const analysisInputStore = { identity: 'synthetic-hosted-bucket', put: async () => randomUUID(), remove: async () => {} };
+  const settings = { firestore, now, analysisInputStore };
+  const gateway = buildFirestoreUsageStore({ ...settings, hostedAnalysis: true });
+  const dispatcher = () => buildFirestoreUsageStore({ ...settings, hostedAnalysis: true, dispatchKeyIds: [keyId] });
+  const worker = buildFirestoreUsageStore({ ...settings, manualUploadPrivateKeys: new Map([[keyId, 'fixture only']]) });
+  const northflankTickets = [];
+  const modalTickets = [];
+  const northflank = { availability: async () => 'available', async start(ticket) {
+    northflankTickets.push(ticket);
+    throw new Error('Synthetic POST reply lost');
+  } };
+  const modal = { async start(ticket) { modalTickets.push(ticket); return { status: 'accepted', id: 'fc-synthetic' }; } };
+  const tick = () => runHostedAnalysisDispatcher({ store: dispatcher(), northflank, modal, now, monitor() {} });
+  await tick();
+  const requestKey = `encrypted-manual-v1:${requestDigest}`;
+  const admit = label => gateway.admit({ principal: who(label), requestKey, idempotencyKey: `request-${label}-synthetic`, encryptedInput });
+  const first = await admit('hosted-test-1');
+  await admit('hosted-test-2');
+  await Promise.all([tick(), tick(), tick()]);
+  assert.deepEqual([northflankTickets.length, modalTickets.length], [1, 1]);
+  const [ticket] = northflankTickets;
+  const takes = await Promise.all([worker.takeHostedAnalysisDispatch(ticket, 'northflank'), worker.takeHostedAnalysisDispatch(ticket, 'northflank')]);
+  assert.equal(takes.filter(Boolean).length, 1);
+  const [work] = takes.filter(Boolean);
+  assert.equal(work.jobId, first.jobId);
+  assert.equal(await worker.claimAnalysis(work.jobId), null);
+  const claim = await worker.claimAnalysis(work.jobId, { hostedDispatch: work });
+  assert.equal(await worker.startAnalysis(claim.admission), true);
+  assert.equal(await worker.startAnalysis(claim.admission), false);
+  at = first.deadlineAt;
+  assert.equal((await runAnalysisQueueBatch({ store: dispatcher(), now, settlementOnly: true })).settled, 2);
+  await tick();
+  assert.deepEqual([northflankTickets.length, modalTickets.length], [1, 1]);
+});
 
 test('real Firestore removes a completed AI result only after its owner durable receipt and preserves one paid admission through lost receipt replies', async () => {
   const api = createFirestoreUsageStore({ firestore }); const accepted = await api.admit(input('receipt-owner', 'durable-delivery'));

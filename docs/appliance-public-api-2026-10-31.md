@@ -102,6 +102,14 @@ APIは暗号文の保存前に、ワーカーの稼働と月次・日次・同�
 
 ワーカーが復号とPDF検査を済ませた後、初回のResponses APIを `store:false` でストリーミング実行する。受信を示す `response.created` でStorage APIからPDFを削除し、解析結果を待つ。異常終了や削除通信の失敗に備え、結果確定時と定期ワーカーの期限切れ整理でも削除する。未確定オブジェクトは最大20分の処理期限に受付と時刻ずれの余裕を加えた27分を過ぎてから、次回の整理で削除する。検証はラズパイ、実Supabase、実OpenAI、隔離Firestoreで行った。
 
+### NorthflankとModalへ振り分ける場合
+
+`APPLIANCE_CARE_ANALYSIS_ROUTING=northflank-modal` を有効にすると、受付はSupabaseに暗号化PDFを置き、別プロセスの `npm run analysis:dispatch` が実行先を決める。Northflankの専用手動ジョブに同時1件まで送り、使用中または利用不可ならModalへ送る。起動応答を失った受付は二重送信を防ぐため期限まで再送を控える。Northflankの終了とワーカー未起動の両方を確認できた場合は同じ受付をModalへ振り分ける。両経路とも保存から同じ受付期限を使い、OpenAIの受信で同じ暗号化コピーを削除する。
+
+Northflankは自動再試行を無効にした手動ジョブで `node src/analysis-worker.mjs` を実行し、`APPLIANCE_CARE_HOSTED_WORKER_PROVIDER=northflank` を設定する。Modalは `modal_analysis_worker.py` の認証付き起動窓口を使い、起動窓口とワーカーに別々のシークレットを割り当てる。振り分け先に送る値は受付トークンのみ。受付とディスパッチャーは公開鍵IDを使い、暗号化PDFの復号鍵・OpenAIのAPIキーはワーカーだけに設定する。
+
+切り替え前に両ワーカーが同じFirestoreと非公開Supabaseバケットを使うこと、有効なアップロード公開鍵の各IDで両方が復号できることを確認する。通常のアプリからNorthflank、使用中のModal、期限切れの返却と削除を検証してから振り分けを有効にする。各サービスの無料枠で起動可能かと、実PDFの処理時間は配備先で計測する。
+
 ## 検査と公開までに必要なこと
 
 1. `npm ci`と`npm run api:install`を実行し、`npm run check`を通す。Admin SDK／PDF parserはサーバー専用packageへ隔離している。

@@ -28,6 +28,9 @@ module.exports = ({ config }) => {
     const needsGoogleStore = buildPlatform !== 'ios';
     if (process.env.EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS !== 'required') throw new Error('Store builds require verified LiFlow subscriptions.');
     if (process.env.EXPO_PUBLIC_APPLIANCE_NATIVE_PROOF !== 'required') throw new Error('Store builds require appliance app attestation.');
+    if (needsAppleStore && process.env.EXPO_PUBLIC_APPLE_SHARING_ENABLED !== 'true') {
+      throw new Error('iOS Store builds require Sign in with Apple alongside Google sign-in.');
+    }
     if (needsGoogleStore && !/^[0-9]{6,20}$/.test(process.env.EXPO_PUBLIC_APPLIANCE_PLAY_PROJECT_NUMBER ?? '')) {
       throw new Error('Android builds require the Play Integrity project number.');
     }

@@ -3,7 +3,7 @@ import { SubscriptionError, subscriptionHash } from './subscription-service.mjs'
 import { createFixedWindowRateLimit } from './rate-limit.mjs';
 
 /** Mounted on the existing API listener, before AI/device admission. Buying/restoring must remain usable without AI. */
-export function createSubscriptionHttp({ service, providers, verifyIdToken }) {
+export function createSubscriptionHttp({ service, providers, appleSandboxProvider, verifyIdToken }) {
   const allowUser = createFixedWindowRateLimit({ limit: 30, maximumKeys: 5000 });
   return {
     service,
@@ -24,12 +24,18 @@ export function createSubscriptionHttp({ service, providers, verifyIdToken }) {
         try { return JSON.parse(Buffer.concat(chunks).toString()); }
         catch { throw new SubscriptionError(400, 'INVALID_REQUEST', '購入情報の形式を確認してください。'); }
       };
-      if (request.method === 'POST' && ['/api/subscriptions/notifications/apple', '/api/subscriptions/notifications/google'].includes(url.pathname)) {
-        const store = url.pathname.endsWith('/apple') ? 'apple' : 'google';
-        if (!providers[store]?.notification) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', '購入確認は準備中です。');
+      const notificationStore = /^\/api\/subscriptions\/notifications\/(apple|apple-sandbox|google)$/u.exec(url.pathname)?.[1];
+      if (request.method === 'POST' && notificationStore) {
+        const store = notificationStore === 'google' ? 'google' : 'apple';
+        const provider = notificationStore === 'apple-sandbox' ? appleSandboxProvider : providers[store];
+        if (!provider?.notification) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', '購入確認は準備中です。');
         const notification = await body();
-        const purchaseId = await providers[store].notification(notification, request.headers);
-        if (purchaseId) await service.reconcile(store, purchaseId, subscriptionHash(store === 'apple' ? notification.signedPayload : notification.message.data));
+        const purchase = await provider.notification(notification, request.headers);
+        if (purchase) {
+          const event = subscriptionHash(store === 'apple' ? notification.signedPayload : notification.message.data);
+          if (typeof purchase === 'string') await service.reconcile(store, purchase, event);
+          else await service.reconcile(store, purchase.purchaseId, event, purchase);
+        }
         send(200, { received: true }); return true;
       }
       const readStatus = request.method === 'GET' && url.pathname === '/api/subscriptions/status';

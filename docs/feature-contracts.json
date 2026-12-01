@@ -9666,9 +9666,25 @@
       {
         "file": "tests/appliance-care-client.test.mjs",
         "name": "an appliance analysis stays open past fifteen minutes and stops at twenty minutes"
+      },
+      {
+        "file": "tests/appliance-worker-routing.test.mjs",
+        "name": "a lost Northflank reply never retries the same job and expiry still refunds and deletes its encrypted input"
+      },
+      {
+        "file": "tests/appliance-worker-routing.test.mjs",
+        "name": "a terminal Northflank run that never took its ticket falls back even without another queued PDF"
+      },
+      {
+        "file": "tests/appliance-worker-routing.test.mjs",
+        "name": "a definite fallback refusal settles the unused admission and deletes its encrypted PDF before deadline"
       }
     ],
     "cloudTests": [
+      {
+        "file": "tests/appliance-public-cloud.integration.mjs",
+        "name": "real Firestore serializes hosted provider submissions and fences duplicate starts after a lost response"
+      },
       {
         "file": "tests/appliance-public-cloud.integration.mjs",
         "name": "expired API records prune without resetting monthly usage or deleting a concurrently renewed cache pointer or group data"
@@ -11310,6 +11326,22 @@
       {
         "file": "tests/subscription-security.test.mjs",
         "name": "signed Apple TEST notifications need no transaction but never change an entitlement or bypass application checks"
+      },
+      {
+        "file": "tests/subscription-apple-environments.test.mjs",
+        "name": "Apple StoreKit routes confirmed Sandbox purchases only for explicitly allowed Firebase accounts"
+      },
+      {
+        "file": "tests/subscription-apple-environments.test.mjs",
+        "name": "Apple Sandbox notices require the signed review account token and reconcile only their environment"
+      },
+      {
+        "file": "tests/subscription-apple-environments.test.mjs",
+        "name": "Apple Sandbox cannot override an existing paid entitlement or activate after concurrent allowlist removal"
+      },
+      {
+        "file": "tests/subscription-apple-environments.test.mjs",
+        "name": "Apple Sandbox purchases cannot exhaust the paid purchase index"
       }
     ]
   },
@@ -11374,6 +11406,14 @@
       {
         "file": "tests/subscription-cloud.integration.mjs",
         "name": "real paid Firestore access refuses unpaid expired held and forged grants while paid members still cannot read another group"
+      },
+      {
+        "file": "tests/subscription-cloud.integration.mjs",
+        "name": "Firestore keeps Apple Sandbox shared access bound to an administrator-allowlisted Firebase UID"
+      },
+      {
+        "file": "tests/sharing-account-device-cloud.integration.mjs",
+        "name": "account device API rechecks the Apple Sandbox review allowlist for a verified entitlement"
       },
       {
         "file": "tests/subscription-cloud.integration.mjs",
