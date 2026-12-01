@@ -170,6 +170,42 @@ test('opening calendar from a cached home starts its read immediately and consum
   } finally { releaseIdle?.(); screen.unmount(); }
 });
 
+test('personal home gives the planner the SQLite queue while a calendar visit or change starts the full read immediately', async () => {
+  for (const trigger of ['prefetch', 'visit', 'change', 'unmount']) {
+    const empty = { events: [], categories: [], exceptions: [], draft: null, drafts: [] };
+    const props = { observeOnly: true };
+    const planner = Promise.withResolvers(), frame = Promise.withResolvers();
+    const waitForInitialRead = () => planner.promise;
+    let reads = 0, notify, frames = 0;
+    const screen = screenHarness('tests/fixtures/calendar-observer-screen.tsx', {
+      props, database: {}, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(),
+      mocks: {
+        '@/hooks/use-planner-data': { usePlannerData: () => ({ waitForInitialRead }) },
+        '../planner/initial-display-gate': { waitForInitialFrame: () => { frames++; return frame.promise; } },
+        '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
+          readLocalCalendar: async () => { reads++; return { ...empty, events: [{ title: 'Saved' }] }; },
+          subscribeLocalCalendar: (_database, changed) => { notify = changed; return () => {}; }, readLocalCalendarDrafts: async () => empty },
+        './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+      },
+    });
+    try {
+      await screen.flush(); assert.equal(reads, 0); assert.equal(frames, 0);
+      if (trigger === 'visit') { props.observeOnly = false; screen.render(); }
+      if (trigger === 'change') { notify('syncStatus'); assert.equal(reads, 0); notify('events'); }
+      if (trigger === 'unmount') {
+        screen.unmount(); planner.resolve(); frame.resolve(); await new Promise(resolve => setImmediate(resolve));
+        assert.equal(reads, 0);
+        continue;
+      }
+      await screen.flush();
+      const requested = trigger === 'visit' || trigger === 'change';
+      assert.equal(reads, requested ? 1 : 0);
+      planner.resolve(); await screen.flush(); assert.equal(reads, requested ? 1 : 0);
+      frame.resolve(); await screen.flush(); assert.equal(reads, 1);
+    } finally { planner.resolve(); frame.resolve(); screen.unmount(); }
+  }
+});
+
 test('switching calendar databases hides the previous database snapshot before the next read resolves', async () => {
   const first = {}, second = {}; let release;
   const empty = { events: [], categories: [], exceptions: [], draft: null, drafts: [] };

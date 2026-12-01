@@ -146,11 +146,16 @@ export function CalendarNotificationBridge() {
   const destinationTimeZone = groupTimeZone ?? personalPlanner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const ensureLocalRead = local.ensureRead;
   useEffect(() => {
-    if (!workspace.ready || waitingForDestinationZone) return;
+    if (!workspace.ready) return;
     if (local.loading && !historyLimited) {
-      if (getLastNotificationResponse()?.notification.request.content.data?.kind === 'calendar-event') ensureLocalRead?.();
-      return;
+      const requestCalendar = (response: ReturnType<typeof getLastNotificationResponse>) => {
+        if (response?.notification.request.content.data?.kind === 'calendar-event') ensureLocalRead?.();
+      };
+      const pending = addNotificationResponseReceivedListener(requestCalendar);
+      requestCalendar(getLastNotificationResponse());
+      return () => pending.remove();
     }
+    if (waitingForDestinationZone) return;
     let live = true;
     const resolving = new Set<string>();
     const receive: Parameters<typeof addNotificationResponseReceivedListener>[0] = response => {

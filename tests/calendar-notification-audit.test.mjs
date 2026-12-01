@@ -156,8 +156,9 @@ test('a large local history schedules from its own notification horizon and reso
 for (const platform of ['ios', 'android']) test(`${platform} replacement reminders navigate once per delivery and never clear a newer tap`, async t => {
   const date = '2026-11-19', timeZone = 'UTC';
   const value = event('rescheduled', date, timeZone);
-  const personal = { snapshot: { events: [value], exceptions: [] }, loading: false };
-  const planner = { timeZone };
+  let calendarRequests = 0;
+  const personal = { snapshot: { events: [value], exceptions: [] }, loading: true, ensureRead() { calendarRequests++; } };
+  let planner = null;
   const workspace = { ready: true, userId: null, active: null, group: null };
   const prefs = { settings: { enabled: false, rules: [] } };
   const display = { peek: () => undefined, subscribe: () => () => {} };
@@ -191,6 +192,12 @@ for (const platform of ['ios', 'android']) test(`${platform} replacement reminde
     } });
   t.after(() => screen.unmount());
   await screen.flush();
+  assert.equal(calendarRequests, 1, 'a cold tap requests the calendar even before the planner time zone is ready');
+  receive({ notification: { request: { content: { data: { kind: 'daily-housework-digest' } } } } });
+  assert.equal(calendarRequests, 1);
+  receive(first); assert.equal(calendarRequests, 2, 'an incoming tap wakes the deferred calendar read');
+  assert.equal(navigations.length, 0); assert.equal(cleared, 0);
+  planner = { timeZone }; personal.loading = false; screen.render(); await screen.flush();
   receive(first);
   assert.equal(navigations.length, 1);
 

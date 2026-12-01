@@ -38,8 +38,13 @@ export function useOwnBirthday(date: LocalDate) {
 }
 /** Loads local events once at app startup and keeps every page on the same subscription. */
 export function LocalCalendarProvider({ children }: { children: ReactNode }) {
-  const database = useSQLiteContext(); const value = useObservedLocalCalendar(database, true);
+  const database = useSQLiteContext();
   const { waitForInitialRead } = usePlannerData({ personal: true });
+  const workspace = useContext(WorkspaceContext);
+  const [cachedHome] = useState(() => Boolean(workspace?.startupDisplay));
+  const beforePrefetch = useCallback(() => cachedHome ? waitForInitialFrame(true)
+    : waitForInitialRead().then(() => waitForInitialFrame()), [cachedHome, waitForInitialRead]);
+  const value = useObservedLocalCalendar(database, beforePrefetch);
   const requestRange = usePersonalGoogleSync(database, waitForInitialRead);
   const binding = useMemo(() => ({ ...value, requestRange }), [value, requestRange]);
   return <LocalCalendarContext.Provider value={binding}>{children}</LocalCalendarContext.Provider>;
@@ -61,9 +66,8 @@ export function useLocalCalendar(database?: SQLiteDatabase, includeGroupDrafts =
 }
 
 /** Read personal events and only the current viewer's unpublished group drafts from this SQLite file. */
-function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHome = false): LocalCalendarBinding {
+function useObservedLocalCalendar(database?: SQLiteDatabase, beforePrefetch?: () => Promise<void>): LocalCalendarBinding {
   const workspace = useContext(WorkspaceContext);
-  const [cachedAtMount] = useState(() => prioritizeCachedHome && Boolean(workspace?.startupDisplay));
   const initialRead = useRef<(() => void) | undefined>(undefined);
   const requested = useRef(false);
   const ensureRead = useCallback(() => { requested.current = true; initialRead.current?.(); }, []);
@@ -238,9 +242,10 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
       void reload(!pending.current || pending.current.source === source);
     };
     initialRead.current = begin;
-    // A cached Home can accept a completion before the full calendar history is read.
-    // Opening the calendar or resolving its notification starts the read on demand.
-    if (cachedAtMount && !requested.current && !observed.current) void waitForInitialFrame(true).then(begin);
+    // The personal planner reads its own bounded date range on this same
+    // SQLite queue. Only prefetch the full history after its first display.
+    // A calendar visit, notification or committed change starts it immediately.
+    if (beforePrefetch && !requested.current && !observed.current) void beforePrefetch().then(begin);
     else begin();
     const unsubscribe = subscribeLocalCalendar(database, change => {
       if (change === 'syncStatus') return;
@@ -260,7 +265,7 @@ function useObservedLocalCalendar(database?: SQLiteDatabase, prioritizeCachedHom
       clearTimeout(recovery.timer); recovery.timer = undefined;
       unsubscribe(); appState.remove();
     };
-  }, [database, source, refresh, reload, cachedAtMount]);
+  }, [database, source, refresh, reload, beforePrefetch]);
   const activeObservation = observedState?.database === database && observedState?.googleOwner === googleOwner ? observedState : null;
   const currentSnapshot = activeObservation?.snapshot ?? EMPTY_LOCAL_CALENDAR;
   const historyLimited = activeObservation?.historyLimited ?? false;

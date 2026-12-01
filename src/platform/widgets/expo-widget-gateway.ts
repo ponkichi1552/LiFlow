@@ -78,8 +78,8 @@ export async function readIOSWidgetCompletionOperations(): Promise<readonly Widg
 
 /** Broken rows are isolated individually; an unreadable whole journal is an error. */
 export async function readIOSWidgetCompletionBatch() {
-  const entries = await NextChoreWidget.getTimeline();
-  if (!entries.length) return { operations: [] as WidgetCompletionOperation[], rejected: [] as unknown[] };
+  const entries = await traceStartup('widget.inputTimeline', () => NextChoreWidget.getTimeline());
+  if (!entries.length) return { operations: [] as WidgetCompletionOperation[], rejected: [] as unknown[], hasLegacyIds: false };
   if (entries.some(entry => entry.props.nativeWidgetInputVersion !== 1)) throw new Error('ウィジェットの更新が必要です。');
   const rows = entries.reduce((a,b) => a.date > b.date ? a : b).props.nativeWidgetCompletionOperations;
   if (!Array.isArray(rows) || rows.length > 1000) throw new Error('ウィジェット操作を読み込めません。');
@@ -92,7 +92,10 @@ export async function readIOSWidgetCompletionBatch() {
     operations.push(value);
   }
   catch { rejected.push(row); }
-  return { operations, rejected };
+  // Check all entries here. The legacy reader still applies its own account and
+  // timestamp checks when an older app left an ID anywhere in the timeline.
+  const hasLegacyIds = entries.some(entry => Boolean(entry.props.pendingWidgetCompletionIds?.length));
+  return { operations, rejected, hasLegacyIds };
 }
 
 export function acknowledgeIOSWidgetCompletionOperations(ids: readonly string[]): Promise<void> {

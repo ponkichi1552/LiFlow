@@ -18,6 +18,38 @@ function fixture(platform = 'ios') {
 
 const snapshot = { chores: [{ id: 'one', name: '掃除', completed: true }], remainingCount: 0, updatedAt: '2026-10-26T00:00:00Z' };
 
+test('an ordinary iOS launch reads the widget timeline once while older pending inputs still use their verified reconciliation', async () => {
+  const h = fixture();
+  const planner = { scheduleEntries: [{ id: 'current', choreId: 'chore' }], completions: [] };
+  const completed = [];
+  const refresh = loadNativeModule('src/platform/widgets/refresh-planner-from-widget.ts', {
+    'react-native': { Platform: { OS: 'ios' } },
+    '@/features/widgets/widget-completion-sync': await import('../src/features/widgets/widget-completion-sync.ts'),
+    '@/features/widgets/publish-today-widget-snapshot': { publishTodayWidgetSnapshot: () => assert.fail('caller owns publication') },
+    '../storage/widget-completion-intents': {},
+    '@/platform/widgets/expo-widget-gateway': h,
+    '@/platform/storage/repository': { loadPlannerSnapshot: async () => planner,
+      completeChore: async (_database, entry, _now, source, assertAccess) => {
+        await assertAccess(); completed.push([entry.id, source]); return true;
+      } },
+    '../subscription/runtime': { subscriptionRequired: false, assertSubscriptionAccess: async () => {} },
+  }).refreshPlannerFromWidget;
+  const database = {};
+  const props = { nativeWidgetInputVersion: 1, nativeWidgetCompletionOperations: [], pendingWidgetCompletionIds: [] };
+  h.setTimeline([{ date: new Date(2), props }]);
+  const clean = await refresh(database, [], { publish: false });
+  assert.equal(clean.snapshot, planner); assert.equal(clean.canPublishWidget, true); assert.equal(h.reads(), 1);
+  h.setTimeline([{ date: new Date(1), props: { ...props, pendingWidgetCompletionIds: ['old'] } }, { date: new Date(2), props }]);
+  assert.equal((await refresh(database, [], { publish: false })).canPublishWidget, true); assert.equal(h.reads(), 3);
+  assert.deepEqual(completed, []);
+  h.setTimeline([{ date: new Date(3), props: { ...props, pendingWidgetCompletionIds: ['current'] } }]);
+  assert.equal((await refresh(database, [], { publish: false })).canPublishWidget, true); assert.equal(h.reads(), 5);
+  assert.deepEqual(completed, [['current', 'widget']]);
+  h.setTimeline([{ date: new Date(2), props: { pendingWidgetCompletionIds: ['unverified'] } }]);
+  assert.equal((await refresh(database, [], { publish: false })).canPublishWidget, false); assert.equal(h.reads(), 6);
+  assert.equal(completed.length, 1);
+});
+
 test('iOS decodes durable native input and acknowledges only exact committed operation IDs without replacing display props', async () => {
   const h = fixture(); const operation = { id: 'completion-intent.00000000-0000-4000-8000-000000000001', accountScope: 'owner',
     acceptedAtMs: Date.parse('2026-11-05T00:00:00Z'), householdCreatedAt: '2026-11-01T00:00:00Z', completedLocalDate: '2026-11-05', timeZone: 'Asia/Tokyo',

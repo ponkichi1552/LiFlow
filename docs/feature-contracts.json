@@ -10426,6 +10426,14 @@
     "feature": "startup-local-display-priority",
     "tests": [
       {
+        "file": "tests/calendar-observer-recovery.test.mjs",
+        "name": "personal home gives the planner the SQLite queue while a calendar visit or change starts the full read immediately"
+      },
+      {
+        "file": "tests/widget-gateway.test.mjs",
+        "name": "an ordinary iOS launch reads the widget timeline once while older pending inputs still use their verified reconciliation"
+      },
+      {
         "file": "tests/personal-adaptive-repository.test.mjs",
         "name": "cold personal home reuses current household and local calendar rows while keeping completion and Undo actionable"
       },

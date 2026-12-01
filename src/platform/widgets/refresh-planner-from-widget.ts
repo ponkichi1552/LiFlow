@@ -14,6 +14,7 @@ export async function refreshPlannerFromWidget(database: SQLiteDatabase, _reques
   const subscription = await import('../subscription/runtime');
   await subscription.assertSubscriptionAccess();
   let nativeFailed = false;
+  let emptyIOSInput = false;
   if (Platform.OS === 'android' || Platform.OS === 'ios') {
     const scope = subscription.subscriptionRequired ? subscription.subscriptionSnapshot().userId : 'local-development';
     const assertAccess = async () => {
@@ -23,6 +24,9 @@ export async function refreshPlannerFromWidget(database: SQLiteDatabase, _reques
     try {
       const acknowledged: string[] = [];
       const batch = Platform.OS === 'ios' && readIOSWidgetCompletionBatch ? await readIOSWidgetCompletionBatch() : null;
+      // The same native read already checked both the durable journal and the
+      // saved legacy props. New taps go into the separate durable journal.
+      emptyIOSInput = batch?.hasLegacyIds === false && !batch.operations.length && !batch.rejected.length;
       for (const raw of batch?.rejected ?? []) {
         await assertAccess(); await quarantineWidgetCompletionInput(database, raw, 'invalidInput');
         const id = (raw as { id?: unknown } | null)?.id;
@@ -60,6 +64,6 @@ export async function refreshPlannerFromWidget(database: SQLiteDatabase, _reques
     synchronizers.set(database, synchronize);
   }
   // Both platforms recover durable inputs. Older ID-only iOS inputs are still recovered from saved props, never a transient event.
-  const result = await synchronize([], { ...options, ignorePending: nativeFailed, publish: nativeFailed ? false : options.publish });
+  const result = await synchronize([], { ...options, ignorePending: nativeFailed || emptyIOSInput, publish: nativeFailed ? false : options.publish });
   return { ...result, canPublishWidget: result.canPublishWidget && !nativeFailed };
 }

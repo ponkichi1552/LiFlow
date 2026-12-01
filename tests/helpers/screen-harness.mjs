@@ -23,6 +23,7 @@ export function screenHarness(filename, options = {}) {
   const renderedKeys = new Map();
   let nextId = 0;
   const readError = options.readError ?? (() => null);
+  const waitForInitialRead = async () => {};
   const jsx = (type, props, key) => ({ type, props: props ?? {}, key });
   const hook = (initial) => {
     const index = current.index++;
@@ -158,7 +159,7 @@ export function screenHarness(filename, options = {}) {
       jsx(load(resolve(root, 'src/components/planner-ui.tsx')).BackButton, { onPress: props.onBack })] }) },
     // Personal-screen tests isolate the separately tested group controller and native identity runtime.
     '@/features/sharing/v2-ui/workspace-route': { V2WorkspaceRoute: props => jsx('V2WorkspaceRoute', props) },
-    '@/hooks/use-planner-data': { usePlannerData: (scope) => scope?.personal && options.personalData ? options.personalData() : ({ loading: false, error: null, refresh: options.refresh ?? (async () => {}), database: options.database, snapshot: options.snapshot?.(), readSnapshot: options.snapshot ?? (() => null), readError }) },
+    '@/hooks/use-planner-data': { usePlannerData: (scope) => scope?.personal && options.personalData ? options.personalData() : ({ loading: false, error: null, refresh: options.refresh ?? (async () => {}), database: options.database, snapshot: options.snapshot?.(), readSnapshot: options.snapshot ?? (() => null), readError, waitForInitialRead }) },
     // General screen fixtures supply the settings port. Its native lightweight
     // read, sharing of concurrent consumers and refresh behavior are tested separately.
     '@/hooks/use-personal-settings-data': { usePersonalSettingsData: () => options.personalData ? options.personalData()
