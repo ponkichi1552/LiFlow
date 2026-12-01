@@ -12,6 +12,31 @@ function deferred() {
 
 const retryOwnerDrift = error => error instanceof AdaptiveOwnerInputsChangedError;
 
+test('the first personal plan is usable before native projections and explicit widget actions supersede the pending display work', async () => {
+  for (const next of ['display', 'widget', 'background']) {
+    const frame = deferred();
+    const snapshot = {};
+    const output = [], states = [], loads = [];
+    const controller = createPlannerRefreshController({
+      load: async ids => { loads.push(ids); return { snapshot, canPublishWidget: true }; },
+      afterFirstDisplay: () => frame.promise,
+      publish: () => { output.push('widget and reminders'); }, weather: async () => { output.push('weather'); return null; },
+    });
+    controller.subscribe(() => states.push(controller.getSnapshot()));
+    await controller.refresh(); await controller.waitForInitialRead();
+    assert.deepEqual(states, [{ snapshot, loading: false, error: null }]);
+    assert.deepEqual(output, []);
+    if (next === 'widget') {
+      await controller.refresh({ widgetCompletionIds: ['saved-tap'] });
+      assert.deepEqual(loads, [[], ['saved-tap']]);
+      assert.deepEqual(output, ['widget and reminders', 'weather']);
+    } else if (next === 'background') controller.invalidate();
+    frame.resolve(); await new Promise(setImmediate);
+    assert.deepEqual(output, next === 'background' ? [] : ['widget and reminders', 'weather']);
+    assert.equal(states.length, 1);
+  }
+});
+
 test('a captured owner-input change retries one local read without an error flash or duplicate weather and native output', async () => {
   const retry = deferred(); const calls = [], published = [], states = []; let ready = false, weatherReads = 0;
   const controller = createPlannerRefreshController({

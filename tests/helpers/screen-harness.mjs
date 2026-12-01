@@ -143,7 +143,7 @@ export function screenHarness(filename, options = {}) {
     'expo-symbols': { SymbolView: 'SymbolView' },
     'expo-splash-screen': { preventAutoHideAsync: async () => {}, hideAsync: async () => {} },
     '@expo/ui': { Host: 'NativeUIHost', Picker: Object.assign((props) => jsx('NativePicker', props), { Item: 'NativePickerItem' }) },
-    'react-native-svg': { __esModule: true, default: 'Svg', ...Object.fromEntries(['Path', 'Rect', 'Line', 'Ellipse', 'G', 'Circle', 'Defs', 'LinearGradient', 'Stop'].map(name => [name, name])) },
+    'react-native-svg': { __esModule: true, default: 'Svg', Svg: 'Svg', ...Object.fromEntries(['Path', 'Rect', 'Line', 'Ellipse', 'G', 'Circle', 'Defs', 'LinearGradient', 'Stop'].map(name => [name, name])) },
     '@react-native-community/datetimepicker': { __esModule: true, default: 'DateTimePicker', DateTimePickerAndroid: { open: params => options.datePicker?.(params) } },
     'expo-linking': { openURL: async (url) => options.openURL?.(url) },
     // Native FlatList jumps are tested directly in chore-book tests. Other screen tests

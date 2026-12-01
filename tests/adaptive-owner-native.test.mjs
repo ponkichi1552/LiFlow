@@ -39,8 +39,8 @@ function runtime() {
     '../../domain/scheduling/local-date': { addDays }, '../../features/sharing/group-clock': { sharedLocalDate },
     '../../features/google-sync/planner-change-events': { notifyGooglePlannerChanges: () => calls.push('changed') },
     '../storage/calendar-event-rows': { readCalendarEventRows: async () => ({ events: [], exceptions: [] }) },
-    './private-calendar-runtime': { openPrivateCalendarRuntime: () => ({ readForPlan: async () => busy,
-      readSettings: async () => ({ ownerUserId: user, connected }), subscribe: fn => {
+    './private-calendar-runtime': { openPrivateCalendarRuntime: () => ({
+      readPlanningCalendar: async () => ({ ownerUserId: user, connected, busy }), subscribe: fn => {
         calendarChanged = fn;
         return () => calls.push('stopCalendar');
       } }) },

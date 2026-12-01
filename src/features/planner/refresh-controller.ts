@@ -18,6 +18,7 @@ export function createPlannerRefreshController<Snapshot>(dependencies: {
   load(widgetIds: readonly string[], force: boolean): Promise<{ snapshot: Snapshot; canPublishWidget: boolean }>;
   weather(snapshot: Snapshot, canCommit: () => boolean): Promise<Snapshot | null>;
   publish(snapshot: Snapshot, canPublishWidget: boolean): void | Promise<void>;
+  afterFirstDisplay?: () => Promise<void>;
   discardSnapshotOnError?: (error: unknown) => boolean;
   /** Only a read whose captured inputs changed may be retried, once. Never retry mutations here. */
   retryLoadOnError?: (error: unknown) => boolean;
@@ -41,9 +42,10 @@ export function createPlannerRefreshController<Snapshot>(dependencies: {
     if (!next.loading) finishInitialRead();
   };
   const publish = (snapshot: Snapshot, canPublishWidget: boolean, current: number) => {
-    if (state.snapshot === snapshot && !state.loading && state.error === null && lastCanPublishWidget === canPublishWidget) return;
+    const displayed = state.snapshot === snapshot && !state.loading && state.error === null;
+    if (displayed && lastCanPublishWidget === canPublishWidget) return;
     lastCanPublishWidget = canPublishWidget;
-    update({ snapshot, loading: false, error: null });
+    if (!displayed) update({ snapshot, loading: false, error: null });
     if (current !== revision) { lastCanPublishWidget = undefined; return; }
     // Native side effects never turn a successful database read into a screen failure.
     const failed = () => {
@@ -73,11 +75,20 @@ export function createPlannerRefreshController<Snapshot>(dependencies: {
         }
         if (current !== revision) continue;
         retryCount = 0;
-        publish(result.snapshot, result.canPublishWidget, current);
-        if (current !== revision) continue;
-        const weather = dependencies.weather(result.snapshot, () => current === revision).then((snapshot) => {
+        const reconcile = async () => {
+          if (current !== revision) return;
+          publish(result.snapshot, result.canPublishWidget, current);
+          if (current !== revision) return;
+          const snapshot = await dependencies.weather(result.snapshot, () => current === revision);
           if (snapshot && current === revision) publish(snapshot, result.canPublishWidget, current);
-        }).catch(() => {
+        };
+        const firstDisplay = state.snapshot === null && !request.ids.size && !request.waitForWeather && dependencies.afterFirstDisplay;
+        if (firstDisplay) {
+          // Let React commit the first usable plan before building native widget and reminder payloads.
+          lastCanPublishWidget = undefined;
+          update({ snapshot: result.snapshot, loading: false, error: null });
+        }
+        const weather = (firstDisplay ? firstDisplay().then(reconcile) : reconcile()).catch(() => {
           // The saved plan is already visible. Weather will be checked on the next refresh.
         });
         if (request.waitForWeather) await weather;

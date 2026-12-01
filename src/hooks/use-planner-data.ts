@@ -52,6 +52,7 @@ export function PlannerDataProvider({ children, databaseOverride }: { children: 
   const database = databaseOverride ?? personalDatabase;
   const shared = sharedRepositoryAdapter(database);
   const controller = useMemo(() => createPlannerRefreshController<PlannerSnapshot>({
+    afterFirstDisplay: shared ? undefined : waitForInitialFrame,
     retryLoadOnError: (error) => error instanceof AdaptiveOwnerInputsChangedError,
     retryInBackground: isTransientPlannerRead,
     readPrevious: shared ? undefined : async () => {

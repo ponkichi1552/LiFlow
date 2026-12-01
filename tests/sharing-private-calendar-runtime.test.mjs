@@ -23,6 +23,32 @@ test('private Calendar runtime passive settings and recommendations never create
   assert.equal(f.state.googleReads, 0); assert.equal(f.state.checks, 0); assert.equal(f.state.restores, 0); assert.deepEqual(f.state.consents, []);
 });
 
+test('personal planning reads the protected calendar without enumerating pairing and device settings and keeps the verified cache', async t => {
+  const f = privateCalendarRuntimeFixture(t);
+  const runtime = f.open();
+  const plan = async () => {
+    const settings = await runtime.readSettings();
+    const busy = await runtime.readForPlan();
+    const previous = f.port.devices.read;
+    f.port.devices.read = () => assert.fail('the home planner requested the full device settings');
+    try {
+      assert.deepEqual(await runtime.readPlanningCalendar(), { ownerUserId: f.userId, connected: settings.connected, busy });
+    } finally { f.port.devices.read = previous; }
+  };
+  await plan();
+  assert.equal(f.f.state.generations, 0);
+  await f.devices.initializeFirstDevice();
+  await plan();
+  await f.connect(runtime);
+  await plan();
+  await runtime.refreshData();
+  const googleReads = f.state.googleReads;
+  await plan();
+  assert.equal(f.state.googleReads, googleReads);
+  f.f.state.currentUser = 'another-account';
+  await assert.rejects(runtime.readPlanningCalendar(), /owner changed|account changed/);
+});
+
 test('private Calendar runtime coalesces manual capture and decrypts one immutable local snapshot for one hundred recommendation readers', { timeout: 30000 }, async t => {
   const f = await configured(t); const calls = Array.from({ length: 100 }, () => f.runtime.refreshData());
   assert.equal(new Set(calls).size, 1); assert.ok((await Promise.all(calls)).every(result => result.kind === 'published'));

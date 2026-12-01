@@ -1,4 +1,4 @@
-import * as BackgroundTask from 'expo-background-task';
+import { BackgroundTaskResult, registerTaskAsync, unregisterTaskAsync } from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
 const taskName = 'housework-planner-appliance-analysis-result';
@@ -10,15 +10,15 @@ export function setAnalysisBackgroundTask(needsTask: () => Promise<boolean | und
     const registered = await TaskManager.isTaskRegisteredAsync(taskName);
     const pending = await needsTask();
     // Expo uses one native worker for every task. Retain the existing sync interval.
-    if (pending === true && !registered) await BackgroundTask.registerTaskAsync(taskName, { minimumInterval: 60 });
-    else if (pending === false && registered) await BackgroundTask.unregisterTaskAsync(taskName);
+    if (pending === true && !registered) await registerTaskAsync(taskName, { minimumInterval: 60 });
+    else if (pending === false && registered) await unregisterTaskAsync(taskName);
   });
   registration = next.catch(() => undefined);
   return next;
 }
 
 TaskManager.defineTask(taskName, async ({ error }) => {
-  if (error) return BackgroundTask.BackgroundTaskResult.Failed;
+  if (error) return BackgroundTaskResult.Failed;
   try {
     const { subscriptionRequired, subscriptionAccessDeadline } = await import('../../platform/subscription/runtime');
     const canAnalyze = async () => !subscriptionRequired || await subscriptionAccessDeadline() > Date.now();
@@ -26,7 +26,7 @@ TaskManager.defineTask(taskName, async ({ error }) => {
     const owner = await currentAnalysisOwner();
     if (!owner) {
       await setAnalysisBackgroundTask(async () => await currentAnalysisOwner() === null ? false : undefined);
-      return BackgroundTask.BackgroundTaskResult.Success;
+      return BackgroundTaskResult.Success;
     }
     const { openDatabaseAsync } = await import('expo-sqlite');
     const database = await openDatabaseAsync('housework.db', { useNewConnection: true });
@@ -40,7 +40,7 @@ TaskManager.defineTask(taskName, async ({ error }) => {
         if (await currentAnalysisOwner() !== owner) return undefined;
         return hasNativeAnalysisBackgroundWork(database, owner, await canAnalyze());
       });
-      return failed ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;
+      return failed ? BackgroundTaskResult.Failed : BackgroundTaskResult.Success;
     } finally { await database.closeAsync(); }
-  } catch { return BackgroundTask.BackgroundTaskResult.Failed; }
+  } catch { return BackgroundTaskResult.Failed; }
 });

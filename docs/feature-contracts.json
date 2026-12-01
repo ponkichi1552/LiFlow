@@ -10426,6 +10426,18 @@
     "feature": "startup-local-display-priority",
     "tests": [
       {
+        "file": "tests/planner-refresh-controller.test.mjs",
+        "name": "the first personal plan is usable before native projections and explicit widget actions supersede the pending display work"
+      },
+      {
+        "file": "tests/calendar-notification-audit.test.mjs",
+        "name": "passive reminder reads yield to the first plan while edits and a departure take effect immediately"
+      },
+      {
+        "file": "tests/sharing-private-calendar-runtime.test.mjs",
+        "name": "personal planning reads the protected calendar without enumerating pairing and device settings and keeps the verified cache"
+      },
+      {
         "file": "tests/calendar-observer-recovery.test.mjs",
         "name": "personal home gives the planner the SQLite queue while a calendar visit or change starts the full read immediately"
       },

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { Circle, Path, Svg } from 'react-native-svg';
 import { AppButton, BackButton, palette, typography } from './planner-ui';
 import { plannerColorsForScheme } from './planner-theme';
 import { useAppAppearance } from '../hooks/use-app-appearance';

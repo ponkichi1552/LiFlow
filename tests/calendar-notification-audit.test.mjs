@@ -6,9 +6,36 @@ import { calendarNotificationRequests, CALENDAR_NOTIFICATION_PREFIX } from '../s
 import { calendarReminderMinutes, calendarReminderScope } from '../src/features/calendar/reminder-preferences.ts';
 import { sharedDocumentDigest } from '../src/features/sharing/crypto.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { loadNativeModule } from './helpers/native-module.mjs';
+import { readWithDisplayRetry } from '../src/platform/storage/planner-read-retry.ts';
 
 const event = (id, date, timeZone, fields = {}) => ({ ...newEventDraft(date, timeZone), id, revision: 1, title: id, ...fields });
 const ready = () => Promise.resolve();
+
+test('passive reminder reads yield to the first plan while edits and a departure take effect immediately', async () => {
+  for (const next of ['display', 'edit', 'unmount', 'settings']) {
+    const frame = Promise.withResolvers(), reads = [], shown = [];
+    let changed, unmount;
+    const db = {};
+    const { useCalendarReminders } = loadNativeModule('src/features/calendar/use-calendar-reminders.tsx', {
+      react: { useState: value => [value, result => { if (result?.settings) shown.push(result.settings); }],
+        useCallback: fn => fn, useEffect: fn => { unmount = fn(); } },
+      '../../platform/storage/calendar-reminders': {
+        subscribeCalendarReminders: (_db, fn) => { changed = fn; return () => { changed = undefined; }; },
+        readCalendarReminders: async database => { reads.push(database); return { enabled: true }; },
+      },
+      '../../platform/storage/planner-read-retry': { readWithDisplayRetry },
+    });
+    useCalendarReminders(db, next === 'settings' ? undefined : () => frame.promise);
+    assert.deepEqual(reads, next === 'settings' ? [db] : []);
+    if (next === 'edit') { changed(); assert.deepEqual(reads, [db]); }
+    if (next === 'unmount') unmount();
+    frame.resolve(); await new Promise(setImmediate);
+    assert.deepEqual(reads, next === 'unmount' ? [] : [db]);
+    assert.deepEqual(shown, next === 'unmount' ? [] : [{ enabled: true }]);
+    if (next !== 'unmount') unmount();
+  }
+});
 
 test('calendar day-before notices use the previous civil day and all-day reminders use the real start of a midnight gap', () => {
   const first = event('spring', '2026-03-09', 'America/New_York', { startMinute: 30, endMinute: 60 });

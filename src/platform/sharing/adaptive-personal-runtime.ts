@@ -59,12 +59,11 @@ const readAdaptiveOwnerInputs: AdaptiveOwnerReader = async (now, database) => {
   const runtime = calendarRuntime!;
   const readCalendarInput = async (): Promise<PrivateBusyPlacementInput> => {
     try {
-      const settings = await runtime.readSettings();
-      const busy = await runtime.readForPlan();
+      const { ownerUserId: calendarOwner, connected, busy } = await runtime.readPlanningCalendar();
       assertCurrent();
-      if (settings.ownerUserId !== ownerUserId || busy && (busy.ownerUserId !== ownerUserId
+      if (calendarOwner !== ownerUserId || busy && (busy.ownerUserId !== ownerUserId
         || busy.binding.ownerUserId !== ownerUserId || busy.cache.ownerUserId !== ownerUserId)) throw new AdaptiveOwnerInputsChangedError();
-      return { ownerUserId, connected: settings.connected || Boolean(busy), cache: busy?.cache ?? null, binding: busy?.binding ?? null };
+      return { ownerUserId, connected: connected || Boolean(busy), cache: busy?.cache ?? null, binding: busy?.binding ?? null };
     } catch (error) {
       assertCurrent(); if (error instanceof AdaptiveOwnerInputsChangedError) throw error;
       // An unreadable protected source is unknown, never proof of an empty calendar.

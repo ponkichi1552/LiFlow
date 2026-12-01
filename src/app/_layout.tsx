@@ -27,11 +27,12 @@ import { WorkspaceDisplayProvider } from '@/features/sharing/v2-ui/workspace-dat
 import { LocalCalendarProvider } from '@/features/calendar/use-local-calendar';
 import { traceStartup } from '@/platform/diagnostics/startup-timing';
 import { prepareSavedStartupDisplay } from '@/platform/sharing/startup-display';
+import { isSharingConfigured } from '@/platform/sharing/firebase-services';
 import { SubscriptionBoundary } from '@/features/subscription/subscription-boundary';
 import { initializeAppAppearance } from '@/hooks/use-app-appearance';
 
 prepareStartupDisplay(SplashScreen);
-prepareSavedStartupDisplay();
+if (isSharingConfigured()) prepareSavedStartupDisplay();
 initializeAppAppearance();
 
 function PersonalPlannerDatabase({ children }: PropsWithChildren) {

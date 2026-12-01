@@ -17,7 +17,6 @@ import type { LocalDate } from '@/domain/shared/types';
 import type { ChoreCompletion } from '@/domain/chores/types';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { useTaskCompletion } from '@/hooks/use-task-completion';
-import { useHomeClock } from '@/hooks/use-home-clock';
 import { homeSummary } from '@/features/planner/home-summary';
 import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '@/components/home-ui';
 import { useHomeDisplay } from '@/hooks/use-home-display';
@@ -81,15 +80,31 @@ function PersonalHomeScreen() {
     await syncCommonHistory();
   }, [refresh, readError, syncCommonHistory]);
   const completion = useTaskCompletion(database, refreshHome, readError, combined ? { ...personal, isCurrent: commonHistory.isCurrent, assertAccess: assertUncommonPersonalAccess } : undefined, snapshot?.household);
-  const clock = useHomeClock(snapshot?.timeZone);
   const actionError = completion.error;
   const [weekScope, setWeekScope] = useState<HomeWeekScope>('current');
   const [expiredExpanded, setExpiredExpanded] = useState(false);
-  const today = snapshot?.today ?? localDateFromDate(new Date());
-  const personalToday = personal.snapshot?.today ?? localDateFromDate(clock);
-  const commonIds = new Set(combined ? commonChoreLinks(personal.snapshot?.chores ?? [], snapshot?.chores ?? []).map(link => link.personalChoreId) : []);
-  const sources = snapshot ? [{ snapshot, source: snapshot.sharing ? 'shared' as const : 'personal' as const, today },
-    ...(combined && personal.snapshot?.settings.setupCompleted ? [{ snapshot: { ...personal.snapshot, chores: personal.snapshot.chores.filter(chore => !commonIds.has(chore.id)) }, source: 'personal' as const, today: personalToday }] : [])] : [];
+  if (!snapshot) {
+    return <><Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} /><PlannerLoadState title="今日の家事" message="家事を読み込んでいます。"
+      error={error && !retrying ? '家事を読み込めませんでした。' : null} startupReady={Boolean(error)} /></>;
+  }
+
+  if (!snapshot.settings.setupCompleted) {
+    return (
+      <>
+        <Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} />
+        <FirstRunSetup snapshot={snapshot} onComplete={async () => {
+          await refresh({ force: true });
+          const failure = readError();
+          if (failure) throw new Error(failure);
+        }} loadError={retrying ? null : error} />
+      </>
+    );
+  }
+
+  const today = snapshot.today ?? localDateFromDate(new Date());
+  const commonIds = new Set(combined ? commonChoreLinks(personal.snapshot?.chores ?? [], snapshot.chores).map(link => link.personalChoreId) : []);
+  const sources = [{ snapshot, source: snapshot.sharing ? 'shared' as const : 'personal' as const, today },
+    ...(combined && personal.snapshot?.settings.setupCompleted ? [{ snapshot: { ...personal.snapshot, chores: personal.snapshot.chores.filter(chore => !commonIds.has(chore.id)) }, source: 'personal' as const, today: personal.snapshot.today ?? localDateFromDate(new Date()) }] : [])];
   const projectRows = (rows: HomeTaskRow[], records: ChoreCompletion[]) => {
     const tasks = completion.project(rows.map(row => row.task), records);
     return rows.map((row, index) => ({ ...row, task: tasks[index] }));
@@ -108,24 +123,6 @@ function PersonalHomeScreen() {
   for (let day = periodStart; day <= periodEnd; day = addDays(day, 1)) {
     const tasks = orderHomeTaskRows(upcoming.filter(row => row.task.suggestedDate === day), today, display.order);
     if (tasks.length) upcomingByDate.push([day, tasks]);
-  }
-
-  if (!snapshot) {
-    return <><Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} /><PlannerLoadState title="今日の家事" message="家事を読み込んでいます。"
-      error={error && !retrying ? '家事を読み込めませんでした。' : null} startupReady={Boolean(error)} /></>;
-  }
-
-  if (!snapshot.settings.setupCompleted) {
-    return (
-      <>
-        <Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} />
-        <FirstRunSetup snapshot={snapshot} onComplete={async () => {
-          await refresh({ force: true });
-          const failure = readError();
-          if (failure) throw new Error(failure);
-        }} loadError={retrying ? null : error} />
-      </>
-    );
   }
 
   const expiredRows: HomeTaskRow[] = []; const orderedDueToday: HomeTaskRow[] = [];

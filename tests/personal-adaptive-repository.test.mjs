@@ -439,7 +439,8 @@ test('cold personal home reuses current household and local calendar rows while 
   queries.length = 0;
   const refreshed = await repository.loadPlannerSnapshot(cold);
   assert.deepEqual(refreshed, before);
-  for (const pattern of [/FROM chore_definitions WHERE household_id\s*=/u, /FROM calendar_events e WHERE e.deleted=0/u]) {
+  for (const pattern of [/FROM chore_definitions WHERE household_id\s*=/u, /FROM calendar_events e WHERE e.deleted=0/u,
+    /FROM chore_schedule_entries WHERE household_id\s*=/u]) {
     assert.equal(queries.filter(sql => pattern.test(sql)).length, 1, 'the checked local rows should cross the SQLite bridge once');
   }
   assert.ok(!queries.some(sql => /SELECT source_revision,geometry_json FROM personal_adaptive_inputs/u.test(sql)),

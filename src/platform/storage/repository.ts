@@ -557,16 +557,14 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
   const dataVersion = await plannerDataVersion(database);
   // The adopted adaptive-scheduling specification retains personal source history
   // for learning and exact undo. Presentation may use a shorter date range.
-  const householdRow = await database.getFirstAsync<HouseholdRow & { connection_changes: number }>(
-    'SELECT id, name, created_at, total_changes() AS connection_changes FROM households WHERE id = ?', LOCAL_HOUSEHOLD_ID,
-  );
-  const settingsRow = await database.getFirstAsync<SettingsRow>(
-    `SELECT frequency_mode, rest_days_json, heavy_daily_limit, normal_daily_limit,
+  const householdRow = await database.getFirstAsync<HouseholdRow & SettingsRow & { connection_changes: number }>(
+    `SELECT h.id, h.name, h.created_at, total_changes() AS connection_changes,
+            frequency_mode, rest_days_json, heavy_daily_limit, normal_daily_limit,
             notification_hour, notification_minute, notifications_enabled, setup_completed, weather_municipality_id, weather_region, weather_region_name,
             weather_latitude, weather_longitude, calendar_count_colors_json, calendar_count_display_mode, planner_calendar_signature
-     FROM household_settings WHERE household_id = ?`, LOCAL_HOUSEHOLD_ID,
+     FROM households h JOIN household_settings s ON s.household_id = h.id WHERE h.id = ?`, LOCAL_HOUSEHOLD_ID,
   );
-  if (!householdRow || !settingsRow) throw new Error('Local household could not be initialized');
+  if (!householdRow) throw new Error('Local household could not be initialized');
 
   const [definitionRows, stateRows, memberRows, assignmentRows, dependencyRows, completionRows, scheduleEntryRows, wasteRows, applianceRows, hiddenWasteRows] = await Promise.all([
     database.getAllAsync<DefinitionRow & { storage_order: number }>(
@@ -594,8 +592,8 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
          (julianday(completed_at) >= julianday(?) OR scheduled_date >= ? OR scheduled_window_start >= ?) ORDER BY julianday(completed_at) DESC`,
       LOCAL_HOUSEHOLD_ID, personalChoreHistoryCutoffInstant(today, timeZone), today, today,
     ),
-    database.getAllAsync<ScheduleEntryRow>(
-      'SELECT entry_json FROM chore_schedule_entries WHERE household_id = ?', LOCAL_HOUSEHOLD_ID,
+    database.getAllAsync<ScheduleEntryRow & { id: string }>(
+      'SELECT id, entry_json FROM chore_schedule_entries WHERE household_id = ?', LOCAL_HOUSEHOLD_ID,
     ),
     database.getAllAsync<WasteRow>(localWasteScheduleQuery, LOCAL_HOUSEHOLD_ID),
     database.getAllAsync<ApplianceRow>(
@@ -611,7 +609,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
     name: householdRow.name,
     createdAt: householdRow.created_at,
   };
-  const settings = householdSettingsFromRow(householdRow.id, settingsRow);
+  const settings = householdSettingsFromRow(householdRow.id, householdRow);
   const definitions = definitionRows.map((row) => ({
     ...(JSON.parse(row.definition_json) as ChoreDefinition),
     enabled: Boolean(row.enabled),
@@ -709,7 +707,8 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
       && stateById.get(entry.choreId)?.initialPending && !stateById.get(entry.choreId)?.initialScheduledDate);
     const calendarSignature = calendarAvailabilitySignature(externalAvailabilityByDate);
     scheduleEntries = await replaceGeneratedSchedule(database, household.id, scheduleEntries, scheduleResult.simulatedCompletions, missingInitialDates,
-      { dataVersion, repairedStates, calendarSignature: settingsRow.planner_calendar_signature === calendarSignature ? undefined : calendarSignature,
+      { dataVersion, repairedStates, previous: { rows: scheduleEntryRows, connectionChanges: householdRow.connection_changes },
+        calendarSignature: householdRow.planner_calendar_signature === calendarSignature ? undefined : calendarSignature,
         ...(chores.some(usesPersonalAdaptivePlanner) ? { additionalEntries: async () => {
           // The outer read already loaded these inputs. The surrounding transaction checks foreign
           // commits. Check writes on this connection too before reusing its captured household rows.
@@ -719,7 +718,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
             now: calendarNow, timeZone, assertInputsCurrent: () => assertPlannerDataVersion(database, dataVersion) }, {
             chores: definitions.map((chore, i) => ({ chore, order: definitionRows[i].storage_order }))
               .sort((a, b) => a.order - b.order).map(row => row.chore),
-            settings: { ...settingsRow, created_at: household.createdAt }, stateRows, entryRows: scheduleEntryRows, assignmentRows, localCalendar,
+            settings: householdRow, stateRows, entryRows: scheduleEntryRows, assignmentRows, localCalendar,
           });
           if (!context) return [];
           const seasonal = await synchronizeSeasonalRepositoryInside(database, context);
@@ -968,7 +967,8 @@ async function replaceGeneratedSchedule(
   entries: readonly ChoreScheduleEntry[],
   simulatedCompletions: readonly { choreId: EntityId; date: LocalDate }[] = [],
   missingInitialDates: readonly Pick<ChoreScheduleEntry, 'choreId' | 'suggestedDate'>[] = [],
-  guard?: { dataVersion: number; repairedStates?: readonly ChoreState[]; calendarSignature?: string; additionalEntries?(): Promise<ChoreScheduleEntry[]> },
+  guard?: { dataVersion: number; repairedStates?: readonly ChoreState[]; calendarSignature?: string; additionalEntries?(): Promise<ChoreScheduleEntry[]>;
+    previous?: { rows: readonly (ScheduleEntryRow & { id: string })[]; connectionChanges: number } },
 ): Promise<ChoreScheduleEntry[]> {
   const materialized = [...entries];
   await withAdaptiveOwnerTransaction(database, async () => {
@@ -977,7 +977,11 @@ async function replaceGeneratedSchedule(
     // promotion to a writer (SQLITE_BUSY_SNAPSHOT); no stale plan is published.
     if (guard) await assertPlannerDataVersion(database, guard.dataVersion);
     if (guard?.additionalEntries) materialized.push(...await guard.additionalEntries());
-    const previous = await database.getAllAsync<{ id: string; entry_json: string }>(
+    // A foreign commit is guarded by the transaction's data_version. Reuse its input rows
+    // only if this connection also made no intervening writes, including adaptive repairs.
+    const captured = guard?.previous;
+    const sameConnection = captured && await database.getFirstAsync<{ changes: number }>('SELECT total_changes() AS changes');
+    const previous = captured && sameConnection?.changes === captured.connectionChanges ? captured.rows : await database.getAllAsync<{ id: string; entry_json: string }>(
       'SELECT id, entry_json FROM chore_schedule_entries WHERE household_id = ?', householdId,
     );
     for (const state of guard?.repairedStates ?? []) await restoreChoreState(database, state.choreId, state);

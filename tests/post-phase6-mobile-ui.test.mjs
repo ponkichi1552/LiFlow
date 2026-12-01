@@ -2,7 +2,9 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { homeSummary, nextHomeClockDelay } from '../src/features/planner/home-summary.ts';
+import { homeSummary } from '../src/features/planner/home-summary.ts';
+import { millisecondsUntilNextLocalDay } from '../src/domain/scheduling/local-date.ts';
+import { millisecondsUntilNextSharedDay } from '../src/features/sharing/group-clock.ts';
 import { orderDateTasks } from '../src/domain/scheduling/date-tasks.ts';
 import { createTaskMutations } from '../src/features/planner/task-mutations.ts';
 import { createChoreSettingsDocument } from '../src/features/settings/chore-settings-editor.ts';
@@ -29,9 +31,10 @@ test('home progress hides empty totals and refreshes the date only at local midn
   assert.deepEqual(homeSummary(4, 0), { showProgress: true, percent: 0 });
   assert.deepEqual(homeSummary(4, 4), { showProgress: true, percent: 100 });
   assert.equal(homeSummary(500, 499).percent, 99);
-  assert.equal(nextHomeClockDelay(new Date('2026-10-29T18:59:59+09:00'), 'Asia/Tokyo'), 5 * 3600_000 + 1050);
-  assert.equal(nextHomeClockDelay(new Date('2026-10-29T23:59:59+09:00'), 'Asia/Tokyo'), 1050);
-  assert.equal(nextHomeClockDelay(new Date('2026-11-01T00:00:00-07:00'), 'America/Los_Angeles'), 25 * 3600_000 + 50);
+  assert.equal(millisecondsUntilNextLocalDay(new Date(2026, 9, 29, 23, 59, 59)), 1000);
+  assert.equal(millisecondsUntilNextSharedDay(new Date('2026-10-29T18:59:59+09:00'), 'Asia/Tokyo'), 5 * 3600_000 + 1000);
+  assert.equal(millisecondsUntilNextSharedDay(new Date('2026-10-29T23:59:59+09:00'), 'Asia/Tokyo'), 1000);
+  assert.equal(millisecondsUntilNextSharedDay(new Date('2026-11-01T00:00:00-07:00'), 'America/Los_Angeles'), 25 * 3600_000);
 });
 
 test('home and calendar share all nine priority tiers and stable ties across completion undo and date selection', () => {
@@ -294,17 +297,18 @@ for (const platform of ['ios', 'android']) {
     } finally { h.connection.close(); }
   });
 
-  test(`${platform} empty home omits its progress count percentage bar and greeting`, async () => {
+  test(`${platform} empty home omits its progress count percentage bar and greeting`, async t => {
     const h = createDatabase();
     try {
       await repository.initializeLocalDatabase(h.database);
       await repository.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [], enabledChoreIds: [], previousDates: {}, weatherLocation: null });
       const stored = await repository.loadPlannerSnapshot(h.database, today);
+      t.mock.timers.enable({ apis: ['Date'] });
       // The household timezone is an input; the runner's UTC/Tokyo timezone is not the fixture's region.
       for (const [timeZone, instant] of Object.entries({ 'Asia/Tokyo': '2026-10-29T10:00:00Z', UTC: '2026-10-29T19:00:00Z', 'America/Los_Angeles': '2026-10-30T02:00:00Z' })) {
         const snapshot = { ...stored, timeZone };
-        const screen = screenHarness('src/app/(tabs)/index.tsx', { platform, database: h.database, snapshot: () => snapshot,
-          mocks: { '@/hooks/use-home-clock': { useHomeClock: () => new Date(instant) } } });
+        t.mock.timers.setTime(Date.parse(instant));
+        const screen = screenHarness('src/app/(tabs)/index.tsx', { platform, database: h.database, snapshot: () => snapshot });
         assert.equal(screen.text().includes('今日も1日'), false, timeZone);
         assert.equal(screen.text().includes('0件中'), false); assert.equal(screen.text().includes('0%'), false);
       }

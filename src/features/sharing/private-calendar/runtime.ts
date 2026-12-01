@@ -78,12 +78,15 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
     }).catch(() => {});
     return pending;
   }
-  async function readForPlan(): Promise<{ ownerUserId: string; cache: PrivateBusyCache; binding: PrivateBusyBinding } | null> {
+  async function readForPlan() {
     await port.assertOwner();
-    const state = await secrets.publicState(userId);
+    return readCapturedPlan(await secrets.publicState(userId));
+  }
+  async function readCapturedPlan(state: Awaited<ReturnType<typeof secrets.publicState>>, profile?: Awaited<ReturnType<typeof source.read>>):
+    Promise<{ ownerUserId: string; cache: PrivateBusyCache; binding: PrivateBusyBinding } | null> {
     const authority = state?.authority;
     if (!authority || !authority.signed.body.devices.some(device => device.deviceId === state.identity.deviceId) || !state.hasCurrentKey) return null;
-    const selected = await source.read();
+    const selected = profile === undefined ? await source.read() : profile;
     if (selected?.pending || authority.signed.body.mainDeviceId === state.identity.deviceId && (!selected?.active?.googleSubject || requiresSourceReview)) return null;
     const status = await cache.status(authority); if (!status?.authorityCurrent) return null;
     const calendarBinding = privateCalendarSourceBinding(authority);
@@ -111,11 +114,31 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
       const profile = await source.read();
       const latest = await cache.status(authority);
       await port.assertOwner();
-      if (!body || memo !== current || after?.authority?.digest !== authority.digest || profile?.pending || !latest?.authorityCurrent || latest.cursor.manifestDigest !== status.cursor.manifestDigest
+      if (!body || memo !== current || after?.identity.deviceId !== state.identity.deviceId || after.authority?.digest !== authority.digest || profile?.pending || !latest?.authorityCurrent || latest.cursor.manifestDigest !== status.cursor.manifestDigest
         || authority.signed.body.mainDeviceId === state.identity.deviceId && profile?.active?.googleSubject !== selected?.active?.googleSubject) return null;
       return { ownerUserId: userId, cache: body, binding: { ownerUserId: userId, accountGeneration: authority.anchor.accountGeneration,
         mainDeviceId: authority.signed.body.mainDeviceId, mainRevision: authority.signed.body.revision, calendarBinding } };
     } catch { if (memo === current) memo = null; await port.assertOwner(); return null; }
+  }
+  /** Planning needs the local source and its verified busy data, not the device-management screen. */
+  async function readPlanningCalendar() {
+    await port.assertOwner();
+    const state = await secrets.publicState(userId);
+    let connected = false;
+    let busy: Awaited<ReturnType<typeof readForPlan>> = null;
+    if (state?.authority) {
+      const profile = await source.read();
+      connected = Boolean(profile?.active?.googleSubject) && !requiresSourceReview;
+      busy = await readCapturedPlan(state, profile);
+      if (!busy) {
+        const latest = await secrets.publicState(userId);
+        if (latest?.identity.deviceId !== state.identity.deviceId || latest.authority?.digest !== state.authority.digest) {
+          throw new Error('本人端末の設定が読込中に変わりました。再読込してください。');
+        }
+      }
+    }
+    await port.assertOwner();
+    return { ownerUserId: userId, connected, busy };
   }
   type RefreshResult = Awaited<ReturnType<typeof update>> | { kind: 'busy' };
   let refresh: { force: boolean; promise: Promise<RefreshResult>; operation: Promise<RefreshResult>; cancel(): void } | null = null;
@@ -223,7 +246,7 @@ export function createPrivateCalendarRuntime(port: PrivateCalendarRuntimePort) {
       return { kind: 'received' as const, sequence: encrypted.manifest.body.sequence };
     } finally { key?.fill(0); }
   }
-  return { readSettings, readForPlan, refreshData, synchronizeAutomatically,
+  return { readSettings, readForPlan, readPlanningCalendar, refreshData, synchronizeAutomatically,
     plannerSync: port.plannerSync,
     syncPlannerPreferences() {
       const deadline = privateCalendarDeadline(now(), PRIVATE_CALENDAR_MANUAL_BUDGET_MS);
