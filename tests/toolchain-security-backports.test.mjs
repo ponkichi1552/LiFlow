@@ -54,7 +54,7 @@ test('official toolchain security versions verify without mutation and reject un
       await mkdir(join(root, name)); await writeFile(join(root, name, 'package.json'), JSON.stringify({ version }));
     }
     assert.throws(() => verify(root), /glob changed/);
-    await writeFile(join(root, 'glob', 'package.json'), JSON.stringify({ version: '14.0.4' }));
+    await writeFile(join(root, 'glob', 'package.json'), JSON.stringify({ version: '14.0.6' }));
     await writeFile(join(root, 'minimatch', 'package.json'), JSON.stringify({ version: '10.2.6' }));
     assert.throws(() => verify(root), /minimatch changed/);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -69,7 +69,7 @@ test('every resolved legacy minimatch copy avoids amplification without replacin
   for (const row of inventory) {
     assert.ok(row.files.every(file => /^[a-f0-9]{64}$/u.test(file.sha256)));
     if (row.name === 'glob') {
-      assert.equal(row.version, '14.0.4', 'review new copies before assuming the root version covers them');
+      assert.equal(row.version, '14.0.6', 'review new copies before assuming the root version covers them');
       assert.equal(row.path, 'node_modules/glob');
       continue;
     }
