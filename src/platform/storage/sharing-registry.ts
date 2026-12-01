@@ -110,7 +110,12 @@ export function initializeSharingRegistry(database: SQLiteDatabase): Promise<voi
 export function readCurrentSharingWorkspace(database: SQLiteDatabase, userId: string, previousGroupId?: string): Promise<SharingWorkspaceRecord | null> {
   assertSharedIdentifier(userId);
   return serial(database, async () => {
-    let current = await database.getFirstAsync<{ group_id: string | null }>('SELECT group_id FROM sharing_current_workspace WHERE user_id = ?', userId);
+    const readCurrent = () => database.getFirstAsync<{ group_id: string | null; record_json: string | null }>(
+      `SELECT current.group_id, workspace.record_json FROM sharing_current_workspace AS current
+       LEFT JOIN sharing_workspaces AS workspace ON workspace.user_id = current.user_id AND workspace.group_id = current.group_id
+       WHERE current.user_id = ?`, userId,
+    );
+    let current = await readCurrent();
     if (!current) {
       const rows = await database.getAllAsync<{ record_json: string }>('SELECT record_json FROM sharing_workspaces WHERE user_id = ?', userId);
       const eligible = rows.map(row => decodeSavedWorkspace(database, row.record_json)).filter(row => !['left', 'removed'].includes(row.status));
@@ -118,12 +123,11 @@ export function readCurrentSharingWorkspace(database: SQLiteDatabase, userId: st
       if (!prior && eligible.length > 1) throw Object.assign(new Error('以前の検査用グループの表示情報を確認できません。保存データは保持しています。'), { code: 'sharing/ambiguous-current' });
       const groupId = prior?.groupId ?? eligible[0]?.groupId ?? null;
       await database.runAsync('INSERT OR IGNORE INTO sharing_current_workspace (user_id, group_id) VALUES (?, ?)', userId, groupId);
-      current = await database.getFirstAsync<{ group_id: string | null }>('SELECT group_id FROM sharing_current_workspace WHERE user_id = ?', userId);
+      current = await readCurrent();
     }
     if (!current?.group_id) return null;
-    const stored = await database.getFirstAsync<{ record_json: string }>('SELECT record_json FROM sharing_workspaces WHERE user_id = ? AND group_id = ?', userId, current.group_id);
-    if (!stored) throw new Error('所属グループの保存情報を読み込めません。');
-    const record = decodeSavedWorkspace(database, stored.record_json);
+    if (current.record_json === null) throw new Error('所属グループの保存情報を読み込めません。');
+    const record = decodeSavedWorkspace(database, current.record_json);
     if (record.userId !== userId || record.groupId !== current.group_id) throw new Error('Stored workspace identity mismatch');
     return ['left', 'removed'].includes(record.status) ? null : record;
   });

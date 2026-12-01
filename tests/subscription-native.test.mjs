@@ -30,8 +30,11 @@ test('mobile verifies cold-start subscription time before opening saved content 
       '../sharing/secure-store': { sharingSecureVault: { getItem: async key => saved.get(key) ?? null, setItem: async (key, value) => saved.set(key, value) } },
       'firebase/auth': { onIdTokenChanged: (_auth, observer) => { changed = observer; return () => {}; } },
     }, { setTimeout: (callback, ms) => { const value = { callback, ms }; timers.push(value); return value; }, clearTimeout() {} });
+    const phases = [];
+    runtime.subscribeSubscription(() => phases.push(runtime.subscriptionSnapshot().phase));
     await runtime.startSubscriptions();
-    assert.equal(runtime.subscriptionSnapshot().phase, 'locked', 'a saved certificate cannot establish elapsed time on cold start');
+    assert.equal(runtime.subscriptionSnapshot().phase, 'checking', 'a cached grant must wait for trusted time without opening the purchase screen');
+    assert.throws(runtime.captureSubscriptionAccess(), /同期を中断/, 'saved content must remain protected during this check');
     assert.equal(runtime.subscriptionSnapshot().userId, 'person-a');
     await new Promise(setImmediate); assert.equal(calls, 1);
     const initialRefresh = runtime.refreshSubscription();
@@ -39,6 +42,7 @@ test('mobile verifies cold-start subscription time before opening saved content 
       account: { appAccountToken: '12345678-1234-1234-1234-123456789012', obfuscatedAccountId: 'a'.repeat(64) } }) });
     await initialRefresh;
     assert.equal(runtime.subscriptionSnapshot().phase, 'active');
+    assert.ok(!phases.includes('locked'), 'a valid account must not trigger purchase or expired-feature cleanup on its way to the home');
     const refresh = runtime.refreshSubscription();
     await new Promise(setImmediate);
     auth.currentUser = { uid: 'person-b', getIdToken: async () => 'synthetic-other-token' }; changed(auth.currentUser);

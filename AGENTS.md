@@ -4,7 +4,7 @@ At the start of work and when resuming it, read `docs/user-working-instructions.
 
 ## Agent models and local storage
 
-- Do not use sol models for sub-agents. When delegation is authorized, use `gpt-6-luna` with reasoning effort `max`.
+- Do not use Luna models for sub-agents. Choose the delegated model according to the task and the user's latest instructions. Use `gpt-6.2-astra` with reasoning effort `xhigh` when using Astra.
 - Permanently remove temporary files, generated screenshots and obsolete build outputs once they have no remaining use. Do not move unused material to external storage merely to keep it.
 - Keep necessary source, unique unadopted work, current verification records and retained user data organized by purpose. Verify copies by content before removing their originals during a storage migration; confirm that duplicates are identical before deleting them.
 

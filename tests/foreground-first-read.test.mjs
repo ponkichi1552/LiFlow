@@ -60,7 +60,7 @@ for (const [platform, name] of [
   ]
 ]) test(name, async () => {
   for (const phase of ['foreground', 'cached-foreground', 'background-during-read', 'background-before-frame', 'unmount-before-frame']) {
-    const cachedHome = phase === 'cached-foreground';
+    const cachedHome = phase === 'cached-foreground' || phase.endsWith('before-frame');
     const background = phase === 'background-during-read'; const beforeFrame = phase.endsWith('before-frame');
     const effects = [], calls = []; let finish, changed, paint;
     const firstFrame = new Promise(resolve => { paint = resolve; }); let frames = 0;
@@ -98,8 +98,8 @@ for (const [platform, name] of [
       '@/features/google-sync/workspace-policy': {}, '@/features/sharing/group-clock': {}, '@/platform/sharing/workspaces': {}, '@/contexts/planner-issues-context': {},
       '@/contexts/workspace-context': {},
       '@/features/planner/initial-display-gate': { waitForInitialFrame: async preferIdle => {
-        calls.push('frame'); if (++frames === 1) {
-          assert.equal(preferIdle, cachedHome);
+        calls.push('frame'); if (++frames === 1 && cachedHome) {
+          assert.equal(preferIdle, true);
           if (beforeFrame) await firstFrame;
         }
       } },
@@ -111,8 +111,9 @@ for (const [platform, name] of [
       paint(); await new Promise(setImmediate); assert.deepEqual(calls, ['frame']);
       if (phase !== 'unmount-before-frame') cleanup(); continue;
     }
-    assert.deepEqual(calls, ['frame', 'local']);
+    const localStart = cachedHome ? ['frame', 'local'] : ['local'];
+    assert.deepEqual(calls, localStart, 'an empty home starts its local read immediately');
     if (background) changed('background'); finish(); await new Promise(setImmediate);
-    assert.deepEqual(calls, background ? ['frame', 'local', 'frame'] : ['frame', 'local', 'frame', 'state', 'worker', 'sync']); cleanup();
+    assert.deepEqual(calls, [...localStart, 'frame', ...(background ? [] : ['state', 'worker', 'sync'])]); cleanup();
   }
 });

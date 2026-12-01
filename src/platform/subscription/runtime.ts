@@ -18,9 +18,10 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let lastWall = 0;
 let initializationGeneration = 0;
 let serverClock: { at: number; monotonicAt: number } | undefined;
-const acceptanceQueues = new Map<string, Promise<void>>();
+const acceptanceQueues = new Map<string, Promise<SignedSubscriptionEntitlement>>();
 const acceptedProofs = new Map<string, SignedSubscriptionEntitlement>();
 let selecting: { userId: string | null; promise: Promise<void> } | undefined;
+let cachedRead: Promise<void> | undefined;
 export const subscriptionSnapshot = () => snapshot;
 export function subscribeSubscription(listener: () => void) {
   observers.add(listener);
@@ -49,11 +50,12 @@ function now() {
   return lastWall;
 }
 export const subscriptionCurrentTime = () => now();
-function acceptServerTime(entitlement: SignedSubscriptionEntitlement) {
+function acceptServerTime(entitlement: SignedSubscriptionEntitlement, receivedAt: number) {
   // Only a fresh response from the authenticated HTTPS request may repair an
   // untrusted wall clock. A saved or caller-provided certificate cannot do so.
-  const at = Math.max(entitlement.body.checkedAt, Math.floor(serverNow() ?? 0));
-  serverClock = { at, monotonicAt: performance.now() }; lastWall = at;
+  const monotonicAt = performance.now();
+  const at = Math.max(entitlement.body.checkedAt + Math.floor(Math.max(0, monotonicAt - receivedAt)), Math.floor(serverNow() ?? 0));
+  serverClock = { at, monotonicAt }; lastWall = at;
 }
 function key(userId: string) {
   if (!/^[A-Za-z0-9_.:@-]{1,128}$/u.test(userId)) throw new Error('利用者を確認できません。');
@@ -73,10 +75,10 @@ export async function startSubscriptions(): Promise<void> {
   const attempt = ++initializationGeneration;
   let unsubscribe: (() => void) | undefined;
   const work = (async () => {
-    const services = await import('../sharing/firebase-services');
-    const secure = await import('../sharing/secure-store');
+    const [services, secure, { onIdTokenChanged }] = await Promise.all([
+      import('../sharing/firebase-services'), import('../sharing/secure-store'), import('firebase/auth'),
+    ]);
     auth = services.getSharingServices().auth; vault = secure.sharingSecureVault;
-    const { onIdTokenChanged } = await import('firebase/auth');
     unsubscribe = onIdTokenChanged(auth, user => { if (attempt === initializationGeneration) void selectAccount(user && !user.isAnonymous ? user.uid : null); });
     await auth.authStateReady();
     const user = auth.currentUser;
@@ -91,34 +93,48 @@ export async function startSubscriptions(): Promise<void> {
 }
 function selectAccount(userId: string | null): Promise<void> {
   if (selecting?.userId === userId) return selecting.promise;
-  if (snapshot.userId === userId && snapshot.phase !== 'checking') return Promise.resolve();
+  if (snapshot.userId === userId && (userId !== null || snapshot.phase !== 'checking')) return Promise.resolve();
   const promise = selectAccountImpl(userId); selecting = { userId, promise };
   void promise.finally(() => { if (selecting?.promise === promise) selecting = undefined; }).catch(() => undefined);
   return promise;
 }
 async function selectAccountImpl(userId: string | null) {
-  const current = ++generation; refreshPending = undefined; forcedRefresh = false; clearTimeout(timer);
+  const current = ++generation; refreshPending = undefined; forcedRefresh = false; cachedRead = undefined; clearTimeout(timer);
   publish({ phase: userId ? 'checking' : 'signedOut', userId, entitlement: null, error: null, account: null });
   if (!userId) return;
-  try {
-    const saved = await vault!.getItem(key(userId)); if (current !== generation) return;
-    if (saved) {
-      const record = JSON.parse(saved);
-      if (!serverClock) lastWall = Math.max(lastWall, record.lastWall ?? 0);
-      const known = acceptedProofs.get(userId)?.body;
-      const signed = verifySubscriptionEntitlement(record.entitlement, { userId, publicKey: configuration().publicKey, now: now(),
-        lastRevision: known?.revision, lastCheckedAt: known?.checkedAt });
-      apply(signed);
-    } else publish({ ...snapshot, phase: 'locked' });
-  } catch { if (current === generation) publish({ ...snapshot, phase: 'locked', error: '契約状態を確認できませんでした。' }); }
-  if (current === generation) void refreshSubscription().catch(() => undefined);
+  const cache = restoreCachedEntitlement(userId, current);
+  void refreshSubscription();
+  await cache.catch(() => {
+    if (current === generation) publish({ ...snapshot, phase: 'locked', error: '契約状態を確認できませんでした。' });
+  });
 }
-function apply(entitlement: SignedSubscriptionEntitlement) {
+function restoreCachedEntitlement(userId: string, current: number): Promise<void> {
+  if (cachedRead) return cachedRead;
+  const work = (async () => {
+    const saved = await vault!.getItem(key(userId));
+    if (current !== generation || !saved) return;
+    // An unreadable vault may contain a newer signed revocation. Retry the read
+    // on the next request. A successfully read but invalid certificate grants no rights.
+    let signed: SignedSubscriptionEntitlement;
+    try {
+      const record = JSON.parse(saved);
+      signed = verifyForAccount(record.entitlement, userId, record.entitlement?.body?.checkedAt);
+      if (!serverClock && Number.isSafeInteger(record.lastWall)) lastWall = Math.max(lastWall, record.lastWall);
+    } catch { return; }
+    if (!serverClock && (signed.body.status === 'active' || signed.body.status === 'grace')) {
+      publish({ ...snapshot, entitlement: signed });
+    } else apply(signed, snapshot.error);
+  })();
+  cachedRead = work;
+  void work.catch(() => { if (cachedRead === work) cachedRead = undefined; });
+  return work;
+}
+function apply(entitlement: SignedSubscriptionEntitlement, error: string | null = null) {
   clearTimeout(timer);
   // The saved signature proves the grant and its deadline, but after a
   // process restart there is no trusted elapsed time for that deadline.
   const active = Boolean(serverClock) && hasSubscriptionAccess(entitlement.body, now());
-  publish({ ...snapshot, phase: active ? 'active' : 'locked', entitlement, error: null });
+  publish({ ...snapshot, phase: active ? 'active' : 'locked', entitlement, error });
   const current = generation;
   if (active) timer = setTimeout(() => {
     if (current !== generation || snapshot.entitlement?.signature !== entitlement.signature) return;
@@ -126,7 +142,18 @@ function apply(entitlement: SignedSubscriptionEntitlement) {
     if (snapshot.phase !== 'active') void refreshSubscription().catch(() => undefined);
   }, Math.max(1, entitlement.body.validUntil - now()));
 }
-export function acceptSubscription(input: unknown): Promise<void> {
+function verifyForAccount(input: unknown, userId: string, at: number) {
+  const previous = [snapshot.entitlement, acceptedProofs.get(userId)].filter((proof): proof is SignedSubscriptionEntitlement => Boolean(proof))
+    .sort((left, right) => right.body.revision - left.body.revision)[0];
+  const entitlement = verifySubscriptionEntitlement(input, { userId, publicKey: configuration().publicKey, now: at,
+    lastRevision: previous?.body.revision, lastCheckedAt: previous?.body.checkedAt });
+  if (previous?.body.revision === entitlement.body.revision && entitlementSigningText(previous.body) !== entitlementSigningText(entitlement.body)) throw new Error('同じ版の契約情報が一致しません。');
+  return entitlement;
+}
+export async function acceptSubscription(input: unknown): Promise<void> {
+  await persistEntitlement(input);
+}
+function persistEntitlement(input: unknown, response?: { checkedAt: number; receivedAt: number }): Promise<SignedSubscriptionEntitlement> {
   const userId = snapshot.userId; const current = generation;
   const ensureCurrent = () => {
     if (!userId || current !== generation || snapshot.userId !== userId || auth?.currentUser?.uid !== userId) throw new Error('購入時のアカウントで確認してください。');
@@ -134,11 +161,10 @@ export function acceptSubscription(input: unknown): Promise<void> {
   try { ensureCurrent(); } catch (error) { return Promise.reject(error); }
   const work = (acceptanceQueues.get(userId!) ?? Promise.resolve()).catch(() => undefined).then(async () => {
     ensureCurrent();
-    const previous = [snapshot.entitlement, acceptedProofs.get(userId!)].filter((proof): proof is SignedSubscriptionEntitlement => Boolean(proof))
-      .sort((left, right) => right.body.revision - left.body.revision)[0];
-    const entitlement = verifySubscriptionEntitlement(input, { userId: userId!, publicKey: configuration().publicKey, now: now(),
-      lastRevision: previous?.body.revision, lastCheckedAt: previous?.body.checkedAt });
-    if (previous?.body.revision === entitlement.body.revision && entitlementSigningText(previous.body) !== entitlementSigningText(entitlement.body)) throw new Error('同じ版の契約情報が一致しません。');
+    await restoreCachedEntitlement(userId!, current);
+    ensureCurrent();
+    const entitlement = verifyForAccount(input, userId!, response ? response.checkedAt : now());
+    if (response) acceptServerTime(entitlement, response.receivedAt);
     const remember = () => {
       acceptedProofs.set(userId!, entitlement);
       if (acceptedProofs.size > 32) acceptedProofs.delete(acceptedProofs.keys().next().value!);
@@ -156,6 +182,7 @@ export function acceptSubscription(input: unknown): Promise<void> {
       throw error;
     }
     remember(); ensureCurrent(); apply(entitlement);
+    return entitlement;
   });
   acceptanceQueues.set(userId!, work);
   void work.finally(() => { if (acceptanceQueues.get(userId!) === work) acceptanceQueues.delete(userId!); }).catch(() => undefined);
@@ -173,14 +200,16 @@ export async function subscriptionRequest(path: 'status' | 'verify', evidence?: 
       headers: { authorization: `Bearer ${token}`, ...(evidence ? { 'content-type': 'application/json' } : {}) },
       ...(evidence ? { body: JSON.stringify(evidence) } : {}), signal: controller.signal, redirect: 'error' }), controller.signal);
     const value = await bounded(() => response.json(), controller.signal);
+    const receivedAt = performance.now();
     if (!response.ok) throw Object.assign(new Error(typeof value?.message === 'string' && value.message.length < 500 ? value.message : 'ストアの購入情報を確認できませんでした。'),
       { code: typeof value?.code === 'string' ? value.code : undefined });
     if (current !== generation || auth?.currentUser?.uid !== user.uid) throw new Error('購入時のアカウントで確認してください。');
-    const previous = snapshot.entitlement?.body;
-    const entitlement = verifySubscriptionEntitlement(value.entitlement, { userId: user.uid, publicKey: configuration().publicKey,
-      now: value.entitlement?.body?.checkedAt, lastRevision: previous?.revision, lastCheckedAt: previous?.checkedAt });
-    acceptServerTime(entitlement);
-    if (path === 'status') await acceptSubscription(entitlement);
+    await bounded(() => restoreCachedEntitlement(user.uid, current), controller.signal);
+    if (current !== generation || auth?.currentUser?.uid !== user.uid) throw new Error('購入時のアカウントで確認してください。');
+    const checkedAt = value.entitlement?.body?.checkedAt;
+    const entitlement = path === 'status' ? await persistEntitlement(value.entitlement, { checkedAt, receivedAt })
+      : verifyForAccount(value.entitlement, user.uid, checkedAt);
+    if (path === 'verify') acceptServerTime(entitlement, receivedAt);
     if (typeof value.account?.appAccountToken !== 'string' || !/^[0-9a-f-]{36}$/u.test(value.account.appAccountToken)
       || !/^[a-f0-9]{64}$/u.test(value.account.obfuscatedAccountId)) throw new Error('購入するアカウントを確認できません。');
     if (current !== generation || auth?.currentUser?.uid !== user.uid) throw new Error('購入時のアカウントで確認してください。');
@@ -198,7 +227,8 @@ export function refreshSubscription(options: { force?: boolean } = {}): Promise<
     if (current !== generation) return;
     return subscriptionRequest('status', undefined, options.force === true);
   }).then(() => undefined).catch(() => {
-    if (current === generation) publish({ ...snapshot, error: '契約状態を確認できませんでした。' });
+    if (current === generation) publish({ ...snapshot, phase: snapshot.phase === 'checking' && snapshot.userId ? 'locked' : snapshot.phase,
+      error: '契約状態を確認できませんでした。' });
   });
   refreshPending = work; forcedRefresh = options.force === true;
   void work.finally(() => { if (refreshPending === work) {

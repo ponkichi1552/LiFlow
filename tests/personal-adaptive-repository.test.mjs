@@ -426,3 +426,47 @@ test('actual private appliance reset stops nonperiodic forecasts and retains ori
     assert.ok((await h.snapshot()).scheduleEntries.some(entry => entry.choreId === chore.id));
   }
 });
+
+test('cold personal home reuses current household and local calendar rows while keeping completion and Undo actionable', async t => {
+  const h = await fixture(t);
+  const before = await h.snapshot();
+  const queries = [];
+  const cold = { ...h.database };
+  for (const method of ['getFirstAsync', 'getAllAsync']) {
+    cold[method] = async (sql, ...args) => { queries.push(sql); return h.database[method](sql, ...args); };
+  }
+  await repository.initializeLocalDatabase(cold);
+  queries.length = 0;
+  const refreshed = await repository.loadPlannerSnapshot(cold);
+  assert.deepEqual(refreshed, before);
+  for (const pattern of [/FROM chore_definitions WHERE household_id\s*=/u, /FROM calendar_events e WHERE e.deleted=0/u]) {
+    assert.equal(queries.filter(sql => pattern.test(sql)).length, 1, 'the checked local rows should cross the SQLite bridge once');
+  }
+  assert.ok(!queries.some(sql => /SELECT source_revision,geometry_json FROM personal_adaptive_inputs/u.test(sql)),
+    'an unchanged projection should leave the full placement geometry in the database');
+  const entry = refreshed.scheduleEntries[0];
+  h.clock(entry.suggestedDate);
+  const receipt = await repository.completeChoreWithReceipt(cold, entry);
+  assert.ok(receipt.adaptiveOperationId);
+  assert.equal(await repository.undoCompletionReceipt(cold, receipt), true);
+  assert.ok((await repository.loadPlannerSnapshot(cold)).scheduleEntries.some(row => row.id === entry.id));
+});
+
+test('a write on the same cold connection invalidates captured rows before the personal plan is published', async t => {
+  const h = await fixture(t);
+  const existing = await h.snapshot();
+  const removed = existing.scheduleEntries[0].choreId;
+  let changed = false;
+  const cold = { ...h.database, async withTransactionAsync(work) {
+    if (!changed) {
+      changed = true;
+      h.connection.prepare('UPDATE chore_definitions SET enabled=0 WHERE id=?').run(removed);
+    }
+    await h.database.withTransactionAsync(work);
+  } };
+  await repository.initializeLocalDatabase(cold);
+  const current = await repository.loadPlannerSnapshot(cold);
+  assert.equal(changed, true);
+  assert.equal(current.chores.find(chore => chore.id === removed).enabled, false);
+  assert.ok(!current.scheduleEntries.some(entry => entry.choreId === removed));
+});

@@ -13,6 +13,7 @@ import { calendarNotificationDestination, calendarNotificationRequests, CALENDAR
 import { reconcileLocalNotifications } from '../notifications/reconcile-local-notifications';
 import { expoLocalNotificationGateway } from '../../platform/notifications/expo-local-notification-gateway';
 import { calendarReminderMinutes } from './reminder-preferences';
+import { waitForInitialFrame } from '../planner/initial-display-gate';
 import type { LocalDate } from '../../domain/shared/types';
 import { addDays, parseLocalDate } from '../../domain/scheduling/local-date';
 import { readLocalCalendarEventSource, subscribeLocalCalendar } from '../../platform/storage/calendar-events';
@@ -27,7 +28,7 @@ function calendarDeliveryKey({ notification, actionIdentifier }: CalendarNotific
     typeof scheduledAt === 'string' && scheduledAt ? scheduledAt : notification.date]);
 }
 
-function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited: boolean, leadDays: number | null, tick: number) {
+function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited: boolean, leadDays: number | null, tick: number, afterDisplay: () => Promise<void>) {
   const source = useMemo(() => ({ database, historyLimited, leadDays }), [database, historyLimited, leadDays]);
   const [range, setRange] = useState<{ source: typeof source; value: Pick<LocalCalendarSnapshot, 'events' | 'exceptions'> }>();
   useEffect(() => {
@@ -38,6 +39,8 @@ function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited
       if (pending) { dirty = true; return; }
       pending = true;
       try {
+        await afterDisplay();
+        if (!live) return;
         do {
           dirty = false;
           const today = new Date().toISOString().slice(0, 10) as LocalDate;
@@ -53,13 +56,17 @@ function useReminderHistory(database: SQLiteDatabase | undefined, historyLimited
     });
     void reload();
     return () => { live = false; unsubscribe(); };
-  }, [source, tick]);
+  }, [source, tick, afterDisplay]);
   return range?.source === source ? range.value : undefined;
 }
 
 /** One app-wide observer reconciles only calendar keys; housework settings and queues remain independent. */
 export function CalendarNotificationBridge() {
-  const { database, snapshot: personalPlanner } = usePlannerData({ personal: true });
+  const { database, snapshot: personalPlanner, waitForInitialRead } = usePlannerData({ personal: true });
+  const afterDisplay = useMemo(() => {
+    let ready: Promise<void> | undefined;
+    return () => ready ??= waitForInitialRead().then(() => waitForInitialFrame());
+  }, [waitForInitialRead]);
   const local = useLocalCalendar(database, false, true);
   const reminders = useCalendarReminders(database);
   const workspace = useWorkspace();
@@ -82,7 +89,7 @@ export function CalendarNotificationBridge() {
   const historyLimited = local.historyLimited === true;
   const personalLeadDays = reminders.settings.enabled ? reminders.settings.rules.reduce<number | null>((maximum, rule) =>
     rule.scope === 'personal' && rule.minutes !== null ? Math.max(maximum ?? 0, Math.ceil(rule.minutes / 1440)) : maximum, null) : null;
-  const reminderHistory = useReminderHistory(database, historyLimited, personalLeadDays, tick);
+  const reminderHistory = useReminderHistory(database, historyLimited, personalLeadDays, tick, afterDisplay);
   const personal = historyLimited ? reminderHistory : local.snapshot;
   const waitingForPersonal = historyLimited && personalLeadDays !== null && !personal;
   const personalEvents = personal?.events, personalExceptions = personal?.exceptions;
@@ -105,6 +112,8 @@ export function CalendarNotificationBridge() {
     let live = true;
     const current = () => { if (!live || latest.current !== identity) throw new Error('通知を更新するアカウント・予定が変わりました。'); };
     void (async () => {
+      await afterDisplay();
+      current();
       let verified = sources, retainScope = restoringScope;
       if (sameActive && reminders.settings.enabled) {
         let approved = false;
@@ -130,7 +139,7 @@ export function CalendarNotificationBridge() {
       });
     })().catch(() => { /* Resume/input changes retry a failed native update; saved rules stay intact. */ });
     return () => { live = false; };
-  }, [sameActive, restoringScope, identity, local.loading, local.error, reminders.loading, reminders.error, reminders.settings, sources, tick, workspace.ready, historyLimited, waitingForPersonal]);
+  }, [sameActive, restoringScope, identity, local.loading, local.error, reminders.loading, reminders.error, reminders.settings, sources, tick, workspace.ready, historyLimited, waitingForPersonal, afterDisplay]);
   const handled = useRef(new Set<string>());
   const groupTimeZone = sameActive && preparedModel?.plan.groupId === sameActive.groupId ? preparedModel.plan.timeZone : undefined;
   const waitingForDestinationZone = sameActive ? !groupTimeZone : personalPlanner === null;

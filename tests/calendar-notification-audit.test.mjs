@@ -8,6 +8,7 @@ import { sharedDocumentDigest } from '../src/features/sharing/crypto.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
 const event = (id, date, timeZone, fields = {}) => ({ ...newEventDraft(date, timeZone), id, revision: 1, title: id, ...fields });
+const ready = () => Promise.resolve();
 
 test('calendar day-before notices use the previous civil day and all-day reminders use the real start of a midnight gap', () => {
   const first = event('spring', '2026-03-09', 'America/New_York', { startMinute: 30, endMinute: 60 });
@@ -74,7 +75,8 @@ for (const platform of ['ios', 'android']) {
     const display = { peek: () => prepared, subscribe: () => () => {} };
     const screen = screenHarness('src/features/calendar/calendar-notification-bridge.tsx', { exportName: 'CalendarNotificationBridge', platform,
       effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
-        '../../hooks/use-planner-data': { usePlannerData: () => ({ database: {} }) },
+        '../../hooks/use-planner-data': { usePlannerData: () => ({ database: {}, waitForInitialRead: ready }) },
+        '../planner/initial-display-gate': { waitForInitialFrame: ready },
         '../../hooks/use-workspace': { useWorkspace: () => workspace },
         './use-local-calendar': { useLocalCalendar: () => personal },
         './use-calendar-reminders': { useCalendarReminders: () => reminder },
@@ -107,13 +109,15 @@ test('a large local history schedules from its own notification horizon and reso
   const prefs = { settings: { enabled: true, rules: [{ scope: 'personal', eventId: upcoming.id, anchorDate: null, minutes: 10 }] } };
   const display = { peek: () => undefined, subscribe: () => () => {} };
   const scheduled = new Map(), reads = [], navigations = [];
+  const frame = Promise.withResolvers();
   let receive;
   const screen = screenHarness('src/features/calendar/calendar-notification-bridge.tsx', { exportName: 'CalendarNotificationBridge',
     effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
       'expo-router': { router: { navigate: value => navigations.push(value) } },
       'expo-notifications': { addNotificationResponseReceivedListener: callback => { receive = callback; return { remove() {} }; },
         getLastNotificationResponse: () => null },
-      '../../hooks/use-planner-data': { usePlannerData: () => ({ database: calendar.database }) },
+      '../../hooks/use-planner-data': { usePlannerData: () => ({ database: calendar.database, waitForInitialRead: ready }) },
+      '../planner/initial-display-gate': { waitForInitialFrame: () => frame.promise },
       '../../hooks/use-workspace': { useWorkspace: () => workspace },
       './use-local-calendar': { useLocalCalendar: () => calendar },
       './use-calendar-reminders': { useCalendarReminders: () => prefs },
@@ -133,9 +137,8 @@ test('a large local history schedules from its own notification horizon and reso
       } },
     } });
   t.after(() => screen.unmount());
-  for (let i = 0; i < 12; i++) await screen.flush();
-  assert.deepEqual([...scheduled.values()].map(row => row.data.eventId), ['upcoming']);
-  assert.deepEqual(reads, [{ from: '2026-11-17', through: '2027-01-22' }]);
+  await screen.flush();
+  assert.deepEqual(reads, [], 'the automatic calendar range must yield to the first display');
   const response = { actionIdentifier: 'default', notification: { request: { identifier: 'old-reminder', content: { data: {
     kind: 'calendar-event', scope: 'personal', eventId: 'prior', anchorDate: old.startDate, date: old.startDate,
   } } } } };
@@ -143,7 +146,11 @@ test('a large local history schedules from its own notification horizon and reso
   for (let i = 0; i < 12; i++) await screen.flush();
   assert.equal(navigations.length, 1);
   assert.equal(navigations[0].params.calendarDate, '2026-09-14');
-  assert.deepEqual(reads.slice(1), [{ eventId: old.id, anchorDate: old.startDate }]);
+  assert.deepEqual(reads, [{ eventId: old.id, anchorDate: old.startDate }]);
+  frame.resolve();
+  for (let i = 0; i < 12; i++) await screen.flush();
+  assert.deepEqual([...scheduled.values()].map(row => row.data.eventId), ['upcoming']);
+  assert.deepEqual(reads.slice(1), [{ from: '2026-11-17', through: '2027-01-22' }]);
 });
 
 for (const platform of ['ios', 'android']) test(`${platform} replacement reminders navigate once per delivery and never clear a newer tap`, async t => {
@@ -156,6 +163,9 @@ for (const platform of ['ios', 'android']) test(`${platform} replacement reminde
   const display = { peek: () => undefined, subscribe: () => () => {} };
   const navigations = [];
   let receive, last, cleared = 0;
+  const localRead = Promise.withResolvers(), frame = Promise.withResolvers();
+  const waitForInitialRead = () => localRead.promise;
+  let frameRequests = 0, enumerations = 0;
   const response = (at, scheduled = true) => ({ actionIdentifier: 'default', notification: { date: Date.parse(at), request: {
     identifier: 'same-occurrence', content: { data: { kind: 'calendar-event', scope: 'personal', eventId: value.id,
       anchorDate: date, date, ...(scheduled ? { __houseworkFireAt: at } : {}) } } } } });
@@ -169,13 +179,14 @@ for (const platform of ['ios', 'android']) test(`${platform} replacement reminde
         getLastNotificationResponse: () => last,
         clearLastNotificationResponse: () => { last = null; cleared++; },
       },
-      '../../hooks/use-planner-data': { usePlannerData: () => ({ snapshot: planner }) },
+      '../../hooks/use-planner-data': { usePlannerData: () => ({ snapshot: planner, waitForInitialRead }) },
+      '../planner/initial-display-gate': { waitForInitialFrame: () => { frameRequests++; return frame.promise; } },
       '../../hooks/use-workspace': { useWorkspace: () => workspace },
       './use-local-calendar': { useLocalCalendar: () => personal },
       './use-calendar-reminders': { useCalendarReminders: () => prefs },
       '../sharing/v2-ui/workspace-data': { useWorkspaceDisplay: () => display },
       '../../platform/notifications/expo-local-notification-gateway': { expoLocalNotificationGateway: {
-        hasPermission: async () => false, getScheduledRequests: async () => [],
+        hasPermission: async () => false, getScheduledRequests: async () => { enumerations++; return []; },
       } },
     } });
   t.after(() => screen.unmount());
@@ -194,4 +205,11 @@ for (const platform of ['ios', 'android']) test(`${platform} replacement reminde
   assert.equal(cleared, 2);
   assert.deepEqual(navigations.map(params => params.calendarDate), [date, date, date]);
   assert.equal(new Set(navigations.map(params => params.calendarJump)).size, 3);
+  assert.equal(frameRequests, 0, 'taps navigate while the local planner is still loading');
+  assert.equal(enumerations, 0);
+  localRead.resolve(); await screen.flush();
+  assert.equal(frameRequests, 1);
+  assert.equal(enumerations, 0, 'native queue work leaves the first frame available');
+  frame.resolve(); await screen.flush();
+  assert.equal(enumerations, 1);
 });

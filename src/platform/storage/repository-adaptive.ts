@@ -79,38 +79,52 @@ async function privateGoogleCoverageInside(database: SQLiteDatabase, householdId
   }
   return { enabled: Boolean(state?.enabled), subject: state?.account_subject ?? null, days, mirror };
 }
+type AdaptiveSettings = {
+  frequency_mode: FrequencyMode; setup_completed: number; rest_days_json: string; heavy_daily_limit: number; normal_daily_limit: number;
+  created_at: string; weather_region: string | null; weather_region_name: string | null; weather_municipality_id: string | null;
+  weather_latitude: number | null; weather_longitude: number | null;
+};
+interface AdaptiveHouseholdRows {
+  chores: ChoreDefinition[];
+  settings: AdaptiveSettings;
+  stateRows: { chore_id: string; last_completed_date: LocalDate | null; last_completed_estimated: number; initial_pending: number }[];
+  entryRows: { entry_json: string }[];
+  assignmentRows: { chore_id: string; member_id: string }[];
+  localCalendar?: { from: LocalDate; through: LocalDate; timeZone: string; rows: Awaited<ReturnType<typeof readCalendarEventRows>> };
+}
+
 export async function readPersonalAdaptiveContextInside(database: SQLiteDatabase, input: {
   householdId: string; memberId: string; now: Date; timeZone: string; today?: LocalDate; assertInputsCurrent?(): void | Promise<void>;
-}): Promise<PersonalAdaptiveContext | null> {
-  const rows = await database.getAllAsync<{ id: string; enabled: number; definition_json: string }>(
-    'SELECT id,enabled,definition_json FROM chore_definitions WHERE household_id=?', input.householdId);
-  const chores = rows.map(row => ({ ...JSON.parse(row.definition_json) as ChoreDefinition, enabled: Boolean(row.enabled) }));
+}, captured?: AdaptiveHouseholdRows): Promise<PersonalAdaptiveContext | null> {
+  const chores = captured?.chores ?? (await database.getAllAsync<{ enabled: number; definition_json: string }>(
+    'SELECT enabled,definition_json FROM chore_definitions WHERE household_id=? ORDER BY rowid', input.householdId))
+    .map(row => ({ ...JSON.parse(row.definition_json) as ChoreDefinition, enabled: Boolean(row.enabled) }));
   if (!chores.some(usesPersonalAdaptivePlanner)) return null;
-  const settings = await database.getFirstAsync<{ frequency_mode: FrequencyMode; setup_completed: number; rest_days_json: string;
-    heavy_daily_limit: number; normal_daily_limit: number; created_at: string; weather_region: string | null; weather_region_name: string | null;
-    weather_municipality_id: string | null; weather_latitude: number | null; weather_longitude: number | null }>(`SELECT s.*,h.created_at FROM household_settings s
+  const settings = captured?.settings ?? await database.getFirstAsync<AdaptiveSettings>(`SELECT s.*,h.created_at FROM household_settings s
     JOIN households h ON h.id=s.household_id WHERE s.household_id=?`, input.householdId);
   if (!settings?.setup_completed) return null;
   const owner = await readAdaptiveOwnerInputs(database, input.now);
   const timeZone = owner?.preferences?.timeZone ?? input.timeZone;
   const today = owner?.preferences ? sharedLocalDate(input.now, timeZone) : input.today ?? localDateFromDate(input.now);
+  const through = addDays(today, 180);
   const municipality = resolveWeatherMunicipality(settings.weather_region && settings.weather_region_name
     && settings.weather_latitude !== null && settings.weather_longitude !== null ? { region: settings.weather_region,
       displayName: settings.weather_region_name, municipalityId: settings.weather_municipality_id ?? undefined,
       latitude: settings.weather_latitude, longitude: settings.weather_longitude } : null);
   const usesWeather = chores.some(chore => chore.enabled && !chore.archived && personalChoreUsesWeather(chore));
   const [stateRows, entryRows, completions, assignmentRows, pref, calendar, googleCoverage, weather] = await Promise.all([
-    database.getAllAsync<{ chore_id: string; last_completed_date: LocalDate | null; last_completed_estimated: number; initial_pending: number }>(
+    captured?.stateRows ?? database.getAllAsync<{ chore_id: string; last_completed_date: LocalDate | null; last_completed_estimated: number; initial_pending: number }>(
       'SELECT s.* FROM chore_state s JOIN chore_definitions d ON d.id=s.chore_id WHERE d.household_id=?', input.householdId),
-    database.getAllAsync<{ entry_json: string }>('SELECT entry_json FROM chore_schedule_entries WHERE household_id=?', input.householdId),
+    captured?.entryRows ?? database.getAllAsync<{ entry_json: string }>('SELECT entry_json FROM chore_schedule_entries WHERE household_id=?', input.householdId),
     database.getAllAsync<{ id: string; chore_id: string; schedule_entry_id: string | null; completed_at: string;
       completed_local_date: LocalDate | null; completed_by_member_id: string | null }>(`SELECT * FROM chore_completions
       WHERE household_id=? AND outcome='completed' AND (completed_local_date=? OR completed_local_date IS NULL AND completed_at>=?)`,
     input.householdId, today, addDays(today, -2)),
-    database.getAllAsync<{ chore_id: string; member_id: string }>(`SELECT a.* FROM chore_assignments a JOIN chore_definitions d ON d.id=a.chore_id WHERE d.household_id=?`, input.householdId),
+    captured?.assignmentRows ?? database.getAllAsync<{ chore_id: string; member_id: string }>(`SELECT a.* FROM chore_assignments a JOIN chore_definitions d ON d.id=a.chore_id WHERE d.household_id=?`, input.householdId),
     owner?.preferences ? Promise.resolve(null) : database.getFirstAsync<{ preferences_json: string }>('SELECT preferences_json FROM personal_adaptive_preferences WHERE household_id=?', input.householdId),
-    readCalendarEventRows(database, { from: today, through: addDays(today, 180) }),
-    privateGoogleCoverageInside(database, input.householdId, today, addDays(today, 180), timeZone),
+    captured?.localCalendar?.from === today && captured.localCalendar.through === through && captured.localCalendar.timeZone === timeZone
+      ? captured.localCalendar.rows : readCalendarEventRows(database, { from: today, through }),
+    privateGoogleCoverageInside(database, input.householdId, today, through, timeZone),
     readRegionalWeatherInside(database, usesWeather ? municipality?.id : null),
   ]);
   const own = snapshotPersonalPlacementPreferences(pref ? JSON.parse(pref.preferences_json) : { allowedBands: [], dayOverrides: [] });
@@ -151,11 +165,11 @@ export async function readPersonalAdaptiveContextInside(database: SQLiteDatabase
   const mirrored = googleCoverage.mirror; const fetched = Date.parse(mirrored?.lastSyncAt ?? '');
   const exactMirror = Boolean(mirrored?.enabled && mirrored.complete && (!googleCoverage.enabled || googleCoverage.subject && mirrored.subject === googleCoverage.subject) && !mirrored.error
     && fetched <= input.now.getTime() && input.now.getTime() - fetched <= CALENDAR_AVAILABILITY_MAX_AGE_MS);
-  const privateBusy = privateBusyPlacement(owner?.privateCalendar, owner?.ownerUserId ?? null, today, addDays(today, 180), timeZone, input.now.getTime());
+  const privateBusy = privateBusyPlacement(owner?.privateCalendar, owner?.ownerUserId ?? null, today, through, timeZone, input.now.getTime());
   const opaqueDates = new Set<LocalDate>(privateBusy.opaqueDates);
   if ((googleCoverage.enabled || mirrored?.enabled) && !exactMirror) {
     const known = new Map(googleCoverage.days.map(day => [day.local_date, day]));
-    for (let date = today; date <= addDays(today, 180); date = addDays(date, 1)) {
+    for (let date = today; date <= through; date = addDays(date, 1)) {
       const value = known.get(date); const stamp = Date.parse(value?.fetched_at ?? '');
       if (mirrored?.enabled || !value || value.time_zone !== timeZone || !Number.isFinite(stamp) || stamp > input.now.getTime()
         || input.now.getTime() - stamp > CALENDAR_AVAILABILITY_MAX_AGE_MS || value.busy_minutes !== 0) opaqueDates.add(date);
@@ -175,7 +189,7 @@ export async function readPersonalAdaptiveContextInside(database: SQLiteDatabase
         weather ? [municipality?.id, weatherPlanningIntervals(weather.forecast)] : null], sharedLoads: [owner?.ownerUserId ?? null, shared.loads, [...shared.suppressedPersonalChoreIds].sort()] }, adaptivePersonalDigest),
     prepareGeometry() {
       if (geometry) return geometry;
-      geometry = prepareAdaptivePlacementInput({ from: today, through: addDays(today, 180), timeZone,
+      geometry = prepareAdaptivePlacementInput({ from: today, through, timeZone,
         preferences, ...calendarInput, busy: privateBusy.busy, ...(weatherCacheFreshness(weather, input.now.getTime()).placement ? { weatherForecast: weather!.forecast } : {}),
         fingerprint: adaptivePersonalDigest });
       if (opaqueDates.size) {

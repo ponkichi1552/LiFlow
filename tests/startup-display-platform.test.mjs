@@ -34,7 +34,7 @@ test('native base64 display decryption keeps the existing AES-GCM nonce cipherte
 
 function fixture() {
   let selection = { userId: 'owner', groupId: 'house' }; let afterRead = () => {}; let reads = 0; let rows = true; let onQuery = () => {};
-  let selectionReads = 0, prefetches = 0;
+  let selectionReads = 0, registryOpens = 0;
   const record = { ...selection, status: 'active', anchor: { groupId: 'house' }, rosterArchive: [] }; let slot = 'house';
   const model = { viewerUserId: 'owner', plan: { groupId: 'house' } };
   let openedScope;
@@ -49,16 +49,21 @@ function fixture() {
       canReuse: input => startupDisplayScope(input) === openedScope,
     }) },
     './native-crypto.ts': {}, './secure-store.ts': {},
-    './workspaces.ts': { prepareExistingSharingRegistry: () => { prefetches++; },
-      readSharingSelection: async () => { selectionReads++; return selection; }, sharingRegistryDatabase: async () => ({ getFirstAsync: async sql => {
-      onQuery(); return sql.includes('SELECT 1') ? rows ? { present: 1 } : null : { group_id: slot };
-    } }) },
+    './workspaces.ts': {
+      readSharingSelection: async () => { selectionReads++; return selection; },
+      sharingRegistryDatabase: async () => {
+        registryOpens++;
+        return { getFirstAsync: async sql => {
+          onQuery(); return sql.includes('SELECT 1') ? rows ? { present: 1 } : null : { group_id: slot };
+        } };
+      },
+    },
     '../storage/sharing-registry.ts': { readSharingWorkspace: async () => record,
       readSharingDisplayEnvelope: async (_db, userId, groupId) => userId === record.userId && groupId === slot ? { record, encrypted: 'opaque' } : null,
       readSharingDisplayCandidate: async (_db, userId, groupId) => userId === record.userId && groupId === slot ? record : null },
     '../storage/isolated-transaction.ts': transactions,
   });
-  return { module, record, model, reads: () => reads, selectionReads: () => selectionReads, prefetches: () => prefetches,
+  return { module, record, model, reads: () => reads, selectionReads: () => selectionReads, registryOpens: () => registryOpens,
     select: value => { selection = value; }, rows: value => { rows = value; }, query: fn => { onQuery = fn; }, slot: value => { slot = value; }, after: work => { afterRead = work; } };
 }
 test('the foreground prefetch starts a single protected read and checks the current account again before presenting', async () => {
@@ -66,11 +71,19 @@ test('the foreground prefetch starts a single protected read and checks the curr
   f.module.prepareSavedStartupDisplay();
   f.module.prepareSavedStartupDisplay();
   assert.equal(f.selectionReads(), 1);
-  assert.equal(f.prefetches(), 1);
   f.select({ userId: 'new-user', groupId: 'house' });
   assert.equal(await f.module.readSavedStartupDisplay(), undefined);
   assert.equal(f.reads(), 1, 'the old selection supplied the encrypted lookup');
+  assert.equal(f.registryOpens(), 1);
   assert.equal(f.selectionReads(), 2, 'the former account cannot supply the displayed model');
+});
+test('cold personal startup does not open the sharing database without a protected selection', async () => {
+  const f = fixture();
+  f.select(null);
+  f.module.prepareSavedStartupDisplay();
+  assert.equal(await f.module.readSavedStartupDisplay(), undefined);
+  assert.equal(f.selectionReads(), 1);
+  assert.equal(f.registryOpens(), 0);
 });
 test('startup presentation requires the protected selection and current single membership without initializing Firebase or opening a writable workspace', async () => {
   const f = fixture(); assert.deepEqual(await f.module.readSavedStartupDisplay(), { record: f.record, model: f.model });

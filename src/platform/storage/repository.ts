@@ -69,7 +69,7 @@ import type { CommonCompletionSource } from '../../features/planner/common-chore
 import { validateWidgetCompletionOperation } from '../../features/widgets/completion-operation.ts';
 import type { WidgetCompletionOperation } from '../../features/widgets/completion-operation.ts';
 import { sharedDocumentDigest } from '../../features/sharing/crypto.ts';
-import { readCalendarEventRows } from './calendar-event-rows';
+import { readScopedCalendarEventRows } from './calendar-event-rows';
 import { combineCalendarAvailability, localCalendarAvailability } from '../../features/calendar/local-availability';
 import { notifyGooglePlannerChanges } from '../../features/google-sync/planner-change-events';
 import { choreOccurrenceName } from '../../domain/chores/occurrence-name.ts';
@@ -287,7 +287,7 @@ interface DefinitionRow {
 
 interface StateRow {
   chore_id: string;
-  last_completed_date: string | null;
+  last_completed_date: LocalDate | null;
   last_completed_estimated: number;
   initial_pending: number;
   initial_scheduled_date: string | null;
@@ -557,8 +557,8 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
   const dataVersion = await plannerDataVersion(database);
   // The adopted adaptive-scheduling specification retains personal source history
   // for learning and exact undo. Presentation may use a shorter date range.
-  const householdRow = await database.getFirstAsync<HouseholdRow>(
-    'SELECT id, name, created_at FROM households WHERE id = ?', LOCAL_HOUSEHOLD_ID,
+  const householdRow = await database.getFirstAsync<HouseholdRow & { connection_changes: number }>(
+    'SELECT id, name, created_at, total_changes() AS connection_changes FROM households WHERE id = ?', LOCAL_HOUSEHOLD_ID,
   );
   const settingsRow = await database.getFirstAsync<SettingsRow>(
     `SELECT frequency_mode, rest_days_json, heavy_daily_limit, normal_daily_limit,
@@ -569,8 +569,8 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
   if (!householdRow || !settingsRow) throw new Error('Local household could not be initialized');
 
   const [definitionRows, stateRows, memberRows, assignmentRows, dependencyRows, completionRows, scheduleEntryRows, wasteRows, applianceRows, hiddenWasteRows] = await Promise.all([
-    database.getAllAsync<DefinitionRow>(
-      'SELECT id, enabled, definition_json FROM chore_definitions WHERE household_id = ? ORDER BY name', LOCAL_HOUSEHOLD_ID,
+    database.getAllAsync<DefinitionRow & { storage_order: number }>(
+      'SELECT id, enabled, definition_json, rowid AS storage_order FROM chore_definitions WHERE household_id = ? ORDER BY name', LOCAL_HOUSEHOLD_ID,
     ),
     database.getAllAsync<StateRow>(
       `SELECT s.chore_id, s.last_completed_date, s.last_completed_estimated, s.initial_pending,
@@ -612,10 +612,11 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
     createdAt: householdRow.created_at,
   };
   const settings = householdSettingsFromRow(householdRow.id, settingsRow);
-  const chores = definitionRows.map((row) => ({
+  const definitions = definitionRows.map((row) => ({
     ...(JSON.parse(row.definition_json) as ChoreDefinition),
     enabled: Boolean(row.enabled),
-  })).sort((a, b) => comparePersonalChoreOrder(a, b) || compareBuiltInChoreOrder(a, b));
+  }));
+  const chores = [...definitions].sort((a, b) => comparePersonalChoreOrder(a, b) || compareBuiltInChoreOrder(a, b));
   const adaptiveChoreIds = new Set(chores.filter(usesPersonalAdaptivePlanner).map(chore => chore.id));
   let states = stateRows.map((row): ChoreState => ({
     choreId: row.chore_id,
@@ -653,7 +654,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
   const weatherOutcome: WeatherScheduleOutcome = settings.weatherLocation ? 'current' : 'disabled';
   const weatherAdjustmentCount = 0;
   // Availability is optional: corrupt/unavailable cache never prevents normal planning or completion.
-  const { google: googleAvailability, combined: externalAvailabilityByDate } = savedOnly ? {} : await plannerCalendarAvailability(database, today, calendarNow, timeZone);
+  const { google: googleAvailability, combined: externalAvailabilityByDate, localCalendar } = savedOnly ? {} : await plannerCalendarAvailability(database, today, calendarNow, timeZone);
   if (settings.setupCompleted && !savedOnly) {
     // Repair records made by the old enable path, which left an unknown first date non-pending.
     const statesById = new Map(states.map((state) => [state.choreId, state]));
@@ -710,8 +711,16 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
     scheduleEntries = await replaceGeneratedSchedule(database, household.id, scheduleEntries, scheduleResult.simulatedCompletions, missingInitialDates,
       { dataVersion, repairedStates, calendarSignature: settingsRow.planner_calendar_signature === calendarSignature ? undefined : calendarSignature,
         ...(chores.some(usesPersonalAdaptivePlanner) ? { additionalEntries: async () => {
+          // The outer read already loaded these inputs. The surrounding transaction checks foreign
+          // commits. Check writes on this connection too before reusing its captured household rows.
+          const current = await database.getFirstAsync<{ changes: number }>('SELECT total_changes() AS changes');
+          if (current?.changes !== householdRow.connection_changes) throw new PlannerInputsChangedError();
           const context = await readPersonalAdaptiveContextInside(database, { householdId: household.id, memberId: LOCAL_MEMBER_ID, today,
-            now: calendarNow, timeZone, assertInputsCurrent: () => assertPlannerDataVersion(database, dataVersion) });
+            now: calendarNow, timeZone, assertInputsCurrent: () => assertPlannerDataVersion(database, dataVersion) }, {
+            chores: definitions.map((chore, i) => ({ chore, order: definitionRows[i].storage_order }))
+              .sort((a, b) => a.order - b.order).map(row => row.chore),
+            settings: { ...settingsRow, created_at: household.createdAt }, stateRows, entryRows: scheduleEntryRows, assignmentRows, localCalendar,
+          });
           if (!context) return [];
           const seasonal = await synchronizeSeasonalRepositoryInside(database, context);
           const views = await synchronizePersonalAdaptiveInside(database, context);
@@ -2871,10 +2880,15 @@ async function readCalendarPlanningSignaturesImpl(database: SQLiteDatabase, now 
 
 /** The freshness check and planner must hash identical optional sources and coverage. */
 async function plannerCalendarAvailability(database: SQLiteDatabase, today: LocalDate, now: Date, timeZone: string) {
-  const google = await getFreshCalendarAvailabilityDaysImpl(database, now, timeZone).catch(() => undefined);
-  const local = await readCalendarEventRows(database, { from: today, through: addDays(today, 180) })
-    .then(({ events, exceptions }) => localCalendarAvailability(events, exceptions, today, addDays(today, 180), timeZone)).catch(() => undefined);
-  return { google, combined: combineCalendarAvailability(google, local) };
+  const { from, through } = plannerGenerationRange(today);
+  const [google, calendar] = await Promise.all([
+    getFreshCalendarAvailabilityDaysImpl(database, now, timeZone).catch(() => undefined),
+    readScopedCalendarEventRows(database, { from, through }).catch(() => undefined),
+  ]);
+  let local;
+  try { if (calendar) local = localCalendarAvailability(calendar.rows.events, calendar.rows.exceptions, from, through, timeZone); }
+  catch { /* An unreadable optional calendar cannot block the ordinary planner. */ }
+  return { google, combined: combineCalendarAvailability(google, local), localCalendar: calendar?.localOnly ? { from, through, timeZone, rows: calendar.rows } : undefined };
 }
 
 async function hasFreshCalendarCoverageImpl(database: SQLiteDatabase, range: CalendarQueryRange, now = new Date()): Promise<boolean> {

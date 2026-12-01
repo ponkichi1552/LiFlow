@@ -1,7 +1,7 @@
 import { createStartupDisplayCache, startupDisplayScope } from '../../features/planner/startup-display.ts';
 import { decryptNativeBase64, nativeSharingCrypto } from './native-crypto.ts';
 import { sharingSecureVault } from './secure-store.ts';
-import { prepareExistingSharingRegistry, readSharingSelection, sharingRegistryDatabase } from './workspaces.ts';
+import { readSharingSelection, sharingRegistryDatabase } from './workspaces.ts';
 import { readSharingWorkspace, readSharingDisplayCandidate, readSharingDisplayEnvelope } from '../storage/sharing-registry.ts';
 import { withIsolatedSqliteTransaction } from '../storage/isolated-transaction.ts';
 import { traceStartup } from '@/platform/diagnostics/startup-timing';
@@ -19,7 +19,6 @@ export function prepareSavedStartupDisplay() {
   startedCandidate = true;
   firstCandidate = loadStartupCandidate();
   void firstCandidate.catch(() => undefined);
-  prepareExistingSharingRegistry();
 }
 
 function serializeWrite<T>(userId: string, groupId: string, work: () => Promise<T>): Promise<T> {

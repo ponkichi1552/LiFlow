@@ -154,7 +154,6 @@ async function saveInput(database: SQLiteDatabase, input: PersonalAdaptiveContex
 /** Initial generation and legitimate input changes only. Render/day passage reads the durable projection. */
 export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase, input: PersonalAdaptiveContext) {
   await requireTransaction(database); const views = await readAllAdaptivePersonalInside(database);
-  const previous = await savedInput(database, input.householdId);
   const ownChores = input.chores.filter(chore => usesPersonalAdaptivePlanner(chore) && !chore.archived && personalChoreHistoryPolicy(chore, input.mode).kind === 'personal');
   if (!ownChores.length) return views;
   const missing = ownChores.filter(chore => chore.enabled && !views.has(chore.id));
@@ -166,9 +165,18 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
       || JSON.stringify(view.state.policy.schedule ?? null) !== JSON.stringify(policy.schedule ?? null)
       || (['frequent', 'balanced', 'relaxed'] as const).some(mode => view.state.policy.initialDays[mode] !== policy.initialDays[mode]);
   });
-  const definitionChanges = ownChores.filter(chore => previous?.definitions[chore.id] !== definitionSignature(chore, input.fingerprint));
-  const sourceChanged = previous?.sourceRevision !== input.sourceRevision;
-  if (!sourceChanged && !missing.length && !policyChanged.length && !definitionChanges.length) return views;
+  if (!missing.length && !policyChanged.length) {
+    // A stable cold read needs only the signatures. Keep half a year of placement geometry
+    // and any saved forecast inside SQLite until an input really requires replanning.
+    const saved = await database.getFirstAsync<{ definitions: string | null }>(`SELECT json_extract(geometry_json,'$.definitions') AS definitions
+      FROM personal_adaptive_inputs WHERE household_id=? AND source_revision=? AND json_type(geometry_json,'$.geometry')='object'`,
+    input.householdId, input.sourceRevision);
+    if (saved?.definitions) {
+      const definitions = JSON.parse(saved.definitions) as Record<string, string>;
+      if (ownChores.every(chore => definitions[chore.id] === definitionSignature(chore, input.fingerprint))) return views;
+    }
+  }
+  const previous = await savedInput(database, input.householdId);
   const geometry = await input.prepareGeometry(); const changedIds = new Set<string>();
   const initialRequests = missing.flatMap(chore => {
     if (input.suppressedChoreIds?.has(chore.id)) return [];

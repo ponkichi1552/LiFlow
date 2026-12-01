@@ -99,10 +99,11 @@ export function PlannerDataProvider({ children, databaseOverride }: { children: 
         ? millisecondsUntilNextSharedDay(new Date(), controller.getSnapshot().snapshot!.timeZone!) : millisecondsUntilNextLocalDay(new Date())) + 100);
     };
     const resume = (preferIdle = false) => {
+      const hasDisplayedHome = preferIdle || Boolean(controller.getSnapshot().snapshot);
       const current = ++activation;
       // Native/background work can use another SQLite connection, so bypass the JS cache on resume.
       // Remote imports must not invalidate or occupy the database before its first local result.
-      void waitForInitialFrame(preferIdle).then(async () => {
+      void (hasDisplayedHome ? waitForInitialFrame(preferIdle) : Promise.resolve()).then(async () => {
         // A saved home is already usable. Let it paint before protected-owner
         // restoration and cold plan validation occupy the JS runtime.
         if (!live || current !== activation || appState === 'background' || appState === 'inactive') return;

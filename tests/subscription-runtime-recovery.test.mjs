@@ -17,6 +17,7 @@ async function fixture(run, options = {}) {
   let failures = options.failures ?? 0;
   const timers = new Map();
   let timerId = 0;
+  let read = async key => saved.get(key) ?? null;
   let write = async (key, value) => saved.set(key, value);
   const proof = (revision, status = 'active', checkedAt = at) => signer.sign({ schemaVersion: 1, userId: 'person-a', revision,
     status, store: 'google', productId: 'monthly', autoRenew: false, checkedAt, expiresAt: at + 86400_000, validUntil: at + 3600_000 });
@@ -31,17 +32,67 @@ async function fixture(run, options = {}) {
     const runtime = loadNativeModule('src/platform/subscription/runtime.ts', {
       '../../features/subscription/entitlement': entitlement,
       '../sharing/firebase-services': { getSharingServices: () => ({ auth }) },
-      '../sharing/secure-store': { sharingSecureVault: { getItem: async key => saved.get(key) ?? null,
+      '../sharing/secure-store': { sharingSecureVault: { getItem: key => read(key),
         setItem: (key, value) => write(key, value), removeItem: async key => saved.delete(key) } },
       'firebase/auth': { onIdTokenChanged: () => { watcherCount++; return () => { watcherCount--; }; } },
     }, { setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; }, clearTimeout: id => timers.delete(id) });
-    await run({ runtime, proof, saved, auth, at, timers, watcherCount: () => watcherCount,
+    await run({ runtime, proof, saved, auth, at, timers, validAccount, watcherCount: () => watcherCount, setRead: fn => { read = fn; },
       setWrite: fn => { write = fn; }, setReply: fn => { reply = fn; } });
   } finally {
     globalThis.fetch = originalFetch;
     fields.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
   }
 }
+
+test('a fast status and purchase verification wait for the saved revocation before trusting a revision or its clock', () => fixture(async h => {
+  const cache = Promise.withResolvers();
+  let calls = 0, reads = 0;
+  const phases = [];
+  h.setRead(() => { reads++; return cache.promise; });
+  h.setReply(async () => { calls++; return { ok: true, json: async () => ({ entitlement: h.proof(9), account: h.validAccount }) }; });
+  h.runtime.subscribeSubscription(() => phases.push(h.runtime.subscriptionSnapshot().phase));
+  const started = h.runtime.startSubscriptions();
+  await new Promise(setImmediate);
+  assert.equal(calls, 1, 'the authenticated HTTP request should already run while secure storage is pending');
+  const refresh = h.runtime.refreshSubscription();
+  const verify = assert.rejects(h.runtime.subscriptionRequest('verify', { store: 'google', proof: 'synthetic' }));
+  const direct = assert.rejects(h.runtime.acceptSubscription(h.proof(9)));
+  await new Promise(setImmediate);
+  assert.deepEqual([reads, calls], [1, 2]);
+  assert.equal(h.runtime.subscriptionSnapshot().phase, 'checking');
+  assert.equal(h.runtime.subscriptionSnapshot().entitlement, null);
+  cache.resolve(JSON.stringify({ entitlement: h.proof(10, 'revoked'), lastWall: h.at }));
+  await Promise.all([started, refresh, verify, direct]);
+  assert.equal(h.runtime.subscriptionSnapshot().entitlement.body.status, 'revoked');
+  assert.equal(h.runtime.subscriptionSnapshot().account, null);
+  await h.runtime.acceptSubscription(h.proof(11));
+  assert.ok(!phases.includes('active'), 'an older server response cannot establish trusted time for a later offline grant');
+}));
+
+test('an unavailable secure cache keeps access locked until a retry reads it and receives a current signed status', () => fixture(async h => {
+  h.setRead(async () => { throw new Error('device locked'); });
+  await h.runtime.startSubscriptions();
+  await h.runtime.refreshSubscription();
+  assert.equal(h.runtime.subscriptionSnapshot().phase, 'locked');
+  assert.ok(h.runtime.subscriptionSnapshot().error);
+  assert.equal(h.runtime.subscriptionSnapshot().account, null);
+  h.setRead(async key => h.saved.get(key));
+  await h.runtime.refreshSubscription();
+  assert.equal(h.runtime.subscriptionSnapshot().phase, 'active');
+}));
+
+test('a cold account without a certificate stays protected while online status is pending and offers recovery on failure', () => fixture(async h => {
+  const reply = Promise.withResolvers();
+  h.setReply(() => reply.promise);
+  await h.runtime.startSubscriptions();
+  const refresh = h.runtime.refreshSubscription();
+  assert.equal(h.runtime.subscriptionSnapshot().phase, 'checking');
+  assert.throws(h.runtime.captureSubscriptionAccess());
+  reply.reject(new Error('offline'));
+  await refresh;
+  assert.equal(h.runtime.subscriptionSnapshot().phase, 'locked');
+  assert.ok(h.runtime.subscriptionSnapshot().error);
+}, { cached: false }));
 
 test('subscription initialization retries after a partial auth failure and leaves exactly one observer', async () => fixture(async h => {
   await h.runtime.startSubscriptions();

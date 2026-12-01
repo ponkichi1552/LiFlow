@@ -29,8 +29,15 @@ const copy = (value: EventDraft): EventDraft => ({ ...value, ...(value.customRec
   ...(value.customRecurrence.unit === 'month' && value.customRecurrence.on === 'dates' ? { days: [...value.customRecurrence.days] } : {}),
 } } : {}) });
 
+interface CalendarEventRows { events: CalendarEvent[]; exceptions: CalendarException[]; nextAfterId?: string }
+
 /** Caller supplies a verified personal DB/serialized transaction; no cloud or UI imports. */
-export async function readCalendarEventRows(database: SQLiteDatabase, range?: CalendarEventReadRange, target?: CalendarEventReadTarget, page?: CalendarEventReadPage): Promise<{ events: CalendarEvent[]; exceptions: CalendarException[]; nextAfterId?: string }> {
+export async function readCalendarEventRows(database: SQLiteDatabase, range?: CalendarEventReadRange, target?: CalendarEventReadTarget, page?: CalendarEventReadPage): Promise<CalendarEventRows> {
+  return (await readScopedCalendarEventRows(database, range, target, page)).rows;
+}
+
+/** Ownership-dependent imports must pass their account checks again at the next planning read. */
+export async function readScopedCalendarEventRows(database: SQLiteDatabase, range?: CalendarEventReadRange, target?: CalendarEventReadTarget, page?: CalendarEventReadPage) {
   if (page && (!Number.isSafeInteger(page.limit) || page.limit < 1 || page.limit > 500 || page.afterId !== undefined && !page.afterId)) throw new Error('予定の検索範囲を確認してください。');
   if (page && target) throw new Error('予定の検索範囲を確認してください。');
   if (target) {
@@ -186,5 +193,6 @@ export async function readCalendarEventRows(database: SQLiteDatabase, range?: Ca
     } else nextCache.full = next;
     validated.set(database, nextCache);
   }
-  return { events, exceptions: projectedExceptions, ...(hasMoreRows && rows.length ? { nextAfterId: rows.at(-1)!.id } : {}) };
+  return { rows: { events, exceptions: projectedExceptions, ...(hasMoreRows && rows.length ? { nextAfterId: rows.at(-1)!.id } : {}) },
+    localOnly: !control };
 }

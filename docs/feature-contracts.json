@@ -10386,6 +10386,14 @@
     "feature": "startup-local-display-priority",
     "tests": [
       {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "cold personal home reuses current household and local calendar rows while keeping completion and Undo actionable"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "a write on the same cold connection invalidates captured rows before the personal plan is published"
+      },
+      {
         "file": "tests/sharing-v2-workspace-routes.test.mjs",
         "name": "${platform} saved guide and library content is visible before restoration without constructing an unverified controller"
       },
@@ -10612,6 +10620,14 @@
   {
     "feature": "personal-startup-without-unrelated-sharing-auth-wait",
     "tests": [
+      {
+        "file": "tests/startup-display-platform.test.mjs",
+        "name": "cold personal startup does not open the sharing database without a protected selection"
+      },
+      {
+        "file": "tests/sharing-database-location.test.mjs",
+        "name": "startup resolves the backup-excluded registry location without probing for the database"
+      },
       {
         "file": "tests/startup-display-platform.test.mjs",
         "name": "early personal presentation requires no protected selection and no admitted or pending shared workspace from any account"
@@ -11434,6 +11450,14 @@
       {
         "file": "tests/subscription-runtime-recovery.test.mjs",
         "name": "subscription initialization retries after a partial auth failure and leaves exactly one observer"
+      },
+      {
+        "file": "tests/subscription-runtime-recovery.test.mjs",
+        "name": "a fast status and purchase verification wait for the saved revocation before trusting a revision or its clock"
+      },
+      {
+        "file": "tests/subscription-runtime-recovery.test.mjs",
+        "name": "a cold account without a certificate stays protected while online status is pending and offers recovery on failure"
       },
       {
         "file": "tests/subscription-runtime-recovery.test.mjs",
