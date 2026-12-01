@@ -28,7 +28,7 @@ At the start of work and when resuming it, read `docs/user-working-instructions.
 
 ## Weather service
 
-- Route weather requests only to the self-hosted Raspberry Pi weather API configured by `EXPO_PUBLIC_WEATHER_SELF_HOST_URL`. Keep Google Cloud out of the weather retrieval and refresh path. When the Pi is unavailable, use the device's existing weather cache according to its freshness rules. Keep this routing decision separate from the account and sharing services.
+- Use the configured LiFlow weather Supabase project via `EXPO_PUBLIC_WEATHER_SUPABASE_URL`. Preserve the on-device cache and its freshness rules when the network is unavailable. The optional self-hosted route is for explicitly configured deployments. Keep Google Cloud out of the weather retrieval and refresh path, and keep weather separate from account and sharing services.
 
 ## Canonical development source
 

@@ -129,7 +129,7 @@ test('collective retention rotates keys and actually removes old cloud ciphertex
   assert.equal((await h.cloud.readGroup(groupId)).group.retentionCutoff, body.cutoff);
   const final = (await h.cloud.readGroup(groupId)).group;
   const lock = doc(root, 'recoveryLocks', 'current');
-  await environment.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), lock.path), { keyVersion: final.keyVersion }); });
+  await environment.withSecurityRulesDisabled(async context => { await setDoc(doc(context.firestore(), lock.path), { keyVersion: final.keyVersion, verified: true }); });
   await assert.rejects(h.cloud.compactCertifiedHistory(groupId, body, new Set()), /復旧/);
   await assertFails(deleteDoc(doc(root, 'receipts', 'floor')));
   await environment.withSecurityRulesDisabled(async context => { await deleteDoc(doc(context.firestore(), lock.path)); });

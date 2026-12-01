@@ -149,10 +149,10 @@ function GroupSession({ scenario, onExit, groupName = homeReviewGroup }: { scena
       <Text style={{ ...typography.body, color: palette.ink }}>{memberLabelWithSelf(v2MemberLabels(model.plan.members)(member.userId), member.userId === model.viewerUserId)}</Text>
       {member.userId === model.adminUserId ? <SettingsStatus>管理者</SettingsStatus> : null}
     </View>)}</SettingsGroup>
-      {ownerDevice ? <SettingsGroup title="招待リンク">
-        <SettingsAction title="メンバーを招待" accessibilityLabel="招待リンクとQRを作る" onPress={() => setInvite(true)} />
+      {ownerDevice ? <SettingsGroup title="招待コード">
+        <SettingsAction title="メンバーを招待" accessibilityLabel="招待コードとQRを作る" onPress={() => setInvite(true)} />
         {invite ? <Card><SettingsStatus>12月31日 20:00まで</SettingsStatus>
-          <SettingsAction title="取り消す" intent="destructive" onPress={() => Alert.alert('招待を取り消しますか？', 'このリンクから新しい参加申請はできなくなります。', [
+          <SettingsAction title="取り消す" intent="destructive" onPress={() => Alert.alert('招待を取り消しますか？', 'このコードで新しい参加申請はできなくなります。', [
             { text: 'キャンセル', style: 'cancel' }, { text: '取り消す', style: 'destructive', onPress: () => setInvite(false) },
           ])} />
         </Card> : null}

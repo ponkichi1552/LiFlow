@@ -9,6 +9,7 @@ import { initializeNativeSignatureCache } from './signature-verification-cache.t
 import { loadOrCreateSharingDeviceIdentity, loadSharingGroupKey, saveSharingGroupKey, sharingSecureVault } from './secure-store.ts';
 import { existingSharingRegistryDirectory, openSharingDatabase, openSharingV2Database, sharingDatabaseDirectory, sharingDatabaseFilename, sharingDatabaseFileExists } from './database-location.ts';
 import { createSharingCloud } from './firestore-cloud.ts';
+import { nativeRecoveryLockWriter } from './account-device-api';
 import { createSharedRoster, sharedRosterDigest } from '../../features/sharing/roster.ts';
 import type { VerifiedSharedRoster } from '../../features/sharing/roster.ts';
 import { canonicalJson } from '../../features/sharing/operations.ts';
@@ -163,8 +164,8 @@ export function sharingFailureMessage(error: unknown): string {
   if (code === 'sharing/key-version-changed') return '共有の更新待ちです。';
   if (code === 'sharing/recovery-in-progress') return 'グループの復旧待ちです。';
   if (code === 'sharing/scheduler-version-mismatch') return 'LiFlowを更新してください。';
-  if (code === 'sharing/invitation-rejected') return '参加が承認されませんでした。新しい招待リンクで参加してください。';
-  if (code === 'sharing/invitation-ended') return 'この招待は終了しました。新しい招待リンクで参加してください。';
+  if (code === 'sharing/invitation-rejected') return '参加が承認されませんでした。新しい招待コードで参加してください。';
+  if (code === 'sharing/invitation-ended') return 'この招待は終了しました。新しい招待コードで参加してください。';
   return '同期できませんでした。';
 }
 
@@ -211,8 +212,9 @@ async function buildWorkspace(selection: SharingSelection): Promise<SharedWorksp
   if (protocol === 2 && record.status === 'creating' && archive?.some(item => item.body.schemaVersion === 1)) throw new V2WorkspaceMigrationRequiredError();
   const identity = await loadOrCreateSharingDeviceIdentity(userId, record.localGeneration);
   if ((await requireUser()).uid !== userId) throw new SharingAccessError('共有アカウントが切り替わりました。');
-  const cloud = createSharingCloud(getSharingServices().firestore, userId, () => getSharingServices().auth.currentUser?.uid ?? null,
-    { ownerRecoveryEnabled: sharingOwnerRecoveryEnabled() });
+  const { firestore, auth } = getSharingServices();
+  const cloud = createSharingCloud(firestore, userId, () => auth.currentUser?.uid ?? null,
+    { ownerRecoveryEnabled: sharingOwnerRecoveryEnabled(), writeRecoveryLock: nativeRecoveryLockWriter(auth, userId) });
   const context = { selection, user, registry, record, identity, archive, cloud };
   const approved = archive?.at(-1)?.body.members.some((member) => member.userId === userId && member.devices.some((device) => device.identity.deviceId === identity.deviceId));
   if (!protocol || record.status === 'joining' && !approved) return buildPendingWorkspace(context);
@@ -425,7 +427,7 @@ async function submitWorkspaceJoin(context: WorkspaceOpenContext, record: Sharin
         // Prove that this account can still read its own membership before
         // interpreting the invitation-specific denial as a closed link.
         await context.cloud.readMembership();
-        throw Object.assign(new Error('この招待は終了しました。新しい招待リンクで参加してください。'), { code: 'sharing/invitation-ended' });
+        throw Object.assign(new Error('この招待は終了しました。新しい招待コードで参加してください。'), { code: 'sharing/invitation-ended' });
       }
       throw error;
     });

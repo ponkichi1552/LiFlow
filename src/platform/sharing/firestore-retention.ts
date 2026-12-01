@@ -2,6 +2,7 @@ import { collection, doc, documentId, getDocFromServer, getDocsFromServer, limit
 import type { DocumentReference } from 'firebase/firestore';
 import type { SharingCloudContext } from './firestore-context';
 import { parseSharedCloudGroup, SharingCloudChangedError } from '../../features/sharing/cloud-contract.ts';
+import { isVerifiedRecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
 import type { V2RetentionBody } from '../../features/sharing/v2/history-retention-schema';
 import { sharedDocumentDigest } from '../../features/sharing/crypto.ts';
 
@@ -15,7 +16,7 @@ export function createSharingHistoryRetention({ firestore, userId, checkAccount,
       || group.retentionThroughSequence !== checkpoint.throughSequence || group.retentionKeyVersion !== checkpoint.keyVersion
       || group.keyVersion <= checkpoint.keyVersion) throw new SharingCloudChangedError('履歴整理の共有状態を確認してください。');
     const ref = reference(groupId); const lock = doc(ref, 'recoveryLocks', 'current');
-    if ((await getDocFromServer(lock)).data()?.keyVersion === group.keyVersion) throw new SharingCloudChangedError('復旧の確認を終えてから履歴を整理します。');
+    if (isVerifiedRecoveryLock((await getDocFromServer(lock)).data(), group.keyVersion)) throw new SharingCloudChangedError('復旧の確認を終えてから履歴を整理します。');
     guard(); const removals: DocumentReference[] = []; let pending = false;
     // Current chunks and prepared future epochs can never match these source-key ranges.
     for (const name of ['events', 'snapshots', 'snapshotChunks', 'quarantines', 'recoveries', 'receipts'] as const) {

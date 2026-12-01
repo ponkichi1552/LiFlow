@@ -39,6 +39,9 @@ const draft58Implementations = [
   // Preview the save action and recheck it at commit. The signed date payload and projection are unchanged.
   { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1,
     dateChangePreview: 1, digest: '4a9337771e838fe0bbe52bef6b5309335198694033621fd6e06f92553dfb62db' },
+  // Authorize recovery controls at the server while preserving signed facts and plan computation.
+  { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1,
+    dateChangePreview: 1, digest: '67c564378955375d1392270f05a95a6c987c887b0a9ef4151ad4b7ab0a0dc759' },
 ];
 function draft58ImplementationIndex(manifest) {
   return draft58Implementations.findIndex(implementation =>

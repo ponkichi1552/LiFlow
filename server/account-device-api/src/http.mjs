@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { AccountDeviceApiError } from './service.mjs';
 
 const paths = new Map([
+  ['/v1/sharing-recovery/start', 'startRecoveryLock'],
+  ['/v1/sharing-recovery/cancel', 'cancelRecoveryLock'],
   ['/v1/restore/read', 'read'],
   ['/v1/restore/request', 'request'],
   ['/v1/restore/accept', 'accept'],

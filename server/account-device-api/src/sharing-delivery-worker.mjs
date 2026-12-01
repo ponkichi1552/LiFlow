@@ -1,3 +1,4 @@
+import { isVerifiedRecoveryLock } from '../../../src/features/sharing/v2/recovery-lock.ts';
 import { DELIVERY_PROOF_COLLECTION, DELIVERY_TTL_MS, parseDeliveryPolicy, readSignedDeliveryProgress,
   validRecoveryReceipt } from '../../../src/features/sharing/delivery-proof.ts';
 import { sharedDocumentDigest } from '../../../src/features/sharing/crypto.ts';
@@ -59,7 +60,7 @@ export async function inspectDeliveryReadiness(firestore, projectId = projectIdF
         const policy = parseDeliveryPolicy(policyDoc.data());
         const enabled = policy?.enabled === true;
         const lock = kind === 'shared' ? (await transaction.get(root.collection('recoveryLocks').doc('current'))).data() : undefined;
-        const locked = lock?.keyVersion === raw.keyVersion;
+        const locked = isVerifiedRecoveryLock(lock, raw.keyVersion);
         const authority = await verifiedDeliveryAuthority(firestore, root, raw, kind).catch(() => null);
         if (!authority) return { invalid: true, enabled, locked };
         if (kind === 'shared' && authority.metadata.closed) return { closed: true, enabled, locked };
@@ -114,7 +115,7 @@ export async function setDeliveryPolicyState(firestore, { kind, scopeId, action 
       return { enabled: false };
     }
     if (!policy || kind === 'shared' && raw.rotationRequired) throw new Error('Delivery authority is not ready');
-    if (kind === 'shared' && (await transaction.get(root.collection('recoveryLocks').doc('current'))).data()?.keyVersion === raw.keyVersion) {
+    if (kind === 'shared' && isVerifiedRecoveryLock((await transaction.get(root.collection('recoveryLocks').doc('current'))).data(), raw.keyVersion)) {
       throw new Error('Shared recovery blocks erasure');
     }
     const enrolled = await readEnrollments(firestore, transaction, root, kind, raw, policy, projectId);
@@ -166,13 +167,13 @@ export async function sweepSharedDeliveries(firestore, groupId, now = Date.now()
     const [current, policyDoc, recovery] = await transaction.getAll(root, policyRef, root.collection('recoveryLocks').doc('current'));
     const raw = current.data(), policyData = policyDoc.data(), policy = parseDeliveryPolicy(policyData);
     if (!policy?.enabled || raw?.schemaVersion !== 2) return inactive();
-    if (recovery.data()?.keyVersion === raw.keyVersion || raw.rotationRequired) {
+    if (isVerifiedRecoveryLock(recovery.data(), raw.keyVersion) || raw.rotationRequired) {
       if (policyData.active === true) transaction.update(policyRef, { active: false });
       return inactive();
     }
     const enrolled = await readEnrollments(firestore, transaction, root, 'shared', raw, policy, projectId);
     const { metadata: group, approved, ready, progress } = enrolled;
-    const recovering = recovery.data()?.keyVersion === group.keyVersion;
+    const recovering = isVerifiedRecoveryLock(recovery.data(), group.keyVersion);
     const active = !group.closed && !group.rotationRequired && !recovering
       && approved > 0 && approved === ready;
     const closed = group.closed && Number.isSafeInteger(policyData.activatedAt) && !recovering;
@@ -325,7 +326,7 @@ async function requestsForCleanup(transaction, root, candidates, claim) {
   const recovery = shared ? snapshots[2].data() : undefined;
   if (!policy?.enabled || policy.enrollmentId !== claim.scope.enrollmentId || !raw
     || (shared ? raw.rosterJson : raw.authorityJson) !== claim.authorityJson
-    || shared && (raw.rotationRequired || recovery?.keyVersion === raw.keyVersion)) return [];
+    || shared && (raw.rotationRequired || isVerifiedRecoveryLock(recovery, raw.keyVersion))) return [];
   return snapshots.slice(controls.length).flatMap((document, index) => {
     const candidate = candidates[index], row = document.data();
     return row && sameTimestamp(row.createdAt, candidate.data().createdAt) ? [{ candidate, document, row }] : [];

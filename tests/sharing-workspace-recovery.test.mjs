@@ -103,6 +103,7 @@ function fixture(options = {}) {
         const database = { groupId, closeAsync: async () => { events.push(`close:${groupId}`); } };
         handles.push(database); return database;
       } },
+    './account-device-api': { nativeRecoveryLockWriter: () => async () => { throw new Error('Recovery writer is outside this fixture'); } },
     './firestore-cloud.ts': { createSharingCloud: () => ({ readGroup: async groupId => ({ roster: records.find(record => record.groupId === groupId).anchor }) }) },
     '../../features/sharing/roster.ts': { sharedRosterDigest: () => 'test-digest', verifyPinnedSharedRoster: (roster) => roster },
     '../../features/sharing/operations.ts': { canonicalJson: JSON.stringify },

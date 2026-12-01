@@ -1,6 +1,7 @@
 import { collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, startAfter, where, writeBatch } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
+import type { WriteRecoveryLock } from './firestore-context';
 import { assertSharedIdentifier, canonicalJson } from '../../features/sharing/operations.ts';
 import { assertSharedCloudAccess, parseSharedCloudEvent, parseSharedCloudGroup, rosterCloudFields,
   SharingAccessError, SharingKeyVersionError, SharingSchedulerVersionError, SharingSnapshotRequiredError } from '../../features/sharing/cloud-contract.ts';
@@ -10,7 +11,7 @@ import { sharedRosterDigest, validateSharedRoster } from '../../features/sharing
 import type { VerifiedSharedRoster } from '../../features/sharing/roster.ts';
 import { createSharingManagement } from './firestore-management.ts';
 import { createSharingRecovery, parseFirestoreRecoveryLock } from './firestore-recovery.ts';
-import { V2RecoveryInProgressError, verifyV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
+import { isVerifiedRecoveryLock, V2RecoveryInProgressError, verifyV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
 import { sharingCloudWithDeadline, sharingSequenceGuard } from './network-deadline.ts';
 import { parseV2FirestoreReceipt } from './v2-receipts.ts';
 import type { V2ServerReceipt } from '../../features/sharing/v2/server-receipts.ts';
@@ -27,7 +28,7 @@ import { validateWorkspaceCopyOrigin, type WorkspaceCopyOrigin } from '../../fea
 
 /** All reads use the server; Firestore's memory cache cannot acknowledge delivery. */
 export function createSharingCloud(firestore: Firestore, userId: string, currentUserId: () => string | null,
-  options: { ownerRecoveryEnabled?: boolean } = {}) {
+  options: { ownerRecoveryEnabled?: boolean; writeRecoveryLock?: WriteRecoveryLock } = {}) {
   assertSharedIdentifier(userId);
   const recoveryEnabled = options.ownerRecoveryEnabled === true;
   let delivery: SharingDeliveryRelay | undefined;
@@ -97,7 +98,7 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
     ...createSharingAccountDevices({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled }),
     ...publicManagement,
     ...createSharingHistoryRetention({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled }),
-    ...createSharingRecovery({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled }),
+    ...createSharingRecovery({ firestore, userId, checkAccount, reference, readGroup, recoveryEnabled, writeRecoveryLock: options.writeRecoveryLock }),
     ownerRecoveryEnabled: recoveryEnabled,
     setDeliveryArchive(identity: DeviceSecretIdentity, archive: SharedDeliveryArchive, trustedArchive: () => readonly VerifiedSharedRoster[],
       checkpoint: () => Promise<{ sequence: number; snapshotId: string | null }>) {
@@ -323,7 +324,7 @@ export function createSharingCloud(firestore: Firestore, userId: string, current
         if (envelope.schemaVersion === 2) {
           if (recoveryEnabled) {
             const held = await transaction.get(doc(ref, 'recoveryLocks', 'current')); checkAccount();
-            if (held.exists() && held.data().keyVersion === group.keyVersion) {
+            if (isVerifiedRecoveryLock(held.data(), group.keyVersion) && held.exists()) {
               verifyV2RecoveryLock(parseFirestoreRecoveryLock(held.data()), roster as VerifiedSharedRoster);
               throw new V2RecoveryInProgressError();
             }

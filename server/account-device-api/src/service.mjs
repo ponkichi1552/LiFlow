@@ -3,6 +3,7 @@ import { assertSharedIdentifier, canonicalJson } from '../../../src/features/sha
 import { sharedDocumentDigest, verifySharedDocument } from '../../../src/features/sharing/crypto.ts';
 import { parseSharedCloudGroup, assertSharedCloudAccess, rosterCloudFields } from '../../../src/features/sharing/cloud-contract.ts';
 import { validateSharedRoster, verifySharedRosterTransition, sharedRosterDigest } from '../../../src/features/sharing/roster.ts';
+import { isVerifiedRecoveryLock, recoveryLockFields, validateV2RecoveryLock, verifyV2RecoveryLock } from '../../../src/features/sharing/v2/recovery-lock.ts';
 import { verifySharedSnapshotManifest } from '../../../src/features/sharing/snapshots.ts';
 import { ACCOUNT_DEVICE_RESTORE_SLOTS, ACCOUNT_DEVICE_RESTORE_TTL_MS, verifyAccountDeviceRestoreRequest,
   verifyAccountDeviceRestoreGrant } from '../../../src/features/sharing/account-device-restore.ts';
@@ -100,7 +101,7 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
   }
   async function assertRecoveryIdle(tx, groupId, keyVersion) {
     const lock = await tx.get(root(groupId).collection('recoveryLocks').doc('current'));
-    if (lock.exists && lock.data()?.keyVersion === keyVersion) refuse(409, 'recovery_active');
+    if (isVerifiedRecoveryLock(lock.data(), keyVersion)) refuse(409, 'recovery_active');
   }
   async function verifiedHistory(groupId, expected, deviceId) {
     // The immutable creation record anchors the exact same verifier used on-device.
@@ -128,7 +129,53 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
     }
     return { roster: previous, seen: seenDevices.has(deviceId) };
   }
+  async function writeRecoveryLock(actor, input, action) {
+    exact(input, ['lock']);
+    const lock = checked(() => validateV2RecoveryLock(input.lock));
+    const { groupId, id, ownerUserId, ownerDeviceId, keyVersion, throughSequence, reviewDigest } = lock.body;
+    if (actor.uid !== ownerUserId || !['anonymous', 'google.com', 'apple.com'].includes(actor.provider)) refuse(403, 'owner_required');
+    const groupRef = root(groupId);
+    const lockRef = groupRef.collection('recoveryLocks').doc('current');
+    const cancelRef = groupRef.collection('verifiedRecoveryCancellations').doc(id);
+    const preflight = await firestore.runTransaction(async tx => {
+      const { group, roster } = await scope(tx, actor, groupId);
+      if (group.ownerUserId !== ownerUserId || group.ownerDeviceId !== ownerDeviceId) refuse(403, 'owner_required');
+      try { verifyV2RecoveryLock(lock, roster, action); }
+      catch { refuse(403, 'owner_signature_required'); }
+      return roster;
+    }, { readOnly: true });
+    await verifiedHistory(groupId, preflight, ownerDeviceId);
+    await firestore.runTransaction(async tx => {
+      const { group, roster } = await scope(tx, actor, groupId);
+      if (sharedRosterDigest(roster) !== lock.body.rosterDigest) refuse(409, 'group_changed');
+      const [stored, cancellation] = await tx.getAll(lockRef, cancelRef);
+      const active = isVerifiedRecoveryLock(stored.data(), group.keyVersion) ? stored.data() : null;
+      const fields = recoveryLockFields(lock);
+      if (action === 'start') {
+        if (cancellation.exists) refuse(409, 'recovery_cancelled');
+        if (group.headSequence !== throughSequence) refuse(409, 'group_changed');
+        if (active?.lockJson === fields.lockJson) return;
+        if (active) refuse(409, 'recovery_active');
+        const count = await meter(tx, actor.uid);
+        count();
+        tx.set(lockRef, { ...fields, verified: true, createdAt: FieldValue.serverTimestamp() });
+        return;
+      }
+
+      if (active && canonicalJson(JSON.parse(active.lockJson).body) !== canonicalJson(lock.body)) refuse(409, 'recovery_active');
+      if (!cancellation.exists) {
+        const count = await meter(tx, actor.uid);
+        count();
+        tx.set(cancelRef, { schemaVersion: 1, lockId: id, keyVersion, reviewDigest, ownerDeviceId,
+          createdAt: FieldValue.serverTimestamp() });
+      }
+      if (active) tx.delete(lockRef);
+    });
+    return { status: action === 'start' ? 'started' : 'cancelled' };
+  }
   return {
+    startRecoveryLock: (actor, input) => writeRecoveryLock(actor, input, 'start'),
+    cancelRecoveryLock: (actor, input) => writeRecoveryLock(actor, input, 'cancel'),
     async read(actor, input) {
       exact(input, ['groupId']);
       input = JSON.parse(canonicalJson(input));

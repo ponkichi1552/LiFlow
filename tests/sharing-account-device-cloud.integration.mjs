@@ -118,7 +118,7 @@ test('expired requests revoked members snapshot tampering and active recovery ne
   await assert.rejects(h.accept(), error => error.code === 'request_expired');
   assert.deepEqual(await h.service.read(h.actor, { groupId }), { records: [] });
   const next = await fixture(); await next.submit();
-  await db.doc(`sharingGroups/${groupId}/recoveryLocks/current`).set({ keyVersion: 2 });
+  await db.doc(`sharingGroups/${groupId}/recoveryLocks/current`).set({ keyVersion: 2, verified: true });
   await assert.rejects(next.accept(), error => error.code === 'recovery_active');
   await db.doc(`sharingGroups/${groupId}/recoveryLocks/current`).delete();
   await db.doc(`sharingGroups/${groupId}/snapshots/owner-snapshot`).update({ keyVersion: 1 });

@@ -133,7 +133,8 @@ service cloud.firestore {
     }
     function recoveryLockPath(groupId) { return /databases/$(database)/documents/sharingGroups/$(groupId)/recoveryLocks/current; }
     function recoveryActive(groupId, g) {
-      return g.schemaVersion == 2 && exists(recoveryLockPath(groupId)) && get(recoveryLockPath(groupId)).data.keyVersion == g.keyVersion;
+      return g.schemaVersion == 2 && exists(recoveryLockPath(groupId)) && get(recoveryLockPath(groupId)).data.get('verified', false) == true
+        && get(recoveryLockPath(groupId)).data.keyVersion == g.keyVersion;
     }
     function validRecoveryCommit(groupId, g, next) {
       let lock = get(recoveryLockPath(groupId)).data;
@@ -146,7 +147,7 @@ service cloud.firestore {
         && proof.lockId == lock.lockId && proof.reviewDigest == lock.reviewDigest
         && lock.throughSequence == g.headSequence
         && !existsAfter(recoveryLockPath(groupId))
-        && !existsAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/recoveryCancellations/$(lock.lockId));
+        && !existsAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/verifiedRecoveryCancellations/$(lock.lockId));
     }
     function receiptMatchesEvent(groupId, operationId, event) {
       let receipt = getAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/receipts/$(operationId)).data;
@@ -305,27 +306,14 @@ service cloud.firestore {
       }
       match /recoveryLocks/{lockId} {
         allow read: if memberOf(group(groupId));
-        allow create, update: if ownerOf(group(groupId)) && group(groupId).schemaVersion == 2 && lockId == 'current'
-          && request.resource.data.keys().hasOnly(['schemaVersion', 'lockId', 'ownerUserId', 'ownerDeviceId', 'keyVersion', 'throughSequence', 'rosterDigest', 'reviewDigest', 'lockJson', 'createdAt'])
-          && request.resource.data.schemaVersion == 1 && safeId(request.resource.data.lockId)
-          && request.resource.data.ownerUserId == request.auth.uid && request.resource.data.ownerDeviceId == group(groupId).ownerDeviceId
-          && request.resource.data.keyVersion == group(groupId).keyVersion && request.resource.data.throughSequence == group(groupId).headSequence
-          && validProofDigest(request.resource.data.rosterDigest) && validProofDigest(request.resource.data.reviewDigest)
-          && request.resource.data.lockJson is string && request.resource.data.lockJson.size() <= 12000 && request.resource.data.createdAt == request.time
-          && !exists(/databases/$(database)/documents/sharingGroups/$(groupId)/recoveryCancellations/$(request.resource.data.lockId))
-          && (!exists(recoveryLockPath(groupId)) || resource.data.keyVersion < group(groupId).keyVersion);
+        // The account-device service validates the current owner device's signature.
+        allow create, update: if false;
         allow delete: if ownerOf(group(groupId)) && lockId == 'current'
-          && (existsAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/recoveryCancellations/$(resource.data.lockId))
-            || validRecoveryCommit(groupId, group(groupId), afterGroup(groupId)));
+          && recoveryActive(groupId, group(groupId)) && validRecoveryCommit(groupId, group(groupId), afterGroup(groupId));
       }
-      match /recoveryCancellations/{lockId} {
+      match /verifiedRecoveryCancellations/{lockId} {
         allow read: if memberOf(group(groupId));
-        allow create: if ownerOf(group(groupId)) && group(groupId).schemaVersion == 2 && safeId(lockId)
-          && request.resource.data.keys().hasOnly(['schemaVersion', 'lockId', 'keyVersion', 'reviewDigest', 'ownerDeviceId', 'createdAt'])
-          && request.resource.data.schemaVersion == 1 && request.resource.data.lockId == lockId
-          && request.resource.data.keyVersion == group(groupId).keyVersion && request.resource.data.ownerDeviceId == group(groupId).ownerDeviceId
-          && validProofDigest(request.resource.data.reviewDigest) && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow write: if false;
       }
       match /recoveries/{snapshotId} {
         allow read: if memberOf(group(groupId));
@@ -337,7 +325,7 @@ service cloud.firestore {
           && request.resource.data.lockId == get(recoveryLockPath(groupId)).data.lockId
           && request.resource.data.reviewDigest == get(recoveryLockPath(groupId)).data.reviewDigest
           && request.resource.data.encryptedHeaderJson is string && request.resource.data.encryptedHeaderJson.size() <= 800000 && request.resource.data.createdAt == request.time
-          && !exists(/databases/$(database)/documents/sharingGroups/$(groupId)/recoveryCancellations/$(request.resource.data.lockId));
+          && !exists(/databases/$(database)/documents/sharingGroups/$(groupId)/verifiedRecoveryCancellations/$(request.resource.data.lockId));
         allow update: if false;
         allow delete: if ownerOf(group(groupId)) && !recoveryActive(groupId, group(groupId)) && coveredByRetention(group(groupId), resource.data.throughSequence, resource.data.keyVersion);
       }

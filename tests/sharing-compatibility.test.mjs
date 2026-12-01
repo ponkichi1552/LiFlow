@@ -24,6 +24,10 @@ test('compact and original invitation links retain identical signed data and an 
   const now = Date.now(); const link = await createSharedInvitation(crypto, roster, identity, 'invite-test', now);
   const original = encodeSharedInvitation(link); const compact = encodeCompactSharedInvitation(link);
   assert.ok(compact.length < original.length * 0.8);
+  assert.match(compact, /^LIFLOW-INV2 /);
+  const compactPayload = compact.slice('LIFLOW-INV2 '.length);
+  const legacyCompact = 'houseworkplanner://sharing/join#v2=' + compactPayload;
+  assert.deepEqual(parseSharedInvitation(legacyCompact, now), parseSharedInvitation(compact, now));
   assert.deepEqual(parseSharedInvitation(original, now), parseSharedInvitation(compact, now));
   const output = sharingInvitationQr(compact, now); const matrix = createQr(0, 'M'); matrix.addData(compact, 'Byte'); matrix.make();
   assert.equal(output.modules, matrix.getModuleCount());
@@ -40,8 +44,8 @@ test('compact and original invitation links retain identical signed data and an 
   }
   assert.equal(decodeQr(rgba, size, size, { inversionAttempts: 'dontInvert' })?.data, compact);
   assert.throws(() => sharingInvitationQr(compact, now + 3600001), /期限/);
-  const tuple = JSON.parse(decodeURIComponent(compact.split('#v2=')[1])); tuple[6] = 'another-account';
-  assert.throws(() => parseSharedInvitation('houseworkplanner://sharing/join#v2=' + encodeURIComponent(JSON.stringify(tuple)), now));
+  const tuple = JSON.parse(decodeURIComponent(compactPayload)); tuple[6] = 'another-account';
+  assert.throws(() => parseSharedInvitation('LIFLOW-INV2 ' + encodeURIComponent(JSON.stringify(tuple)), now));
 });
 
 test('shared reminder instants are independent of the device timezone and handle DST gaps, folds and fractional-hour zones', () => {

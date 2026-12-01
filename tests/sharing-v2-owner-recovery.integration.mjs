@@ -2,6 +2,10 @@ import { resetSharingCloudFixture } from './helpers/sharing-billing-fixture.mjs'
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { before, beforeEach, after, test } from 'node:test';
+import { createRequire } from 'node:module';
+import { createAccountDeviceService } from '../server/account-device-api/src/service.mjs';
+import { createAccountDeviceHttpServer } from '../server/account-device-api/src/http.mjs';
+import { createAccountDeviceTransport } from '../src/platform/sharing/account-device-api.ts';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDocFromServer, getDocsFromServer, collection, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
@@ -13,7 +17,7 @@ import { readCloudWorkspaceArchive } from '../src/features/sharing/workspace-pro
 import { createV2WorkspaceSession } from '../src/features/sharing/v2/workspace-session.ts';
 import { createV2Synchronizer } from '../src/features/sharing/v2/synchronizer.ts';
 import { v2AuthorProofDigest } from '../src/features/sharing/v2/server-receipts.ts';
-import { signV2RecoveryLock } from '../src/features/sharing/v2/recovery-lock.ts';
+import { recoveryLockFields, signV2RecoveryLock } from '../src/features/sharing/v2/recovery-lock.ts';
 import { openV2RecoveryHeader } from '../src/features/sharing/v2/recovery-encryption.ts';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
@@ -21,18 +25,52 @@ import { seeds } from './helpers/sharing-v2-repository-fixture.mjs';
 import { loadSharedFacts, loadSharedReplica, listSharingOutbox, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 
 if (!/^(localhost|127\.0\.0\.1):\d+$/u.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) throw new Error('Owner recovery attacks require the local Firestore emulator.');
-let environment;
-before(async () => { environment = await initializeTestEnvironment({ projectId: 'demo-liflow-owner-recovery',
-  firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } }); });
-beforeEach(() => resetSharingCloudFixture(environment));
-after(async () => { await environment?.cleanup(); });
+const require = createRequire(new URL('../server/account-device-api/package.json', import.meta.url));
+const { initializeApp, deleteApp } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
+const projectId = 'demo-liflow-owner-recovery';
+let environment, app, database, server, postRecovery, service;
+before(async () => {
+  environment = await initializeTestEnvironment({ projectId,
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+  app = initializeApp({ projectId }, 'owner-recovery-integration');
+  database = getFirestore(app);
+  server = createAccountDeviceHttpServer({ service: {
+    startRecoveryLock: (...params) => service.startRecoveryLock(...params),
+    cancelRecoveryLock: (...params) => service.cancelRecoveryLock(...params),
+  },
+    async verifyIdToken(token) {
+      if (token !== 'synthetic-owner-token') throw new Error('Unexpected fixture session');
+      return { uid: 'owner', firebase: { sign_in_provider: 'anonymous' }, auth_time: Math.floor(Date.now() / 1000) };
+    } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  postRecovery = createAccountDeviceTransport({ url: `http://127.0.0.1:${server.address().port}`, testLoopback: true,
+    assertCurrent() {}, async getToken() { return 'synthetic-owner-token'; } });
+});
+beforeEach(async () => {
+  await resetSharingCloudFixture(environment);
+  service = createAccountDeviceService({ firestore: database });
+});
+after(async () => {
+  if (server) await new Promise(resolve => server.close(resolve));
+  await database?.terminate();
+  if (app) await deleteApp(app);
+  await environment?.cleanup();
+});
 const groupId = 'owner-recovery-test';
 
 async function fixture(t, { recoveryEnabled = true, env = environment } = {}) {
   const databases = []; t.after(() => databases.forEach(h => h.connection.close())); let ordinal = 0;
   const identity = await createDeviceIdentity(crypto); const key = await crypto.randomBytes(32);
   const store = env.authenticatedContext('owner').firestore();
-  const cloud = createSharingCloud(store, 'owner', () => 'owner', { ownerRecoveryEnabled: recoveryEnabled });
+  const cloud = createSharingCloud(store, 'owner', () => 'owner', { ownerRecoveryEnabled: recoveryEnabled, async writeRecoveryLock(action, lock) {
+    try { await postRecovery(`/v1/sharing-recovery/${action}`, { lock }); }
+    catch (error) {
+      if (error.code === 'group_changed') throw new Error('共有の内容が変わりました。復旧内容を確認し直してください。');
+      if (error.code === 'recovery_cancelled') throw new Error('この復旧操作は中断済みです。');
+      throw error;
+    }
+  } });
   const roster = createSharedRoster(groupId, 'owner', identity, { schemaVersion: 2 });
   await cloud.createGroup(roster, await wrapGroupKey(crypto, groupId, 1, key, identity, identity, 'owner'));
   async function device(uid, identity, cloud, initialArchive, record = {}) {
@@ -161,8 +199,11 @@ test('owner-confirmed recovery preserves independent edits original evidence hel
 test('recovery cancellation persists before a late start and releases a current lock without erasing the review originals or edits', async t => {
   const f = await fixture(t); await f.send(f.a, 'corrupt-one', '保存する元の変更', true);
   const review = await f.owner.recovery.prepare(); const roster = f.owner.archive().at(-1);
-  const lock = signV2RecoveryLock(roster, f.owner.identity, { id: review.id, throughSequence: review.throughSequence, reviewDigest: review.reviewDigest });
-  await f.cloud.cancelRecoveryLock(lock); await assert.rejects(f.cloud.startRecoveryLock(lock), /中断済み/u);
+  const context = { id: review.id, throughSequence: review.throughSequence, reviewDigest: review.reviewDigest };
+  const lock = signV2RecoveryLock(roster, f.owner.identity, context);
+  const cancellation = signV2RecoveryLock(roster, f.owner.identity, context, 'cancel');
+  await f.cloud.cancelRecoveryLock(cancellation);
+  await assert.rejects(f.cloud.startRecoveryLock(lock), /中断済み/u);
   assert.equal(await f.cloud.readRecoveryLock(groupId), null);
   await f.owner.recovery.cancel(review.id, review.reviewDigest); assert.equal((await f.owner.recovery.read()).status, 'cancelled');
   const next = await f.owner.recovery.prepare();
@@ -238,17 +279,18 @@ test('recovery Rules deny non-owner controls proof replacement cross-group reads
   const f = await fixture(t); await f.send(f.a, 'corrupt-one', 'bad', true);
   const review = await f.owner.recovery.prepare(); const lock = signV2RecoveryLock(f.owner.archive().at(-1), f.owner.identity,
     { id: review.id, throughSequence: review.throughSequence, reviewDigest: review.reviewDigest });
+  await assertFails(setDoc(doc(f.root, 'recoveryLocks', 'current'), { ...recoveryLockFields(lock), createdAt: serverTimestamp() }));
   await f.cloud.startRecoveryLock(lock);
   const otherStore = environment.authenticatedContext('member-b').firestore(); const other = doc(otherStore, 'sharingGroups', groupId);
   const lockData = (await getDocFromServer(doc(f.root, 'recoveryLocks', 'current'))).data();
   await assertFails(setDoc(doc(other, 'recoveryLocks', 'current'), { ...lockData, createdAt: serverTimestamp() }));
   await assertFails(deleteDoc(doc(other, 'recoveryLocks', 'current')));
   await assertFails(deleteDoc(doc(f.root, 'recoveryLocks', 'current')));
-  await assertFails(setDoc(doc(other, 'recoveryCancellations', review.id), { schemaVersion: 1, lockId: review.id, keyVersion: 3,
+  await assertFails(setDoc(doc(other, 'verifiedRecoveryCancellations', review.id), { schemaVersion: 1, lockId: review.id, keyVersion: 3,
     reviewDigest: review.reviewDigest, ownerDeviceId: f.owner.identity.deviceId, createdAt: serverTimestamp() }));
   await assertFails(setDoc(doc(other, 'quarantines', 'corrupt-one'), { schemaVersion: 1, recoveryId: 'fake', keyVersion: 3, uploadSequence: 5, rawDigest: 'a'.repeat(64), createdAt: serverTimestamp() }));
   const outsider = environment.authenticatedContext('outsider').firestore();
-  for (const path of [['recoveryLocks', 'current'], ['recoveryCancellations', review.id], ['recoveries', 'unknown'], ['quarantines', 'corrupt-one']]) await assertFails(getDocFromServer(doc(outsider, 'sharingGroups', groupId, ...path)));
+  for (const path of [['recoveryLocks', 'current'], ['verifiedRecoveryCancellations', review.id], ['recoveries', 'unknown'], ['quarantines', 'corrupt-one']]) await assertFails(getDocFromServer(doc(outsider, 'sharingGroups', groupId, ...path)));
   await f.owner.recovery.confirm(review.id, review.reviewDigest);
   const stored = await f.owner.recovery.read();
   for (const path of [['recoveries', stored.snapshotId], ['quarantines', 'corrupt-one']]) {

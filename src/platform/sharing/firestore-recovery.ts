@@ -1,12 +1,11 @@
-import { collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, Timestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, Timestamp, where, writeBatch } from 'firebase/firestore';
 import type { DocumentData } from 'firebase/firestore';
 import type { SharingCloudContext } from './firestore-context';
 import { assertSharedIdentifier, canonicalJson } from '../../features/sharing/operations.ts';
-import { parseSharedCloudGroup, SharingAccessError, SharingCloudChangedError } from '../../features/sharing/cloud-contract.ts';
-import { sharedRosterDigest } from '../../features/sharing/roster.ts';
+import { SharingAccessError } from '../../features/sharing/cloud-contract.ts';
 import { validateRawV2RecoveryEvent } from '../../features/sharing/v2/recovery-contract.ts';
 import type { RawV2RecoveryEvent } from '../../features/sharing/v2/recovery-contract.ts';
-import { validateV2RecoveryLock, verifyV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
+import { recoveryLockFields, validateV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
 import type { SignedV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
 import { recoveryRecordMatchesLock, validateV2RecoveryCloudRecord, validateV2RecoveryQuarantine } from '../../features/sharing/v2/recovery-cloud-contract.ts';
 import type { V2RecoveryCloudRecord, V2RecoveryQuarantineRecord } from '../../features/sharing/v2/recovery-cloud-contract.ts';
@@ -30,31 +29,22 @@ export function rawV2RecoveryEvent(data: DocumentData, groupId: string, operatio
     authorDeviceId: data.authorDeviceId, keyVersion: data.keyVersion, uploadSequence: data.uploadSequence,
     envelopeJson: data.envelopeJson, authorProofDigest: data.authorProofDigest, receivedAtMs: Math.floor(data.createdAt.toMillis()) }, groupId);
 }
-export function recoveryLockFields(input: SignedV2RecoveryLock) {
-  const lock = validateV2RecoveryLock(input); const { body } = lock;
-  return { schemaVersion: 1, lockId: body.id, ownerUserId: body.ownerUserId, ownerDeviceId: body.ownerDeviceId, keyVersion: body.keyVersion,
-    throughSequence: body.throughSequence, rosterDigest: body.rosterDigest, reviewDigest: body.reviewDigest, lockJson: canonicalJson(lock) };
-}
 export function parseFirestoreRecoveryLock(data: DocumentData): SignedV2RecoveryLock {
-  if (Object.keys(data).sort().join(',') !== 'createdAt,keyVersion,lockId,lockJson,ownerDeviceId,ownerUserId,reviewDigest,rosterDigest,schemaVersion,throughSequence'
-    || !(data.createdAt instanceof Timestamp) || typeof data.lockJson !== 'string' || data.lockJson.length > 12000) throw new Error('Invalid committed recovery lock');
+  if (Object.keys(data).sort().join(',') !== 'createdAt,keyVersion,lockId,lockJson,ownerDeviceId,ownerUserId,reviewDigest,rosterDigest,schemaVersion,throughSequence,verified'
+    || data.verified !== true || !(data.createdAt instanceof Timestamp) || typeof data.lockJson !== 'string' || data.lockJson.length > 12000) throw new Error('Invalid committed recovery lock');
   const lock = validateV2RecoveryLock(JSON.parse(data.lockJson));
-  const { createdAt: _time, ...fields } = data;
+  const { createdAt: _time, verified: _verified, ...fields } = data;
   if (canonicalJson(fields) !== canonicalJson(recoveryLockFields(lock))) throw new Error('Recovery lock metadata differs from its signed proof');
   return lock;
 }
 
 /** Recovery queries expose raw ciphertext for review; normal pull remains strict and never skips it. */
-export function createSharingRecovery({ firestore, userId, checkAccount: checkCurrentAccount, reference, readGroup, recoveryEnabled = false }: SharingCloudContext) {
+export function createSharingRecovery({ firestore, userId, checkAccount: checkCurrentAccount, reference, readGroup, recoveryEnabled = false, writeRecoveryLock }: SharingCloudContext) {
   const checkAccount = () => {
     if (!recoveryEnabled) throw new Error('Owner recovery is not enabled for this deployment');
     checkCurrentAccount();
   };
   const lockRef = (groupId: string) => doc(reference(groupId), 'recoveryLocks', 'current');
-  const cancelRef = (groupId: string, id: string) => {
-    assertSharedIdentifier(id);
-    return doc(reference(groupId), 'recoveryCancellations', id);
-  };
   return {
     async readRawRecoveryPage(groupId: string, after: number, through: number, count = 20): Promise<RawV2RecoveryEvent[]> {
       if (![after, through, count].every(Number.isSafeInteger) || after < 0 || through < after || count < 1 || count > 100) throw new Error('Invalid recovery query window');
@@ -80,44 +70,19 @@ export function createSharingRecovery({ firestore, userId, checkAccount: checkCu
     },
     async readRecoveryLock(groupId: string): Promise<SignedV2RecoveryLock | null> {
       checkAccount(); const result = await getDocFromServer(lockRef(groupId)); checkAccount();
-      return result.exists() ? parseFirestoreRecoveryLock(result.data()) : null;
+      return result.exists() && result.data().verified === true ? parseFirestoreRecoveryLock(result.data()) : null;
     },
     async startRecoveryLock(input: SignedV2RecoveryLock): Promise<void> {
-      const lock = validateV2RecoveryLock(input); const { body } = lock; checkAccount();
-      await runTransaction(firestore, async transaction => {
-        checkAccount();
-        const current = parseSharedCloudGroup((await transaction.get(reference(body.groupId))).data(), body.groupId);
-        checkAccount();
-        verifyV2RecoveryLock(lock, current.roster as Parameters<typeof verifyV2RecoveryLock>[1]);
-        if (current.group.ownerUserId !== userId || current.group.headSequence !== body.throughSequence) throw new SharingCloudChangedError('共有の内容が変わりました。復旧内容を確認し直してください。');
-        const cancelled = await transaction.get(cancelRef(body.groupId, body.id));
-        const previous = await transaction.get(lockRef(body.groupId)); checkAccount();
-        if (cancelled.exists()) throw new SharingCloudChangedError('この復旧操作は中断済みです。内容を再確認して新しく開始してください。');
-        if (previous.exists()) {
-          const old = parseFirestoreRecoveryLock(previous.data());
-          if (canonicalJson(old) === canonicalJson(lock)) return;
-          if (old.body.keyVersion === current.group.keyVersion) throw new SharingCloudChangedError('別の復旧確認が進行中です。先に中断か再開を選んでください。');
-        }
-        transaction.set(lockRef(body.groupId), { ...recoveryLockFields(lock), createdAt: serverTimestamp() });
-      }); checkAccount();
+      checkAccount();
+      if (!writeRecoveryLock) throw new Error('復旧サービスに接続できません。');
+      await writeRecoveryLock('start', validateV2RecoveryLock(input), checkAccount);
+      checkAccount();
     },
     async cancelRecoveryLock(input: SignedV2RecoveryLock): Promise<void> {
-      const lock = validateV2RecoveryLock(input); checkAccount();
-      await runTransaction(firestore, async transaction => {
-        const current = parseSharedCloudGroup((await transaction.get(reference(lock.body.groupId))).data(), lock.body.groupId);
-        checkAccount();
-        if (current.group.ownerUserId !== userId) throw new SharingAccessError('復旧の中断は管理者が行ってください。');
-        const stored = await transaction.get(lockRef(lock.body.groupId));
-        const cancellation = await transaction.get(cancelRef(lock.body.groupId, lock.body.id));
-        checkAccount();
-        if (sharedRosterDigest(current.roster) !== lock.body.rosterDigest) throw new SharingCloudChangedError('復旧の状態が変わりました。最新の状態を確認してください。');
-        if (stored.exists() && canonicalJson(parseFirestoreRecoveryLock(stored.data())) !== canonicalJson(lock)) throw new SharingCloudChangedError('別の復旧が進行しています。');
-        verifyV2RecoveryLock(lock, current.roster as Parameters<typeof verifyV2RecoveryLock>[1]);
-        // Persist cancellation even if start is still in flight. A late transaction retries against this tombstone.
-        if (!cancellation.exists()) transaction.set(cancelRef(lock.body.groupId, lock.body.id), { schemaVersion: 1, lockId: lock.body.id,
-          keyVersion: lock.body.keyVersion, reviewDigest: lock.body.reviewDigest, ownerDeviceId: lock.body.ownerDeviceId, createdAt: serverTimestamp() });
-        if (stored.exists()) transaction.delete(lockRef(lock.body.groupId));
-      }); checkAccount();
+      checkAccount();
+      if (!writeRecoveryLock) throw new Error('復旧サービスに接続できません。');
+      await writeRecoveryLock('cancel', validateV2RecoveryLock(input), checkAccount);
+      checkAccount();
     },
     async readRecoveryRecord(groupId: string, snapshotId: string): Promise<V2RecoveryCloudRecord | null> {
       assertSharedIdentifier(snapshotId); checkAccount();

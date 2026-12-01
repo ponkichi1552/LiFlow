@@ -140,7 +140,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
       </View>
       <View accessibilityElementsHidden={entryMode !== 'join'} importantForAccessibility={entryMode !== 'join' ? 'no-hide-descendants' : 'auto'} style={entryMode !== 'join' ? styles.hiddenEntry : styles.entryForm}>
         <TextInput style={[styles.input, styles.multiline, { borderColor: colors.inputBorder, backgroundColor: colors.elevated, color: colors.ink }]} multiline value={link} onChangeText={setLink} autoCapitalize="none" autoCorrect={false}
-          placeholder="招待リンクを貼り付け" accessibilityLabel="招待リンク" editable={!busy && entryMode === 'join'} />
+          placeholder="招待コードを貼り付け" accessibilityLabel="招待コード" editable={!busy && entryMode === 'join'} />
         <Text style={styles.caption}>グループの管理者が承認すると参加できます。</Text>
         <AppButton title="参加を申請" disabled={busy || entryMode !== 'join' || !link.trim()} onPress={() => void run(async () => {
           if (!context.userId) parseSharedInvitation(link.trim(), Date.now());
@@ -423,8 +423,8 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
         })} />
       </Card>)}
       </SettingsGroup>
-      <SettingsGroup title="招待リンク">
-      <SettingsAction title="メンバーを招待" accessibilityLabel="招待リンクとQRを作る" placement="page" compact={false} disabled={busy} onPress={() => void run(async () => {
+      <SettingsGroup title="招待コード">
+      <SettingsAction title="メンバーを招待" accessibilityLabel="招待コードとQRを作る" placement="page" compact={false} disabled={busy} onPress={() => void run(async () => {
         const next = await manager.createInvitation();
         if (currentWorkspace.current !== workspace) return;
         const now = Date.now();
@@ -438,12 +438,12 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
           : null
           : <Text style={styles.error}>この招待は期限が切れています。</Text>}
         {activeInvite ? <Text style={styles.caption}>信頼する相手にだけ渡してください。</Text> : null}
-        {activeInvite ? <SettingsAction placement="page" title="招待リンクを共有" disabled={busy} onPress={() => {
+        {activeInvite ? <SettingsAction placement="page" title="招待コードを共有" disabled={busy} onPress={() => {
           if (Date.now() >= activeInvite.invitation.body.expiresAt) { setClock(Date.now()); return; }
           setShareError(false);
           void Share.share({ message: activeInvite.url }).catch(() => { if (currentWorkspace.current === workspace) setShareError(true); });
         }} /> : null}
-        {shareError && activeInvite ? <Text accessibilityRole="alert" style={styles.error}>招待リンクを共有できませんでした。</Text> : null}
+        {shareError && activeInvite ? <Text accessibilityRole="alert" style={styles.error}>招待コードを共有できませんでした。</Text> : null}
       </> : null}
       {openInvitations.filter(entry => entry.invitation.body.expiresAt > clock).map(({ invitation, createdAtMs }) => {
         const { inviteId, expiresAt } = invitation.body;
@@ -453,7 +453,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
           <View style={styles.invitationText}><Text style={styles.label}>{label}</Text>
             <Text style={styles.caption}>{createdAtMs != null ? `${dateLabel(createdAtMs)}に発行 · ` : ''}{dateLabel(expiresAt)}まで</Text></View>
           <SettingsAction title="取り消す" accessibilityLabel={`${label}を取り消す`} intent="destructive" disabled={busy}
-            onPress={() => Alert.alert(`${label}を取り消しますか？`, 'このリンクから新しい参加申請はできなくなります。', [
+            onPress={() => Alert.alert(`${label}を取り消しますか？`, 'このコードで新しい参加申請はできなくなります。', [
               { text: 'キャンセル', style: 'cancel' }, { text: '取り消す', style: 'destructive', onPress: () => void run(async () => {
                 await workspace.cloud.revokeInvitation(inviteId);
                 if (currentWorkspace.current !== workspace) return;

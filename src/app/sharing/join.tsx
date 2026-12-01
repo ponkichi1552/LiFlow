@@ -94,7 +94,7 @@ export default function SharingJoinScreen() {
       const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
       if (groupSignInCancelled(cause)) return;
       const invalid = !validInvitation(link) || ['sharing/invitation-rejected', 'sharing/invitation-ended'].includes(code);
-      setFailure({ url: link, message: invalid ? '新しい招待リンクが必要です。'
+      setFailure({ url: link, message: invalid ? '新しい招待コードが必要です。'
         : code ? sharingFailureMessage(cause) : '参加を申請できませんでした。', retry: !invalid });
     }
     finally {
@@ -115,7 +115,7 @@ export default function SharingJoinScreen() {
       {currentFailure?.retry !== false ? <AppButton title="引き継ぎ先に参加" disabled={busy} onPress={() => void join(invitationURL, false, true)} /> : null}
     </> : lookup && copy?.lookup !== lookup ? <ActivityIndicator accessibilityLabel="招待を確認中" color={palette.accent} />
       : <Text style={typography.body}>参加できるグループは一つです。現在のグループから退出するか、申請を取り消してから参加してください。</Text>
-      : !groupId ? <Text accessibilityRole="alert" style={typography.body}>管理者から新しい招待リンクを受け取ってください。</Text>
+      : !groupId ? <Text accessibilityRole="alert" style={typography.body}>管理者から新しい招待コードを受け取ってください。</Text>
       : !workspace.ready || busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><ActivityIndicator color={palette.accent} />
         <Text style={typography.body}>{!workspace.ready ? '参加状態を確認しています…' : '参加を申請しています…'}</Text></View>
       : <>

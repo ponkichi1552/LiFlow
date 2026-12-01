@@ -6,8 +6,8 @@ import { fixture, groupId } from './helpers/sharing-v2-plan-fixture.mjs';
 import { signSharedDocument } from '../src/features/sharing/crypto.ts';
 import { removeSharedMembers } from '../src/features/sharing/roster.ts';
 import { parseSharedCloudEvent } from '../src/features/sharing/cloud-contract.ts';
-import { signV2RecoveryLock, validateV2RecoveryLock, verifyV2RecoveryLock } from '../src/features/sharing/v2/recovery-lock.ts';
-import { parseFirestoreRecoveryLock, rawV2RecoveryEvent, recoveryLockFields, createSharingRecovery } from '../src/platform/sharing/firestore-recovery.ts';
+import { recoveryLockFields, signV2RecoveryLock, validateV2RecoveryLock, verifyV2RecoveryLock } from '../src/features/sharing/v2/recovery-lock.ts';
+import { parseFirestoreRecoveryLock, rawV2RecoveryEvent, createSharingRecovery } from '../src/platform/sharing/firestore-recovery.ts';
 
 test('recovery lock accepts only the pinned current owner device and refuses stale epochs forged signatures and altered reviews', async () => {
   const f = await fixture(); const roster = f.archive.at(-1);
@@ -25,8 +25,9 @@ test('recovery lock accepts only the pinned current owner device and refuses sta
 test('recovery lock Firestore metadata must match the signed header and contain a committed server timestamp', async () => {
   const f = await fixture(); const lock = signV2RecoveryLock(f.archive.at(-1), f.identities.owner,
     { id: 'review-test', throughSequence: 8, reviewDigest: 'a'.repeat(64) });
-  const data = { ...recoveryLockFields(lock), createdAt: Timestamp.fromMillis(1000) };
+  const data = { ...recoveryLockFields(lock), verified: true, createdAt: Timestamp.fromMillis(1000) };
   assert.deepEqual(parseFirestoreRecoveryLock(data), lock);
+  assert.throws(() => parseFirestoreRecoveryLock({ ...data, verified: false }));
   assert.throws(() => parseFirestoreRecoveryLock({ ...data, reviewDigest: 'b'.repeat(64) }));
   assert.throws(() => parseFirestoreRecoveryLock({ ...data, createdAt: new Date() }));
   assert.throws(() => parseFirestoreRecoveryLock({ ...data, ownerPassword: 'never allowed' }));

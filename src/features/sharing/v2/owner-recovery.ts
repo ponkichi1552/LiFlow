@@ -212,7 +212,7 @@ export function createV2OwnerRecovery(deps: Omit<SharedSyncDependencies, 'v2' | 
         await store.markCancelled(id, expectedDigest); guard(); deps.changed(); return;
       }
       await deps.cloud.cancelRecoveryLock(signV2RecoveryLock(previous, deps.identity, { id,
-        throughSequence: saved.draft.review.throughSequence, reviewDigest: expectedDigest })); guard();
+        throughSequence: saved.draft.review.throughSequence, reviewDigest: expectedDigest }, 'cancel')); guard();
       await store.markCancelled(id, expectedDigest); guard(); deps.changed();
     },
   };

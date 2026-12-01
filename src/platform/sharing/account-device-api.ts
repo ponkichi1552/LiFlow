@@ -1,3 +1,6 @@
+import type { Auth } from 'firebase/auth';
+import type { WriteRecoveryLock } from './firestore-context';
+import { SharingCloudChangedError } from '../../features/sharing/cloud-contract.ts';
 import { canonicalJson } from '../../features/sharing/operations.ts';
 import { parseAccountDeviceRestoreReceipts } from '../../features/sharing/account-device-restore.ts';
 import type { AccountDeviceRestoreApi } from '../../features/sharing/account-device-controller.ts';
@@ -71,5 +74,35 @@ export function createAccountDeviceApi(input: AccountDeviceTransportOptions & { 
     read: async groupId => parseAccountDeviceRestoreReceipts(await post('/v1/restore/read', { groupId }), input.userId, groupId),
     request: body => status('request', body, 'requested'), accept: body => status('accept', body, 'accepted'),
     acknowledge: body => status('acknowledge', body, 'acknowledged'),
+  };
+}
+
+export function nativeRecoveryLockWriter(auth: Auth, userId: string): WriteRecoveryLock {
+  return async (action, lock, checkCurrent) => {
+    const user = auth.currentUser;
+    const url = process.env.EXPO_PUBLIC_SHARING_ACCOUNT_DEVICE_API_URL?.trim();
+    if (!user || user.uid !== userId || !url) throw new Error('復旧サービスに接続できません。');
+    const post = createAccountDeviceTransport({
+      url,
+      assertCurrent() {
+        checkCurrent();
+        if (auth.currentUser !== user) throw new Error('共有アカウントが切り替わりました。');
+      },
+      getToken: () => user.getIdToken(),
+    });
+    try {
+      const result = await post(`/v1/sharing-recovery/${action}`, { lock });
+      if ((result as { status?: string } | null)?.status !== (action === 'start' ? 'started' : 'cancelled')) {
+        throw new AccountDeviceRequestError('invalid_response');
+      }
+    } catch (error) {
+      checkCurrent();
+      if (auth.currentUser !== user || !(error instanceof AccountDeviceRequestError)) throw error;
+      if (error.code === 'recovery_cancelled') throw new SharingCloudChangedError('この復旧操作は中断済みです。');
+      if (error.code === 'recovery_active') throw new SharingCloudChangedError('別の復旧確認が進行中です。');
+      if (error.code === 'group_changed') throw new SharingCloudChangedError('共有の内容が変わりました。復旧内容を確認し直してください。');
+      if (error.code === 'owner_required' || error.code === 'owner_signature_required') throw new Error('復旧は管理者の端末で行ってください。');
+      throw new Error('復旧サービスに接続できません。');
+    }
   };
 }

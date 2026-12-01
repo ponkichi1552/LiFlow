@@ -14,7 +14,7 @@ import type { EncryptedSharedSnapshot, SignedSharedSnapshotManifest } from '../.
 
 import type { SharingCloudContext } from './firestore-context';
 import { parseFirestoreRecoveryLock, parseFirestoreRecoveryRecord } from './firestore-recovery.ts';
-import { V2RecoveryInProgressError, verifyV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
+import { isVerifiedRecoveryLock, V2RecoveryInProgressError, verifyV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
 import type { SignedV2RecoveryLock } from '../../features/sharing/v2/recovery-lock.ts';
 import { recoveryRecordMatchesLock } from '../../features/sharing/v2/recovery-cloud-contract.ts';
 import type { V2RecoveryCloudRecord } from '../../features/sharing/v2/recovery-cloud-contract.ts';
@@ -165,7 +165,7 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
       checkAccount(); const actual = await readInvitation(invitation.body.inviteId);
       const now = Date.now();
       if (canonicalJson(actual.invitation) !== canonicalJson(invitation) || actual.status !== 'open' || invitation.body.expiresAt <= now) {
-        const message = actual.status === 'revoked' ? 'この招待は取り消されています。' : 'この招待は終了しました。新しい招待リンクで参加してください。';
+        const message = actual.status === 'revoked' ? 'この招待は取り消されています。' : 'この招待は終了しました。新しい招待コードで参加してください。';
         throw Object.assign(new Error(message), { code: 'sharing/invitation-ended' });
       }
       verifySharedJoinRequest(request, invitation, userId, now);
@@ -187,7 +187,7 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         transaction.set(ref, { userId, deviceId: request.body.identity.deviceId, requestJson: canonicalJson(request), createdAt: serverTimestamp() });
         return false;
       }); checkAccount();
-      if (rejected) throw Object.assign(new Error('参加が承認されませんでした。新しい招待リンクで参加してください。'), { code: 'sharing/invitation-rejected' });
+      if (rejected) throw Object.assign(new Error('参加が承認されませんでした。新しい招待コードで参加してください。'), { code: 'sharing/invitation-rejected' });
     },
     async listInvitations(groupId: string, options: { activeAtMs?: number } = {}) {
       const activeAt = options.activeAtMs;
@@ -369,13 +369,13 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
           const locked = await transaction.get(lockRef); checkAccount();
           if (recovery) {
             const prepared = await transaction.get(doc(ref, 'recoveries', recovery.record.snapshotId));
-            const cancelled = await transaction.get(doc(ref, 'recoveryCancellations', recovery.lock.body.id));
+            const cancelled = await transaction.get(doc(ref, 'verifiedRecoveryCancellations', recovery.lock.body.id));
             checkAccount();
-            if (!locked.exists() || cancelled.exists() || canonicalJson(parseFirestoreRecoveryLock(locked.data())) !== canonicalJson(recovery.lock)
+            if (!locked.exists() || !isVerifiedRecoveryLock(locked.data(), previous.body.keyVersion) || cancelled.exists() || canonicalJson(parseFirestoreRecoveryLock(locked.data())) !== canonicalJson(recovery.lock)
               || !prepared.exists() || canonicalJson(parseFirestoreRecoveryRecord(prepared.data(), groupId)) !== canonicalJson(recovery.record)) {
               throw new SharingCloudChangedError('復旧確認が中断または変更されています。');
             }
-          } else if (locked.exists() && locked.data().keyVersion === previous.body.keyVersion) throw new V2RecoveryInProgressError();
+          } else if (isVerifiedRecoveryLock(locked.data(), previous.body.keyVersion)) throw new V2RecoveryInProgressError();
         }
         if (approval) {
           const invitation = invitationData((await transaction.get(inviteRef(approval.invitation.body.inviteId))).data());

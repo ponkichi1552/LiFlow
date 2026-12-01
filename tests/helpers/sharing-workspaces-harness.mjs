@@ -70,6 +70,7 @@ export async function workspaceHarness({ pending = false, version = 2, cloud: ov
     './database-location.ts': { sharingDatabaseDirectory: async () => '/protected', sharingDatabaseFilename: () => 'group-legacy.db', sharingDatabaseFileExists: async () => false,
       openSharingDatabase: async () => { calls.push('legacy-open'); throw new Error('v2 must not open a legacy database'); },
       openSharingV2Database: async (...scope) => { calls.push(['v2-open', ...scope]); return v2Database?.(scope) ?? create().database; } },
+    './account-device-api': { nativeRecoveryLockWriter: () => async () => { throw new Error('Recovery writer is outside this fixture'); } },
     './firestore-cloud.ts': { createSharingCloud: (_store, _uid, _guard, options) => {
       cloudOptions.push(options);
       cloud.ownerRecoveryEnabled = options?.ownerRecoveryEnabled ?? false;

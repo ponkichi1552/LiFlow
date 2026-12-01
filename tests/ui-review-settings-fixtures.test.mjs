@@ -49,11 +49,11 @@ test('group fixtures expose the member’s date reply and only the management de
   assert.match(secondary.text(), /確認が必要な項目はありません/u);
   await secondary.press('グループ設定に戻る');
   await secondary.press('メンバー・招待');
-  assert.ok(!secondary.nodes().some(node => node.props.accessibilityLabel === '招待リンクとQRを作る'));
+  assert.ok(!secondary.nodes().some(node => node.props.accessibilityLabel === '招待コードとQRを作る'));
 
   const owner = open(t, 'group-review', 'GroupReview', 'group-owner');
   await owner.press('メンバー・招待');
-  await owner.press('招待リンクとQRを作る');
+  await owner.press('招待コードとQRを作る');
   assert.match(owner.text(), /12月31日 20:00まで/u);
 });
 

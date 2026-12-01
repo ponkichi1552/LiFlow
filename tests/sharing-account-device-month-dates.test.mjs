@@ -18,6 +18,7 @@ import { buildSharedReplica } from '../src/features/sharing/replica.ts';
 import { V2_SCHEDULER_VERSION } from '../src/features/sharing/v2/payload-schema.ts';
 import { readSharedCalendar } from '../src/features/sharing/v2/calendar-state.ts';
 import { newEventDraft, projectCalendarEvents } from '../src/domain/calendar/events.ts';
+import * as recoveryLock from '../src/features/sharing/v2/recovery-lock.ts';
 import { v2AuthorProofDigest } from '../src/features/sharing/v2/server-receipts.ts';
 import { createV2EventRepository, initializeV2EventStore } from '../src/platform/storage/sharing-v2-events.ts';
 import { applySharingSnapshot, readSharingCheckpoint, loadSharedFacts } from '../src/platform/storage/sharing-ledger.ts';
@@ -118,7 +119,7 @@ async function fixture({ oldAuthor = false } = {}) {
     'firebase-admin/firestore': { FieldPath: memory.FieldPath, FieldValue: memory.FieldValue, Timestamp: memory.Timestamp },
     '../../../src/features/sharing/operations.ts': operations, '../../../src/features/sharing/crypto.ts': encryption,
     '../../../src/features/sharing/cloud-contract.ts': cloud, '../../../src/features/sharing/roster.ts': rosters,
-    '../../../src/features/sharing/snapshots.ts': snapshots, '../../../src/features/sharing/account-device-restore.ts': restoration,
+    '../../../src/features/sharing/snapshots.ts': snapshots, '../../../src/features/sharing/v2/recovery-lock.ts': recoveryLock, '../../../src/features/sharing/account-device-restore.ts': restoration,
   }).createAccountDeviceService({ firestore: memory.firestore, now: () => now });
   const actor = { uid: 'member', provider: 'google.com', authTime: now };
   const request = restoration.createAccountDeviceRestoreRequest(current, actor.uid, tablet, 'month-device-request');

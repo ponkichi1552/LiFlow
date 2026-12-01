@@ -59,7 +59,7 @@ test('sharing screen keeps login optional and exposes only the current group wit
   assert.equal(context.userId, null);
   assert.doesNotMatch(screen.text(), /通信を確認してください/);
   await screen.press('Googleで続ける'); assert.deepEqual(calls, [['google']]);
-  assert.ok(screen.nodes().some(n => n.type === 'TextInput' && n.props.accessibilityLabel === '招待リンク'));
+  assert.ok(screen.nodes().some(n => n.type === 'TextInput' && n.props.accessibilityLabel === '招待コード'));
   assert.ok(!screen.nodes().some(n => n.type === 'TextInput' && n.props.accessibilityLabel === 'グループ名'));
   await screen.press('作成する'); await screen.change('グループ名', '家族'); await chooseFamily(screen); await screen.press('グループを作成');
   assert.ok(calls.some(call => call[0] === 'create' && call[1] === '家族' && call[2] === 'family'));

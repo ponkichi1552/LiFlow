@@ -157,7 +157,7 @@ test('a newly acquired recovery lock stops split response erasure between transa
   const scope = 'sharingGroups/unit-sweep-group', f = recoveryCleanupFixture(scope);
   const path = f.add('recovery-lock', { received: true, parts: 70 });
   const lock = scope + '/recoveryLocks/current';
-  f.afterErase(() => f.records.set(lock, { keyVersion: 1 }));
+  f.afterErase(() => f.records.set(lock, { keyVersion: 1, verified: true }));
   assert.equal((await f.sweep()).deleted, 0);
   assert.equal([...f.records.keys()].filter(key => key.startsWith(path + '/responses/provider/parts/')).length, 38);
   f.records.delete(lock);
