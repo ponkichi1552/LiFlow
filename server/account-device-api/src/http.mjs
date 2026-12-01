@@ -9,6 +9,9 @@ const paths = new Map([
   ['/v1/restore/accept', 'accept'],
   ['/v1/restore/acknowledge', 'acknowledge'],
   ['/v1/private-calendar/authority', 'writePrivateCalendarAuthority'],
+  ['/v1/account-deletion/status', 'readAccountDeletion'],
+  ['/v1/account-deletion/request', 'requestAccountDeletion'],
+  ['/v1/account-deletion/receipt', 'readAccountDeletionReceipt'],
 ]);
 export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcurrent = 8 }) {
   if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 32) throw new Error('Invalid account device concurrency');
@@ -43,19 +46,23 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
       reply(response, 415, { code: 'json_required' });
       return;
     }
+    const receiptOnly = method === 'readAccountDeletionReceipt';
     const bearer = /^Bearer ([A-Za-z0-9._-]{1,12000})$/u.exec(String(request.headers.authorization ?? ''));
-    if (!bearer) { reply(response, 401, { code: 'identity_required' }); return; }
+    if (!receiptOnly && !bearer) { reply(response, 401, { code: 'identity_required' }); return; }
     active++;
     try {
-      let claims;
-      try { claims = await verifyIdToken(bearer[1], true); } catch { throw new AccountDeviceApiError(401, 'identity_required'); }
-      if (typeof claims.uid !== 'string' || !/^[A-Za-z0-9_.:-]{1,200}$/u.test(claims.uid)) throw new AccountDeviceApiError(401, 'identity_required');
-      if (limited(`uid:${claims.uid}`, 120)) throw new AccountDeviceApiError(429, 'retry_later');
-      const actor = { uid: claims.uid, provider: claims.firebase?.sign_in_provider, authTime: claims.auth_time * 1000 };
+      let actor;
+      if (!receiptOnly) {
+        let claims;
+        try { claims = await verifyIdToken(bearer[1], true); } catch { throw new AccountDeviceApiError(401, 'identity_required'); }
+        if (typeof claims.uid !== 'string' || !/^[A-Za-z0-9_.:-]{1,200}$/u.test(claims.uid)) throw new AccountDeviceApiError(401, 'identity_required');
+        if (limited(`uid:${claims.uid}`, 120)) throw new AccountDeviceApiError(429, 'retry_later');
+        actor = { uid: claims.uid, provider: claims.firebase?.sign_in_provider, authTime: claims.auth_time * 1000, issuedAt: claims.iat * 1000 };
+      }
       let length = 0; const chunks = [];
       for await (const chunk of request) {
         length += chunk.length;
-        if (length > 256000) throw new AccountDeviceApiError(413, 'request_too_large');
+        if (length > (receiptOnly ? 256 : method === 'requestAccountDeletion' ? 4300 : 256000)) throw new AccountDeviceApiError(413, 'request_too_large');
         chunks.push(chunk);
       }
       let input;

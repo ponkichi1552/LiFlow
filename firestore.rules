@@ -21,7 +21,10 @@ service cloud.firestore {
           && get(entitlement).data.expiresAt > request.time.toMillis()
           && subscriptionEnvironmentAccess(policy, get(entitlement).data));
     }
-    function signedIn() { return request.auth != null && subscriptionAccess(); }
+    function accountCanUseSharing(userId) {
+      return !exists(/databases/$(database)/documents/accountRetirements/$(userId));
+    }
+    function signedIn() { return request.auth != null && subscriptionAccess() && accountCanUseSharing(request.auth.uid); }
     function groupPath(groupId) { return /databases/$(database)/documents/sharingGroups/$(groupId); }
     function group(groupId) { return get(groupPath(groupId)).data; }
     function afterGroup(groupId) { return getAfter(groupPath(groupId)).data; }
@@ -66,7 +69,8 @@ service cloud.firestore {
     }
     function singleAddedMembership(groupId, old, next) {
       let added = next.memberIds.removeAll(old.memberIds);
-      return added.size() == 0 || added.size() == 1 && membershipMatches(groupId, added[0]) && approvedCopyMember(groupId, added[0]);
+      return added.size() == 0 || added.size() == 1 && accountCanUseSharing(added[0])
+        && membershipMatches(groupId, added[0]) && approvedCopyMember(groupId, added[0]);
     }
     function safeId(id) { return id is string && id.matches('^[A-Za-z0-9_.:@-]{1,200}$'); }
     function validRetention(data, through, keyVersion) {
@@ -209,6 +213,7 @@ service cloud.firestore {
           && ownerOf(resource.data) && (!recoveryActive(groupId, resource.data) || validRecoveryCommit(groupId, resource.data, request.resource.data))
           && request.resource.data.keyVersion == resource.data.keyVersion + 1
           && singleAddedMembership(groupId, resource.data, request.resource.data)
+          && !request.resource.data.memberIds.hasAny(resource.data.revokedUserIds)
           && request.resource.data.revokedUserIds == [] && !request.resource.data.rotationRequired
           && rosterWritten(groupId, request.resource.data)
           && (request.resource.data.schemaVersion == resource.data.schemaVersion
@@ -525,7 +530,7 @@ service cloud.firestore {
     }
     match /sharingUsers/{userId}/memberships/current {
       function validMembership(m) {
-        return m.keys().hasOnly(['groupId', 'invitationId', 'createdAt']) && safeId(m.groupId)
+        return accountCanUseSharing(userId) && m.keys().hasOnly(['groupId', 'invitationId', 'createdAt']) && safeId(m.groupId)
           && m.createdAt == request.time
           && (m.invitationId == null && liveMemberAfter(m.groupId, userId)
             || safeId(m.invitationId)

@@ -14,8 +14,9 @@ import type { EncryptedSharedSnapshot } from './snapshots';
 import type { SharedCloudGroup } from './cloud-contract';
 import type { SignedWorkspaceCopy } from './v2/workspace-copy-source';
 type SnapshotTransform = (replica: SharedReplica, context: { group: SharedCloudGroup; archive: readonly VerifiedSharedRoster[]; facts: AuthenticatedSharedOperation[] }) => Promise<SharedReplica>;
+type OwnershipSuccessor = { userId: string; deviceId: string };
 
-/** Membership changes always rotate forward keys and publish a signed snapshot atomically. */
+/** Continuing membership epochs atomically publish a signed snapshot and forward keys. */
 export function createSharedGroupManager(deps: SharedSyncDependencies & {
   sync: (options?: { force?: boolean; budgetMs?: number }) => Promise<SharingSyncResult>;
   makeId: () => string; markLeft: () => Promise<void>;
@@ -65,6 +66,13 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
         clearStage();
         return { digest: sharedRosterDigest(roster), synchronize: false };
       }
+      if (next.body.closed) {
+        clearStage();
+        remaining();
+        await deps.cloud.commitMembership(roster, next, [], group.headSequence);
+        await deps.saveArchive([...archive, next]); deps.changed();
+        return { digest: sharedRosterDigest(next), synchronize: false };
+      }
       const basis = JSON.stringify([sharedRosterDigest(roster), sharedRosterDigest(next), group.headSequence,
         approval?.invitation.body.inviteId, approval?.request.body.userId]);
       if (staged?.basis !== basis || maintenance) clearStage();
@@ -76,7 +84,7 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
         const keys = pending?.keys ?? await Promise.all(next.body.members.flatMap((member) => member.devices.map((device) =>
           wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, device.identity, member.userId))));
         let snapshot = pending?.snapshot;
-        if (!next.body.closed && !snapshot) {
+        if (!snapshot) {
           let published = await loadPublishedSharedReplica(deps.database, deps.groupId);
           const facts = await loadSharedFacts(deps.database, deps.groupId);
           if (maintenance) published = await maintenance.transform(published, { group, archive, facts });
@@ -97,14 +105,14 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
             (stageExpiry as unknown as { unref?: () => void }).unref?.();
           }
         }
-        if (snapshot) await deps.cloud.prepareSnapshot(snapshot, next, remaining, remaining());
+        await deps.cloud.prepareSnapshot(snapshot, next, remaining, remaining());
         remaining();
-        await deps.cloud.commitMembership(roster, next, keys, group.headSequence, snapshot?.manifest, approval);
+        await deps.cloud.commitMembership(roster, next, keys, group.headSequence, snapshot.manifest, approval);
         clearStage();
         // Only a successful commit makes this an authoritative key epoch. Failed preparations never overwrite a working key.
-        if (!next.body.closed) await deps.saveKey(next.body.keyVersion, key);
+        await deps.saveKey(next.body.keyVersion, key);
         await deps.saveArchive([...archive, next]); deps.changed();
-        return { digest: sharedRosterDigest(next), synchronize: !next.body.closed };
+        return { digest: sharedRosterDigest(next), synchronize: true };
       } finally { key.fill(0); }
     });
     // Adoption runs after the network barrier, so it cannot join a listener
@@ -112,6 +120,14 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
     if (result.synchronize && deadline - Date.now() >= 1000) await deps.sync({ force: true, budgetMs: deadline - Date.now() });
     return result.digest;
   }
+  async function finishDeparture() {
+    await deps.markLeft(); deps.changed();
+  }
+  const repairDepartures = () => rotate((previous, revoked) => revoked.length ? removeSharedMembers(previous, deps.identity, revoked) : previous);
+  const transferOwnership = (successor: OwnershipSuccessor) => rotate((previous, revoked) => {
+    if (revoked.length) throw new SharingKeyVersionError('退出したメンバーの鍵を更新してから引き継いでください。');
+    return transferSharedOwnership(previous, deps.identity, successor);
+  });
   return {
     upgradeScheduler: () => serial(() => rotate((previous, revoked) => {
       if (revoked.length) throw new SharingKeyVersionError('退出したメンバーの鍵を更新してから互換更新してください。');
@@ -142,18 +158,33 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
       if (revoked.length) throw new SharingKeyVersionError('退出したメンバーの鍵を更新してから端末を解除してください。');
       return removeSharedDevice(previous, deps.identity, deviceId);
     })),
-    repairDepartures: () => serial(() => rotate((previous, revoked) => revoked.length ? removeSharedMembers(previous, deps.identity, revoked) : previous)),
-    transferOwnership: (successor: { userId: string; deviceId: string }) => serial(() => rotate((previous, revoked) => {
-      if (revoked.length) throw new SharingKeyVersionError('退出したメンバーの鍵を更新してから引き継いでください。');
-      return transferSharedOwnership(previous, deps.identity, successor);
-    })),
+    repairDepartures: () => serial(repairDepartures),
+    transferOwnership: (successor: OwnershipSuccessor) => serial(() => transferOwnership(successor)),
+    transferOwnershipAndLeave: (successor: OwnershipSuccessor) => serial(async () => {
+      if (successor.userId === deps.userId) throw new Error('別のメンバーを引き継ぎ先に選んでください。');
+      const { group, roster } = await deps.cloud.readGroup(deps.groupId);
+      const current = (await verifyMembership(roster)).at(-1)!;
+      if (current.body.ownerUserId === deps.userId) {
+        if (group.revokedUserIds.includes(successor.userId)) throw new SharingCloudChangedError('引き継ぎ先のメンバーが退出しました。');
+        if (group.revokedUserIds.length) await repairDepartures();
+        await transferOwnership(successor);
+      } else if (current.body.ownerUserId !== successor.userId) {
+        throw new SharingCloudChangedError('管理者が変わりました。最新の共有状態を確認してください。');
+      }
+      await deps.cloud.leaveGroup(deps.groupId);
+      await finishDeparture();
+    }),
+    closeAndLeave: () => serial(async () => {
+      await rotate(previous => removeSharedMembers(previous, deps.identity, previous.body.members.map(member => member.userId)));
+      await finishDeparture();
+    }),
     leave: () => serial(async () => {
       const { group } = await deps.cloud.readGroup(deps.groupId);
       if (group.ownerUserId === deps.userId) {
         if (group.memberIds.length !== 1) throw new Error('退出する前に管理者権限を別のメンバーへ引き継いでください。');
         await rotate((previous) => removeSharedMembers(previous, deps.identity, [deps.userId]));
       } else await deps.cloud.leaveGroup(deps.groupId);
-      await deps.markLeft(); deps.changed();
+      await finishDeparture();
     }),
     publishSnapshot: (budgetMs = 120_000, transform?: SnapshotTransform) => {
       if (transform) return serial(() => rotate(previous => rotateSharedEncryptionKey(previous, deps.identity), undefined, { budgetMs, transform }));

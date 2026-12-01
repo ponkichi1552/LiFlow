@@ -41,6 +41,10 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     if (!Number.isSafeInteger(policy[key]) || policy[key] < 1) throw new Error('Invalid public API policy');
   }
   const root = firestore.collection('applianceApi').doc('v1');
+  const retirementRef = uid => firestore.collection('accountRetirements').doc(uid);
+  function assertOpenAccount(retirement) {
+    if (retirement.exists) throw new PublicApiError(403, 'AUTHENTICATION_REQUIRED', 'アカウントの利用が終了しています。');
+  }
   const globalRef = root.collection('control').doc('global');
   const workerRef = root.collection('control').doc('analysisWorker');
   const northflankRef = root.collection('control').doc('analysisNorthflankSlot');
@@ -192,7 +196,8 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     const result = await firestore.runTransaction(async transaction => {
       const at = now(); const periods = usagePeriods(at);
       checkPrincipal(principal, at);
-      const [account, device] = await transaction.getAll(userRef(principal.uid, periods.month), deviceRef(principal.deviceId, periods.month));
+      const [account, device, retirement] = await transaction.getAll(userRef(principal.uid, periods.month), deviceRef(principal.deviceId, periods.month), retirementRef(principal.uid));
+      assertOpenAccount(retirement);
       const state = await quotaState(transaction, principal, account.data(), device.data(), at);
       writeQuota(transaction, principal, periods, state);
       return { usage: publicUsage(state.count, at, policy), blocked: state.blocked };
@@ -204,7 +209,8 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
   async function readUsage(principal) {
     checkPrincipal(principal);
     const at = now(); const periods = usagePeriods(at);
-    const [account, device] = await firestore.getAll(userRef(principal.uid, periods.month), deviceRef(principal.deviceId, periods.month));
+    const [account, device, retirement] = await firestore.getAll(userRef(principal.uid, periods.month), deviceRef(principal.deviceId, periods.month), retirementRef(principal.uid));
+    assertOpenAccount(retirement);
     const state = await quotaState({ get: ref => ref.get() }, principal, account.data(), device.data(), at);
     // Informational reads never authorize paid work. Changed bindings, stricter
     // counters and refund evidence still take the authoritative transaction.
@@ -391,9 +397,10 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         ])));
         const accountDay = dailyPrincipalRef(periods.day, 'account', principal.uid);
         const deviceDay = dailyPrincipalRef(periods.day, 'device', principal.deviceId);
-        const [jobDoc, globalDoc, userDoc, dailyDoc, reuseDoc, deviceDoc, chargeDoc, admissionDoc, accountDayDoc, deviceDayDoc] =
+        const [jobDoc, globalDoc, userDoc, dailyDoc, reuseDoc, deviceDoc, chargeDoc, admissionDoc, accountDayDoc, deviceDayDoc, retirement] =
           await transaction.getAll(ref, globalRef, userRef(principal.uid, periods.month), dayRef(periods.day), reuseRef,
-            deviceRef(principal.deviceId, periods.month), chargeRef(id), admissionRef(id), accountDay, deviceDay);
+            deviceRef(principal.deviceId, periods.month), chargeRef(id), admissionRef(id), accountDay, deviceDay, retirementRef(principal.uid));
+        assertOpenAccount(retirement);
         const state = await quotaState(transaction, principal, userDoc.data(), deviceDoc.data(), at);
         const job = jobDoc.data();
         if (state.blocked) {
@@ -533,7 +540,9 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
       const id = publicJobId(principal, key);
       return firestore.runTransaction(async transaction => {
         const at = now();
-        const receipt = (await transaction.get(admissionRef(id))).data();
+        const [receiptDoc, retirement] = await transaction.getAll(admissionRef(id), retirementRef(principal.uid));
+        assertOpenAccount(retirement);
+        const receipt = receiptDoc.data();
         if (receipt && (receipt.expired === true || receipt.owner !== principal.uid || !/^[a-f0-9]{64}$/u.test(receipt.jobId))) throw expiredAdmission();
         const jobId = receipt?.jobId ?? id;
         const [snapshot] = await transaction.getAll(jobRef(jobId), { fieldMask: ['owner', 'installationDigest', 'requestDigest', 'expiresAt'] });
@@ -550,7 +559,9 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     async read(principal, id) {
       checkPrincipal(principal);
       if (!/^[a-f0-9]{64}$/u.test(id)) return null;
-      const job = (await jobRef(id).get()).data(); const at = now();
+      const [jobDoc, retirement] = await firestore.getAll(jobRef(id), retirementRef(principal.uid));
+      assertOpenAccount(retirement);
+      const job = jobDoc.data(); const at = now();
       // Identical response for absent jobs, another user and expired results.
       if (!canReadJob(job, principal) || job.expiresAt.toMillis() <= at) return null;
       const output = readable(job, at);
@@ -561,7 +572,10 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
     async acknowledgeResult(principal, id, delivery) {
       if (!principal?.uid || !/^[a-f0-9]{64}$/u.test(id) || !validAnalysisDelivery(delivery)) return false;
       return firestore.runTransaction(async transaction => {
-        const ref = jobRef(id); const job = (await transaction.get(ref)).data(); const at = now();
+        const ref = jobRef(id);
+        const [jobDoc, retirement] = await transaction.getAll(ref, retirementRef(principal.uid));
+        assertOpenAccount(retirement);
+        const job = jobDoc.data(); const at = now();
         if (!job || job.owner !== principal.uid || job.expiresAt.toMillis() <= at || !job.done) return false;
         const tokenDigest = publicKey(delivery.token);
         if (job.deliveredAt !== undefined) return job.deliveryProof?.tokenDigest === tokenDigest

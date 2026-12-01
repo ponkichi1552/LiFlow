@@ -65,6 +65,29 @@ test('Rules: creating a group requires an authenticated owner, its initial roste
   assert.equal((await getDoc(root(db('owner')))).data().memberIds[0], 'owner');
 });
 
+test('Rules: an accepted account retirement blocks a still-authenticated device from re-creating its shared data', async () => {
+  const owner = db('owner');
+  const fence = store => doc(store, 'accountRetirements', 'owner');
+  await assertFails(setDoc(fence(owner), { stage: 'queued' }));
+  await assertSucceeds(createGroup(owner));
+  await env.withSecurityRulesDisabled(context => setDoc(fence(context.firestore()), { stage: 'queued' }));
+  await assertFails(getDoc(root(owner)));
+  await assertFails(setDoc(doc(owner, 'sharingUsers', 'owner', 'memberships', 'current'), { groupId: 'group-a', invitationId: null, createdAt: serverTimestamp() }));
+  await assertFails(getDoc(fence(owner)));
+});
+
+test('Rules: a membership rotation must remove revoked accounts and cannot approve a retired applicant', async () => {
+  const owner = db('owner');
+  const member = db('member');
+  await createGroup(owner);
+  await approve(owner);
+  await assertSucceeds(updateDoc(root(member), { revokedUserIds: ['member'], rotationRequired: true, updatedAt: serverTimestamp() }));
+  await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'accountRetirements', 'member'), { stage: 'queued' }));
+  await assertFails(approve(owner));
+  await assertSucceeds(approve(owner, ['owner']));
+  await assertFails(approve(owner));
+});
+
 test('Rules: event delivery positions are consecutive and atomic, immutable and bound to the authenticated device', async () => {
   const owner = db('owner'); await createGroup(owner); await approve(owner);
   const member = db('member'); await assertSucceeds(send(member, 'member'));

@@ -1,17 +1,30 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { newSubscriptionAccount, SubscriptionError, subscriptionUserId, subscriptionHash, appleSandboxAllowed, assertSubscriptionEntitlement,
-  assertSubscriptionPurchaseLimit, displacesPreviousPurchase, MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT } from './subscription-service.mjs';
+  assertSubscriptionPurchaseLimit, displacesPreviousPurchase, MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT,
+  STORE_TOKEN_QUERY_WINDOW_MS, subscriptionRetirementDueAt } from './subscription-service.mjs';
+
+const dormancyRetryMs = 24 * 60 * 60_000;
+const productionPurchase = record => record.appleEnvironment !== 'Sandbox' && record.testPurchase !== true;
+const hasTerminalEnd = (record, at) => ['expired', 'revoked'].includes(record.status) && record.autoRenew === false
+  && Number.isSafeInteger(record.providerTerminalEndedAt) && record.providerTerminalEndedAt >= 0 && record.providerTerminalEndedAt <= at;
+const expiredGoogleProof = (record, at) => record.store === 'google' && record.expiresAt > 0
+  && record.expiresAt <= at - STORE_TOKEN_QUERY_WINDOW_MS && hasTerminalEnd(record, at);
+const retiredAccount = () => new SubscriptionError(410, 'ACCOUNT_RETIRING', 'このLiFlowアカウントの削除を受け付けました。');
 
 export function createFirestoreEntitlementReader({ firestore }) {
   const policy = firestore.collection('serviceConfiguration').doc('billing');
+  const entitlements = firestore.collection('billingEntitlements');
+  const retirements = firestore.collection('accountRetirements');
   return {
     async ready() {
       const config = (await policy.get()).data();
       if (config?.enforced !== true) throw new Error('Paid Firestore access must be enabled before public startup');
     },
     async assertActive(userId) {
-      const ref = firestore.collection('billingEntitlements').doc(subscriptionUserId(userId));
-      const [document] = await firestore.getAll(ref, { fieldMask: ['schemaVersion', 'userId', 'status', 'store', 'expiresAt', 'validUntil', 'appleEnvironment'] });
+      userId = subscriptionUserId(userId);
+      const [document, retirement] = await firestore.getAll(entitlements.doc(userId), retirements.doc(userId),
+        { fieldMask: ['schemaVersion', 'userId', 'status', 'store', 'expiresAt', 'validUntil', 'appleEnvironment', 'stage'] });
+      if (retirement.exists) throw retiredAccount();
       const entitlement = document.data();
       const sandboxAllowed = entitlement?.appleEnvironment === 'Sandbox' && appleSandboxAllowed((await policy.get()).data(), userId);
       assertSubscriptionEntitlement(entitlement, userId, Date.now(), sandboxAllowed);
@@ -27,6 +40,7 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
   const entitlements = firestore.collection('billingEntitlements');
   const acknowledgements = firestore.collection('billingAcknowledgements');
   const notifications = firestore.collection('billingNotifications');
+  const retirements = firestore.collection('accountRetirements');
   const policy = firestore.collection('serviceConfiguration').doc('billing');
   const noticeTtl = 24 * 60 * 60_000;
   async function canUseAppleSandbox(userId) {
@@ -60,45 +74,95 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       const ref = accounts.doc(subscriptionUserId(userId));
       return firestore.runTransaction(async tx => {
         const saved = (await tx.get(ref)).data();
+        if ((await tx.get(retirements.doc(userId))).exists) throw retiredAccount();
         const account = saved ?? newSubscriptionAccount(userId);
         if (account.userId !== userId || !Number.isSafeInteger(account.generation) || !Number.isSafeInteger(account.revision)) throw new Error('Invalid subscription account');
         const generation = account.generation + 1;
         tx.set(ref, { ...account, generation }); return { account, generation };
       });
     },
-    async purchases(userId) {
+    async purchases(userId, { includeDormancy = false } = {}) {
       const account = (await accounts.doc(subscriptionUserId(userId)).get()).data();
       if (!account) return [];
       if (!Array.isArray(account.purchaseKeys) || account.purchaseKeys.length > 2 * MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT) {
         throw new Error('Invalid purchase index');
       }
-      const snapshots = account.purchaseKeys.length ? await firestore.getAll(...account.purchaseKeys.map(key => purchases.doc(key))) : [];
+      const dormant = account.dormancyApplePurchaseKeys ?? [];
+      if (!Array.isArray(dormant) || dormant.length > MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT) throw new Error('Invalid Apple dormancy purchase index');
+      const keys = includeDormancy ? [...new Set([...account.purchaseKeys, ...dormant])] : account.purchaseKeys;
+      const snapshots = keys.length ? await firestore.getAll(...keys.map(key => purchases.doc(key))) : [];
       return snapshots.map(snapshot => {
         const record = snapshot.data();
         if (!record || record.userId !== userId) throw new Error('Invalid purchase owner');
         return { ...decrypt(snapshot.id, record.encryptedProof), key: snapshot.id };
       });
     },
-    async commit(userId, generation, records, entitlement, at) {
+    async commit(userId, generation, records, entitlement, at, { checkedKeys = new Set(), checkDormancy = false, submittedKey } = {}) {
       const accountRef = accounts.doc(subscriptionUserId(userId));
       return firestore.runTransaction(async tx => {
         const account = (await tx.get(accountRef)).data();
+        if ((await tx.get(retirements.doc(userId))).exists) throw retiredAccount();
         if (!account || account.generation !== generation) throw new SubscriptionError(409, 'SUBSCRIPTION_RETRY_REQUIRED', '契約の確認が更新されました。もう一度確認してください。');
         const keys = new Set(records.flatMap(record => [record.key, ...(record.linkedPurchaseId ? [`${record.store}-${subscriptionHash(record.linkedPurchaseId)}`] : [])]));
         const old = keys.size ? await tx.getAll(...[...keys].map(key => purchases.doc(key))) : [];
         const queued = keys.size ? await tx.getAll(...[...keys].map(key => acknowledgements.doc(key))) : [];
-        if (old.some(snapshot => snapshot.exists && snapshot.data().userId !== userId)) {
+        const submitted = records.find(record => record.key === submittedKey);
+        const canRebind = submitted?.store === 'apple' && submitted.appleEnvironment === 'Production'
+          && ['active', 'grace'].includes(submitted.status) && submitted.expiresAt > at
+          && Number.isSafeInteger(submitted.verifiedNewPurchaseAt) && submitted.verifiedNewPurchaseAt <= at;
+        if (old.some(snapshot => {
+          if (!snapshot.exists) return false;
+          const previous = snapshot.data();
+          return previous.userId !== userId && !(canRebind && snapshot.id === submittedKey && previous.userId === undefined
+            && !previous.encryptedProof && Number.isSafeInteger(previous.detachedAt) && previous.detachedAt > 0
+            && submitted.verifiedNewPurchaseAt > previous.detachedAt);
+        })) {
           throw new SubscriptionError(409, 'PURCHASE_ALREADY_BOUND', 'この購入は別のLiFlowアカウントに紐づいています。購入時のアカウントでログインしてください。');
         }
         const linked = new Set(records.filter(record => displacesPreviousPurchase(record, at)).map(record => `${record.store}-${subscriptionHash(record.linkedPurchaseId)}`));
         const current = records.filter(record => !linked.has(record.key));
-        const sandboxAllowed = current.some(record => record.appleEnvironment === 'Sandbox')
-          && appleSandboxAllowed((await tx.get(policy)).data(), userId);
-        // Remove only old pointers. Permanent purchase ownership records still prevent token reuse by another UID.
+        const production = current.filter(productionPurchase);
+        const configuration = production.length || account.archivedGoogleEntitlementEndedAt > 0 || current.some(record => record.appleEnvironment === 'Sandbox')
+          ? (await tx.get(policy)).data() : null;
+        const sandboxAllowed = appleSandboxAllowed(configuration, userId);
         const indexed = current.filter(record => record.retired !== true
-          && (!['expired', 'revoked'].includes(record.status) || record.expiresAt > at - 60 * 24 * 60 * 60_000));
+          && (!['expired', 'revoked'].includes(record.status) || record.expiresAt > at - STORE_TOKEN_QUERY_WINDOW_MS));
         assertSubscriptionPurchaseLimit(indexed);
         const nextKeys = indexed.map(record => record.key);
+        let historyKnown = account.dormancyHistoryKnown;
+        if (historyKnown === undefined) {
+          // A legacy account may have provider records trimmed before dormancy was tracked.
+          const limit = 2 * MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT + 1;
+          const bound = await tx.get(purchases.where('userId', '==', userId).select('appleEnvironment').limit(limit));
+          historyKnown = bound.docs.length < limit && bound.docs.every(row => row.data().appleEnvironment === 'Sandbox' || keys.has(row.id));
+        }
+        const archivedApple = production.filter(record => record.store === 'apple' && !nextKeys.includes(record.key));
+        if (archivedApple.length > MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT) historyKnown = false;
+        const dormantAppleKeys = archivedApple.slice(0, MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT).map(record => record.key);
+        let archivedGoogleEnd = account.archivedGoogleEntitlementEndedAt ?? 0;
+        for (const record of production.filter(record => record.store === 'google' && !nextKeys.includes(record.key))) {
+          if (expiredGoogleProof(record, at)) {
+            archivedGoogleEnd = Math.max(archivedGoogleEnd, record.providerTerminalEndedAt);
+          } else if (!(record.expiresAt === 0 && hasTerminalEnd(record, at))) historyKnown = false;
+        }
+        const canCheckDormancy = configuration?.enforced === true && historyKnown === true && !sandboxAllowed;
+        const allTerminal = canCheckDormancy && production.every(record => hasTerminalEnd(record, at));
+        const latestEnd = allTerminal ? Math.max(archivedGoogleEnd, ...production.map(record => record.providerTerminalEndedAt)) : 0;
+        const retirementDueAt = latestEnd > 0 ? subscriptionRetirementDueAt(latestEnd) : null;
+        // A cached Apple result or a partial refresh can retain a due date, but cannot authorize retirement.
+        const fullyChecked = latestEnd > 0 && production.every(record => checkedKeys.has(record.key)
+          || record.store === 'google' && record.expiresAt <= at - STORE_TOKEN_QUERY_WINDOW_MS);
+        const candidates = production.map(record => {
+          if (hasTerminalEnd(record, at) && record.store === 'google' && nextKeys.includes(record.key)) {
+            return record.expiresAt + STORE_TOKEN_QUERY_WINDOW_MS + 1;
+          }
+          return hasTerminalEnd(record, at) ? Infinity
+            : record.expiresAt > at && ['active', 'grace'].includes(record.status) ? record.expiresAt : at + dormancyRetryMs;
+        });
+        if (retirementDueAt !== null) {
+          candidates.push(retirementDueAt > at ? retirementDueAt : fullyChecked || checkDormancy ? at + dormancyRetryMs : at);
+        }
+        const nextCheckAt = canCheckDormancy ? Math.min(...candidates) : Infinity;
         const body = entitlement(at, current, sandboxAllowed);
         if (body.revision !== account.revision + 1) throw new Error('Invalid subscription revision');
         const pending = new Set(current.filter(record => record.store === 'google' && record.acknowledgementPending === true
@@ -113,16 +177,29 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
         }
         for (const record of records) tx.set(purchases.doc(record.key), { userId, store: record.store,
           ...(record.appleEnvironment === undefined ? {} : { appleEnvironment: record.appleEnvironment }),
-          ...(nextKeys.includes(record.key) ? { encryptedProof: encrypt(record.key, record), updatedAt: at } : {}) });
+          ...(productionPurchase(record) && expiredGoogleProof(record, at) ? { terminalExpiresAt: record.expiresAt } : {}),
+          ...(nextKeys.includes(record.key) || dormantAppleKeys.includes(record.key) ? { encryptedProof: encrypt(record.key, record), updatedAt: at } : {}) });
         for (const key of linked) if (!records.some(record => record.key === key) && old.some(row => row.exists && row.id === key)) {
           tx.set(purchases.doc(key), { userId, store: key.split('-')[0] });
         }
-        tx.set(accountRef, { ...account, revision: body.revision, purchaseKeys: nextKeys });
+        tx.set(accountRef, { ...account, revision: body.revision, lastCommittedGeneration: generation, purchaseKeys: nextKeys,
+          dormancyHistoryKnown: historyKnown, dormancyApplePurchaseKeys: dormantAppleKeys,
+          archivedGoogleEntitlementEndedAt: archivedGoogleEnd,
+          verifiedEntitlementEndedAt: latestEnd || null,
+          verifiedEntitlementEndGeneration: fullyChecked ? generation : null,
+          verifiedEntitlementEndCheckedAt: fullyChecked ? at : null,
+          accountRetirementEligibleAt: retirementDueAt,
+          nextDormancyCheckAt: Number.isFinite(nextCheckAt) ? nextCheckAt : null });
         tx.set(entitlements.doc(userId), body);
         return body;
       });
     },
-    async entitlement(userId) { return (await entitlements.doc(subscriptionUserId(userId)).get()).data() ?? null; },
+    async entitlement(userId) {
+      userId = subscriptionUserId(userId);
+      const [entitlement, retirement] = await firestore.getAll(entitlements.doc(userId), retirements.doc(userId));
+      if (retirement.exists) throw retiredAccount();
+      return entitlement.data() ?? null;
+    },
     async account(userId) { return (await accounts.doc(subscriptionUserId(userId)).get()).data() ?? null; },
     async owner(key) { return (await purchases.doc(key).get()).data()?.userId ?? null; },
     async recordNotification(key, event, at) {
@@ -130,12 +207,21 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       const ref = notifications.doc(key);
       return firestore.runTransaction(async transaction => {
         const saved = (await transaction.get(ref)).data();
+        const purchase = (await transaction.get(purchases.doc(key))).data();
+        if (purchase && !purchase.encryptedProof) return null;
+        const accountRef = purchase?.userId ? accounts.doc(subscriptionUserId(purchase.userId)) : null;
+        const account = accountRef ? (await transaction.get(accountRef)).data() : null;
+        if (accountRef && (await transaction.get(retirements.doc(purchase.userId))).exists) return null;
         const live = saved?.expiresAt?.toMillis() > at;
         const completed = !live ? [] : Array.isArray(saved.completed)
           ? saved.completed.filter(item => item?.until > at)
           : saved.pending === false ? [{ event: saved.event, until: saved.expiresAt.toMillis() }] : [];
         if (completed.some(item => item.event === event) || live && saved.event === event && saved.pending === false) return null;
         if (live && saved.event === event) return event;
+        if (account && purchase.appleEnvironment !== 'Sandbox') transaction.update(accountRef, {
+          generation: account.generation + 1, verifiedEntitlementEndGeneration: null, verifiedEntitlementEndCheckedAt: null,
+          ...(account.nextDormancyCheckAt !== null && account.nextDormancyCheckAt !== undefined ? { nextDormancyCheckAt: at } : {}),
+        });
         transaction.set(ref, { event, pending: true, completed, expiresAt: new Date(at + noticeTtl) });
         return event;
       });
@@ -166,6 +252,21 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       const result = await acknowledgements.where('nextAttemptAt', '<=', at).orderBy('nextAttemptAt').limit(limit).get();
       return result.docs.map(snapshot => snapshot.id);
     },
+    async dueDormancyChecks(at, limit) {
+      if (!Number.isSafeInteger(at) || !Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error('Invalid dormancy batch');
+      const due = await accounts.where('nextDormancyCheckAt', '>', 0).where('nextDormancyCheckAt', '<=', at)
+        .orderBy('nextDormancyCheckAt').select('nextDormancyCheckAt').limit(limit).get();
+      return due.docs.map(row => row.id);
+    },
+    async deferDormancyCheck(userId, at) {
+      const ref = accounts.doc(subscriptionUserId(userId));
+      await firestore.runTransaction(async tx => {
+        const account = (await tx.get(ref)).data();
+        if (!Number.isSafeInteger(account?.nextDormancyCheckAt) || account.nextDormancyCheckAt > at) return;
+        const retirement = await tx.get(retirements.doc(userId));
+        tx.update(ref, { nextDormancyCheckAt: retirement.exists ? null : at + dormancyRetryMs });
+      });
+    },
     async claimAcknowledgement(key, at) {
       if (!/^google-[a-f0-9]{64}$/u.test(key) || !Number.isSafeInteger(at)) throw new Error('Invalid acknowledgement claim');
       return firestore.runTransaction(async tx => {
@@ -173,6 +274,7 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
         if (!pending || pending.nextAttemptAt > at) return null;
         const purchase = (await tx.get(purchases.doc(key))).data();
         const account = purchase?.encryptedProof ? (await tx.get(accounts.doc(subscriptionUserId(purchase.userId)))).data() : null;
+        if ((await tx.get(retirements.doc(subscriptionUserId(pending.userId)))).exists) return null;
         if (!purchase?.encryptedProof || pending.userId !== purchase.userId || !account?.purchaseKeys.includes(key)) {
           tx.delete(ref); return null;
         }
@@ -191,6 +293,7 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       return firestore.runTransaction(async tx => {
         const ref = acknowledgements.doc(claim.key); const pending = (await tx.get(ref)).data();
         if (!pending || pending.lease !== claim.lease || pending.userId !== claim.userId) return false;
+        if ((await tx.get(retirements.doc(subscriptionUserId(claim.userId)))).exists) return false;
         const purchaseRef = purchases.doc(claim.key);
         const purchase = success ? (await tx.get(purchaseRef)).data() : null;
         if (success) {
@@ -210,7 +313,8 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
       return firestore.runTransaction(async tx => {
         const pending = (await tx.get(acknowledgements.doc(claim.key))).data();
         const account = (await tx.get(accounts.doc(subscriptionUserId(claim.userId)))).data();
-        return Boolean(pending?.lease === claim.lease && pending.userId === claim.userId && account?.purchaseKeys.includes(claim.key));
+        const retirement = await tx.get(retirements.doc(claim.userId));
+        return Boolean(!retirement.exists && pending?.lease === claim.lease && pending.userId === claim.userId && account?.purchaseKeys.includes(claim.key));
       });
     },
   };

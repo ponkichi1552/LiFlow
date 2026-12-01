@@ -88,6 +88,18 @@ test('owner departure explicitly transfers control to a remaining approved devic
   assert.equal(approveSharedDevice(departed, h.member, 'other', another).body.keyVersion, 5);
 });
 
+test('the successor epoch excludes previously revoked accounts and retains the outgoing owner until self-revocation', async () => {
+  const h = await fixture(); const revoked = await createDeviceIdentity(crypto);
+  const joined = approveSharedDevice(h.initial, h.owner, 'member-user', h.member);
+  const previous = approveSharedDevice(joined, h.owner, 'revoked-user', revoked);
+  const repaired = removeSharedMember(previous, h.owner, 'revoked-user');
+  assert.throws(() => transferSharedOwnership(repaired, h.owner, { userId: 'revoked-user', deviceId: revoked.deviceId }), /approved owner device/);
+  const transferred = transferSharedOwnership(repaired, h.owner, { userId: 'member-user', deviceId: h.member.deviceId });
+  assert.deepEqual(transferred.body.members.map(member => member.userId), ['member-user', 'owner-user']);
+  assert.deepEqual(verifySharedRosterArchive(h.initial, [h.initial, joined, previous, repaired, transferred]).at(-1), transferred);
+  assert.equal(transferred.body.ownerDeviceId, h.member.deviceId);
+});
+
 test('the final owner can close a group and its old roster can never authorize new operations or members', async () => {
   const h = await fixture(); const closed = removeSharedMember(h.initial, h.owner, 'owner-user');
   assert.equal(closed.body.closed, true); assert.equal(closed.body.members.length, 0);

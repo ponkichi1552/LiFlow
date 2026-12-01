@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createRequire } from 'node:module';
 import { publicStoreFixture } from './helpers/appliance-public-store.mjs';
 import { createFirestoreSubscriptionStore } from '../server/appliance-care-api/src/firestore-subscription-store.mjs';
-import { createSubscriptionService, createSubscriptionSigner, newSubscriptionAccount } from '../server/appliance-care-api/src/subscription-service.mjs';
+import { createSubscriptionService, createSubscriptionSigner, newSubscriptionAccount, subscriptionHash, subscriptionRetirementDueAt } from '../server/appliance-care-api/src/subscription-service.mjs';
 import { createAppleSubscriptionProvider, createGoogleSubscriptionProvider } from '../server/appliance-care-api/src/subscription-providers.mjs';
 import { createSubscriptionHttp } from '../server/appliance-care-api/src/subscription-http.mjs';
 import { createApplianceCareHttpServer, startApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
@@ -21,6 +21,7 @@ function signer() {
 }
 function setup() {
   const fixture = publicStoreFixture();
+  fixture.records.set('serviceConfiguration/billing', { enforced: true });
   const store = createFirestoreSubscriptionStore({ firestore: fixture.firestore, tokenKey: Buffer.alloc(32, 7) });
   const signing = signer(); let clock = at; let providerStatus = 'active'; let acknowledgements = 0;
   const providers = Object.fromEntries(['apple', 'google'].map(name => [name, {
@@ -144,6 +145,159 @@ test('a permanently expired Google token cannot block a fresh verified purchase 
   assert.deepEqual((await h.store.purchases('person-a')).map(record => record.purchaseId), [newToken]);
   h.providers.google.verify = async (...args) => ({ ...await oldVerify(...args), expiresAt: at + month + 90 * 86400_000 });
   await assert.rejects(h.service.verify('person-b', { store: 'google', proof: oldToken }), error => error.code === 'PURCHASE_ALREADY_BOUND');
+});
+
+test('dormancy tracks verified Google expiry after the purchase proof is no longer queryable', async () => {
+  const h = setup(); const proof = 'synthetic-dormancy-google'; const user = 'person-a';
+  const endedAt = at + month;
+  const due = subscriptionRetirementDueAt(endedAt);
+  const key = `google-${subscriptionHash(proof)}`;
+  assert.equal(subscriptionRetirementDueAt(Date.UTC(2026, 7, 31, 12)), Date.UTC(2027, 1, 28, 12));
+  assert.equal(subscriptionRetirementDueAt(Date.UTC(2027, 7, 31, 12)), Date.UTC(2028, 1, 29, 12));
+  await h.service.verify(user, { store: 'google', proof });
+  h.clock(endedAt);
+  await h.service.refresh(user);
+  assert.equal((await h.store.entitlement(user)).status, 'expired');
+  assert.equal((await h.store.account(user)).verifiedEntitlementEndedAt, null, 'elapsed cached entitlement lacks provider terminal status');
+
+  h.status('expired');
+  await h.service.refresh(user);
+  const first = await h.store.account(user);
+  assert.equal(first.verifiedEntitlementEndedAt, endedAt);
+  assert.equal(first.accountRetirementEligibleAt, due);
+  assert.equal(first.verifiedEntitlementEndGeneration, first.generation);
+  h.clock(endedAt + 60 * 86400_000 + 1);
+  h.providers.google.refresh = () => assert.fail('an overdue terminal Google token is never sent back to Play');
+  assert.deepEqual(await h.service.refreshDormancyChecks(), { checked: 1, deferred: 0 });
+  assert.deepEqual(h.fixture.records.get(`billingPurchases/${key}`), { userId: user, store: 'google', terminalExpiresAt: endedAt });
+  h.clock(due);
+  assert.deepEqual(await h.service.refreshDormancyChecks(), { checked: 1, deferred: 0 });
+  const fresh = await h.store.account(user);
+  assert.equal(fresh.verifiedEntitlementEndedAt, endedAt);
+  assert.equal(fresh.verifiedEntitlementEndCheckedAt, due);
+  assert.equal(fresh.verifiedEntitlementEndGeneration, fresh.generation);
+});
+
+test('dormancy rechecks Apple after six months and clears eligibility when access renews', async () => {
+  const h = setup(); const proof = 'synthetic-dormancy-apple'; const user = 'person-a';
+  const endedAt = at + month;
+  const due = subscriptionRetirementDueAt(endedAt);
+  const verified = h.providers.apple.verify;
+  h.providers.apple.verify = async (...args) => ({ ...await verified(...args), appleEnvironment: 'Production' });
+  await h.service.verify(user, { store: 'apple', proof });
+  h.clock(endedAt); h.status('expired');
+  const originalRefresh = h.providers.apple.refresh;
+  await h.service.refresh(user);
+  const expired = await h.store.account(user);
+  assert.equal(expired.verifiedEntitlementEndedAt, endedAt);
+  h.clock(endedAt + 61 * 86400_000);
+  await h.service.refresh(user);
+  const key = `apple-${subscriptionHash(proof)}`;
+  assert.deepEqual((await h.store.account(user)).dormancyApplePurchaseKeys, [key]);
+  assert.ok(h.fixture.records.get(`billingPurchases/${key}`).encryptedProof);
+
+  h.clock(due); h.providers.apple.refresh = () => { throw new Error('Store unavailable'); };
+  assert.deepEqual(await h.service.refreshDormancyChecks(), { checked: 0, deferred: 1 });
+  const deferred = await h.store.account(user);
+  assert.notEqual(deferred.verifiedEntitlementEndGeneration, deferred.generation);
+  assert.equal(deferred.nextDormancyCheckAt, due + 86400_000);
+
+  h.clock(deferred.nextDormancyCheckAt); h.status('active');
+  const renewedExpiry = deferred.nextDormancyCheckAt + month;
+  h.providers.apple.refresh = async (...args) => ({ ...await originalRefresh(...args), expiresAt: renewedExpiry });
+  assert.deepEqual(await h.service.refreshDormancyChecks(), { checked: 1, deferred: 0 });
+  const renewed = await h.store.account(user);
+  assert.equal(renewed.verifiedEntitlementEndedAt, null);
+  assert.equal(renewed.accountRetirementEligibleAt, null);
+  assert.deepEqual(renewed.purchaseKeys, [key]);
+  assert.equal((await h.store.entitlement(user)).status, 'active');
+});
+
+test('dormancy withholds eligibility for unproven histories and temporary or sandbox states', async () => {
+  const h = setup(); const user = 'person-a'; const end = at + month;
+  const proof = 'synthetic-dormancy-mixed';
+  await h.service.verify(user, { store: 'google', proof });
+  h.clock(end);
+  h.providers.google.refresh = async record => ({ ...record, status: 'expired', autoRenew: false, retired: true });
+  await h.service.refresh(user);
+  assert.equal((await h.store.account(user)).dormancyHistoryKnown, false, '410 without an earlier terminal confirmation is incomplete');
+  assert.equal((await h.store.account(user)).verifiedEntitlementEndedAt, null);
+
+  const other = setup();
+  other.clock(end); other.status('expired');
+  const verified = other.providers.apple.verify;
+  other.fixture.records.set('serviceConfiguration/billing', { enforced: true, appleSandboxUserIds: [user] });
+  other.providers.apple.verify = async (...args) => ({ ...await verified(...args), appleEnvironment: 'Sandbox' });
+  await other.service.verify(user, { store: 'apple', proof });
+  assert.equal((await other.store.account(user)).accountRetirementEligibleAt, null);
+  assert.equal((await other.store.account(user)).nextDormancyCheckAt, null);
+
+  const legacy = setup();
+  await legacy.service.status(user);
+  const account = legacy.fixture.records.get(`billingAccounts/${user}`);
+  delete account.dormancyHistoryKnown;
+  legacy.fixture.records.set(`billingPurchases/apple-${subscriptionHash('legacy-unqueryable-purchase')}`, { userId: user, store: 'apple' });
+  legacy.clock(end); legacy.status('expired');
+  await legacy.service.verify(user, { store: 'google', proof });
+  assert.equal((await legacy.store.account(user)).accountRetirementEligibleAt, null);
+});
+
+test('retirement prevents billing writes and an unlinked purchase hash still denies reuse', async () => {
+  const h = setup(); const user = 'person-a'; const proof = 'synthetic-retired-purchase';
+  await h.service.verify(user, { store: 'google', proof });
+  const attempt = await h.store.begin(user);
+  const records = await h.store.purchases(user);
+  const [{ key }] = records;
+  const retirement = `accountRetirements/${user}`;
+  h.fixture.records.set(retirement, { stage: 'queued' });
+  await assert.rejects(h.store.commit(user, attempt.generation, records, () => assert.fail('cannot rewrite after retirement'), at), { code: 'ACCOUNT_RETIRING' });
+  await assert.rejects(h.service.status(user), { code: 'ACCOUNT_RETIRING' });
+  await h.service.reconcile('google', proof, 'a'.repeat(64));
+  assert.equal(h.fixture.records.has(`billingNotifications/${key}`), false);
+
+  h.fixture.records.set(`billingPurchases/${key}`, { detachedAt: at });
+  await assert.rejects(h.service.verify('person-b', { store: 'google', proof }), { code: 'PURCHASE_ALREADY_BOUND' });
+  await h.service.reconcile('google', proof, 'b'.repeat(64));
+  assert.deepEqual(h.fixture.records.get(`billingPurchases/${key}`), { detachedAt: at });
+  assert.equal(h.fixture.records.has(`billingNotifications/${key}`), false);
+  assert.notEqual(newSubscriptionAccount(user).obfuscatedAccountId, newSubscriptionAccount(user).obfuscatedAccountId);
+});
+
+test('Apple detached purchase rebinding requires a signed new purchase for the current account after retirement', async () => {
+  const h = setup(); const user = 'new-person'; const purchaseId = '12345';
+  const key = `apple-${subscriptionHash(purchaseId)}`;
+  const bundleId = 'jp.jphacks.tkb2633'; const productId = 'liflow.monthly';
+  const detachedAt = at;
+  h.clock(at + 2000);
+  h.fixture.records.set(`billingPurchases/${key}`, { detachedAt });
+  const { account } = await h.service.status(user);
+  const activeRenewal = { bundleId, productId, environment: 'Production', type: 'Auto-Renewable Subscription',
+    inAppOwnershipType: 'PURCHASED', originalTransactionId: purchaseId, appAccountToken: account.appAccountToken,
+    expiresDate: at + month, transactionReason: 'RENEWAL', signedDate: at + 1500, purchaseDate: at + 1500 };
+  const signed = new Map([
+    ['active-renewal', activeRenewal],
+    ['stale-purchase', { ...activeRenewal, transactionReason: 'PURCHASE', purchaseDate: detachedAt }],
+    ['wrong-account-purchase', { ...activeRenewal, transactionReason: 'PURCHASE', appAccountToken: 'old-account-token' }],
+    ['verified-new-purchase', { ...activeRenewal, transactionReason: 'PURCHASE', purchaseDate: at + 1000 }],
+  ]);
+  h.providers.apple = createAppleSubscriptionProvider({ bundleId, productId, environment: 'Production',
+    client: { async getAllSubscriptionStatuses() {
+      return { bundleId, environment: 'Production', data: [{ lastTransactions: [{ originalTransactionId: purchaseId,
+        status: 1, signedTransactionInfo: 'active-renewal' }] }] };
+    } }, verifier: { async verifyAndDecodeTransaction(proof) {
+      if (!signed.has(proof)) throw new Error('unverified signed transaction');
+      return signed.get(proof);
+    } } });
+  for (const proof of ['active-renewal', 'stale-purchase']) {
+    await assert.rejects(h.service.verify(user, { store: 'apple', proof }), { code: 'PURCHASE_ALREADY_BOUND' });
+  }
+  await assert.rejects(h.service.verify(user, { store: 'apple', proof: 'wrong-account-purchase' }), { code: 'PURCHASE_NOT_OWNED' });
+  await assert.rejects(h.service.verify(user, { store: 'apple', proof: 'untrusted-proof' }), /unverified signed transaction/u);
+  assert.deepEqual(h.fixture.records.get(`billingPurchases/${key}`), { detachedAt });
+  const outcome = await h.service.verify(user, { store: 'apple', proof: 'verified-new-purchase' });
+  assert.equal(outcome.entitlement.body.status, 'active');
+  assert.equal(await h.store.owner(key), user);
+  assert.equal(Object.hasOwn(h.fixture.records.get(`billingPurchases/${key}`), 'detachedAt'), false);
 });
 
 test('a notification stays pending when its exact purchase cannot be refreshed', async () => {

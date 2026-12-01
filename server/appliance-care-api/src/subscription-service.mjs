@@ -1,6 +1,7 @@
 import { createHash, randomUUID, sign, createPrivateKey, createPublicKey } from 'node:crypto';
 
 const WINDOW_MS = 24 * 60 * 60_000;
+export const STORE_TOKEN_QUERY_WINDOW_MS = 60 * WINDOW_MS;
 const statusOrder = ['active', 'grace', 'pending', 'onHold', 'revoked', 'expired', 'none'];
 export const MAX_SUBSCRIPTION_PURCHASES_PER_ENVIRONMENT = 8;
 export class SubscriptionError extends Error {
@@ -65,6 +66,17 @@ function purchaseKey(store, purchaseId, appleEnvironment) {
 export const displacesPreviousPurchase = (record, at) => record.linkedPurchaseId
   && ['active', 'grace'].includes(record.status) && record.expiresAt > at;
 
+export function subscriptionRetirementDueAt(endedAt) {
+  const due = new Date(endedAt);
+  const day = due.getUTCDate();
+  due.setUTCDate(1);
+  // Step to the end of the target month and clamp to its actual length.
+  due.setUTCMonth(due.getUTCMonth() + 7);
+  due.setUTCDate(0);
+  due.setUTCDate(Math.min(day, due.getUTCDate()));
+  return due.getTime();
+}
+
 /** Store verification precedes any grant. The durable store owns identity binding and concurrent commits. */
 export function createSubscriptionService({ store, providers, signer, now = Date.now }) {
   if (!store || !signer || !providers) throw new Error('Subscription verification is not configured');
@@ -83,7 +95,7 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       || record.retired === true && !['expired', 'revoked'].includes(record.status)) throw new SubscriptionError(502, 'STORE_RESPONSE_INVALID', 'ストアの契約状態を確認できませんでした。');
     return { ...record, key: purchaseKey(record.store, record.purchaseId, record.appleEnvironment) };
   };
-  async function refresh(userId, evidence, verifying = false, claimedAcknowledgement, onlyKey) {
+  async function refresh(userId, evidence, verifying = false, claimedAcknowledgement, onlyKey, dormancyDeadline) {
     subscriptionUserId(userId);
     if (verifying && (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)
       || !['apple', 'google'].includes(evidence.store) || typeof evidence.proof !== 'string'
@@ -92,8 +104,7 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     }
     if (verifying && !providers[evidence.store]) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', 'このストアでの購入はまだ準備中です。');
     const attempt = await store.begin(userId);
-    const existing = await store.purchases(userId);
-    assertSubscriptionPurchaseLimit(existing);
+    const existing = await store.purchases(userId, { includeDormancy: true });
     const verified = [];
     const checkedKeys = new Set();
     let failure;
@@ -102,9 +113,15 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     let sandboxAccess;
     const canUseSandbox = () => sandboxAccess ??= store.canUseAppleSandbox(userId);
     const writeVerified = (record, expectedKey) => {
-      const saved = { ...check(record), verifiedAt: now() };
+      const checkedAt = now();
+      const saved = { ...check(record), verifiedAt: checkedAt };
       if (expectedKey && saved.key !== expectedKey) {
         throw new SubscriptionError(502, 'STORE_RESPONSE_INVALID', 'ストアの契約状態を確認できませんでした。');
+      }
+      if (!saved.retired) {
+        const end = saved.entitlementEndedAt ?? saved.expiresAt;
+        saved.providerTerminalEndedAt = ['expired', 'revoked'].includes(saved.status) && saved.autoRenew === false
+          && Number.isSafeInteger(end) && end >= 0 && end <= checkedAt ? end : null;
       }
       verified.push(saved);
       checkedKeys.add(saved.key);
@@ -126,11 +143,13 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       // A previously authoritative terminal Google purchase is not queryable
       // after 60 days. Retire its refresh pointer, never its ownership binding.
       if (current.key !== onlyKey && current.store === 'google' && ['expired', 'revoked'].includes(current.status)
-        && current.expiresAt < now() - 60 * 86400_000) {
-        writeVerified({ ...current, retired: true, autoRenew: false });
+        && current.expiresAt < now() - STORE_TOKEN_QUERY_WINDOW_MS) {
+        verified.push({ ...current, retired: true, autoRenew: false });
         continue;
       }
-      if (!onlyKey || onlyKey === current.key) {
+      const dormantApple = attempt.account.dormancyApplePurchaseKeys?.includes(current.key);
+      if ((!onlyKey && (!dormantApple || dormancyDeadline !== undefined)) || onlyKey === current.key) {
+        if (dormancyDeadline !== undefined && now() >= dormancyDeadline) throw new Error('Dormancy check budget exceeded');
         try {
           if (!providers[current.store]) throw new SubscriptionError(503, 'STORE_NOT_CONFIGURED', '契約の確認先が設定されていません。');
           const checkedKey = writeVerified(await providers[current.store].refresh(current, attempt.account), current.key);
@@ -150,8 +169,9 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       throw failure ?? new SubscriptionError(503, 'STORE_REFRESH_PENDING', 'ストアの契約状態を確認できませんでした。');
     }
     if (failure && !checkedKeys.size) throw failure;
-    const committed = await store.commit(userId, attempt.generation, verified, (at, current, sandboxAllowed) =>
-      chosenEntitlement(userId, current, attempt.account.revision + 1, at, sandboxAllowed), now());
+    const committed = await store.commit(userId, attempt.generation, verified,
+      (at, current, sandboxAllowed) => chosenEntitlement(userId, current, attempt.account.revision + 1, at, sandboxAllowed),
+      now(), { checkedKeys, checkDormancy: dormancyDeadline !== undefined, submittedKey });
     // Do not finish an unverified/pending purchase. A failed acknowledgement is retried from the saved purchase.
     const replaced = new Set(verified.filter(record => displacesPreviousPurchase(record, now())).map(record => `${record.store}-${subscriptionHash(record.linkedPurchaseId)}`));
     for (const record of verified) if (checkedKeys.has(record.key) && ['active', 'grace'].includes(record.status) && record.expiresAt > now() && !replaced.has(record.key)) {
@@ -193,6 +213,23 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       return refresh(userId);
     },
     refresh: userId => refresh(userId), verify: (userId, evidence) => refresh(userId, evidence, true),
+    async refreshDormancyChecks({ limit = 5, budgetMs = 90_000 } = {}) {
+      if (!Number.isInteger(budgetMs) || budgetMs < 1 || budgetMs > 120_000) throw new Error('Invalid dormancy check budget');
+      const started = now();
+      const deadline = started + budgetMs;
+      const result = { checked: 0, deferred: 0 };
+      for (const userId of await store.dueDormancyChecks(started, limit)) {
+        if (now() >= deadline) break;
+        try {
+          await refresh(userId, undefined, false, undefined, undefined, deadline);
+          result.checked++;
+        } catch {
+          await store.deferDormancyCheck(userId, now());
+          result.deferred++;
+        }
+      }
+      return result;
+    },
     /** Bounded, restartable server job. No client reconnect or in-process timer is required. */
     async retryAcknowledgements({ limit = 10, budgetMs = 90_000 } = {}) {
       if (!Number.isInteger(budgetMs) || budgetMs < 1 || budgetMs > 120_000) throw new Error('Invalid acknowledgement budget');
@@ -244,5 +281,6 @@ export function createSubscriptionService({ store, providers, signer, now = Date
 
 export function newSubscriptionAccount(userId, revision = 0) {
   return { userId, revision, generation: 0, appAccountToken: randomUUID(),
-    obfuscatedAccountId: subscriptionHash(`liflow.subscription.account.v1:${userId}`), purchaseKeys: [] };
+    obfuscatedAccountId: subscriptionHash(`liflow.subscription.account.v1:${userId}:${randomUUID()}`), purchaseKeys: [],
+    dormancyHistoryKnown: true };
 }

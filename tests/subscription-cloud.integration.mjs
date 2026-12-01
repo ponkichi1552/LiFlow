@@ -6,11 +6,11 @@ import { after, before, beforeEach, test } from 'node:test';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDocFromServer } from 'firebase/firestore';
 import { createFirestoreSubscriptionStore } from '../server/appliance-care-api/src/firestore-subscription-store.mjs';
-import { createSubscriptionService, createSubscriptionSigner, subscriptionHash } from '../server/appliance-care-api/src/subscription-service.mjs';
+import { createSubscriptionService, createSubscriptionSigner, subscriptionHash, subscriptionRetirementDueAt } from '../server/appliance-care-api/src/subscription-service.mjs';
 
 if (!/^127\.0\.0\.1:\d+$/u.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) throw new Error('Subscription attack tests require the isolated local Firestore emulator');
 const require = createRequire(new URL('../server/appliance-care-api/package.json', import.meta.url));
-const { initializeApp, deleteApp } = require('firebase-admin/app'); const { getFirestore } = require('firebase-admin/firestore');
+const { initializeApp, deleteApp } = require('firebase-admin/app'); const { FieldValue, getFirestore } = require('firebase-admin/firestore');
 let env, app, firestore;
 before(async () => {
   env = await initializeTestEnvironment({ projectId: 'demo-liflow-sharing', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
@@ -26,6 +26,25 @@ function service(overrides = {}, now = Date.now) {
     refresh: async record => record, ...overrides };
   return { store, value: createSubscriptionService({ store, signer, providers: { google }, now }) };
 }
+
+test('real Firestore refreshes due verified dormancy and fences subscription changes after account retirement', async () => {
+  const startedAt = Date.now(); const endedAt = startedAt + 60_000; let at = startedAt;
+  const proof = 'synthetic-firestore-dormancy-purchase';
+  const purchase = status => ({ store: 'google', purchaseId: proof, proof, productId: 'monthly', status, expiresAt: endedAt, autoRenew: false });
+  const { store, value } = service({ verify: () => purchase('active'), refresh: () => purchase('expired') }, () => at);
+  await firestore.doc('serviceConfiguration/billing').set({ enforced: true });
+  await value.verify('person-a', { store: 'google', proof });
+  await firestore.doc('billingAccounts/person-a').update({ dormancyHistoryKnown: FieldValue.delete() });
+  assert.deepEqual(await store.dueDormancyChecks(at, 5), []);
+  at = endedAt;
+  assert.deepEqual(await value.refreshDormancyChecks(), { checked: 1, deferred: 0 });
+  assert.equal((await store.account('person-a')).verifiedEntitlementEndedAt, endedAt);
+  at = subscriptionRetirementDueAt(endedAt);
+  assert.deepEqual(await value.refreshDormancyChecks(), { checked: 1, deferred: 0 });
+  assert.equal((await store.account('person-a')).verifiedEntitlementEndCheckedAt, at);
+  await firestore.doc('accountRetirements/person-a').set({ stage: 'queued' });
+  await assert.rejects(value.refresh('person-a'), { code: 'ACCOUNT_RETIRING' });
+});
 
 test('real Firestore acknowledgement queue survives a failed reply and server restart while all client access is denied', async () => {
   let at = Date.now(); let acknowledged = false; let failed = false; let calls = 0;

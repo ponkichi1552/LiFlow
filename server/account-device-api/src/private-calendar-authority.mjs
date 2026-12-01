@@ -28,7 +28,9 @@ export function createPrivateCalendarAuthorityService({ firestore, now = Date.no
     const revision = signed.body.revision;
     const archive = root.collection('authorities').doc(String(revision));
     const entitlement = firestore.doc(`billingEntitlements/${uid}`);
-    const [saved, policy, grant] = await firestore.getAll(root, billing, entitlement);
+    const retirement = firestore.doc(`accountRetirements/${uid}`);
+    const [saved, policy, grant, retiring] = await firestore.getAll(root, billing, entitlement, retirement);
+    if (retiring.exists) throw new AccountDeviceApiError(403, 'identity_required');
     assertSharingEntitlement(policy.data(), grant.data(), uid, now());
     const readHead = raw => {
       const { createdAt, updatedAt, ...fields } = raw;
@@ -59,7 +61,8 @@ export function createPrivateCalendarAuthorityService({ firestore, now = Date.no
       throw conflict();
     }
     return firestore.runTransaction(async transaction => {
-      const [current, accepted, currentPolicy, currentGrant] = await transaction.getAll(root, archive, billing, entitlement);
+      const [current, accepted, currentPolicy, currentGrant, currentRetirement] = await transaction.getAll(root, archive, billing, entitlement, retirement);
+      if (currentRetirement.exists) throw new AccountDeviceApiError(403, 'identity_required');
       assertSharingEntitlement(currentPolicy.data(), currentGrant.data(), uid, now());
       const head = current.exists ? readHead(current.data()) : null;
       if (accepted.exists) {

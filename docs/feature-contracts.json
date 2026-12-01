@@ -1,5 +1,111 @@
 [
   {
+    "feature": "account-deletion-rechecks-current-identity-and-preserves-shared-authority",
+    "tests": [
+      {
+        "file": "tests/account-deletion-api.test.mjs",
+        "name": "account deletion posts the reauthenticated proof only for the intentional deletion request and checks the receipt"
+      },
+      {
+        "file": "tests/account-deletion-api.test.mjs",
+        "name": "account deletion receipt can be checked after sign-out without sending Firebase credentials"
+      },
+      {
+        "file": "tests/sharing-auth.test.mjs",
+        "name": "Apple-linked deletion reauthenticates the current UID and returns the native code without changing the workspace"
+      },
+      {
+        "file": "tests/sharing-auth.test.mjs",
+        "name": "Google deletion reauthenticates the current linked subject without starting a sign-in or account selection"
+      },
+      {
+        "file": "tests/sharing-auth.test.mjs",
+        "name": "deletion reauthentication keeps account operations exclusive and rejects a session replaced while native authentication is pending"
+      },
+      {
+        "file": "tests/sharing-auth.test.mjs",
+        "name": "deletion reauthentication returns no credential for a replaced session while retrieving the Firebase token"
+      },
+      {
+        "file": "tests/sharing-auth.test.mjs",
+        "name": "linked deletion proof never changes an anonymous session or substitutes Google for an unavailable linked Apple identity"
+      },
+      {
+        "file": "tests/sharing-group-maintenance.test.mjs",
+        "name": "explicit group closure ends every membership and preserves the unbroken signed history without issuing new keys"
+      },
+      {
+        "file": "tests/sharing-group-maintenance.test.mjs",
+        "name": "resignation resumes a committed ownership handover before revoking the previous owner"
+      },
+      {
+        "file": "tests/sharing-roster.test.mjs",
+        "name": "the successor epoch excludes previously revoked accounts and retains the outgoing owner until self-revocation"
+      },
+      {
+        "file": "tests/account-deletion-service.test.mjs",
+        "name": "manual account deletion accepts bound active access and rejects in-flight or unverifiable purchase state"
+      },
+      {
+        "file": "tests/account-deletion-service.test.mjs",
+        "name": "Apple account deletion revokes only a fresh Apple token for the exact Firebase-linked subject"
+      }
+    ],
+    "cloudTests": [
+      {
+        "file": "tests/firestore-rules.integration.mjs",
+        "name": "Rules: an accepted account retirement blocks a still-authenticated device from re-creating its shared data"
+      },
+      {
+        "file": "tests/firestore-rules.integration.mjs",
+        "name": "Rules: a membership rotation must remove revoked accounts and cannot approve a retired applicant"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "account retirement fences a fresh anonymous account and purges verified closed group and orphaned private data"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "account retirement waits for the successor rekey and keeps the active household signed ledger"
+      }
+    ]
+  },
+  {
+    "feature": "account-dormancy-requires-verified-current-store-expiry",
+    "tests": [
+      {
+        "file": "tests/account-deletion-service.test.mjs",
+        "name": "automatic account deletion uses six calendar months and fresh verified terminal history"
+      },
+      {
+        "file": "tests/subscription-security.test.mjs",
+        "name": "dormancy tracks verified Google expiry after the purchase proof is no longer queryable"
+      },
+      {
+        "file": "tests/subscription-security.test.mjs",
+        "name": "dormancy rechecks Apple after six months and clears eligibility when access renews"
+      },
+      {
+        "file": "tests/subscription-security.test.mjs",
+        "name": "dormancy withholds eligibility for unproven histories and temporary or sandbox states"
+      },
+      {
+        "file": "tests/subscription-security.test.mjs",
+        "name": "retirement prevents billing writes and an unlinked purchase hash still denies reuse"
+      },
+      {
+        "file": "tests/subscription-security.test.mjs",
+        "name": "Apple detached purchase rebinding requires a signed new purchase for the current account after retirement"
+      }
+    ],
+    "cloudTests": [
+      {
+        "file": "tests/subscription-cloud.integration.mjs",
+        "name": "real Firestore refreshes due verified dormancy and fences subscription changes after account retirement"
+      }
+    ]
+  },
+  {
     "feature": "sharing-workspace-copy-preserves-source-and-author-signed-history",
     "tests": [
       {

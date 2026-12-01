@@ -63,6 +63,8 @@ import type { PersonalPlacementPreferences } from '@/features/planner/personal-p
 import { sharedLocalDate } from '@/features/sharing/group-clock';
 import { AccountSignOut, GoogleAccountSwitch } from '@/features/settings/google-account-switch';
 import { AccountConnections } from '@/features/settings/account-connections';
+import { AccountDeletionScreen } from '@/features/settings/account-deletion-screen';
+import { accountDeletionEnabled } from '@/platform/sharing/account-deletion-config';
 import { AccountPersonalGoogleTasks } from '@/features/settings/personal-google-tasks-settings';
 import { AccountOperationContext } from '@/features/settings/account-operation';
 import { HomeWeatherModeSetting } from '@/features/weather/home-forecast-row';
@@ -94,9 +96,16 @@ function HomeWeatherSetting({ onEnabled }: { onEnabled(): void }) {
 export default function SettingsScreen() {
   const params = useLocalSearchParams<{ section?: string }>();
   if (params.section === 'personal-setup') return <SharedHomePersonalSetup />;
+  if (params.section === 'account-deletion') return <AccountDeletionSettings />;
   const section = settingsCategory(params.section);
   if (!section || section === 'chores' || section === 'appearance' || section === 'credits') return <SettingsNavigationScreen section={section} />;
   return <SettingsDataScreen key={section} section={section} />;
+}
+
+function AccountDeletionSettings() {
+  const userId = useContext(WorkspaceContext)?.userId ?? null;
+  return <AccountDeletionScreen key={userId ?? 'receipt'} userId={userId}
+    onBack={() => router.canGoBack() ? router.back() : router.replace({ pathname: '/settings', params: { section: 'account' } })} />;
 }
 
 function SharedHomePersonalSetup() {
@@ -708,7 +717,10 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
           <AccountConnections database={database} settings={snapshot.settings} personalTasks={googleTasksForm} calendarOptions={calendarAvailabilityForm}
             onTasksOpen={openAccountTasks} />
           {subscriptionRequired ? <SettingsList><SettingsRow title="月額契約" onPress={() => void autosave.navigate(() => router.push('/subscription'))} /></SettingsList> : null}
-          <View style={{ gap: 8, marginTop: 16 }}><GoogleAccountSwitch {...accountActions} /><AccountSignOut {...accountActions} /></View>
+          <View style={{ gap: 8, marginTop: 16 }}><GoogleAccountSwitch {...accountActions} /><AccountSignOut {...accountActions} />
+            {accountDeletionEnabled && workspace?.userId ? <SettingsAction title="アカウントを削除" intent="destructive" disabled={googleBusy}
+              onPress={() => void autosave.navigate(() => router.push({ pathname: '/settings', params: { section: 'account-deletion' } }))} /> : null}
+          </View>
         </AccountOperationContext.Provider>
       </SettingsSection>
       {section === 'diagnostics' && typeof __DEV__ !== 'undefined' && __DEV__ ? <BackgroundSyncDiagnostics /> : null}

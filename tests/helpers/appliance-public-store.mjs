@@ -38,6 +38,7 @@ export function publicStoreFixture(options = {}) {
         if (after !== undefined) rows = rows.filter(([path]) => path.split('/').at(-1) > after);
         rows = rows.filter(([, record]) => filters.every(([field, operator, value]) => {
           if (operator === '<=') return record[field] <= value;
+          if (operator === '>') return record[field] > value;
           if (operator === '==') return record[field] === value;
           if (operator === 'in') return value.includes(record[field]);
           throw new Error('Unsupported fixture query');
@@ -69,7 +70,7 @@ export function publicStoreFixture(options = {}) {
       const pending = queued.then(async () => {
         if (fail) throw new Error('synthetic storage unavailable');
         const writes = [];
-        const result = await callback({ get: async target => snapshot(target.path), getAll,
+        const result = await callback({ get: async target => target.path ? snapshot(target.path) : target.get(), getAll,
           set: (target, data) => writes.push([target.path, data]), create(target, data) {
             if (records.has(target.path)) throw new Error('already exists'); writes.push([target.path, data]);
           }, update: (target, data) => writes.push([target.path, { ...records.get(target.path), ...data }]),

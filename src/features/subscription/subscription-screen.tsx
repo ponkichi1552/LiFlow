@@ -1,6 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { AppButton, BackButton, Card, Page, ScreenHeading, palette, typography } from '../../components/planner-ui';
+import { SettingsAction } from '../../components/settings-controls';
+import { AccountDeletionScreen } from '../settings/account-deletion-screen';
+import { accountDeletionEnabled } from '../../platform/sharing/account-deletion-config';
 import { subscriptionSnapshot, subscribeSubscription, refreshSubscription, startSubscriptions, subscriptionCurrentTime } from '../../platform/subscription/runtime';
 
 type Purchases = typeof import('../../platform/subscription/purchases');
@@ -11,11 +14,20 @@ export function SubscriptionScreen({ onBack }: { onBack?: () => void }) {
   const [purchases, setPurchases] = useState<Purchases | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
+  const [deletionOpen, setDeletionOpen] = useState(false);
+  const [hasDeletionReceipt, setHasDeletionReceipt] = useState(false);
   const [providerState, setProviderState] = useState<{ userId: string; canLinkGoogle: boolean } | null>(null);
   const canLinkGoogle = providerState?.userId === subscription.userId && providerState.canLinkGoogle;
   const store = useSyncExternalStore(purchases?.observeSubscriptionPurchases ?? observeEmpty,
     purchases?.subscriptionPurchaseSnapshot ?? (() => empty), purchases?.subscriptionPurchaseSnapshot ?? (() => empty));
   useEffect(() => { void startSubscriptions(); }, []);
+  useEffect(() => {
+    if (!accountDeletionEnabled || subscription.userId || deletionOpen) return;
+    let mounted = true;
+    void import('../../platform/sharing/account-deletion').then(module => module.readSavedAccountDeletionReceipt())
+      .then(receipt => { if (mounted) setHasDeletionReceipt(Boolean(receipt)); }).catch(() => undefined);
+    return () => { mounted = false; };
+  }, [deletionOpen, subscription.userId]);
   useEffect(() => {
     if (!subscription.userId) return;
     let live = true;
@@ -64,6 +76,7 @@ export function SubscriptionScreen({ onBack }: { onBack?: () => void }) {
     : '1人分の月額プラン';
   const legal = { terms: process.env.EXPO_PUBLIC_LIFLOW_TERMS_URL, privacy: process.env.EXPO_PUBLIC_LIFLOW_PRIVACY_URL };
   const ready = Boolean(legal.terms && legal.privacy && store.product && purchases);
+  if (deletionOpen) return <AccountDeletionScreen key={subscription.userId ?? 'receipt'} userId={subscription.userId} onBack={() => setDeletionOpen(false)} />;
   return <Page header={onBack ? <BackButton onPress={onBack} /> : undefined}>
     <ScreenHeading title={active ? 'LiFlowの契約' : 'LiFlowを利用する'} />
     <Card><Text style={styles.title}>{status}</Text>
@@ -89,6 +102,9 @@ export function SubscriptionScreen({ onBack }: { onBack?: () => void }) {
       {legal.terms ? <AppButton title="利用規約" variant="quiet" onPress={() => void Linking.openURL(legal.terms!)} /> : null}
       {legal.privacy ? <AppButton title="プライバシー" variant="quiet" onPress={() => void Linking.openURL(legal.privacy!)} /> : null}
     </View>
+    {accountDeletionEnabled && (subscription.userId || hasDeletionReceipt) ? <SettingsAction
+      title={subscription.userId ? 'アカウントを削除' : '削除の状態を確認'} intent={subscription.userId ? 'destructive' : 'auxiliary'}
+      disabled={loginBusy || store.busy} onPress={() => setDeletionOpen(true)} /> : null}
     {subscription.userId ? <AppButton title="ログアウト" variant="quiet" disabled={loginBusy || store.busy} onPress={() => {
       if (loginBusy || store.busy) return;
       setLoginBusy(true);

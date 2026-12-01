@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { groupMaintenanceFixture, flush } from './helpers/sharing-group-maintenance.mjs';
 import { createDeviceIdentity, sharedDocumentDigest } from '../src/features/sharing/crypto.ts';
 import { createSharedInvitation, createSharedJoinRequest } from '../src/features/sharing/invitations.ts';
+import { sharedRosterDigest, verifySharedRosterArchive } from '../src/features/sharing/roster.ts';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { loadSharedFacts, listSharingOutbox } from '../src/platform/storage/sharing-ledger.ts';
 
@@ -156,4 +157,51 @@ test('owner departure closes its epoch without recursively syncing inside mainte
   assert.equal(h.counters.commit, 1);
   assert.equal(h.counters.prepare, 0);
   assert.equal(sharedDocumentDigest(await loadSharedFacts(h.database, h.repository.scope.groupId)), h.originalDigest);
+});
+
+test('explicit group closure ends every membership and preserves the unbroken signed history without issuing new keys', async t => {
+  const h = await groupMaintenanceFixture(t);
+  const previousArchive = structuredClone(h.state.archive);
+  await assert.rejects(h.manager.leave(), /管理者権限/u);
+  assert.equal(h.counters.commit, 0);
+
+  await h.manager.closeAndLeave();
+  const closed = h.state.roster;
+  assert.equal(closed.body.closed, true);
+  assert.deepEqual(closed.body.members, []);
+  assert.equal(closed.body.previousDigest, sharedRosterDigest(previousArchive.at(-1)));
+  assert.deepEqual(h.state.archive.slice(0, -1), previousArchive);
+  assert.deepEqual(verifySharedRosterArchive(h.f.archive[0], h.record().rosterArchive).at(-1), closed);
+  assert.equal(h.record().status, 'left');
+  assert.equal(h.state.envelopes.size, 0);
+  assert.equal(h.keyDigest(closed.body.keyVersion), null);
+  assert.equal(h.counters.prepare, 0);
+  assert.equal(h.counters.commit, 1);
+  await h.verifyOriginals();
+});
+
+test('resignation resumes a committed ownership handover before revoking the previous owner', async t => {
+  const h = await groupMaintenanceFixture(t);
+  const selected = { userId: 'member', deviceId: h.f.member.deviceId };
+  const interruption = new Error('synthetic departure interrupted');
+  let attempts = 0;
+  h.cloud.leaveGroup = async () => {
+    assert.equal(h.state.roster.body.ownerUserId, selected.userId);
+    assert.equal(h.state.roster.body.ownerDeviceId, selected.deviceId);
+    assert.ok(h.state.roster.body.members.some(member => member.userId === 'owner'));
+    if (++attempts === 1) throw interruption;
+    h.state.revoked.push('owner');
+  };
+
+  await assert.rejects(h.manager.transferOwnershipAndLeave({ userId: 'owner', deviceId: h.tablet.deviceId }), /別のメンバー/u);
+  await assert.rejects(h.manager.transferOwnershipAndLeave(selected), { message: interruption.message });
+  assert.equal(h.record().status, 'active');
+  assert.deepEqual(h.state.revoked, []);
+
+  await h.manager.transferOwnershipAndLeave(selected);
+  assert.deepEqual(h.state.revoked, ['owner']);
+  assert.equal(h.record().status, 'left');
+  assert.equal(h.counters.commit, 1);
+  assert.ok(h.state.envelopes.has(`4:${selected.deviceId}`));
+  await h.verifyOriginals();
 });

@@ -34,8 +34,13 @@ export function createAppleSubscriptionProvider({ client, verifier, bundleId, pr
       if (!status) throw invalid();
       if (transaction.revocationDate !== undefined) status = 'revoked';
       const expiresAt = milliseconds(status === 'grace' ? renewal?.gracePeriodExpiresDate : transaction.expiresDate);
-      candidates.push({ store: 'apple', appleEnvironment: environment, purchaseId: originalId, proof: originalId, productId, status, expiresAt,
-        autoRenew: renewal?.autoRenewStatus === 1, signedAt: milliseconds(transaction.signedDate) });
+      const entitlementEndedAt = status === 'revoked' && transaction.revocationDate !== undefined
+        ? Math.min(expiresAt, milliseconds(transaction.revocationDate))
+        : status === 'expired' && renewal?.gracePeriodExpiresDate !== undefined
+          ? Math.max(expiresAt, milliseconds(renewal.gracePeriodExpiresDate)) : expiresAt;
+      candidates.push({ store: 'apple', appleEnvironment: environment, purchaseId: originalId, proof: originalId, productId, status,
+        expiresAt: status === 'revoked' ? entitlementEndedAt : expiresAt,
+        entitlementEndedAt, autoRenew: renewal?.autoRenewStatus === 1, signedAt: milliseconds(transaction.signedDate) });
     }
     candidates.sort((a, b) => b.signedAt - a.signedAt);
     if (!candidates[0]) throw invalid();
@@ -55,7 +60,11 @@ export function createAppleSubscriptionProvider({ client, verifier, bundleId, pr
         throw error;
       }
       match(original, account);
-      return latest(id(original.originalTransactionId), account);
+      const current = await latest(id(original.originalTransactionId), account);
+      // The submitted signed transaction can prove a fresh purchase even when Apple's
+      // current transaction is already a renewal for the same new account token.
+      return original.transactionReason === 'PURCHASE' && original.purchaseDate !== undefined
+        ? { ...current, verifiedNewPurchaseAt: milliseconds(original.purchaseDate) } : current;
     },
     async refresh(record, account) {
       if (record.appleEnvironment === 'Sandbox' && sandboxProvider) return sandboxProvider.refresh(record, account);
@@ -102,6 +111,7 @@ export function createGoogleSubscriptionProvider({ request, packageName, product
     const expiresAt = line.expiryTime ? milliseconds(line.expiryTime)
       : status === 'pending' || data.subscriptionState === 'SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED' ? 0 : milliseconds(line.expiryTime);
     return { store: 'google', purchaseId: proof, proof, productId, status, expiresAt,
+      ...(data.testPurchase ? { testPurchase: true } : {}),
       autoRenew: line.autoRenewingPlan?.autoRenewEnabled === true,
       acknowledgementPending: data.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING',
       ...(data.linkedPurchaseToken ? { linkedPurchaseId: token(data.linkedPurchaseToken) } : {}) };

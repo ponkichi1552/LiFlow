@@ -52,8 +52,10 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
     if (!['google.com', 'apple.com'].includes(actor.provider)) refuse(403, 'identity_required');
   }
   async function scope(tx, actor, groupId) {
-    const [saved, membership, configuration, entitlement] = await tx.getAll(root(groupId),
-      firestore.doc(`sharingUsers/${actor.uid}/memberships/current`), firestore.doc('serviceConfiguration/billing'), firestore.doc(`billingEntitlements/${actor.uid}`));
+    const [saved, membership, configuration, entitlement, retirement] = await tx.getAll(root(groupId),
+      firestore.doc(`sharingUsers/${actor.uid}/memberships/current`), firestore.doc('serviceConfiguration/billing'), firestore.doc(`billingEntitlements/${actor.uid}`),
+      firestore.doc(`accountRetirements/${actor.uid}`));
+    if (retirement.exists) refuse(403, 'identity_required');
     let parsed;
     try {
       parsed = parseSharedCloudGroup(saved.data(), groupId);

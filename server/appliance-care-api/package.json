@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node src/index.mjs",
     "billing:retry": "node src/subscription-worker.mjs",
+    "billing:check-dormancy": "node src/subscription-worker.mjs --check-dormancy",
     "analysis:work": "node src/analysis-worker.mjs",
     "analysis:dispatch": "node src/analysis-dispatcher.mjs",
     "weather:self-host": "node src/weather-self-host.mjs"
