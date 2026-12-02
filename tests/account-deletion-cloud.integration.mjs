@@ -6,6 +6,7 @@ import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createAccountDeletionService, sixMonthsAfter } from '../server/account-device-api/src/account-deletion.mjs';
 import { createAppleAccountNotificationVerifier } from '../server/account-device-api/src/account-deletion-apple.mjs';
 import { createAccountDeviceHttpServer } from '../server/account-device-api/src/http.mjs';
+import { inspectAccountSharing } from '../server/account-device-api/src/account-deletion-groups.mjs';
 import { createAccountDeletionTree } from '../server/account-device-api/src/account-deletion-tree.mjs';
 import { stepAccountSharingHistoryIndex } from '../server/account-device-api/src/account-sharing-history-index.mjs';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
@@ -370,6 +371,32 @@ test('account retirement waits for the successor rekey and keeps the active hous
   assert.equal((await root.collection('rosters').doc('2').get()).exists, true);
 });
 
+test('retirement status reads the active membership without scanning unrelated households or invitations', async context => {
+  const { firestore, anonymous, writeGroup } = await makeFixture(context);
+  const owner = await anonymous();
+  const groupId = 'current-household';
+  const device = await createDeviceIdentity(crypto);
+  const roster = createSharedRoster(groupId, owner.uid, device, { schemaVersion: 2 });
+  await writeGroup(groupId, [roster]);
+  const batch = firestore.batch();
+  batch.set(firestore.doc(`sharingUsers/${owner.uid}/memberships/current`), { groupId, invitationId: null });
+  for (let index = 0; index < 24; index++) {
+    batch.set(firestore.doc(`sharingGroups/other-${index}`), { fixture: true });
+    batch.set(firestore.doc(`sharingInvites/other-${index}`), { fixture: true });
+  }
+  await batch.commit();
+  let documents = 0;
+  const decision = await firestore.runTransaction(tx => inspectAccountSharing(firestore, {
+    async get(query) {
+      const snapshot = await tx.get(query);
+      documents += snapshot.docs?.length ?? 1;
+      return snapshot;
+    },
+  }, owner.uid, Date.now()), { readOnly: true });
+  assert.equal(decision.groupAction, 'owner');
+  assert.equal(documents, 3, 'only the membership, its household and its recovery lock are needed');
+});
+
 test('an expired member can revoke only their own current membership during recent-auth account deletion', async context => {
   const { firestore, service, anonymous, expiredAccount, writeGroup } = await makeFixture(context);
   const owner = await anonymous(), member = await expiredAccount();
@@ -418,4 +445,24 @@ test('an expired owner explicitly closes only their current group using the appr
   assert.equal((await root.get()).exists, false);
   assert.equal((await pointer(guest.uid).get()).exists, false);
   assert.equal((await auth.getUser(guest.uid)).uid, guest.uid);
+});
+
+test('an interrupted upload stops blocking retirement at expiry and cleanup preserves other accounts', async context => {
+  const { firestore, service, googleSignIn, drain } = await makeFixture(context);
+  const actor = await googleSignIn(`upload-${randomUUID()}`);
+  const global = firestore.doc('applianceApi/v1/control/global');
+  const other = { owner: 'other-user', jobId: 'other-job', runId: 'other-run', deadlineAt: Date.now() + 600_000 };
+  const upload = { owner: actor.uid, jobId: 'fixture-upload', runId: 'fixture-run', uploadDay: new Date().toISOString().slice(0, 10) };
+  const expiredAt = Date.now() - 120_000;
+  for (const item of [{ ...upload, deadlineAt: Date.now() + 120_000 }, { ...upload, deadlineAt: null },
+    { owner: actor.uid, jobId: 'accepted-job', runId: 'started', deadlineAt: expiredAt }]) {
+    await global.set({ active: [other, item] });
+    assert.equal((await service.readAccountDeletion(actor, {})).reason, 'analysis_review_required');
+  }
+  await global.set({ active: [other, { ...upload, deadlineAt: expiredAt }] });
+  assert.equal((await service.readAccountDeletion(actor, {})).status, 'ready');
+  const accepted = await service.requestAccountDeletion(actor, {});
+  await drain();
+  assert.deepEqual(await service.readAccountDeletionReceipt(undefined, { receiptToken: accepted.receiptToken }), { status: 'completed' });
+  assert.deepEqual((await global.get()).get('active'), [other]);
 });

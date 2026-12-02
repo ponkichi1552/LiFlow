@@ -109,6 +109,9 @@ async function requestOpenMeteo(id: string, region: { lat: number; lon: number }
       : details && stamp < openMeteoDetailsExpires(details) ? details : null;
     const validRain = rain && validOpenMeteoRain(rain, id) && rain.values.length > 0 ? rain : null;
     if (!validRain && !validDetails) return reply({ code: 'weather_unavailable' }, 503);
+    // An unchanged partial snapshot is still usable while the missing provider backs off.
+    if (previous && (validRain === previous || !validRain && previous.values.length === 0)
+      && validDetails === (previous.details ?? null)) return reply(previous);
     const value: OpenMeteoRain = {
       regionId: id,
       issued: validRain?.issued ?? validDetails!.issued,
@@ -124,7 +127,7 @@ async function requestOpenMeteo(id: string, region: { lat: number; lon: number }
       const detailDue = detailRefreshAt(validDetails);
       due = Math.min(openMeteoRainExpires(value), detailDue > stamp ? detailDue : stamp + supplementalRetryMs);
     }
-    else if (!(wantsRain && wantsDetails)) due = stamp;
+    else if ((!wantsRain || validRain) && (!wantsDetails || validDetails)) due = stamp;
     return reply(value);
   } finally {
     await database('weather_finish', { p_region: key, p_lease: lease, p_due: new Date(due).toISOString() });
@@ -188,7 +191,15 @@ async function cleanup() {
   const lease = crypto.randomUUID();
   const paths = await database<string[]>('weather_prune', { p_lease: lease });
   try {
-    await removeObjects(paths);
+    // Storage accepts at most 1,000 names per request. Hold the SQL reservations
+    // until every in-flight deletion has settled, including after a partial failure.
+    const removals = [];
+    for (let offset = 0; offset < paths.length; offset += 1000) {
+      removals.push(removeObjects(paths.slice(offset, offset + 1000)));
+    }
+    const results = await Promise.allSettled(removals);
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
   } finally {
     await database('weather_release_prune', { p_lease: lease });
   }

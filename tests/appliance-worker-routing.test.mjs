@@ -128,6 +128,35 @@ test('hosted admissions require dispatcher readiness, run one Northflank job, an
   assert.deepEqual([f.tickets.northflank.length, f.tickets.modal.length], [2, 2]);
 });
 
+test('dispatcher shutdown drains an already reserved ticket and leaves other jobs for the next run', async () => {
+  for (const provider of ['northflank', 'modal']) {
+    const f = fixture();
+    f.controls.available = provider === 'northflank' ? 'available' : 'busy';
+    await f.tick();
+    const receipt = await f.gateway.admit(f.input('reserved'));
+    const controller = new AbortController();
+    const store = f.dispatcher();
+    const reserve = store.reserveHostedAnalysisDispatch.bind(store);
+    store.reserveHostedAnalysisDispatch = async (...args) => {
+      const dispatch = await reserve(...args);
+      controller.abort();
+      return dispatch;
+    };
+
+    await f.tick({ store, signal: controller.signal });
+    assert.equal(f.tickets[provider].length, 1, provider);
+    const [ticket] = f.tickets[provider];
+    if (provider === 'modal') assert.equal(await f.worker.takeHostedModalSubmission(ticket), true);
+    assert.equal((await f.worker.takeHostedAnalysisDispatch(ticket, provider)).jobId, receipt.jobId);
+
+    await f.gateway.admit(f.input('following'));
+    await f.tick({ signal: controller.signal });
+    assert.equal(f.tickets.modal.length + f.tickets.northflank.length, 1);
+    await f.tick();
+    assert.equal(f.tickets.modal.length + f.tickets.northflank.length, 2);
+  }
+});
+
 test('a lost Northflank reply never retries the same job and expiry still refunds and deletes its encrypted input', async () => {
   const f = fixture();
   await f.tick();

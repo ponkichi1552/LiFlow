@@ -111,7 +111,6 @@ async function readStructuredEvents(response, onInputAccepted) {
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) throw new Error('Expected response stream');
   let buffer = '';
   let accepted = false;
-  let payload;
   for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
     buffer += chunk;
     let boundary;
@@ -125,13 +124,12 @@ async function readStructuredEvents(response, onInputAccepted) {
         accepted = true;
         onInputAccepted();
       }
-      if (event.type === 'response.completed' || event.type === 'response.incomplete') payload = event.response;
+      if (event.type === 'response.completed' || event.type === 'response.incomplete') return event.response;
       if (event.type === 'response.failed' || event.type === 'error') throw new Error('AI response stream failed');
     }
     if (buffer.length > 8 * 1024 * 1024) throw new Error('AI response event too large');
   }
-  if (!payload) throw new Error('AI response stream ended early');
-  return payload;
+  throw new Error('AI response stream ended early');
 }
 
 function temporaryNetworkError(providerNoResult = false) {

@@ -75,6 +75,13 @@ function appleEventFollowsAuthActivity(user, eventAt, at) {
   return Number.isSafeInteger(eventAt) && eventAt <= at && eventAt >= lastActivity + 1000;
 }
 
+// A gateway cannot turn an expired pre-upload reservation into a job. Accepted
+// runs and reservations without a verifiable expiry still need reconciliation.
+function expiredUpload(item, at) {
+  return typeof item.uploadDay === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(item.uploadDay)
+    && Number.isSafeInteger(item.deadlineAt) && item.deadlineAt > 0 && item.deadlineAt <= at;
+}
+
 function accountQuotaRefs(firestore, uid, at) {
   const refs = [];
   const seenMonths = new Set();
@@ -158,7 +165,7 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
       || !accountBillingDeletionAllowed({ uid, type, at, mode, policy: policy.data(), account: account.data(), entitlement: entitlement.data(),
         purchase: purchase.size > 0, acknowledgement: acknowledgement.size > 0 })) return blocked('billing_review_required');
     const inProgress = active.get('active') ?? [];
-    if (!Array.isArray(inProgress) || inProgress.some(item => item.owner === uid) || savedJobs.size > 32
+    if (!Array.isArray(inProgress) || inProgress.some(item => item.owner === uid && !expiredUpload(item, at)) || savedJobs.size > 32
       || savedJobs.docs.some(item => item.get('done') !== true || item.get('inputObject') || item.get('inputManifest'))) {
       return blocked('analysis_review_required');
     }
@@ -275,8 +282,12 @@ export function createAccountDeletionService({ firestore, auth, tree, revokeAppl
           tx.get(admissions(row.uid).limit(16).select()), tx.get(ownedDevices(row.uid).limit(16).select()),
           tx.get(analysis.collection('control').doc('global')),
         ]);
-        if ((global.get('active') ?? []).some(item => item.owner === row.uid)
+        const active = global.get('active') ?? [];
+        const at = now();
+        if (active.some(item => item.owner === row.uid && !expiredUpload(item, at))
           || jobRows.docs.some(item => item.get('done') !== true || item.get('inputObject') || item.get('inputManifest'))) throw new Error('Analysis remains active');
+        const remaining = active.filter(item => item.owner !== row.uid);
+        if (remaining.length !== active.length) tx.update(global.ref, { active: remaining });
         for (const job of jobRows.docs) tx.delete(job.ref);
         // Keep the existing replay fence without its UID or previous job pointer.
         for (const admission of admissionRows.docs) tx.set(admission.ref, { expired: true });

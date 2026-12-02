@@ -12,15 +12,12 @@ const REVIEW = { reason: 'group_review_required', groupAction: 'manual' };
 /** A removed membership pointer says nothing about the signed history or its copies. */
 export async function inspectAccountSharing(firestore, tx, uid, at) {
   const membership = firestore.doc(`sharingUsers/${uid}/memberships/current`);
-  const [pointer, groups, invitations] = await Promise.all([
-    tx.get(membership), tx.get(firestore.collection('sharingGroups').limit(GROUP_LIMIT + 1)),
-    tx.get(firestore.collection('sharingInvites').limit(GROUP_LIMIT + 1).select('groupId', 'ownerUserId', 'status', 'usedBy', 'expiresAt')),
-  ]);
+  const pointer = await tx.get(membership);
   try {
     if (pointer.exists) {
       const { groupId, invitationId } = pointer.data();
       assertSharedIdentifier(groupId);
-      const snapshot = groups.docs.find(row => row.id === groupId) ?? await tx.get(firestore.doc(`sharingGroups/${groupId}`));
+      const snapshot = await tx.get(firestore.doc(`sharingGroups/${groupId}`));
       const { group } = parseSharedCloudGroup(snapshot.data(), groupId);
       if (!group.closed && group.memberIds.includes(uid) && !group.revokedUserIds.includes(uid) && invitationId === null) {
         const lock = await tx.get(snapshot.ref.collection('recoveryLocks').doc('current'));
@@ -30,6 +27,12 @@ export async function inspectAccountSharing(firestore, tx, uid, at) {
       if (!group.closed && invitationId !== null) return REVIEW;
     }
 
+    // A current owner or member already has a definitive next action. Only
+    // retirement eligibility needs a scan of signed history and invitations.
+    const [groups, invitations] = await Promise.all([
+      tx.get(firestore.collection('sharingGroups').limit(GROUP_LIMIT + 1)),
+      tx.get(firestore.collection('sharingInvites').limit(GROUP_LIMIT + 1).select('groupId', 'ownerUserId', 'status', 'usedBy', 'expiresAt')),
+    ]);
     const count = groups.docs.reduce((sum, row) => sum + (Number.isSafeInteger(row.get('rosterRevision')) && row.get('rosterRevision') > 0
       ? row.get('rosterRevision') : ROSTER_LIMIT + 1), 0);
     if (groups.size > GROUP_LIMIT || count > ROSTER_LIMIT || invitations.size > GROUP_LIMIT) return REVIEW;

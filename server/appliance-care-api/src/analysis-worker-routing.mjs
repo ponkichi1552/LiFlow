@@ -111,7 +111,8 @@ export async function runHostedAnalysisDispatcher({ store, northflank, modal, si
     ? await store.releaseNorthflankAnalysisSlot(slot.ticket, { runConcluded }) : null;
 
   async function start(dispatch, host) {
-    if (dispatch.deadlineAt <= now() || signal?.aborted) return 'expired';
+    // The durable reservation fences future dispatchers. Drain it on graceful shutdown.
+    if (dispatch.deadlineAt <= now()) return 'expired';
     let result;
     try { result = await host.start(dispatch.ticket); } catch { result = { status: 'uncertain' }; }
     await store.recordHostedAnalysisSubmission(dispatch, result);

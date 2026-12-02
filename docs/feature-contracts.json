@@ -95,6 +95,14 @@
       {
         "file": "tests/account-deletion-cloud.integration.mjs",
         "name": "sharing history backfill replays roster writes behind the legacy cursor and keeps its cursor on a broken chain"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "retirement status reads the active membership without scanning unrelated households or invitations"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "an interrupted upload stops blocking retirement at expiry and cleanup preserves other accounts"
       }
     ]
   },
@@ -9874,6 +9882,10 @@
       {
         "file": "tests/appliance-worker-routing.test.mjs",
         "name": "a definite fallback refusal settles the unused admission and deletes its encrypted PDF before deadline"
+      },
+      {
+        "file": "tests/appliance-worker-routing.test.mjs",
+        "name": "dispatcher shutdown drains an already reserved ticket and leaves other jobs for the next run"
       }
     ],
     "cloudTests": [
@@ -10008,6 +10020,10 @@
       {
         "file": "tests/appliance-manual-upload.test.mjs",
         "name": "only an internal OpenAI no-result classification returns a non-consuming analysis error"
+      },
+      {
+        "file": "tests/appliance-durable-analysis.test.mjs",
+        "name": "a completed analysis survives the transport closing with an error after its final event"
       }
     ],
     "cloudTests": [

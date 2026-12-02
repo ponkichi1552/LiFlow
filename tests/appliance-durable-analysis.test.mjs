@@ -774,3 +774,19 @@ test('AI admissions without a recently running independent worker fail before re
   assert.equal((await f.store.admit(input)).jobId, receipt.jobId); assert.equal((await f.store.usage(principal)).used, 1);
   assert.equal((await f.store.read(principal, receipt.jobId)).done, false);
 });
+
+test('a completed analysis survives the transport closing with an error after its final event', async () => {
+  const terminal = { type: 'response.completed', response: { output_text: '{"done":true}' } };
+  let source;
+  const client = new OpenAIResponsesClient({ apiKey: 'fixture', fetchImpl: async () => new Response(
+    new ReadableStream({ start(controller) {
+      source = controller;
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(terminal)}\n\n`));
+    } }), { headers: { 'content-type': 'text/event-stream' } },
+  ) });
+  const received = client.createStructured({ name: 'fixture', schema: {}, input: [], onInputAccepted() {} });
+  // The complete frame is available before the transport reports the disconnect.
+  await new Promise(resolve => setImmediate(resolve));
+  source.error(new Error('synthetic connection closed'));
+  assert.deepEqual((await received).value, { done: true });
+});
