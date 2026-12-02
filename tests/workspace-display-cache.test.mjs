@@ -74,7 +74,7 @@ test('calendar month aliases and covered ranges reuse the same verified display 
   let reads = 0; let permitted = true;
   const range = v2CalendarDisplayRange('2026-10-01');
   const source = { readModel: async () => { reads++; return { ...model(), plan: { ...model().plan, range: { ...range, asOfDate: '2026-10-31' } },
-    waste: { range }, appliances: {}, privateOverlay: { status: 'ready', ownerUserId: 'owner', timeZone: 'Asia/Tokyo', today: '2026-10-31', range } }; } };
+    waste: { range }, appliances: {}, calendarLong: [], privateOverlay: { status: 'ready', ownerUserId: 'owner', timeZone: 'Asia/Tokyo', today: '2026-10-31', range } }; } };
   const store = createWorkspaceDisplayStore(async () => { if (!permitted) throw new Error('revoked'); return source; }, now);
   const first = await store.read({ calendarMonth: 'current' });
   for (const options of [undefined, { management: true }, { waste: true }, { calendarMonth: '2026-10-01' }, { calendarMonth: '2026-10-01', calendarRange: range }]) {
@@ -96,6 +96,29 @@ test('calendar cache never treats partial coverage, invalid ranges or another ci
   await store.read(); await store.read({ calendarMonth: 'current' }); assert.equal(reads, 2, 'overview coverage cannot replace adjacent months');
   await assert.rejects(store.read({ calendarRange: range }), /invalid range/); assert.equal(reads, 3);
   instant = new Date('2026-10-31T15:00:00Z'); await store.read(); assert.equal(reads, 4);
+});
+
+test('a covered February still needs calendar-only rows and policy after the home overview', async () => {
+  const asOfDate = '2026-02-15';
+  const range = { from: '2026-02-01', through: '2026-03-01' };
+  const visible = { calendarMonth: asOfDate, calendarRange: { from: '2026-02-01', through: '2026-02-28' } };
+  const reads = [];
+  const source = { readModel: async options => {
+    reads.push(options);
+    if (options.management && options.calendarMonth) throw new Error('mixed editor and calendar request');
+    return { ...model(), plan: { ...model().plan, range: { ...range, asOfDate } }, appliances: {},
+      waste: { range, ...(options.calendarMonth ? { calendarPolicy: { complete: true } } : {}) },
+      ...(options.calendarMonth ? { calendarLong: [] } : {}) };
+  } };
+  const store = createWorkspaceDisplayStore(async () => source, () => new Date('2026-02-15T03:00:00Z'));
+  await store.read();
+  assert.equal(store.peek(visible), undefined);
+  const calendar = await store.read(visible);
+  assert.deepEqual(calendar.model.calendarLong, []);
+  assert.equal(calendar.model.waste.calendarPolicy.complete, true);
+  assert.equal(await store.read(visible), calendar);
+  await assert.rejects(store.read({ ...visible, management: true }), /mixed editor and calendar/);
+  assert.equal(reads.length, 3);
 });
 
 test('workspace display retries adaptive owner changes with one shared three-pass budget', async () => {
@@ -173,4 +196,29 @@ test('workspace display refuses a substituted owner before returning cached or n
   const malformed = createWorkspaceDisplayStore(async () => ({ userId: 'owner', groupId: 'group',
     readModel: async () => ({ ...model(), viewerUserId: 'other' }) }), now);
   await assert.rejects(malformed.read(), /アカウント・グループ/); assert.equal(malformed.peek(), undefined); malformed.dispose();
+});
+
+test('history, assignment review and explicit waste policy reach their scoped readers after the home cache is warm', async () => {
+  const requests = [];
+  const range = { from: '2026-10-01', through: '2026-11-30', asOfDate: '2026-10-31' };
+  const source = { userId: 'owner', groupId: 'group', readModel: async options => {
+    requests.push(options);
+    return { ...model(), plan: { ...model().plan, range }, appliances: {}, waste: { range, ...(options.wasteCalendarPolicy ? { calendarPolicy: {} } : {}) },
+      ...(options.copiedHistory ? { copiedHistory: [{ operationId: 'copied' }] } : {}),
+      ...(options.assignmentReview ? { orphanedAssignments: [{ operationId: 'prior-assignment' }] } : {}) };
+  } };
+  const store = createWorkspaceDisplayStore(async () => source, now);
+  const home = await store.read();
+  for (const [options, expected] of [
+    [{ copiedHistory: true }, result => result.copiedHistory?.[0].operationId === 'copied'],
+    [{ assignmentReview: true }, result => result.orphanedAssignments?.[0].operationId === 'prior-assignment'],
+    [{ waste: true, wasteCalendarPolicy: true }, result => Boolean(result.waste.calendarPolicy)],
+  ]) {
+    assert.equal(store.peek(options), undefined);
+    const detail = await store.read(options);
+    assert.ok(expected(detail.model));
+    assert.equal(await store.read(options), detail);
+  }
+  assert.equal(await store.read(), home);
+  assert.equal(requests.length, 4);
 });

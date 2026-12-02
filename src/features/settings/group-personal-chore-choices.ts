@@ -10,18 +10,34 @@ export const personalChoiceSourceId = (id: string) => id.startsWith(personalChoi
 export const sharedPersonalChoiceId = (userId: string, groupId: string, personalChoreId: string) =>
   `personal-choice.${sharedDocumentDigest({ userId, groupId, personalChoreId })}`;
 
+const comparisonName = (name: string) => canonicalBuiltInChoreName(name).normalize('NFKC').trim();
+
 export function matchingSharedChores(personal: Pick<ChoreDefinition, 'id' | 'name' | 'category' | 'personalRecipeId'>,
   shared: readonly Pick<ChoreDefinition, 'id' | 'name' | 'category' | 'personalRecipeId'>[]) {
   const recipe = presentedChoreRecipe(personal)?.id;
-  const name = canonicalBuiltInChoreName(personal.name).normalize('NFKC').trim();
+  const name = comparisonName(personal.name);
   return shared.filter(chore => recipe && presentedChoreRecipe(chore)?.id === recipe
-    || canonicalBuiltInChoreName(chore.name).normalize('NFKC').trim() === name);
+    || comparisonName(chore.name) === name);
 }
 
 /** Only missing definitions become unchecked choices. No private history or setting is merged into the group. */
 export function availablePersonalChoreChoices(userId: string, groupId: string, personal: readonly ChoreDefinition[],
   shared: readonly Pick<ChoreDefinition, 'id' | 'name' | 'category' | 'personalRecipeId'>[]) {
-  return personal.filter(chore => hasChoreScheduleSettings(chore)
-    && !shared.some(row => row.id === sharedPersonalChoiceId(userId, groupId, chore.id))
-    && !matchingSharedChores(chore, shared).length).map(chore => ({ ...chore, id: personalChoiceId(chore.id), enabled: false }));
+  const configured = personal.filter(hasChoreScheduleSettings);
+  if (!configured.length) return [];
+  const ids = new Set<string>();
+  const recipes = new Set<string>();
+  const names = new Set<string>();
+  for (const chore of shared) {
+    ids.add(chore.id);
+    names.add(comparisonName(chore.name));
+    const recipe = presentedChoreRecipe(chore);
+    if (recipe) recipes.add(recipe.id);
+  }
+  return configured.filter(chore => {
+    if (names.has(comparisonName(chore.name))) return false;
+    const recipe = presentedChoreRecipe(chore);
+    if (recipe && recipes.has(recipe.id)) return false;
+    return !ids.size || !ids.has(sharedPersonalChoiceId(userId, groupId, chore.id));
+  }).map(chore => ({ ...chore, id: personalChoiceId(chore.id), enabled: false }));
 }

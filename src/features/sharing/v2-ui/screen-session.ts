@@ -5,7 +5,7 @@ import { sharedLocalDate } from '../group-clock.ts';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
 import { buildV2PersonalPlan } from '../v2/personal-plan.ts';
 import type { V2PersonalPlan } from '../v2/personal-plan';
-import { v2CalendarMonth } from './calendar-projection.ts';
+import { v2CalendarMonthBounds } from './calendar-projection.ts';
 import { v2CalendarDisplayRange } from './calendar-range.ts';
 import { calendarChoreDisplayThrough } from '../../calendar/chore-display-range.ts';
 import type { V2PrivateOverlayState, V2PrivateTaskSource } from './private-overlay';
@@ -76,7 +76,7 @@ export function createV2ScreenSession(input: { controller: V2GroupController; gr
         if (options?.reminders) return { from: addDays(date, -5), through: addDays(date, 30), asOfDate: date };
         if (options?.management) return { from: date, through: date, asOfDate: date };
         if (focus) parseLocalDate(focus);
-        const calendar = options?.calendarMonth ? v2CalendarMonth(options.calendarMonth === 'current' ? date : options.calendarMonth as LocalDate) : null;
+        const calendar = options?.calendarMonth ? v2CalendarMonthBounds(options.calendarMonth === 'current' ? date : options.calendarMonth as LocalDate) : null;
         if (calendar) {
           const horizon = calendarChoreDisplayThrough(date);
           if (calendar.month > horizon) throw new Error('この月は予定のみ表示します。');

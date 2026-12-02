@@ -1,4 +1,4 @@
-import { addDays, monthDates, parseLocalDate, weekdayOf } from '../../../domain/scheduling/local-date.ts';
+import { addDays, daysBetween, parseLocalDate } from '../../../domain/scheduling/local-date.ts';
 import type { LocalDate } from '../../../domain/shared/types.ts';
 import type { V2GroupScreenModel } from '../v2/controller.ts';
 import type { V2PersonalPlan } from '../v2/personal-plan.ts';
@@ -7,17 +7,26 @@ import { sharedLocalDate } from '../group-clock.ts';
 import { createV2RoundVisibility } from './round-visibility.ts';
 import { v2BacklogTarget } from './backlog-target.ts';
 
-export function v2CalendarMonth(day: LocalDate, offset = 0) {
+export function v2CalendarMonthBounds(day: LocalDate, offset = 0) {
   if (!Number.isSafeInteger(offset)) throw new RangeError('表示する月の移動量を確認してください。');
   const first = parseLocalDate(day);
   first.setUTCDate(1);
   first.setUTCMonth(first.getUTCMonth() + offset);
-  const month = first.toISOString().slice(0, 10) as LocalDate; parseLocalDate(month);
-  const dates = monthDates(first.getUTCFullYear(), first.getUTCMonth());
-  const start = addDays(month, -(weekdayOf(month) % 7));
-  const cells = Array.from({ length: Math.ceil(((weekdayOf(month) % 7) + dates.length) / 7) * 7 }, (_, index) => addDays(start, index));
-  cells.forEach(parseLocalDate);
-  return { month, cells, from: cells[0], through: cells.at(-1)!, year: first.getUTCFullYear(), monthNumber: first.getUTCMonth() + 1 };
+  const year = first.getUTCFullYear();
+  const monthNumber = first.getUTCMonth() + 1;
+  const month = first.toISOString().slice(0, 10) as LocalDate;
+  const from = addDays(month, -first.getUTCDay());
+  const last = new Date(Date.UTC(year, monthNumber, 0));
+  const through = addDays(month, last.getUTCDate() - 1 + 6 - last.getUTCDay());
+  parseLocalDate(from);
+  parseLocalDate(through);
+  return { month, from, through, year, monthNumber };
+}
+
+export function v2CalendarMonth(day: LocalDate, offset = 0) {
+  const bounds = v2CalendarMonthBounds(day, offset);
+  const cells = Array.from({ length: daysBetween(bounds.from, bounds.through) + 1 }, (_, i) => addDays(bounds.from, i));
+  return { ...bounds, cells };
 }
 
 /** Local display only. Personal recommendations never change the common plan or another member's date. */

@@ -48,7 +48,8 @@ test('native CI runs for a standalone change to a native image or a React Native
   for (const [, trigger, list] of triggers) {
     const paths = [...list.matchAll(/'([^']+)'/gu)].map(([, value]) => value);
     const runsFor = file => paths.some(pattern => posix.matchesGlob(file, pattern));
-    for (const file of [...new Set([...images, ...patches])]) assert.ok(runsFor(file), `${trigger} must include ${file}`);
+    const storeIdentity = 'server/appliance-care-api/src/ios-store-identity.json';
+    for (const file of [...new Set([...images, ...patches, storeIdentity])]) assert.ok(runsFor(file), `${trigger} must include ${file}`);
     assert.ok(!runsFor('docs/testing-strategy.md'));
   }
 });

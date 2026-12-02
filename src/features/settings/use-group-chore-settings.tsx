@@ -19,7 +19,9 @@ export function useGroupChoreSettings(selection: SharingSelection, includeWaste 
     const unsubscribe = display ? display.subscribe(() => { void source.refresh(); }) : subscribeSharingChanges(scope => { if (scope?.userId === userId && scope.groupId === groupId) void source.refresh(); });
     return () => { unsubscribe(); source.invalidate(); };
   }, [source, userId, groupId, display]));
-  const cached = display?.peek({ management: true, choreSettings: true, ...(includeWaste ? { waste: true } : {}) });
+  // The preview only bridges the initial read. A rejected membership check must show its recovery state.
+  const cached = state.loading && context?.userId === userId
+    ? display?.peek({ management: true, choreSettings: true, ...(includeWaste ? { waste: true } : {}) }) : undefined;
   const initial: GroupChoreSettingsValue | null = cached && display?.workspace && context?.group?.userId === userId && context.group.groupId === groupId
     ? { workspace: display.workspace, record: context.group, protocol: 2 as const, model: cached.model } : null;
   return { ...state, snapshot: state.snapshot ?? initial, source };

@@ -11,7 +11,7 @@ import { readPersonalPlannerOverlaySnapshotOnce, setPersonalDateTaskCompleted, m
 import { syncGoogleTasksAfterLocalCompletion } from '@/features/google-sync/coordinator';
 import { readLocalCalendar, subscribeLocalCalendar } from '../../../platform/storage/calendar-events';
 import { createLocalCalendarPlanSource } from '../../calendar/private-availability';
-import { createWorkspaceDisplayStore } from './workspace-display-store';
+import { commonWorkspaceDisplay, createWorkspaceDisplayStore } from './workspace-display-store';
 import type { WorkspaceDisplayValue } from './workspace-display-store';
 import type { V2GroupUiSession } from './screen-session';
 import { millisecondsUntilNextSharedDay } from '../group-clock';
@@ -158,7 +158,7 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
     sharedCompletion, personalCompletion,
     // The calendar already marks dates outside its verified range as unloaded.
     // A cold calendar entry can show the saved range while wider data restores.
-    peek: options => store.peek(options) ?? (!options?.management && !options?.focusDate
+    peek: options => store.peek(options) ?? (commonWorkspaceDisplay(options) && !options?.management
       && (!options?.calendarMonth || options.calendarMonth === 'current') ? savedDisplay : undefined),
     subscribe: store.subscribe,
     loadSession: async () => {

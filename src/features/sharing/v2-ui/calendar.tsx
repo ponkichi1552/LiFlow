@@ -13,7 +13,7 @@ import type { LocalDate } from '../../../domain/shared/types';
 import { sharedLocalDate } from '../group-clock';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
 import type { V2PersonalPlan } from '../v2/personal-plan';
-import { v2CalendarMonth, v2CalendarProjection } from './calendar-projection';
+import { v2CalendarMonthBounds, v2CalendarProjection } from './calendar-projection';
 import { V2RoundCard } from './round-card';
 import { privateOverlayForViewer, privateOverlayCalendarRows } from './private-overlay';
 import type { V2PrivateOverlayState, V2PrivateTaskSource } from './private-overlay';
@@ -157,7 +157,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
       id: `personal:${row.entryId ?? row.key}`, name: row.chore.name, ...row.calendarTime!, onOpen: () => row.entryId && !row.completed && !row.provisional ? router.navigate({ pathname: '/calendar-chore-date', params: { choreId: row.chore.id, entryId: row.entryId } }) : onGuide?.(row.chore.id, 'personal'),
     })),
   ];
-  const range = v2CalendarMonth(month);
+  const range = v2CalendarMonthBounds(month);
   const rangeEnd = range.through < choreThrough ? range.through : choreThrough;
   const sharedUnavailable = !loaded(range.from) || !loaded(rangeEnd);
   const personalUnavailable = Boolean(privateValue && range.from <= rangeEnd
@@ -174,7 +174,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
         source: 'personal' as const, ...timed.get(`personal:${row.entryId ?? row.key}`) })))];
     }} searchChoresIncomplete
     extendedChoreDates={extendedDates}
-    repeatReturnTo="group" onSelectDate={onSelectDate} onMonth={onMonth} monthLoaded={target => { const grid = v2CalendarMonth(target); const through = grid.through < choreThrough ? grid.through : choreThrough;
+    repeatReturnTo="group" onSelectDate={onSelectDate} onMonth={onMonth} monthLoaded={target => { const grid = v2CalendarMonthBounds(target); const through = grid.through < choreThrough ? grid.through : choreThrough;
       return loaded(grid.from) && loaded(through) && Boolean(wasteLoaded(grid.from) && wasteLoaded(through))
         && (privateOverlay?.status !== 'ready' || Boolean(privateReady(grid.from) && privateReady(through))); }}
     onNavigate={onNavigate} renderChoreRegistration={sheet => <V2CalendarChoreRegistration {...sheet} local={local} model={model} actions={actions} busy={busy} run={run} readOwnCalendar={readOwnCalendar} />}

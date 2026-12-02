@@ -2,7 +2,7 @@ import type { V2GroupUiSession } from './screen-session';
 import { sharedLocalDate } from '../group-clock.ts';
 import { traceStartup } from '../../../platform/diagnostics/startup-timing.ts';
 import { addDays, parseLocalDate } from '../../../domain/scheduling/local-date.ts';
-import { v2CalendarMonth } from './calendar-projection.ts';
+import { v2CalendarMonthBounds } from './calendar-projection.ts';
 import { v2CalendarDisplayRange } from './calendar-range.ts';
 import { AdaptiveOwnerInputsChangedError } from '../../../platform/storage/adaptive-owner-inputs.ts';
 
@@ -10,18 +10,22 @@ type Options = Parameters<V2GroupUiSession['readModel']>[0];
 type Model = Awaited<ReturnType<V2GroupUiSession['readModel']>>;
 export interface WorkspaceDisplayValue { session: V2GroupUiSession; model: Model }
 
-function commonDisplay(options: Options) {
+export function commonWorkspaceDisplay(options: Options) {
   return !options || (!options.focusDate && !options.detailChoreId && !options.choreSettings && !options.groupPolicy
-    && !options.permissionsChoreId && !options.applianceId && !options.reminders);
+    && !options.permissionsChoreId && !options.applianceId && !options.reminders
+    && !options.copiedHistory && !options.assignmentReview && !(options.management && options.calendarMonth)
+    && (!options.wasteCalendarPolicy || Boolean(options.calendarMonth)));
 }
 
 /** Reuse only a fully covered presentation; editing still takes its own authority read. */
 function coversDisplay(value: WorkspaceDisplayValue, options: Options) {
-  if (!commonDisplay(options) || !value.model.waste || !value.model.appliances) return false;
+  if (!commonWorkspaceDisplay(options) || !value.model.waste || !value.model.appliances) return false;
   const { model } = value; const date = model.plan.range.asOfDate;
   try {
     if (options?.calendarRange && !options.calendarMonth) return false;
-    const calendar = options?.calendarMonth ? v2CalendarMonth(options.calendarMonth === 'current' ? date : options.calendarMonth as typeof date) : null;
+    // A February grid can fit inside the home range, which omits long-cycle rows and collection policy.
+    if (options?.calendarMonth && model.calendarLong === undefined) return false;
+    const calendar = options?.calendarMonth ? v2CalendarMonthBounds(options.calendarMonth === 'current' ? date : options.calendarMonth as typeof date) : null;
     const range = calendar ? options?.calendarRange ?? v2CalendarDisplayRange(calendar.month) : { from: addDays(date, -14), through: addDays(date, 14) };
     parseLocalDate(range.from); parseLocalDate(range.through);
     if (range.from > range.through || range.through > addDays(range.from, 366)
@@ -35,7 +39,7 @@ function coversDisplay(value: WorkspaceDisplayValue, options: Options) {
 /** The four main tabs share one prepared view; editing keeps its own authority read. */
 export function workspaceDisplayOptions(options: Options): Options {
   // The first home must not wait for several months of calendar preparation.
-  return commonDisplay(options) ? { calendarMonth: options?.calendarMonth, calendarRange: options?.calendarRange, waste: true, appliances: true } : options;
+  return commonWorkspaceDisplay(options) ? { calendarMonth: options?.calendarMonth, calendarRange: options?.calendarRange, waste: true, appliances: true } : options;
 }
 
 /** Memory-only, bounded, and owned by one authenticated workspace/provider lifetime. */

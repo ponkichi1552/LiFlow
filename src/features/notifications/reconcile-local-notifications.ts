@@ -34,17 +34,20 @@ export function reconcileLocalNotifications(gateway: LocalNotificationGateway, i
     || input.desired.some(request => !Number.isFinite(Date.parse(request.fireAt)))) return Promise.reject(new Error('通知の保存先・日時を確認してください。'));
   const prefix = input.prefix;
   const enabled = input.enabled;
+  const retainExisting = input.retainExisting;
   const assertCurrent = input.assertCurrent;
   const desired = input.desired.map(request => ({ ...request, ...(request.data ? { data: { ...request.data } } : {}) }));
   const execute = async () => {
     await assertCurrent?.();
     const existing = await gateway.getScheduledRequests();
-    const permitted = enabled && await gateway.hasPermission();
-    const deadline = await gateway.schedulingDeadline?.() ?? Infinity;
+    // Removing this scope's reminders must also work while entitlement refresh is offline.
+    const mayKeepRequests = desired.length > 0 || Boolean(retainExisting);
+    const permitted = enabled && mayKeepRequests && await gateway.hasPermission();
+    const deadline = permitted ? await gateway.schedulingDeadline?.() ?? Infinity : Infinity;
     await assertCurrent?.();
     const snapshotKeys = new Set(desired.map(request => request.key));
     const retained = new Set(existing.filter(request => permitted && request.key.startsWith(prefix) && !snapshotKeys.has(request.key)
-      && Date.parse(request.fireAt) < deadline && input.retainExisting?.(request)).map(request => request.key));
+      && Date.parse(request.fireAt) < deadline && retainExisting?.(request)).map(request => request.key));
     const otherCount = existing.filter(request => !request.key.startsWith(prefix) || retained.has(request.key)).length;
     const capacity = gateway.maximumScheduledRequests;
     if (capacity !== undefined && (!Number.isSafeInteger(capacity) || capacity < 0)) throw new Error('通知の上限を確認してください。');

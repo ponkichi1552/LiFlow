@@ -2231,6 +2231,14 @@
     "feature": "native-widget-resolution-and-completion",
     "tests": [
       {
+        "file": "tests/calendar-widget-publication.test.mjs",
+        "name": "the latest calendar widget wins when the requested display returns to an earlier value during a native write"
+      },
+      {
+        "file": "tests/calendar-widget-publication.test.mjs",
+        "name": "locking the calendar widget remains effective when a previous account has a native write in flight"
+      },
+      {
         "file": "tests/widget-platform-resolution.test.mjs",
         "name": "Metro resolves the"
       },
@@ -8080,6 +8088,10 @@
     "tests": [
       {
         "file": "tests/local-notification-reconciliation.test.mjs",
+        "name": "cancellation proceeds offline without a subscription lookup or an unnecessary OS permission read"
+      },
+      {
+        "file": "tests/local-notification-reconciliation.test.mjs",
         "name": "local notification domains share an app-wide capacity and retain other domains unchanged"
       },
       {
@@ -10349,6 +10361,10 @@
     "tests": [
       {
         "file": "tests/workspace-display-cache.test.mjs",
+        "name": "history, assignment review and explicit waste policy reach their scoped readers after the home cache is warm"
+      },
+      {
+        "file": "tests/workspace-display-cache.test.mjs",
         "name": "prepared workspace shares one read across all main tabs and rechecks access without recomputing on navigation"
       },
       {
@@ -10690,6 +10706,10 @@
       {
         "file": "tests/workspace-display-cache.test.mjs",
         "name": "calendar month aliases and covered ranges reuse the same verified display across tabs without another plan calculation"
+      },
+      {
+        "file": "tests/workspace-display-cache.test.mjs",
+        "name": "a covered February still needs calendar-only rows and policy after the home overview"
       },
       {
         "file": "tests/workspace-display-cache.test.mjs",
@@ -16479,6 +16499,10 @@
   {
     "feature": "group-settings-inline-personal-chore-selection",
     "tests": [
+      {
+        "file": "tests/group-personal-chore-selection.test.mjs",
+        "name": "a failed group settings read retires the startup preview and a later successful read restores the verified settings"
+      },
       {
         "file": "tests/group-personal-chore-selection.test.mjs",
         "name": "group choices contain missing private definitions unchecked and never duplicate shipped recipes or existing copies"

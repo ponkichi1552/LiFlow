@@ -21,7 +21,7 @@ import { V2DateRequests } from './date-requests';
 import { V2AssignmentForm } from './assignment-form';
 import { V2AssignmentRequests } from './assignment-requests';
 import { V2Calendar } from './calendar';
-import { v2CalendarMonth } from './calendar-projection';
+import { v2CalendarMonthBounds } from './calendar-projection';
 import { v2CalendarDisplayRange } from './calendar-range';
 import type { WorkspaceDisplayValue } from './workspace-display-store';
 import type { LocalDate } from '../../../domain/shared/types';
@@ -461,11 +461,11 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     </V2ScreenFrame>;
   }
   if (view === 'calendar') {
-    const month = calendarMonth ?? v2CalendarMonth(model.plan.range.asOfDate).month;
+    const month = calendarMonth ?? v2CalendarMonthBounds(model.plan.range.asOfDate).month;
     const selectMonth = async (day: LocalDate, selectedDate?: LocalDate, forceRead = false) => {
       if (!alive.current) return;
       try {
-        const next = v2CalendarMonth(day); setCalendarMonth(next.month);
+        const next = v2CalendarMonthBounds(day); setCalendarMonth(next.month);
         // Browsing another month never changes the selected day to its first day.
         if (selectedDate) setCalendarDay(selectedDate);
         const through = calendarChoreDisplayThrough(model.plan.range.asOfDate);

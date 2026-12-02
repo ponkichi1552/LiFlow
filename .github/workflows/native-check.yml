@@ -10,9 +10,9 @@ concurrency:
 on:
   push:
     branches: [main]
-    paths: ['package.json', 'package-lock.json', 'app.json', 'app.config.*', 'index.ts', 'src/**', 'modules/**', 'plugins/**', 'assets/images/**', 'patches/**', 'babel.config.*', 'metro.config.*', 'scripts/patch-*', 'scripts/check-android-security.mjs', 'tests/widget-*.test.mjs', '.github/workflows/native-check.yml']
+    paths: ['package.json', 'package-lock.json', 'app.json', 'app.config.*', 'server/appliance-care-api/src/ios-store-identity.json', 'index.ts', 'src/**', 'modules/**', 'plugins/**', 'assets/images/**', 'patches/**', 'babel.config.*', 'metro.config.*', 'scripts/patch-*', 'scripts/check-android-security.mjs', 'tests/widget-*.test.mjs', '.github/workflows/native-check.yml']
   pull_request:
-    paths: ['package.json', 'package-lock.json', 'app.json', 'app.config.*', 'index.ts', 'src/**', 'modules/**', 'plugins/**', 'assets/images/**', 'patches/**', 'babel.config.*', 'metro.config.*', 'scripts/patch-*', 'scripts/check-android-security.mjs', 'tests/widget-*.test.mjs', '.github/workflows/native-check.yml']
+    paths: ['package.json', 'package-lock.json', 'app.json', 'app.config.*', 'server/appliance-care-api/src/ios-store-identity.json', 'index.ts', 'src/**', 'modules/**', 'plugins/**', 'assets/images/**', 'patches/**', 'babel.config.*', 'metro.config.*', 'scripts/patch-*', 'scripts/check-android-security.mjs', 'tests/widget-*.test.mjs', '.github/workflows/native-check.yml']
   workflow_dispatch:
     inputs:
       compileAndroid:

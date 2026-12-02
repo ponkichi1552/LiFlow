@@ -95,3 +95,21 @@ test('a caller cannot mutate a queued notification into another scope after vali
   release(); await before; await queued;
   assert.ok(g.stored.has('second:one')); assert.equal(g.stored.get('second:one').data.kind, 'safe'); assert.ok(!g.stored.has('foreign:injected'));
 });
+
+test('cancellation proceeds offline without a subscription lookup or an unnecessary OS permission read', async () => {
+  for (const mode of ['disabled', 'empty', 'denied']) {
+    const g = gateway(2);
+    g.stored.set('mine:old', request('mine:old'));
+    g.stored.set('other:keep', request('other:keep'));
+    let permissions = 0;
+    g.hasPermission = async () => { permissions++; return mode !== 'denied'; };
+    g.schedulingDeadline = async () => { throw new Error('subscription refresh unavailable'); };
+    const result = await reconcileLocalNotifications(g, {
+      prefix: 'mine:', enabled: mode !== 'disabled', desired: mode === 'empty' ? [] : [request('mine:new')],
+    });
+    assert.equal(permissions, mode === 'denied' ? 1 : 0);
+    assert.equal(result.cancelled, 1);
+    assert.equal(result.permissionExcluded, mode === 'denied' ? 1 : 0);
+    assert.deepEqual([...g.stored.keys()], ['other:keep']);
+  }
+});

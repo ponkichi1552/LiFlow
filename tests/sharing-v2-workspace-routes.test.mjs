@@ -9,7 +9,7 @@ import { createV2DevelopmentPreview } from '../src/features/sharing/development/
 import { listSharingOutbox } from '../src/platform/storage/sharing-ledger.ts';
 import { addDays } from '../src/domain/scheduling/local-date.ts';
 import { createV2ScreenSession } from '../src/features/sharing/v2-ui/screen-session.ts';
-import { createWorkspaceDisplayStore } from '../src/features/sharing/v2-ui/workspace-display-store.ts';
+import * as displayStore from '../src/features/sharing/v2-ui/workspace-display-store.ts';
 
 // RN provides an idle scheduler. Advance it deliberately so prefetch is distinct
 // from lifecycle/command work instead of racing a Node-only setTimeout fallback.
@@ -52,7 +52,7 @@ async function route(f, platform, file, params = {}, readyText = '今日の家�
       '../../../components/chore-book': { ChoreBook: props => ({ type: 'ChoreBook', props: { ...props, children: [props.title, props.titleAccessory, props.header,
         props.chores.length ? props.renderChore(props.chores.find(row => row.id === props.selectedId) ?? props.chores[0]) : null, props.footer] } }) },
       '../../../hooks/use-workspace': { useWorkspace: () => f.context },
-      './workspace-display-store': { createWorkspaceDisplayStore: loader => createWorkspaceDisplayStore(loader, f.now) },
+      './workspace-display-store': { ...displayStore, createWorkspaceDisplayStore: loader => displayStore.createWorkspaceDisplayStore(loader, f.now) },
       './screen-session': { createV2ScreenSession: input => { f.sessionInputs.push(input); const source = createV2ScreenSession({ ...input, now: f.now });
         return { ...source, readModel: async options => {
           (f.planReadOptions ??= []).push(options);

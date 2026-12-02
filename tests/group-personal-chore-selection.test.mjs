@@ -189,3 +189,33 @@ for (const platform of ['ios', 'android']) test(`${platform} group settings prev
   assert.deepEqual(navigation.at(-1), ['push', { pathname: '/settings/chore/[id]', params: { id: 'shared-plants', source: 'shared', groupId: 'family' } }]);
   assert.equal(screen.text().includes('個人家事から追加'), false); screen.unmount();
 });
+
+test('a failed group settings read retires the startup preview and a later successful read restores the verified settings', async () => {
+  const selection = { userId: 'owner', groupId: 'family' };
+  const record = { ...selection, status: 'active' };
+  const workspace = { ...selection, protocol: 2, record: async () => record };
+  let unavailable = true;
+  const preview = { viewerUserId: 'owner', adminUserId: 'owner' };
+  const verified = { ...preview, revision: 2 };
+  const source = createGroupChoreSettingsSource(selection, async () => {
+    if (unavailable) throw new Error('所属を再確認してください。');
+    return workspace;
+  }, { readModel: async () => verified, invalidate() {} });
+  const display = { workspace, peek: () => ({ model: preview }) };
+  const { useGroupChoreSettings } = loadNativeModule('src/features/settings/use-group-chore-settings.tsx', {
+    react: { useContext: () => ({ userId: 'owner', group: record }), useCallback: fn => fn, useMemo: fn => fn(),
+      useSyncExternalStore: (_subscribe, read) => read() },
+    'expo-router': { useFocusEffect() {} },
+    '@/platform/sharing/workspaces': {}, './group-chore-settings-source': { createGroupChoreSettingsSource: () => source },
+    '../sharing/v2-ui/workspace-data': { useOptionalWorkspaceDisplay: () => display },
+    '../../contexts/workspace-context': {}, '../../platform/sharing/v2-personal-chore-selection': {},
+  });
+  assert.equal(useGroupChoreSettings(selection).snapshot.model, preview);
+  await source.refresh();
+  const failed = useGroupChoreSettings(selection);
+  assert.equal(failed.snapshot, null);
+  assert.match(failed.error, /所属/);
+  unavailable = false;
+  await source.refresh();
+  assert.equal(useGroupChoreSettings(selection).snapshot.model, verified);
+});
