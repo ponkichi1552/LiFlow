@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { palette, SectionHeading, typography } from '../../../components/planner-ui';
 import { ProcedureStep } from '../../../components/procedure-step';
 import type { ChoreDefinition } from '../../../domain/chores/types';
-import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure } from '../../chores/practical-guide-copy';
+import { omitsDefaultGuide, viewedGuideLine, viewedGuideLines, viewedGuideProcedure } from '../../chores/practical-guide-copy';
 
 /** Shared and private displays reuse the rendering, while their data and commands stay separate. */
 export function V2ChoreProcedures({ chore }: { chore: Pick<ChoreDefinition, 'id' | 'personalRecipeId' | 'category' | 'archived' | 'customPersonal' | 'applianceId' | 'applianceCareSource' | 'description' | 'instructions' | 'procedureSections' | 'tools' | 'cautions'> }) {
@@ -10,6 +10,7 @@ export function V2ChoreProcedures({ chore }: { chore: Pick<ChoreDefinition, 'id'
   const cautions = viewedGuideLines(chore, 'cautions', chore.cautions);
   const tools = viewedGuideLines(chore, 'tools', chore.tools);
   const description = viewedGuideLine(chore, 'description', chore.description);
+  if (omitsDefaultGuide(chore) && !emergency && !sections.length && !cautions.length && !tools.length && !description) return null;
   return <View style={{ gap: 12 }}>
     {emergency ? <View style={styles.emergency}>
       <Text accessibilityRole="header" style={styles.emergencyTitle}>{emergency.title}</Text>

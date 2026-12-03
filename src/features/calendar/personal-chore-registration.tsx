@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Text, View, useColorScheme } from 'react-native';
 import { usePersonalSettingsData } from '@/hooks/use-personal-settings-data';
 import type { ChoreDefinition } from '../../domain/chores/types';
-import { hasChoreScheduleSettings } from '../../domain/chores/cycle-policy';
+import { canConfigureChoreSchedule } from '../chores/manual-calendar-recipes';
 import { customChoreInput } from '../../domain/chores/custom-chore';
 import { SettingsCheckbox } from '../../components/settings-checkbox';
 import { typography } from '../../components/planner-ui';
@@ -88,7 +88,8 @@ export function PersonalCalendarChoreRegistration({ local, ...sheet }: CalendarC
     } catch (cause) { setError(cause instanceof Error ? cause.message : '家事を保存できませんでした。'); }
     finally { pending.current = false; setBusy(false); sheet.onBusyChange(false); }
   };
-  if (pickerOpen) return <CalendarChorePicker chores={(data.snapshot?.chores ?? []).filter(chore => hasChoreScheduleSettings(chore) && chore.personalSchedulingKind !== 'seasonal')}
+  if (pickerOpen) return <CalendarChorePicker chores={(data.snapshot?.chores ?? []).filter(chore =>
+    chore.personalSchedulingKind !== 'seasonal' && canConfigureChoreSchedule(chore))}
     onSelect={chore => choose(chore as ChoreDefinition)} onNew={() => choose(null)} onClose={() => selection === undefined ? sheet.onBack() : setPickerOpen(false)} />;
   const readInput = (): CalendarChoreInput => {
     const value = input.current;

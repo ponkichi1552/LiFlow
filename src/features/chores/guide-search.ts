@@ -1,6 +1,7 @@
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { normalizeSearchText } from '../../domain/search/normalized-search';
 import { laundryMaterials, laundrySymbols } from './laundry-care-reference-data';
+import { groupedGuideFor } from './grouped-guides';
 import { practicalGuideForChore } from './practical-guide-content';
 import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from './practical-guide-copy';
 
@@ -18,6 +19,12 @@ export function normalizeGuideSearch(text: string) {
 
 /** Search only help the reader can find in the guide, excluding internal source metadata. */
 export function guideSearchText(chore: ChoreDefinition) {
+  const groupedGuide = groupedGuideFor(chore);
+  if (groupedGuide) return normalizeGuideSearch([
+    ...groupedGuide.sections.flatMap(section => [section.title, ...section.lines]),
+    ...(groupedGuide.searchTerms ?? []),
+    ...(groupedGuide.laundry ? laundrySearchLines : []),
+  ].join('\n'));
   const guide = practicalGuideForChore(chore);
   const { emergency, sections } = viewedGuideProcedure(chore);
   return normalizeGuideSearch([

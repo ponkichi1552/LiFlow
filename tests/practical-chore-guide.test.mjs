@@ -3,6 +3,7 @@ import test from 'node:test';
 import { CHORE_CATALOG, createHouseholdChoreDefinitions } from '../src/domain/chores/catalog.ts';
 import { createPersonalChoreDefinitions, PERSONAL_CHORE_CATALOG } from '../src/domain/chores/personal-catalog.ts';
 import { practicalGuideForChore } from '../src/features/chores/practical-guide-content.ts';
+import { hasChoreGuide } from '../src/features/chores/guide-content.ts';
 import { viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from '../src/features/chores/practical-guide-copy.ts';
 import { editorialGuideCopy } from '../src/features/chores/practical-guide-editorial-data.ts';
 import { practicalGuideSafetyCopy } from '../src/features/chores/practical-guide-safety-copy.ts';
@@ -13,7 +14,9 @@ test('each active bundled chore has its own practical guidance and a reference',
   for (const chore of bundled) {
     const guide = practicalGuideForChore(chore);
     const { sections } = viewedGuideProcedure(chore);
-    assert.ok(sections.some(section => section.steps.length), chore.name);
+    const listed = !editorialGuideCopy[chore.id].omitDefaultGuide;
+    assert.equal(hasChoreGuide(chore), listed, chore.name);
+    assert.equal(sections.some(section => section.steps.length), listed, chore.name);
     assert.ok(guide?.sources.length, chore.name);
     assert.ok(guide.sources.every(([title, url]) => title && new URL(url).protocol === 'https:'), chore.name);
   }

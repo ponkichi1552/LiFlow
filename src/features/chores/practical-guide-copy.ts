@@ -15,6 +15,7 @@ type GuideSection = { title: string; steps: readonly string[] };
 type GuideTips = readonly (readonly [title: string, body: string])[];
 
 interface EditorialCopy {
+  omitDefaultGuide?: boolean;
   description?: string;
   instructions?: readonly string[];
   tools?: readonly string[];
@@ -30,6 +31,11 @@ const editorial: Readonly<Record<string, EditorialCopy>> = editorialGuideCopy;
 function recipeFor(chore: GuideChore) {
   if (chore.archived || chore.customPersonal || chore.applianceId || chore.applianceCareSource) return undefined;
   return presentedChoreRecipe(chore) ?? builtInChoreCatalogEntry(chore.id);
+}
+
+export function omitsDefaultGuide(chore: GuideChore) {
+  const recipe = recipeFor(chore);
+  return Boolean(recipe && editorial[recipe.id]?.omitDefaultGuide);
 }
 
 export function viewedGuideLine(chore: GuideChore, field: Exclude<Field, 'trivia'>, text: string) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { createPersonalChoreDefinitions } from '../src/domain/chores/personal-catalog.ts';
+import { guideDisplayName } from '../src/features/chores/grouped-guides.ts';
 import { applyPersonalChoreSettingsPatch } from '../src/domain/chores/personal-settings-patch.ts';
 import { hasChoreScheduleSettings } from '../src/domain/chores/cycle-policy.ts';
 import { monthlyDateOnOrAfter, monthlyIntervalAt } from '../src/domain/chores/personal-schedule.ts';
@@ -157,7 +158,7 @@ test('guide-only chores stay readable but have no scheduled-settings affordances
   assert.equal(hasChoreScheduleSettings({ ...guide[0], recommendedCycleDays: 14 }), true);
   assert.equal(hasChoreScheduleSettings({ ...guide[0], personalSchedule: { startDate: '2026-11-12', monthlyDay: 21 } }), true);
   const screen = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide', props: { chore: guide[0], mode: 'balanced', procedureAction: { type: 'Pressable', props: { accessibilityRole: 'button', accessibilityLabel: '予定の有効化' } } } });
-  assert.ok(screen.text().includes(guide[0].name)); assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '予定の有効化'), false);
+  assert.ok(screen.text().includes(guideDisplayName(guide[0]))); assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '予定の有効化'), false);
 });
 
 test('actual shared display fallback periods never turn guide-only recipes into configurable recurring chores', async t => {
@@ -211,4 +212,37 @@ test('the personal advanced settings route remains available inside a shared gro
   }); t.after(() => route.unmount()); for (const effect of effects.splice(0)) effect();
   await route.change('説明', 'グループには渡さない説明'); await route.endEditing('説明'); for (let i = 0; i < 8; i++) await route.flush();
   assert.equal((await h.snapshot()).chores.find(row => row.id === h.chore.id).description, 'グループには渡さない説明');
+});
+
+test('a bundled chore without a default interval can be individually scheduled and returned to on-demand use', async t => {
+  const h = await fixture(t);
+  const choreId = 'liflow-catalog-6.023';
+  const data = { database: h.database, snapshot: await h.snapshot(), error: null, loading: false,
+    refresh: async () => { data.snapshot = await h.snapshot(); } };
+  const book = screenHarness('src/features/settings/chore-settings-screen.tsx', { exportName: 'ChoreSettingsBook',
+    props: { choreId, data } });
+  t.after(() => book.unmount());
+  const toggle = () => book.nodes().find(node => node.props.accessibilityRole === 'checkbox'
+    && node.props.accessibilityLabel === '家事を有効にする');
+  const settle = async () => { for (let i = 0; i < 8; i++) await book.flush(); book.render(); };
+  const hasPlan = async () => (await h.snapshot()).scheduleEntries.some(row => row.choreId === choreId);
+  assert.match(book.text(), /枕本体の洗濯/u);
+  assert.equal(toggle().props.accessibilityState.disabled, true);
+  assert.equal(await hasPlan(), false);
+  await book.change('家事周期の日数', '28');
+  await book.endEditing('家事周期の日数');
+  await settle();
+  toggle().props.onPress();
+  await settle();
+  let chore = (await h.snapshot()).chores.find(row => row.id === choreId);
+  assert.equal(chore.recommendedCycleDays, 28);
+  assert.equal(chore.enabled, true);
+  assert.equal(await hasPlan(), true);
+  await book.change('家事周期の日数', '');
+  await book.endEditing('家事周期の日数');
+  await settle();
+  chore = (await h.snapshot()).chores.find(row => row.id === choreId);
+  assert.equal(chore.enabled, false);
+  assert.equal(chore.recommendedCycleDays, undefined);
+  assert.equal(await hasPlan(), false);
 });

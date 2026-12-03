@@ -29,7 +29,7 @@ function ChoreCell({ children, style, onLayout, onFocusCapture }: Pick<ViewProps
 
 /** A continuous, virtualized document. The header and category rail never scroll away. */
 export function ChoreBook<T extends PresentedChore & { id: string; name: string } = ChoreDefinition>({ chores, selectedId, renderChore, onBack, header, title, titleAccessory, hasTabBar = false, banner, collapseSplits = false, beforeCollapse,
-  chapterGroups, showCategory = true, showIndex = true, embedded = false, cardChapters = false, itemLabel = '家事', backAccessibilityLabel, backDisabled = false, renderBatchSize = 2, footer, bottomPadding }: {
+  chapterGroups, chapterName, showCategory = true, showIndex = true, embedded = false, cardChapters = false, itemLabel = '家事', backAccessibilityLabel, backDisabled = false, renderBatchSize = 2, footer, bottomPadding }: {
   chores: readonly T[]; selectedId?: string; title: string; header?: ReactNode;
   titleAccessory?: ReactNode | ((chore: T | undefined) => ReactNode);
   renderChore(chore: T, options?: { hideHeading: boolean }): ReactNode; onBack(): void;
@@ -39,6 +39,7 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   beforeCollapse?(chore: T): Promise<boolean>;
   /** Non-chore documents provide their reviewed order instead of catalog grouping. */
   chapterGroups?: readonly (readonly [string, readonly T[]])[];
+  chapterName?(chore: T): string;
   showCategory?: boolean; showIndex?: boolean; embedded?: boolean; cardChapters?: boolean; itemLabel?: string; backAccessibilityLabel?: string; backDisabled?: boolean; renderBatchSize?: number;
   footer?: ReactNode;
   bottomPadding?: number;
@@ -115,7 +116,9 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   const onScrubChange = useCallback((active: boolean) => { scrubbing.current = active; }, []);
   const visibleCategory = missingStart ? '' : displayCategories.get(visibleId ?? '') ?? category;
   const hasCategory = showCategory && Boolean(visibleCategory);
-  const railGroups = useMemo(() => groups.map(([name, chores]) => ({ name, chores })), [groups]);
+  const railGroups = useMemo(() => groups.map(([name, chores]) => ({
+    name, chores: chapterName ? chores.map(chore => ({ ...chore, name: chapterName(chore) })) : chores,
+  })), [groups, chapterName]);
   const insets = useSafeAreaInsets();
   const documentBottomPadding = bottomPadding ?? (hasTabBar ? 20 : Math.max(20, insets.bottom));
   useLayoutEffect(() => {

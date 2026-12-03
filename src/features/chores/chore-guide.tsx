@@ -1,4 +1,4 @@
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import type { ReactNode } from 'react';
 import { ScreenHeading, SectionHeading, palette, typography } from '../../components/planner-ui';
@@ -10,6 +10,7 @@ import { LaundryCareReference } from './laundry-care-reference';
 import { practicalGuideForChore } from './practical-guide-content';
 import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from './practical-guide-copy';
 import { presentedChoreRecipe } from '../../domain/chores/chore-presentation';
+import { groupedGuideFor } from './grouped-guides';
 
 function ButtonShankFigure() {
   return <View style={styles.figure} accessible accessibilityRole="image"
@@ -39,6 +40,20 @@ function GuideSteps({ steps }: { steps: readonly string[] }) {
 
 export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { chore: ChoreDefinition; mode: import('@/domain/chores/types').FrequencyMode; procedureAction?: ReactNode; cadenceLabel?: string }) {
   const scheduleAction = hasChoreScheduleSettings(chore) ? procedureAction : undefined;
+  const groupedGuide = groupedGuideFor(chore);
+  if (groupedGuide) return <>
+    <ScreenHeading title={groupedGuide.title} />
+    {groupedGuide.laundry ? <LaundryCareReference /> : null}
+    {groupedGuide.sections.map(({ title, lines }) => <View key={title} style={styles.section}>
+      <SectionHeading title={title} level="subsection" />
+      <GuideBullets lines={lines} />
+    </View>)}
+    {scheduleAction ? <View style={styles.section}>
+      <SectionHeading title={chore.name} level="subsection" />
+      <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel} />
+      {scheduleAction}
+    </View> : null}
+  </>;
   const { emergency, sections } = viewedGuideProcedure(chore);
   const tools = viewedGuideLines(chore, 'tools', chore.tools);
   const cautions = viewedGuideLines(chore, 'cautions', chore.cautions);
@@ -79,9 +94,6 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
         <SectionHeading title="注意事項" level="subsection" />
         <GuideBullets lines={cautions} />
       </View> : null}
-      {/* Public Domain Mark 1.0. USDA photo by Lance Cheung, https://www.flickr.com/photos/usdagov/49990593307/. */}
-      {guide?.leftoversPhoto ? <Image source={require('../../../assets/images/chore-leftovers-storage.jpg')} style={styles.photo}
-        resizeMode="contain" accessible accessibilityLabel="残り物を小分けし、ふた付きの容器に入れて冷蔵した例" /> : null}
       {showButtonShank ? <ButtonShankFigure /> : null}
       {guide?.laundry ? <View style={styles.references}><LaundryCareReference key={chore.id} /></View> : null}
       {guide?.tips.length || trivia.length ? <View style={styles.supplementPanel}>
@@ -108,7 +120,6 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
 
 const styles = StyleSheet.create({
   notes: { ...typography.caption, color: palette.muted },
-  photo: { width: '100%', maxWidth: 499, aspectRatio: 499 / 333, alignSelf: 'center', borderRadius: 12 },
   figure: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   summary: { ...typography.label, color: palette.muted },
   procedureSection: { gap: 4 },

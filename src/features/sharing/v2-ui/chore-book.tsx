@@ -9,6 +9,7 @@ import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
 import { unifiedGuideCatalog } from '../../chores/guide-catalog';
 import { matchingGuideChore } from '../../chores/audience-selection';
 import { hasChoreGuide } from '../../chores/guide-content';
+import { groupGuideEntries, guideDisplayName } from '../../chores/grouped-guides';
 import type { ChoreDefinition } from '../../../domain/chores/types';
 import { ChoreGuide } from '../../chores/chore-guide';
 import { ChorePlanToggle } from '../../chores/chore-plan-toggle';
@@ -38,7 +39,8 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', on
     .map(chore => ({ ...chore, householdId: model.plan.groupId })), [model.plan.chores, model.plan.groupId, source, selectedId]);
   const individuals = (personal?.snapshot.chores ?? []).filter(chore => !chore.archived
     && (hasChoreGuide(chore) || source === 'personal' && chore.id === selectedId));
-  const isPersonal = selection.source === 'personal'; const chores = isPersonal ? individuals : shared;
+  const isPersonal = selection.source === 'personal';
+  const chores = groupGuideEntries(isPersonal ? individuals : shared, selection.id);
   const picker = (visible?: ChoreDefinition) => {
     const destination = selection.source === 'personal' ? 'shared' : 'personal';
     const id = matchingGuideChore(destination === 'personal' ? individuals : shared, visible);
@@ -47,7 +49,7 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', on
     }} />;
   };
   if (isPersonal && !personal) return <View style={{ flex: 1, backgroundColor: palette.background }}><View style={{ paddingHorizontal: 18 }}><BackButton onPress={onBack} />{picker()}</View><Text style={styles.unavailable}>個人家事を読み込んでいます。</Text></View>;
-  return <ChoreBook key={selection.source} title="家事の説明" chores={chores} selectedId={selection.id} onBack={onBack} hasTabBar={hasTabBar}
+  return <ChoreBook key={selection.source} title="家事の説明" chores={chores} selectedId={selection.id} onBack={onBack} chapterName={guideDisplayName} hasTabBar={hasTabBar}
     titleAccessory={picker}
     renderChore={chore => {
       const id = chore.id;

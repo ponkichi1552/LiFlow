@@ -225,7 +225,7 @@ export function practicalGuideForChore(chore: GuideChore) {
   if (chore.archived || chore.customPersonal || chore.applianceId || chore.applianceCareSource) return undefined;
   const personal = presentedChoreRecipe(chore);
   const onDemand = personal && onDemandPracticalGuides.get(personal.id);
-  if (onDemand) return { tips: viewedGuideTips(chore, onDemand.practicalTips), sources: onDemand.sources, laundry: false, leftoversPhoto: onDemand.id === 'liflow-catalog-6.086' };
+  if (onDemand) return { tips: viewedGuideTips(chore, onDemand.practicalTips), sources: onDemand.sources, laundry: false };
   const shared = personal ? undefined : builtInChoreCatalogEntry(chore.id);
   const sharedCode = shared?.id.slice(-2) ?? '';
   const numbers = personal ? [Number(personal.id.slice(-3))] : sharedEntries[sharedCode] ?? [];

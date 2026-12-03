@@ -10,7 +10,7 @@ import type { V2GroupUiSession } from './screen-session';
 import { V2SettingsDraftCache, type RetainedV2Draft } from './settings-draft-cache';
 import { V2ConfigurationEditor } from './configuration-editor';
 import { choreInAudience, type ChoreAudienceSelection } from '../../chores/audience-selection';
-import { hasChoreScheduleSettings } from '../../../domain/chores/cycle-policy';
+import { canConfigureChoreSchedule } from '../../chores/manual-calendar-recipes';
 
 /** The same continuous document as personal settings, with shared authority enforced by each editor. */
 export function V2ChoreSettingsBook({ model, session, choreId, selection, groupName, onBack, onSaved, development = false }: {
@@ -40,7 +40,7 @@ export function V2ChoreSettingsBook({ model, session, choreId, selection, groupN
   useGroupChoreBack(requestBack);
   const configured = new Set(model.configurations.filter(row => row.configuration || row.candidates.length).map(row => row.choreId));
   const all = model.plan.chores.filter(row => !row.archived).map(row => ({ ...row, householdId: model.plan.groupId }));
-  const chores = all.filter(row => configured.has(row.id) || hasChoreScheduleSettings(row));
+  const chores = all.filter(row => configured.has(row.id) || canConfigureChoreSchedule(row));
   const selectedId = selection ? choreInAudience(all, selection) : choreId;
   if (all.some(row => row.id === selectedId) && !chores.some(row => row.id === selectedId)) return <Redirect href={{ pathname: '/(tabs)/guide', params: { choreId: selectedId, source: 'shared' } }} />;
   return <V2SettingsDraftCache.Provider value={drafts}><ChoreBook title="家事ごとの設定" chores={chores} collapseSplits

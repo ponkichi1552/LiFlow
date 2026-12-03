@@ -14,6 +14,7 @@ import { useGroupChoreSettings } from './use-group-chore-settings';
 import { personalChoiceSourceId } from './group-personal-chore-choices';
 import { SettingsAction } from '@/components/settings-controls';
 import { hasChoreScheduleSettings } from '@/domain/chores/cycle-policy';
+import { canConfigureChoreSchedule } from '@/features/chores/manual-calendar-recipes';
 import { V2WasteScreen } from '../sharing/v2-ui/waste-screen';
 import type { V2MutationOutcome } from '../sharing/v2-ui/mutation-outcome';
 
@@ -71,8 +72,10 @@ function PersonalChoreSettings({ shared = false, expanded, setExpanded, onPendin
     <SettingsAction title="家事の設定を再読込" placement="page" onPress={() => void data.refresh()} />
   </> : <Text style={styles.hint}>設定を読み込んでいます。</Text>}</View>);
   const add = <SettingsAction title="家事を追加" accessibilityLabel="新しい個人家事を追加" intent="primary" placement="page" compact={false} onPress={() => router.push('/settings/add-chore')} />;
+  const readyToEnable = new Set(data.snapshot.chores.filter(hasChoreScheduleSettings).map(chore => chore.id));
   return layout(<View style={styles.body}>{shared ? <Text style={styles.hint}>共通の家事はグループ設定を優先</Text> : null}
-    <ChoreToggleList chores={data.snapshot.chores.filter(hasChoreScheduleSettings)} expanded={expanded} setExpanded={setExpanded} personalSelection onPendingChange={onPendingChange}
+    <ChoreToggleList chores={data.snapshot.chores.filter(canConfigureChoreSchedule)} expanded={expanded} setExpanded={setExpanded} personalSelection onPendingChange={onPendingChange}
+      requiresSchedule={id => !readyToEnable.has(id)}
       save={async (ids, enabled) => {
         await setChoresEnabled(data.database, ids, enabled);
         await data.refresh();
@@ -131,11 +134,14 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
     }
   };
   const add = <SettingsAction title="家事を追加" accessibilityLabel="新しい共有家事を追加" intent="primary" placement="page" compact={false} onPress={() => router.push('/group-v2/add-chore')} />;
+  const groupChores = [...value.model.plan.chores, ...(value.personalChoices ?? [])];
+  const readyToEnable = new Set(groupChores.filter(chore => configured.has(chore.id) || hasChoreScheduleSettings(chore)).map(chore => chore.id));
   return layout(<View style={styles.body}>{readOnly ? <Text style={styles.hint}>有効・無効と周期は管理者が変更できます。</Text> : null}
     {value.personalChoicesError ? <><Text accessibilityRole="alert" style={styles.error}>{value.personalChoicesError}</Text>
       <SettingsAction title="追加できる家事を再読込" placement="page" onPress={() => void data.source.refresh()} /></> : null}
-    <ChoreToggleList chores={[...value.model.plan.chores, ...(value.personalChoices ?? [])].filter(chore => configured.has(chore.id) || hasChoreScheduleSettings(chore))}
+    <ChoreToggleList chores={groupChores.filter(chore => readyToEnable.has(chore.id) || canConfigureChoreSchedule(chore))}
       expanded={expanded} setExpanded={setExpanded} readOnly={readOnly || wasteBusy} onPendingChange={pendingChanged}
+      requiresSchedule={id => !readyToEnable.has(id)}
       save={data.source.saveEnabled} retryRead={async () => {
         await data.source.refresh();
         return !data.source.getSnapshot().error;

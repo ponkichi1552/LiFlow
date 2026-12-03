@@ -10,13 +10,14 @@ import { groupChores } from '../../domain/chores/chore-groups';
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { finishStartupDisplay } from '../../platform/diagnostics/startup-splash';
 import { hasChoreGuide } from './guide-content';
+import { groupGuideEntries, guideDisplayName } from './grouped-guides';
 import { guideSearchText, normalizeGuideSearch } from './guide-search';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 
 export const normalizeChoreName = normalizeSearchText;
-type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; chore: ChoreDefinition }
+type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition }
   | { kind: 'trivia'; id: string; count: number };
 export function useChoreLibraryState(initialQuery = '') {
   const [query, setQuery] = useState(initialQuery);
@@ -69,32 +70,37 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   const local = useChoreLibraryState();
   const { query, setQuery, expanded, setExpanded } = state ?? local;
   const canRecord = Boolean(recording);
-  const groups = useMemo(() => groupChores(chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)))), [chores, canRecord]);
+  const groups = useMemo(() => {
+    const visible = chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)));
+    return groupChores(canRecord ? visible : groupGuideEntries(visible)).map(([category, items]) => ({
+      category, items: items.map(chore => ({ chore, name: canRecord ? chore.name : guideDisplayName(chore) })),
+    }));
+  }, [chores, canRecord]);
   const canSearch = groups.length > 0;
   const normalize = canRecord ? normalizeChoreName : normalizeGuideSearch;
   const search = canSearch ? normalize(query.trim()) : '';
   const searching = search.length > 0;
-  const index = useMemo(() => searching ? groups.flatMap(([, values]) => values).map((chore, index) => ({
-    chore, index, name: normalize(chore.name), guide: canRecord ? '' : guideSearchText(chore),
+  const index = useMemo(() => searching ? groups.flatMap(group => group.items).map(({ chore, name }, index) => ({
+    chore, index, name, normalizedName: normalize(name), guide: canRecord ? '' : guideSearchText(chore),
   })) : [], [searching, groups, canRecord, normalize]);
   const openFromList = (open: () => void) => {
     Keyboard.dismiss();
     open();
   };
   const rows = useMemo<Row[]>(() => {
-    if (!search) return [...groups.flatMap(([name, chores]): Row[] => [{ kind: 'category', id: name, name, count: chores.length, expanded: expanded.has(name) },
-      ...(expanded.has(name) ? chores.map(chore => ({ kind: 'chore' as const, id: chore.id, chore })) : [])]),
+    if (!search) return [...groups.flatMap(({ category, items }): Row[] => [{ kind: 'category', id: category, name: category, count: items.length, expanded: expanded.has(category) },
+      ...(expanded.has(category) ? items.map(({ chore, name }) => ({ kind: 'chore' as const, id: chore.id, chore, name })) : [])]),
       ...(onTrivia ? [{ kind: 'trivia' as const, id: 'trivia', count: triviaCount }] : [])];
     const terms = searchTerms(search);
     const matching = index.flatMap(row => {
-      const nameMatches = terms.every(term => row.name.includes(term));
-      if (nameMatches) return [{ ...row, rank: 0, position: row.name.indexOf(terms[0]) }];
-      if (terms.every(term => row.name.includes(term) || row.guide.includes(term))) {
-        return [{ ...row, rank: terms.some(term => row.name.includes(term)) ? 1 : 2, position: 0 }];
+      const nameMatches = terms.every(term => row.normalizedName.includes(term));
+      if (nameMatches) return [{ ...row, rank: 0, position: row.normalizedName.indexOf(terms[0]) }];
+      if (terms.every(term => row.normalizedName.includes(term) || row.guide.includes(term))) {
+        return [{ ...row, rank: terms.some(term => row.normalizedName.includes(term)) ? 1 : 2, position: 0 }];
       }
       return [];
     }).sort((a, b) => a.rank - b.rank || a.position - b.position || a.index - b.index);
-    return matching.map(({ chore }) => ({ kind: 'chore' as const, id: chore.id, chore }));
+    return matching.map(({ chore, name }) => ({ kind: 'chore' as const, id: chore.id, chore, name }));
   }, [expanded, groups, index, onTrivia, search, triviaCount]);
   return <View style={styles.safe} onLayout={finishStartupDisplay}>
     <View style={styles.header}>{header}
@@ -121,8 +127,8 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
           {recording.status?.(item.id) ? <Text style={styles.caption}>{recording.status(item.id)}</Text> : null}
         </View>
       </Pressable>
-      : <Pressable accessibilityRole="button" accessibilityLabel={`${item.chore.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => onOpen?.(item.id))} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
-        <Text style={[styles.name, styles.choreName]}>{item.chore.name}</Text><Chevron />
+      : <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => onOpen?.(item.id))} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
+        <Text style={[styles.name, styles.choreName]}>{item.name}</Text><Chevron />
       </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={item.kind === 'trivia' ? `豆知識、${item.count}件の豆知識` : `${item.name}、${item.count}件`}
         accessibilityState={item.kind === 'category' ? { expanded: item.expanded } : undefined}
         onPress={() => item.kind === 'trivia' ? onTrivia && openFromList(onTrivia) : setExpanded(before => {

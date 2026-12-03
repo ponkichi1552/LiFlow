@@ -29,8 +29,13 @@ for (const platform of ['ios', 'android']) {
       for (const line of forbidden) assert.ok(!text.includes(line), line);
       const steps = text.indexOf('家事の手順');
       const cautions = text.indexOf('注意事項');
-      assert.ok(steps >= 0 && (cautions < 0 || cautions > steps), id);
+      if (id === '002') {
+        assert.match(text, /浴槽・床.*排水口.*別の洗剤.*鏡・水栓/u);
+      } else if (id !== '007') {
+        assert.ok(steps >= 0 && (cautions < 0 || cautions > steps), id);
+      }
       if (id === '007') {
+        assert.match(text, /洗濯表示の見方.*毛布・タオルケット・枕.*厚手・レースのカーテン/u);
         assert.match(text, /防水性.*脱水だけでも入れない/u);
         assert.match(text, /食用油.*乾燥機.*発火/u);
       }
@@ -58,15 +63,18 @@ for (const platform of ['ios', 'android']) {
   });
   test(`${platform} bundled guide visuals appear in the matching guide on entry`, t => {
     const chores = createPersonalChoreDefinitions('test');
-    for (const [suffix, label] of [
-      ['086', '残り物を小分けし、ふた付きの容器に入れて冷蔵した例'],
-      ['090', '穴あきボタンの側面。ボタンと布の間を通る糸を、横から巻いて束ねた部分が糸足です。'],
-    ]) {
+    for (const suffix of ['086', '090']) {
       const chore = chores.find(item => item.id.endsWith(suffix));
-      const screen = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide', platform, props: { chore, mode: 'balanced' },
-        mocks: { '../../../assets/images/chore-leftovers-storage.jpg': 1 } });
+      const screen = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide', platform, props: { chore, mode: 'balanced' } });
       t.after(() => screen.unmount());
-      assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === label));
+      const figures = screen.nodes().filter(node => node.type === 'Image' || node.props.accessibilityRole === 'image');
+      if (suffix === '090') {
+        assert.equal(figures.length, 1);
+        assert.match(figures[0].props.accessibilityLabel, /穴あきボタンの側面.*糸足/u);
+      } else {
+        assert.equal(figures.length, 0);
+        assert.match(screen.text(), /浅い容器に小分け.*注意事項.*豆知識/u);
+      }
     }
   });
   test(`${platform} a directly opened guide document and library reveal their laid-out content without requiring the home screen first`, () => {

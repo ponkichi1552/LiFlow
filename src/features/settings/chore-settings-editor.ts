@@ -4,9 +4,10 @@ import { parseSettingInteger } from '../../domain/chores/settings-patch.ts';
 import { applyPersonalChoreSettingsPatch } from '../../domain/chores/personal-settings-patch.ts';
 import { createAutosaveQueue } from './autosave-queue.ts';
 import { createDraftNavigation } from './draft-navigation.ts';
-import { registeredChoreCycleDays } from '../../domain/chores/cycle-policy.ts';
+import { hasChoreScheduleSettings, registeredChoreCycleDays } from '../../domain/chores/cycle-policy.ts';
 import type { PersonalCadenceView } from '../planner/adaptive-cadence';
 import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { isManualCalendarRecipe } from '../chores/manual-calendar-recipes.ts';
 
 const cycleTextFor = (chore: ChoreDefinition, mode: FrequencyMode) => String(registeredChoreCycleDays(chore, mode) ?? '');
 type CycleMode = 'automatic' | 'fixed';
@@ -74,8 +75,10 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
   const resetCycle = () => {
     emptyCyclePending = false;
     const reset = applyPersonalChoreSettingsPatch(displayedBase, { cycleDays: null });
-    update({ cycleText: cycleTextFor(reset, mode), cycleMode: cycleModeFor(reset), ...(reset.requiresCycleSelection ? { enabled: false } : {}) });
-    queue.enqueue({ cycleDays: null, ...(reset.requiresCycleSelection ? { enabled: false } : {}) }, true);
+    const enabledPatch = reset.requiresCycleSelection || (isManualCalendarRecipe(reset) && !hasChoreScheduleSettings(reset))
+      ? { enabled: false } : {};
+    update({ cycleText: cycleTextFor(reset, mode), cycleMode: cycleModeFor(reset), ...enabledPatch });
+    queue.enqueue({ cycleDays: null, ...enabledPatch }, true);
   };
   const minutesValid = () => !chore.customPersonal || parseSettingInteger(draft.minutesText, 1, 1440) !== undefined;
   const flush = async () => {
@@ -108,12 +111,14 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
     },
     resetSchedule() {
       const reset = applyPersonalChoreSettingsPatch(displayedBase, { resetSchedule: true });
+      const enabledPatch = isManualCalendarRecipe(reset) && !hasChoreScheduleSettings(reset) ? { enabled: false } : {};
       emptyCyclePending = false;
       for (const field of ['cycleDays', 'windowRadiusDays', 'load', 'holidayPriority', 'laundryDryingPreference'] as const) queue.remove(field);
       update({ cycleText: cycleTextFor(reset, mode), cycleMode: cycleModeFor(reset),
-        radiusText: String(reset.windowRadiusDays), load: reset.load, holidayPriority: reset.holidayPriority, dryingPreference: reset.laundryDryingPreference ?? 'either' });
+        radiusText: String(reset.windowRadiusDays), load: reset.load, holidayPriority: reset.holidayPriority,
+        dryingPreference: reset.laundryDryingPreference ?? 'either', ...enabledPatch });
       resetDraft = { generation: ++revision, revisions: new Map(draftRevisions) };
-      queue.enqueue({ resetSchedule: true, resetGeneration: resetDraft.generation }, true);
+      queue.enqueue({ resetSchedule: true, resetGeneration: resetDraft.generation, ...enabledPatch }, true);
       return queue.flush();
     },
     changeCycle(text: string) {

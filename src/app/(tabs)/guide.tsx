@@ -16,6 +16,8 @@ import { SettingsHeader } from '@/components/settings-header';
 import { useChoreCatalogData } from '@/features/chores/use-chore-catalog-data';
 import { TriviaLibrary, useTriviaLibraryState } from '@/features/chores/trivia-library';
 import { viewedGuideTriviaEntries } from '@/features/chores/practical-guide-copy';
+import { hasChoreGuide } from '@/features/chores/guide-content';
+import { groupGuideEntries, guideDisplayName } from '@/features/chores/grouped-guides';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 
 export default function ChoreGuideScreen() {
@@ -55,6 +57,9 @@ function PersonalChoreGuideScreen() {
   const selectedChoreId = requestedId;
   const definitions = snapshot?.chores;
   const chores = useMemo(() => groupChores(definitions ?? []).flatMap(([, rows]) => rows), [definitions]);
+  const bookChores = useMemo(() => selectedChoreId
+    ? groupGuideEntries(chores.filter(chore => chore.id === selectedChoreId || hasChoreGuide(chore)), selectedChoreId)
+    : [], [chores, selectedChoreId]);
   const triviaCount = useMemo(() => chores.reduce((count, chore) => count + viewedGuideTriviaEntries(chore).length, 0), [chores]);
   const triviaItems = useMemo(() => !isTriviaCollectionOpen ? [] : chores.flatMap((chore) =>
     viewedGuideTriviaEntries(chore).map(trivia => ({ id: `${chore.id}:${trivia.id}`, chore, trivia })),
@@ -79,7 +84,7 @@ function PersonalChoreGuideScreen() {
       setIsTriviaCollectionOpen(true);
     }} /></SafeAreaView>;
 
-  const guide = selectedChoreId ? <ChoreBook chores={chores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} hasTabBar
+  const guide = selectedChoreId ? <ChoreBook chores={bookChores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} chapterName={guideDisplayName} hasTabBar
     renderChore={chore => <View style={{ gap: 12 }}>
       <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}

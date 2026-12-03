@@ -13,6 +13,7 @@ import { SettingsAudience } from '@/components/settings-audience';
 import { AppButton, BackButton, ChoiceChip, Page, ScreenHeading, palette, typography } from '@/components/planner-ui';
 import type { ChoreDefinition, ChoreLoad } from '@/domain/chores/types';
 import { choreCadenceLabel, hasChoreScheduleSettings, registeredChoreCycleDays } from '@/domain/chores/cycle-policy';
+import { canConfigureChoreSchedule } from '@/features/chores/manual-calendar-recipes';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import type { usePlannerData } from '@/hooks/use-planner-data';
 import { updateChoreSettings } from '@/platform/storage/repository';
@@ -59,8 +60,8 @@ export function ChoreSettingsBook({ choreId, selection, data }: { choreId: strin
   }, [caches]));
   const back = () => void leaveAfterSave(() => backOrReplace(router, personalChoreSettings));
   if (!snapshot) return <PlannerLoadState title="家事ごとの設定" message="設定を読み込んでいます。" error={error} retry={refresh} onBack={back} />;
-  const rows = snapshot.chores.filter(hasChoreScheduleSettings);
-  if (chore && !chore.archived && !hasChoreScheduleSettings(chore)) return <Redirect href={{ pathname: '/(tabs)/guide', params: { choreId: chore.id, source: 'personal' } }} />;
+  const rows = snapshot.chores.filter(canConfigureChoreSchedule);
+  if (chore && !chore.archived && !canConfigureChoreSchedule(chore)) return <Redirect href={{ pathname: '/(tabs)/guide', params: { choreId: chore.id, source: 'personal' } }} />;
   if (!chore && rows.length) return <Page header={<BackButton onPress={back} />}><ScreenHeading title="家事が見つかりません" /></Page>;
   return <ChoreBook chores={rows} selectedId={selectedId} title="家事ごとの設定" onBack={back} collapseSplits
     beforeCollapse={async item => {
@@ -121,7 +122,8 @@ function ChoreSettingsContent({
 
       <SettingsPanel>
         <SettingsCheckbox label="定期予定に入れる" value={enabled} accessibilityLabel="家事を有効にする" onValueChange={autosave.changeEnabled}
-          disabled={chore.requiresCycleSelection && parseSettingInteger(cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined} />
+          disabled={!enabled && (chore.requiresCycleSelection || !hasChoreScheduleSettings(chore))
+            && parseSettingInteger(cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined} />
         {seasonal || monthly ? <View style={rowStyle}><Text style={styles.settingTitle}>周期</Text><Text style={styles.body}>{choreCadenceLabel(chore, snapshot.settings.frequencyMode)}</Text></View> : <View style={rowStyle}>
           <View style={[styles.settingCopy, styles.cycleCopy]}>
             <Text style={styles.settingTitle}>周期</Text>

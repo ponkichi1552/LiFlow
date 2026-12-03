@@ -39,6 +39,8 @@ import { HomeMotionList } from '../../../components/home-row-motion';
 import { V2ChoreList } from './chore-list';
 import { V2AddChore } from './add-chore';
 import { V2ChoreProcedures } from './chore-procedures';
+import { hasChoreGuide } from '../../chores/guide-content';
+import { omitsDefaultGuide } from '../../chores/practical-guide-copy';
 import { V2GroupPolicyEditor } from './group-policy-editor';
 import { V2DateRightsEditor } from './date-rights-editor';
 import type { V2MutationOutcome } from './mutation-outcome';
@@ -540,7 +542,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
           onAssignment={onAssignment ? () => onAssignment(round.id, subject.id) : undefined}
           onAssignmentRequest={onAssignment ? () => onAssignment(round.id, subject.id) : undefined}
           recommendation={personal!.recommendations.find((entry) => entry.subjectOccurrenceId === subject.id)} onOpen={() => (onDetails ?? onConfiguration)(round.choreId)} />
-        {chore ? <AccordionSection title="家事の手順" expanded={proceduresOpen} onToggle={() => setProceduresOpen((value) => !value)}>
+        {chore && (!omitsDefaultGuide(chore) || hasChoreGuide(chore)) ? <AccordionSection title="家事の手順" expanded={proceduresOpen} onToggle={() => setProceduresOpen((value) => !value)}>
           <V2ChoreProcedures chore={chore} />
           {onDetails ? <AppButton title="家事名・手順を編集" compact variant="quiet" onPress={() => onDetails(round.choreId)} /> : null}
         </AccordionSection> : null}

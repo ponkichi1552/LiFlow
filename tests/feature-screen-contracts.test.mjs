@@ -7,6 +7,8 @@ import { applianceAnalysisScreenWork } from './helpers/appliance-analysis-work.m
 import { scrollCalendarToDate, openCalendarDay } from './helpers/calendar-ui.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { viewedGuideTriviaEntries } from '../src/features/chores/practical-guide-copy.ts';
+import { groupGuideEntries } from '../src/features/chores/grouped-guides.ts';
+import { hasChoreGuide } from '../src/features/chores/guide-content.ts';
 import { plannerReadRetryDelays } from '../src/platform/storage/planner-read-retry.ts';
 import { localDateFromDate, formatJapaneseDate } from '../src/domain/scheduling/local-date.ts';
 
@@ -278,12 +280,13 @@ test('feature screen contract guard rejects a virtual removal of the waste onboa
 test('feature screen contract: chore categories, kana heading search and trivia collection remain usable', async () => {
   const h = await initialContext();
   try {
-    const kitchen = h.snapshot.chores.find(chore => chore.name === 'キッチンマットの洗濯'); assert.ok(kitchen);
+    const kitchen = h.snapshot.chores.find(chore => chore.name === 'コンロ周りの念入りな清掃'); assert.ok(kitchen);
     kitchen.trivia = [{ id: 'qa-kitchen-tip', title: '掃除の豆知識', body: '片付けてから作業を始めます。' }];
     const routes = [];
     const screen = screenHarness('src/app/(tabs)/guide.tsx', { database: h.database, snapshot: () => h.snapshot, flatListItemHeight: 100, navigate: (...args) => routes.push(args) });
     const category = choreDisplayCategory(kitchen);
-    const count = h.snapshot.chores.filter((chore) => !chore.archived && choreDisplayCategory(chore) === category).length;
+    const visibleGuides = groupGuideEntries(h.snapshot.chores.filter(chore => !chore.archived && hasChoreGuide(chore)));
+    const count = visibleGuides.filter(chore => choreDisplayCategory(chore) === category).length;
     await screen.press(`${category}、${count}件`);
     assert.ok(!screen.text().includes('に分類されている家事です。'), 'redundant category copy stays removed');
     const seen = new Set();
@@ -295,9 +298,9 @@ test('feature screen contract: chore categories, kana heading search and trivia 
     assert.equal(seen.size, count, 'every expanded chore remains reachable through the virtualized list');
     list().props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }); await screen.flush();
     await screen.press(`${category}、${count}件`);
-    await screen.change('家事、素材、困りごとを検索', 'きっちん');
+    await screen.change('家事、素材、困りごとを検索', 'こんろ');
     const first = screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.endsWith('の説明を開く'));
-    assert.ok(first.props.accessibilityLabel.startsWith('キッチン'), 'kana heading matches must come first');
+    assert.ok(first.props.accessibilityLabel.startsWith('コンロ'), 'kana heading matches must come first');
     await screen.press(kitchen.name + 'の説明を開く');
     assert.ok(screen.text().includes('注意事項') && screen.text().includes('豆知識'));
     assert.ok(!screen.text().includes('手順、必要な道具、注意事項を確認できます。'), 'obsolete detail header must not return');

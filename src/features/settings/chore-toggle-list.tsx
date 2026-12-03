@@ -14,12 +14,13 @@ import { retryPlannerDisplayRead } from '../../platform/storage/planner-read-ret
 
 type ToggleChore = Pick<ChoreDefinition, 'id' | 'name' | 'category' | 'archived' | 'enabled'>
   & Partial<Pick<ChoreDefinition, 'personalRecipeId' | 'applianceId' | 'applianceCareSource'>>;
-export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, retryRead, readOnly = false, personalSelection = false, onPendingChange, pendingGroupAddition }: {
+export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, retryRead, readOnly = false, personalSelection = false, onPendingChange, pendingGroupAddition, requiresSchedule }: {
   chores: readonly ToggleChore[]; expanded: Set<string>; setExpanded: Dispatch<SetStateAction<Set<string>>>;
   save(ids: string[], enabled: boolean): Promise<void | { refreshed: boolean }>; onOpen(id: string): void;
   retryRead?: () => Promise<boolean>;
   readOnly?: boolean;
   personalSelection?: boolean; onPendingChange?(pending: boolean): void; pendingGroupAddition?(id: string): boolean;
+  requiresSchedule?(id: string): boolean;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const groups = useMemo(() => groupChores(chores).map(([category, rows]) => ({ category, rows, families: choreFamilies(rows) })), [chores]);
@@ -72,8 +73,8 @@ export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, r
       <Text style={[styles.name, nested && styles.nestedName]}>{chore.name}</Text>
       {unshared ? <Text style={styles.countLabel}>個人のみ</Text> : null}
     </Pressable>
-    <SettingsCheckbox accessibilityLabel={`${chore.name}を${unshared ? 'グループに追加' : '有効にする'}`} value={isEnabled(chore)} disabled={readOnly} pending={busy || recovering}
-      onValueChange={value => void toggle([chore], value)} />
+    {!requiresSchedule?.(chore.id) ? <SettingsCheckbox accessibilityLabel={`${chore.name}を${unshared ? 'グループに追加' : '有効にする'}`} value={isEnabled(chore)} disabled={readOnly} pending={busy || recovering}
+      onValueChange={value => void toggle([chore], value)} /> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={`${chore.name}の設定を開く`} accessibilityHint={unshared ? '個人の設定を開きます' : undefined} onPress={() => onOpen(chore.id)} style={styles.arrowTarget}><Chevron color={colors.accent} /></Pressable>
   </View>;
   };

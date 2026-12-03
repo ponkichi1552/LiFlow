@@ -73,6 +73,28 @@ test('personal calendar recurring registration uses one existing definition and 
   assert.deepEqual(commonChoreLinks([oneOff], [{ ...existing, enabled: true }]), [], 'an explicitly private one-off is never suppressed or completed by a shared same-name chore');
 });
 for (const platform of ['ios','android']) {
+  test(`${platform} personal calendar schedules payment deadline checks on the selected day without a default cadence`, async t => {
+    const h = await setup(t);
+    const snapshot = await repository.loadPlannerSnapshot(h.database);
+    const payment = snapshot.chores.find(chore => chore.id === 'liflow-catalog-6.095');
+    const day = '2026-11-12';
+    const local = { database: h.database, snapshot: await readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
+    const data = { database: h.database, snapshot, refresh: async () => {} };
+    const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, personalData: () => data,
+      props: { today: day, timeZone: 'Asia/Tokyo', local, selectedDate: day, onSelectDate() {}, dayInfo: () => ({ loaded: true, pending: 0, total: 0 }), renderChores: () => null } });
+    t.after(() => ui.unmount());
+    assert.equal(snapshot.scheduleEntries.some(entry => entry.choreId === payment.id), false);
+    await ui.press('予定を追加');
+    await ui.press('家事を追加');
+    await ui.change('追加する既存の家事を検索', '支払い');
+    await ui.press(`${payment.name}を選択`);
+    await ui.press('予定を保存');
+    await flush(ui);
+    const saved = await repository.loadPlannerSnapshot(h.database);
+    assert.equal(saved.scheduleEntries.find(entry => entry.choreId === payment.id)?.suggestedDate, day);
+    assert.equal(saved.personalCadences[payment.id].label, 'この日だけ');
+    assert.equal(saved.personalCadences[payment.id].automatic, false);
+  });
   test(`${platform} personal calendar adds a chore through the original form with optional repeat details and no separate page`, async t => {
     const h = await setup(t); const snapshot = await repository.loadPlannerSnapshot(h.database); const saved = []; const routes = [];
     const local = { database: h.database, snapshot: await readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
