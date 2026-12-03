@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { SearchField } from '../../components/search-field';
 import { SettingsHeader } from '../../components/settings-header';
 import { Chevron } from '../../components/chevron';
-import { Page, ScreenHeading, palette, typography } from '../../components/planner-ui';
+import { NavigationHeader, Page, ScreenHeading, palette, typography } from '../../components/planner-ui';
+import { SettingsStatus } from '../../components/settings-controls';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 
@@ -36,13 +37,13 @@ export function TriviaLibrary({ items, onOpen, onBack, notice, state: supplied, 
   const terms = useMemo(() => searchTerms(state.query), [state.query]);
   const rows = useMemo(() => index.filter(row => terms.every(term => row.text.includes(term))).map(row => row.item), [index, terms]);
   return <View style={styles.root}>
-    <SettingsHeader title="豆知識" onBack={onBack} backAccessibilityLabel={backAccessibilityLabel} />
-    <View style={styles.searchArea}>{notice}<View style={styles.searchRow}>
+    <NavigationHeader><SettingsHeader title="豆知識" onBack={onBack} backAccessibilityLabel={backAccessibilityLabel} /></NavigationHeader>
+    <View style={styles.searchArea}>{notice}
       <SearchField accessibilityLabel="豆知識を検索" value={state.query} onChangeText={value => {
         state.setQuery(value); list.current?.scrollToOffset({ offset: 0, animated: false });
-      }} placeholder="豆知識・家事名で検索" style={styles.search} />
-      {rows.length ? <Text accessibilityLiveRegion="polite" style={styles.count}>{rows.length}件</Text> : null}
-    </View></View>
+      }} placeholder="家事名・キーワードで検索" />
+      {terms.length && rows.length ? <SettingsStatus>検索結果 {rows.length}件</SettingsStatus> : null}
+    </View>
     <FlatList ref={list} testID="trivia-library" data={rows} keyExtractor={item => item.id} initialNumToRender={10}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       contentContainerStyle={styles.content}
@@ -56,9 +57,7 @@ export function TriviaLibrary({ items, onOpen, onBack, notice, state: supplied, 
 
 const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background }, searchArea: { paddingHorizontal: 18, paddingVertical: 12, gap: 8 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  search: { flex: 1, minWidth: 0 },
-  count: { ...typography.caption, color: palette.muted }, content: { paddingHorizontal: 18, paddingBottom: 24 },
+  content: { paddingHorizontal: 18, paddingBottom: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
   copy: { flex: 1, minWidth: 0, gap: 4 }, title: { ...typography.control, fontWeight: '500', color: palette.ink },
   caption: { ...typography.caption, color: palette.muted }, pressed: { backgroundColor: palette.accentSoft },

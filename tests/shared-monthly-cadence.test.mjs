@@ -115,9 +115,11 @@ for(const [platform,name] of [
   t.after(()=>form.unmount());
   assert.equal(form.nodes().some(n=>n.props.accessibilityLabel==='追加する家事は休日を優先'),false);
   await form.change('追加する家事の名前','毎月の片付け');
+  assert.match(form.text(), /家事名（必須）/u);
+  await form.press('毎月');
   form.nodes().find(n=>n.props.accessibilityRole==='radio'&&n.props.accessibilityLabel==='誰か1人が行う').props.onPress();
   await form.flush();
-  await form.press('毎月');await form.press('追加');for(let i=0;i<20;i++)await form.flush();assert.equal(created.length,1);
+  await form.press('追加');for(let i=0;i<20;i++)await form.flush();assert.equal(created.length,1);
   const state=await d.repository.readState();
   assert.equal(state.assessment.view.ofType('chorePolicy').find(op=>op.entityId===created[0]).payload.configuration.monthly,true);
 });
