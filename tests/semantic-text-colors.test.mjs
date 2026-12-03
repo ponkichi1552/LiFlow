@@ -13,7 +13,7 @@ import { contrastRatio } from './helpers/color-contrast.mjs';
 
 function tabOptions(screen) {
   const { screenOptions } = screen.nodes().find(node => node.props.screenOptions).props;
-  return screenOptions({ navigation: { getState: () => ({ routes: [{ name: 'index' }], index: 0 }) } });
+  return screenOptions;
 }
 
 const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));

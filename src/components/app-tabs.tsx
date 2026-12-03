@@ -15,6 +15,9 @@ function slideTabBody({ current }: { current: { progress: Animated.Value } }) {
   }) }] } };
 }
 
+// Keep both panes out of the native transition's overlapping scene state.
+const immediateTab = { animation: 'none', transitionSpec: undefined, sceneStyleInterpolator: undefined } as const;
+
 function tabIcon(name: SymbolViewProps['name']) {
   function TabIcon({ color, focused }: { color: ColorValue; focused: boolean; size: number }) {
     const colors = plannerColorsForScheme(useColorScheme());
@@ -30,7 +33,7 @@ function tabIcon(name: SymbolViewProps['name']) {
 export default function AppTabs() {
   const barLayout = usePlannerTabBarLayout();
   const colors = plannerColorsForScheme(useColorScheme());
-  const reduceMotion = useReducedMotion();
+  const animate = !useReducedMotion() && Platform.OS !== 'web';
   return (
     <PersonalApplianceLibraryProvider><Tabs screenListeners={({ navigation }) => ({
       transitionEnd: ({ target }) => {
@@ -39,31 +42,24 @@ export default function AppTabs() {
         const guide = state.routes.find(route => route.name === 'guide');
         if (!guide || !guide.params || !('choreId' in guide.params) || !guide.params.choreId
           || active.key !== target || active.key === guide.key) return;
-        // Keep the outgoing guide visible until the tab's slide has finished.
+        // Reset the detail only once the destination has taken focus.
         navigation.dispatch({ type: 'SET_PARAMS', target: state.key, source: guide.key,
           payload: { params: { choreId: undefined, source: undefined, returnTo: undefined } } });
       },
-    })} screenOptions={({ navigation }) => {
-      // A guide is a detail over the tab's list. A tab slide must not expose that
-      // list while the detail is cleared, or leave a strip of the old tab visible.
-      const guide = (navigation.getState() as NavigationState).routes.find(route => route.name === 'guide');
-      const detail = guide?.params && 'choreId' in guide.params && Boolean(guide.params.choreId);
-      const animate = !reduceMotion && !detail && Platform.OS !== 'web';
-      return {
-        headerShown: false,
-        animation: animate ? 'shift' : 'none',
-        transitionSpec: { animation: 'timing', config: { duration: animate ? 150 : 0 } },
-        sceneStyleInterpolator: animate ? slideTabBody : undefined,
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { ...barLayout, backgroundColor: colors.surface, borderTopColor: colors.border },
-        tabBarLabelStyle: { fontSize: typography.tab.fontSize, lineHeight: typography.tab.lineHeight, fontWeight: '600' },
-        tabBarIconStyle: { height: 24 },
-      };
+    })} screenOptions={{
+      headerShown: false,
+      animation: animate ? 'shift' : 'none',
+      transitionSpec: animate ? { animation: 'timing', config: { duration: 150 } } : undefined,
+      sceneStyleInterpolator: animate ? slideTabBody : undefined,
+      tabBarActiveTintColor: colors.accent,
+      tabBarInactiveTintColor: colors.muted,
+      tabBarStyle: { ...barLayout, backgroundColor: colors.surface, borderTopColor: colors.border },
+      tabBarLabelStyle: { fontSize: typography.tab.fontSize, lineHeight: typography.tab.lineHeight, fontWeight: '600' },
+      tabBarIconStyle: { height: 24 },
     }}>
-      <Tabs.Screen name="index" options={{ title: 'ホーム', tabBarIcon: tabIcon({ ios: 'house', android: 'house' }) }} />
+      <Tabs.Screen name="index" options={{ ...immediateTab, title: 'ホーム', tabBarIcon: tabIcon({ ios: 'house', android: 'house' }) }} />
       <Tabs.Screen name="explore" options={{ title: 'カレンダー', tabBarIcon: tabIcon({ ios: 'calendar', android: 'calendar_month' }) }} />
-      <Tabs.Screen name="guide" options={{ title: '家事', tabBarIcon: tabIcon({ ios: 'checklist', android: 'checklist' }) }} />
+      <Tabs.Screen name="guide" options={{ ...immediateTab, title: '家事', tabBarIcon: tabIcon({ ios: 'checklist', android: 'checklist' }) }} />
       <Tabs.Screen name="manual" options={{ title: '家電', tabBarIcon: tabIcon({ ios: 'robotic.vacuum', android: 'vacuum' }) }} />
     </Tabs></PersonalApplianceLibraryProvider>
   );

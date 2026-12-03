@@ -135,10 +135,15 @@ test('the outgoing chore guide keeps its detail until the destination tab finish
   const calls = [];
   const state = { key: 'tabs', routes, index: 1 };
   const navigation = { getState: () => state, dispatch: action => calls.push(action) };
-  const options = () => navigator.props.screenOptions({ navigation });
+  const options = navigator.props.screenOptions;
+  const tabs = navigator.props.children;
   const { transitionEnd } = navigator.props.screenListeners({ navigation });
-  assert.equal(options().animation, 'none');
-  assert.equal(options().transitionSpec.config.duration, 0);
+  for (const name of ['index', 'guide']) {
+    const tab = tabs.find(child => child.props.name === name);
+    assert.equal(tab.props.options.animation, 'none');
+    assert.equal(tab.props.options.sceneStyleInterpolator, undefined);
+    assert.equal(tab.props.options.transitionSpec, undefined);
+  }
   transitionEnd({ target: 'guide' });
   assert.deepEqual(calls, []);
   state.index = 0;
@@ -148,9 +153,9 @@ test('the outgoing chore guide keeps its detail until the destination tab finish
   assert.deepEqual(calls, [{ type: 'SET_PARAMS', target: 'tabs', source: 'guide',
     payload: { params: { choreId: undefined, source: undefined, returnTo: undefined } } }]);
   Object.assign(routes[1].params, calls[0].payload.params);
-  assert.equal(options().animation, 'shift');
-  assert.ok(options().transitionSpec.config.duration > 0);
-  const control = options().sceneStyleInterpolator({
+  assert.equal(options.animation, 'shift');
+  assert.ok(options.transitionSpec.config.duration > 0);
+  const control = options.sceneStyleInterpolator({
     current: { progress: { interpolate: spec => spec.outputRange } },
   });
   assert.deepEqual(control.sceneStyle, { transform: [{ translateX: [-24, 0, 24] }] });
