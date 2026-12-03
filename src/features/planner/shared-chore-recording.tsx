@@ -17,6 +17,7 @@ import type { V2GroupUiSession } from '../sharing/v2-ui/screen-session';
 import type { V2GroupScreenModel } from '../sharing/v2/controller';
 import { supportsHistoryOnlyCompletions } from '../sharing/v2/payload-schema';
 import { sharedChoreRecordTargets } from './shared-chore-record-targets';
+import { frequentChoreRecordIds } from './frequent-chore-records';
 
 export type SharedChoreRecordSource = {
   userId: string; groupId: string; generation?: string; initial?: V2GroupScreenModel;
@@ -81,6 +82,15 @@ export function SharedChoreRecording({ source, visible }: { source: SharedChoreR
   const rows = useMemo(() => model && date && hasCoverage ? sharedChoreRecordTargets(model, date) : new Map(), [date, hasCoverage, model]);
   const chores = useMemo(() => model?.plan.chores.filter(chore => !chore.archived && rows.has(chore.id))
     .map(chore => ({ ...chore, householdId: model.plan.groupId })) ?? [], [model, rows]);
+  const frequentIds = useMemo(() => {
+    if (!model || !date || !today || !chores.length) return undefined;
+    const history = model.plan.history.flatMap(record => {
+      if (!record.active || record.outcome !== 'completed' || record.acceptance !== 'accepted' || record.recorderUserId !== userId) return [];
+      const day = record.historyOnly ? record.anchorDate : sharedLocalDate(new Date(record.performedAt), model.plan.timeZone);
+      return [{ choreId: record.choreId, day }];
+    });
+    return frequentChoreRecordIds(chores, history, today, date);
+  }, [chores, date, model, today, userId]);
   const error = inputError ?? intents.error ?? (readError ? '共有家事を読み込めませんでした。' : undefined);
   const retry = () => {
     queue.retryFailed();
@@ -98,6 +108,7 @@ export function SharedChoreRecording({ source, visible }: { source: SharedChoreR
     {model && date && today && minimumDate ? <ChoreLibrary chores={chores}
       emptyMessage={!hasCoverage ? '共有家事を読み込んでいます。' : 'この日に記録できる共有家事はありません。'}
       recording={{
+        frequentIds,
         dateControl: <View style={styles.dates}>
           <CalendarField label="実施日" hideLabel date={date} minute={0} mode="date" onDate={day => { setSelection({ day }); setInputError(undefined); }}
             displayValue={date === today ? '今日' : date.slice(5).replace('-', '/')} minimumDate={minimumDate} maximumDate={today} commitOnDone fullWidth />

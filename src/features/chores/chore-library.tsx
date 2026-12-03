@@ -17,7 +17,8 @@ import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../componen
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 
 export const normalizeChoreName = normalizeSearchText;
-type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition }
+type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition; frequent?: true }
+  | { kind: 'frequent'; id: 'frequent' }
   | { kind: 'trivia'; id: string; count: number };
 export function useChoreLibraryState(initialQuery = '') {
   const [query, setQuery] = useState(initialQuery);
@@ -61,7 +62,7 @@ export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: R
 export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaCount = 0, disabled = false, state, recording, emptyMessage = '家事がまだ登録されていません。' }: {
   chores: readonly ChoreDefinition[]; onOpen?(id: string): void; header?: ReactNode; footer?: ReactNode;
   onTrivia?: () => void; triviaCount?: number; disabled?: boolean; state?: ReturnType<typeof useChoreLibraryState>;
-  recording?: { dateControl: ReactNode; checked(id: string): boolean; locked(id: string): boolean; status?(id: string): string | undefined; toggle(chore: ChoreDefinition): void };
+  recording?: { dateControl: ReactNode; frequentIds?: readonly string[]; checked(id: string): boolean; locked(id: string): boolean; status?(id: string): string | undefined; toggle(chore: ChoreDefinition): void };
   emptyMessage?: string;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
@@ -70,6 +71,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   const local = useChoreLibraryState();
   const { query, setQuery, expanded, setExpanded } = state ?? local;
   const canRecord = Boolean(recording);
+  const frequentIds = recording?.frequentIds;
   const groups = useMemo(() => {
     const visible = chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)));
     return groupChores(canRecord ? visible : groupGuideEntries(visible)).map(([category, items]) => ({
@@ -88,9 +90,29 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     open();
   };
   const rows = useMemo<Row[]>(() => {
-    if (!search) return [...groups.flatMap(({ category, items }): Row[] => [{ kind: 'category', id: category, name: category, count: items.length, expanded: expanded.has(category) },
-      ...(expanded.has(category) ? items.map(({ chore, name }) => ({ kind: 'chore' as const, id: chore.id, chore, name })) : [])]),
-      ...(onTrivia ? [{ kind: 'trivia' as const, id: 'trivia', count: triviaCount }] : [])];
+    if (!search) {
+      const featured = new Set<string>();
+      const visible: Row[] = [];
+      if (frequentIds?.length) {
+        const byId = new Map(groups.flatMap(({ items }) => items.map(item => [item.chore.id, item] as const)));
+        for (const id of frequentIds) {
+          const item = byId.get(id);
+          if (!item || featured.has(id)) continue;
+          if (!visible.length) visible.push({ kind: 'frequent', id: 'frequent' });
+          featured.add(id);
+          visible.push({ kind: 'chore', id, ...item, frequent: true });
+        }
+      }
+      for (const { category, items } of groups) {
+        const remaining = featured.size ? items.filter(item => !featured.has(item.chore.id)) : items;
+        if (!remaining.length) continue;
+        const isExpanded = expanded.has(category);
+        visible.push({ kind: 'category', id: category, name: category, count: remaining.length, expanded: isExpanded });
+        if (isExpanded) for (const item of remaining) visible.push({ kind: 'chore', id: item.chore.id, ...item });
+      }
+      if (onTrivia) visible.push({ kind: 'trivia', id: 'trivia', count: triviaCount });
+      return visible;
+    }
     const terms = searchTerms(search);
     const matching = index.flatMap(row => {
       const nameMatches = terms.every(term => row.normalizedName.includes(term));
@@ -101,7 +123,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
       return [];
     }).sort((a, b) => a.rank - b.rank || a.position - b.position || a.index - b.index);
     return matching.map(({ chore, name }) => ({ kind: 'chore' as const, id: chore.id, chore, name }));
-  }, [expanded, groups, index, onTrivia, search, triviaCount]);
+  }, [expanded, frequentIds, groups, index, onTrivia, search, triviaCount]);
   return <View style={styles.safe} onLayout={finishStartupDisplay}>
     <View style={styles.header}>{header}
       {canSearch || recording ? <View style={recording ? [styles.filters, oneLine && styles.horizontalFilters] : undefined}>
@@ -114,12 +136,12 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
     contentContainerStyle={styles.content} ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>{emptyMessage}</Text></Card>}
-    renderItem={({ item }) => item.kind === 'chore'
+    renderItem={({ item }) => item.kind === 'frequent' ? <View style={styles.frequentHeading}><SectionHeading title="よく記録する家事" level="subsection" /></View> : item.kind === 'chore'
       ? recording ? <Pressable accessibilityRole="checkbox" accessibilityLabel={item.chore.name}
         accessibilityHint={recording.status?.(item.id)}
         accessibilityState={{ checked: recording.checked(item.id), disabled: recording.locked(item.id) }} disabled={recording.locked(item.id)}
         onPress={() => openFromList(() => recording.toggle(item.chore))}
-        style={({ pressed }) => [styles.row, !search && styles.choreRow, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.row, !search && !item.frequent && styles.choreRow, pressed && styles.pressed]}>
         <View style={[styles.recordCheck, recording.checked(item.id) && styles.recordChecked]}>{recording.checked(item.id)
           ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
         <View style={styles.recordLabel}>
@@ -148,6 +170,7 @@ const baseStyles = StyleSheet.create({
   caption: { ...typography.caption, color: palette.muted },
   empty: { ...typography.body, color: palette.muted, paddingVertical: 12 },
   footer: { padding: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
+  frequentHeading: { paddingTop: 8, paddingBottom: 2 },
   filters: { gap: 8 },
   horizontalFilters: { flexDirection: 'row', alignItems: 'center' },
   recordSearch: { flex: 1 },

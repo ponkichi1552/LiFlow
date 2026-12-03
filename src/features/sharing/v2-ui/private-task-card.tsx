@@ -1,3 +1,4 @@
+import type { GuideSchedule } from '../../planner/scheduled-day-reason';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -27,7 +28,7 @@ export function V2PrivateTaskNotice({ overlay, sharedTimeZone }: { overlay?: V2P
 
 /** The shared actions object is deliberately absent. Only the captured personal source accepts this checkbox. */
 export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = row.date, home = false, homeDate, compact = false, narrowCalendar, mixedSources = false, showCalendarTime = false, timeZone = 'Asia/Tokyo', onOpen, showHomeSource, overdue = false }: { row: V2PrivateTaskRow; source?: V2PrivateTaskSource; busy: boolean; feedback?: CompletionFeedback; today?: LocalDate; home?: boolean; homeDate?: LocalDate; compact?: boolean; narrowCalendar?: 'three' | 'week'; mixedSources?: boolean; showCalendarTime?: boolean; timeZone?: string; showHomeSource?: boolean; overdue?: boolean;
-  onOpen?: () => void; run: (work: () => Promise<unknown>) => Promise<void> }) {
+  onOpen?: (schedule?: GuideSchedule) => void; run: (work: () => Promise<unknown>) => Promise<void> }) {
   const [open, setOpen] = useState(false); const chore = row.chore;
   const completed = feedback?.values.get(row.key) ?? row.completed;
   const queueable = !row.provisional && feedback?.supports?.('personal') && feedback.request;
@@ -39,7 +40,11 @@ export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = ro
       seasonalWork={row.seasonalWork} overdue={overdue}
       executionWindow={row.windowStart && row.windowEnd ? { start: row.windowStart, end: row.windowEnd } : undefined}
       urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: row.suggestedDate, windowStart: row.windowStart, windowEnd: row.windowEnd }, today)}
-      onOpen={onOpen ?? (() => setOpen((value) => !value))}
+      onOpen={() => {
+        if (!onOpen) setOpen(value => !value);
+        else if (row.entryId && !completed && !row.provisional) onOpen({ scheduleId: row.entryId, scheduleDate: row.suggestedDate });
+        else onOpen();
+      }}
       onChangeDate={compact && !completed && row.entryId && !row.provisional ? () => router.navigate({ pathname: '/calendar-chore-date', params: { choreId: chore.id, entryId: row.entryId } }) : undefined}
       immediateCheckbox={Boolean(queueable)} onToggle={row.provisional ? undefined : queueable ? () => feedback!.request!(row.key, !completed, { kind: 'personal',
         command: { date: row.date, graceDays: row.graceDays, choreId: row.chore.id, revision: row.revision } }) : !busy && source && !feedback?.values.has(row.key) ? () => feedback

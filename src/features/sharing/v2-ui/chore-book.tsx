@@ -12,6 +12,7 @@ import { hasChoreGuide } from '../../chores/guide-content';
 import { groupGuideEntries, guideDisplayName } from '../../chores/grouped-guides';
 import type { ChoreDefinition } from '../../../domain/chores/types';
 import { ChoreGuide } from '../../chores/chore-guide';
+import { personalGuideDayReason, sharedGuideDayReason, type GuideSchedule } from '../../planner/scheduled-day-reason';
 import { ChorePlanToggle } from '../../chores/chore-plan-toggle';
 import { setChoresEnabled } from '../../../platform/storage/repository';
 import type { V2MutationOutcome } from './mutation-outcome';
@@ -26,9 +27,9 @@ export function v2GuideChores(model: V2GroupScreenModel, personal?: PersonalGuid
 }
 
 /** The audience is an explicit selection, never a side effect of scrolling. */
-export function V2ChoreBook({ model, personal, selectedId, source = 'shared', onBack, onConfiguration, actions, perform, hasTabBar = false }: {
+export function V2ChoreBook({ model, personal, selectedId, source = 'shared', schedule, onBack, onConfiguration, actions, perform, hasTabBar = false }: {
   actions: V2GroupController['actions']; perform: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>;
-  model: V2GroupScreenModel; personal?: PersonalGuideSource; selectedId?: string; source?: 'shared' | 'personal';
+  model: V2GroupScreenModel; personal?: PersonalGuideSource; selectedId?: string; source?: 'shared' | 'personal'; schedule?: GuideSchedule;
   onBack: () => void;
   onConfiguration: (choreId: string) => void; groupName: string; hasTabBar?: boolean;
 }) {
@@ -40,6 +41,10 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', on
   const individuals = (personal?.snapshot.chores ?? []).filter(chore => !chore.archived
     && (hasChoreGuide(chore) || source === 'personal' && chore.id === selectedId));
   const isPersonal = selection.source === 'personal';
+  const reason = schedule && selectedId && source === selection.source
+    ? isPersonal ? personalGuideDayReason(personal?.snapshot.personalCadences?.[selectedId]?.dayReason, schedule.scheduleId, schedule.scheduleDate)
+      : sharedGuideDayReason(model.plan.occurrences, model.viewerUserId, selectedId, schedule)
+    : undefined;
   const chores = groupGuideEntries(isPersonal ? individuals : shared, selection.id);
   const picker = (visible?: ChoreDefinition) => {
     const destination = selection.source === 'personal' ? 'shared' : 'personal';
@@ -55,7 +60,7 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', on
       const id = chore.id;
       const configuration = model.configurations.find(row => row.choreId === id)?.configuration;
       const display = { ...chore, ...(isPersonal || !configuration ? {} : { userIntervalDays: configuration.intervalDays, requiresCycleSelection: false }) };
-      return <View style={{ gap: 12 }}><ChoreGuide chore={display} mode={isPersonal ? personal!.snapshot.settings.frequencyMode : 'balanced'} cadenceLabel={isPersonal ? personal!.snapshot.personalCadences?.[id]?.label : configuration?.monthly || configuration?.once ? v2CadenceLabel(configuration) : undefined} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled}
+      return <View style={{ gap: 12 }}><ChoreGuide chore={display} dayReason={id === selectedId ? reason : undefined} mode={isPersonal ? personal!.snapshot.settings.frequencyMode : 'balanced'} cadenceLabel={isPersonal ? personal!.snapshot.personalCadences?.[id]?.label : configuration?.monthly || configuration?.once ? v2CadenceLabel(configuration) : undefined} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled}
           readOnly={!isPersonal && model.viewerUserId !== model.adminUserId} requiresCycleSelection={isPersonal ? chore.requiresCycleSelection : !configuration}
           onConfigure={() => { if (isPersonal) router.push({ pathname: '/chores/[id]', params: { id, source: 'personal' } }); else onConfiguration(id); }}
           retryRead={async () => {

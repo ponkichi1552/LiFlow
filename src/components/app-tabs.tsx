@@ -44,7 +44,7 @@ export default function AppTabs() {
           || active.key !== target || active.key === guide.key) return;
         // Reset the detail only once the destination has taken focus.
         navigation.dispatch({ type: 'SET_PARAMS', target: state.key, source: guide.key,
-          payload: { params: { choreId: undefined, source: undefined, returnTo: undefined } } });
+          payload: { params: { choreId: undefined, source: undefined, returnTo: undefined, scheduleId: undefined, scheduleDate: undefined } } });
       },
     })} screenOptions={{
       headerShown: false,

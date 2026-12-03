@@ -1,5 +1,6 @@
 import { SafeAreaView } from '@/components/screen-safe-area';
 import { ChoreLibrary, ChoreLibraryPane, useChoreLibraryState } from '@/features/chores/chore-library';
+import { personalGuideDayReason } from '@/features/planner/scheduled-day-reason';
 import { ChorePlanToggle } from '@/features/chores/chore-plan-toggle';
 import { setChoresEnabled } from '@/platform/storage/repository';
 import { WorkspaceTab } from '@/components/workspace-tab';
@@ -27,30 +28,30 @@ export default function ChoreGuideScreen() {
 function PersonalChoreGuideScreen() {
   const workspace = useContext(WorkspaceContext);
   const libraryState = useChoreLibraryState();
-  const params = useLocalSearchParams<{ choreId?: string; returnTo?: 'home' | 'calendar'; source?: string }>();
+  const params = useLocalSearchParams<{ choreId?: string; returnTo?: 'home' | 'calendar'; source?: string; scheduleId?: string; scheduleDate?: string }>();
   const personalSource = params.source === 'personal';
   const requestedId = Array.isArray(params.choreId) ? params.choreId[0] : params.choreId;
   const requestedReturnTo = Array.isArray(params.returnTo) ? params.returnTo[0] : params.returnTo;
   const returnTo = requestedReturnTo === 'home' || requestedReturnTo === 'calendar' ? requestedReturnTo : undefined;
   const navigation = useNavigation('/(tabs)') as {
     addListener(event: 'tabPress', callback: () => void): () => void;
-    setParams(params: { choreId?: string | undefined; returnTo?: 'home' | 'calendar' | undefined; source?: string | undefined }): void;
+    setParams(params: { choreId?: string | undefined; returnTo?: 'home' | 'calendar' | undefined; source?: string | undefined; scheduleId?: string; scheduleDate?: string }): void;
   };
   const { snapshot, retrying, error, refresh, database, readError, householdId, personalCadences } = useChoreCatalogData(personalSource);
   const triviaState = useTriviaLibraryState();
   const { reset: resetTrivia } = triviaState;
   const [isTriviaCollectionOpen, setIsTriviaCollectionOpen] = useState(false);
   useEffect(() => navigation.addListener('tabPress', () => {
-    navigation.setParams({ choreId: undefined, returnTo: undefined, ...(personalSource ? { source: undefined } : {}) });
+    navigation.setParams({ choreId: undefined, returnTo: undefined, scheduleId: undefined, scheduleDate: undefined, ...(personalSource ? { source: undefined } : {}) });
     setIsTriviaCollectionOpen(false);
     resetTrivia();
   }), [navigation, personalSource, resetTrivia]);
   const returnFromDetail = () => {
     if (returnTo === 'home') router.navigate('/(tabs)');
     else if (returnTo === 'calendar') router.navigate('/(tabs)/explore');
-    else navigation.setParams({ choreId: undefined, returnTo: undefined, source: undefined });
+    else navigation.setParams({ choreId: undefined, returnTo: undefined, scheduleId: undefined, scheduleDate: undefined, source: undefined });
   };
-  const selectChoreFromList = (choreId: string) => router.setParams({ choreId, returnTo: undefined });
+  const selectChoreFromList = (choreId: string) => router.setParams({ choreId, returnTo: undefined, scheduleId: undefined, scheduleDate: undefined });
   const returnFromTrivia = () => {
     setIsTriviaCollectionOpen(false); resetTrivia();
   };
@@ -86,7 +87,9 @@ function PersonalChoreGuideScreen() {
 
   const guide = selectedChoreId ? <ChoreBook chores={bookChores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} chapterName={guideDisplayName} hasTabBar
     renderChore={chore => <View style={{ gap: 12 }}>
-      <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
+      <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label}
+        dayReason={returnTo && chore.id === selectedChoreId ? personalGuideDayReason(personalCadences?.[chore.id]?.dayReason, params.scheduleId, params.scheduleDate) : undefined}
+        procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}
         retryRead={async () => {
           await refresh();

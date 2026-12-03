@@ -1,3 +1,4 @@
+import type { GuideSchedule } from '../../planner/scheduled-day-reason';
 import { v2MemberLabels } from './member-labels';
 import { createV2RoundVisibility } from './round-visibility';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -18,7 +19,7 @@ import { calendarChoreTimeLabel } from '../../calendar/chore-time-label';
 export function V2RoundCard({ model, round: displayedRound, subject: displayedSubject, actions, busy, run, onOpen, onDate, onAssignment, onPast, onAssignmentRequest, showActions = false, recommendation: displayedRecommendation, feedback, home = false, homeDate = model.plan.range.asOfDate, compact = false, narrowCalendar, mixedSources = false, showCalendarTime = false, showHomeSource = false, overdue = false }: {
   model: V2GroupScreenModel; round: V2PlannedOccurrence; subject: V2SubjectPlan;
   actions: Pick<V2GroupController['actions'], 'complete' | 'undoMany' | 'claim' | 'releaseClaim' | 'requestAssignment'>; busy: boolean;
-  run: (work: () => Promise<unknown>) => Promise<void>; onOpen: () => void; onDate?: () => void; onAssignment?: () => void;
+  run: (work: () => Promise<unknown>) => Promise<void>; onOpen: (schedule?: GuideSchedule) => void; onDate?: () => void; onAssignment?: () => void;
   onPast?: () => void; onAssignmentRequest?: () => void; showActions?: boolean;
   recommendation?: V2Recommendation;
   feedback?: CompletionFeedback;
@@ -117,7 +118,11 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
       executionWindow={{ start: recordedWindow?.windowStart ?? subject.executionWindowStart, end: recordedWindow?.windowEnd ?? subject.executionWindowEnd }}
       urgent={isTaskUrgent({ completed: displayCompleted, load: chore.load, recommendedDate, windowStart: subject.executionWindowStart, windowEnd: subject.executionWindowEnd }, model.plan.range.asOfDate)}
       deemphasized={subject.cooldownSuppressed || subject.virtuallyConsumed && !(home && overdue && canComplete)}
-      onOpen={onOpen} onToggle={onToggle} immediateCheckbox={Boolean(queuedToggle)}
+      onOpen={() => {
+        if (owns && !displayCompleted && formal.kind === 'manual' && formal.mode !== 'deadline') {
+          onOpen({ scheduleId: subject.id, scheduleDate: recommendedDate });
+        } else onOpen();
+      }} onToggle={onToggle} immediateCheckbox={Boolean(queuedToggle)}
       onChangeDate={compact && !displayCompleted ? onDate : undefined} />;
 }
 const styles = StyleSheet.create({

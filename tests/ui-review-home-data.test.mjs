@@ -57,6 +57,42 @@ test('the home recording flow uses named categories and a second tap cancels the
   assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '直前の完了を元に戻す'));
 });
 
+test('personal completion recording groups three frequent chores by distinct days without duplicating their rows or ranking the day being edited', async t => {
+  const today = '2026-12-03';
+  const chores = [
+    ['iron', 'アイロンがけ'], ['sink', 'シンクを清掃'], ['table', 'テーブルを拭く'],
+    ['plant', '鉢植えの水やり'], ['cloth', '布巾を交換'],
+  ].map(([id, name]) => ({ id, name, householdId: 'private', category: 'キッチン', enabled: false }));
+  const completed = (choreId, completedLocalDate, outcome = 'completed') => ({
+    choreId, completedLocalDate, outcome, manualRecord: true,
+  });
+  const oldRecords = [
+    completed('iron', '2026-12-01'), completed('iron', '2026-12-01'),
+    completed('iron', '2026-11-30'), completed('iron', '2026-11-29'),
+    completed('sink', '2026-12-02'), completed('sink', '2026-11-30'),
+    completed('table', '2026-12-01'), completed('table', '2026-11-30'),
+    completed('plant', '2026-11-28'), completed('plant', '2026-11-27'),
+    completed('cloth', '2026-12-02'), completed('cloth', '2026-12-03'),
+    completed('cloth', '2026-12-01', 'incomplete'), completed('cloth', '2026-11-02'),
+  ];
+  const snapshot = { today, settings: { setupCompleted: true }, chores, completions: oldRecords };
+  const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
+    exportName: 'RecordChoreScreen', props: { onBack() {} }, mocks: {
+      '@/hooks/use-planner-data': { usePlannerData: () => ({ database: {}, snapshot, refresh: async () => {} }) },
+    },
+  });
+  t.after(() => screen.unmount());
+  const labels = () => screen.nodes().filter(node => node.props.accessibilityRole === 'checkbox').map(node => node.props.accessibilityLabel);
+  assert.match(screen.text(), /よく記録する家事/u);
+  assert.deepEqual(labels(), ['アイロンがけ', 'シンクを清掃', 'テーブルを拭く']);
+  await screen.press('キッチン、2件');
+  assert.deepEqual(new Set(labels()), new Set(chores.map(chore => chore.name)));
+  assert.equal(labels().length, 5);
+  await screen.change('家事名を検索', 'アイロン');
+  assert.deepEqual(labels(), ['アイロンがけ']);
+  assert.doesNotMatch(screen.text(), /よく記録する家事/u);
+});
+
 test('the recording screen switches to a shared chore outside its suggested day and immediately toggles the correct shared round', async t => {
   const { model } = homeReviewData('mixed');
   const { timeZone } = model.plan;
@@ -64,13 +100,23 @@ test('the recording screen switches to a shared chore outside its suggested day 
   const tomorrow = addDays(today, 1);
   const round = model.plan.occurrences[0];
   const sharedChore = { id: 'custom-shared-cleanup', name: '共用台を掃除', category: '共用キッチン', enabled: true };
+  const frequentChore = { ...sharedChore, id: 'custom-shared-ironing', name: '共用アイロンがけ' };
   const personalChore = { ...sharedChore, id: 'custom-personal-cleanup', name: '個人の台を掃除', category: '個人キッチン', householdId: 'local' };
   const subject = { ...round.subjects[0], required: true, subjectUserId: null, assigneeIds: [model.viewerUserId],
     completed: false, pendingCompletionIds: [], formalDate: { kind: 'automatic' }, executionWindowStart: today,
     executionWindowEnd: tomorrow, suggestedDate: tomorrow };
   Object.assign(model.plan, {
-    range: { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today }, chores: [sharedChore], history: [],
-    occurrences: [{ ...round, choreId: sharedChore.id, anchorDate: tomorrow, activeInPeriod: true, assignmentConflictIds: [], subjects: [subject] }],
+    range: { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today }, chores: [sharedChore, frequentChore],
+    history: [-1, -2].flatMap(offset => [
+      { choreId: frequentChore.id, recorderUserId: model.viewerUserId, active: true, outcome: 'completed', acceptance: 'accepted',
+        historyOnly: true, anchorDate: addDays(today, offset) },
+      { choreId: sharedChore.id, recorderUserId: 'another-member', active: true, outcome: 'completed', acceptance: 'accepted',
+        historyOnly: true, anchorDate: addDays(today, offset) },
+    ]),
+    occurrences: [
+      { ...round, choreId: sharedChore.id, anchorDate: tomorrow, activeInPeriod: true, assignmentConflictIds: [], subjects: [subject] },
+      { ...round, choreId: frequentChore.id, anchorDate: tomorrow, activeInPeriod: true, assignmentConflictIds: [], subjects: [{ ...subject, id: 'frequent-test-subject' }] },
+    ],
   });
   const requests = [];
   let queueState = { values: new Map(), pending: new Set(), error: null };
@@ -109,6 +155,7 @@ test('the recording screen switches to a shared chore outside its suggested day 
   await screen.press('個人キッチン、1件');
   await tap('共有に記録');
   assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '共有に記録').props.accessibilityState.checked, true);
+  assert.match(screen.text(), /よく記録する家事.*共用アイロンがけ/u);
   await screen.press('共用キッチン、1件');
   const sharedCheck = () => screen.nodes().find(node => node.props.accessibilityLabel === sharedChore.name);
   assert.equal(sharedCheck().props.accessibilityState.checked, false);

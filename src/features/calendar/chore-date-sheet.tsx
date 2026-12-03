@@ -5,6 +5,8 @@ import { typography } from '../../components/planner-ui';
 import { SettingsAction } from '../../components/settings-controls';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { CalendarSheetHeader } from './calendar-sheet-header';
+import { DayReason } from '../chores/day-reason';
+import { personalGuideDayReason } from '../planner/scheduled-day-reason';
 import { ChoreDateFields } from './chore-date-fields';
 import { addDays, formatJapaneseDate } from '../../domain/scheduling/local-date';
 import { choreCalendarTiming, type ChoreCalendarTiming } from '../../domain/chores/calendar-timing';
@@ -72,6 +74,8 @@ function ChoreDateEditor({ params }: { params: { choreId: string; entryId: strin
   const changed = selected !== (captured?.date ?? entry?.suggestedDate) || Boolean(timing &&
     (timing.startMinute !== originalTiming?.startMinute || timing.endMinute !== originalTiming?.endMinute
       || timing.endDayOffset !== originalTiming?.endDayOffset));
+  const dayReason = readState === 'ready' && !changed && entry && captured?.roundId === entry.id && captured.date === selected
+    ? personalGuideDayReason(data.snapshot?.personalCadences?.[entry.choreId]?.dayReason, entry.id, selected) : undefined;
   const canSave = readState === 'ready' && !validation && changed && captured && selected && entry;
   const fieldDisabled = busy || readState === 'loading' || !captured;
   const reload = () => {
@@ -103,6 +107,7 @@ function ChoreDateEditor({ params }: { params: { choreId: string; entryId: strin
       {readState === 'ready' && reviewDate && captured?.date ? <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.muted }]}>現在の実施日 {formatJapaneseDate(captured.date)}{captured.calendarTiming && !captured.calendarTiming.allDay ? ` ${minuteLabel(captured.calendarTiming.startMinute)}〜${minuteLabel(captured.calendarTiming.endMinute)}` : ''}</Text> : null}
       <ChoreDateFields date={selected} timed={timed} displayTimeZone={displayTimeZone} disabled={fieldDisabled} onDateChange={setDate}
         onTimedChange={update => setTimed(before => before && update(before))} />
+      {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
       {validation || error || data.error ? <Text accessibilityRole="alert" style={[styles.message, { color: colors.warning }]}>{validation ?? error ?? data.error}</Text> : null}
       {error && readState !== 'loading' ? <SettingsAction placement="page" title="現在の家事を再読込" disabled={busy} onPress={reload} /> : null}
     </ScrollView>

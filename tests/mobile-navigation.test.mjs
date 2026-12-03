@@ -131,7 +131,7 @@ test('mobile back controls return to the previous route across screens', async (
 test('the outgoing chore guide keeps its detail until the destination tab finishes animating', () => {
   const screen = screenHarness('src/components/app-tabs.tsx');
   const navigator = screen.nodes().find(node => node.props.screenListeners);
-  const routes = [{ name: 'index', key: 'home' }, { name: 'guide', key: 'guide', params: { choreId: 'laundry', returnTo: 'home' } }];
+  const routes = [{ name: 'index', key: 'home' }, { name: 'guide', key: 'guide', params: { choreId: 'laundry', returnTo: 'home', scheduleId: 'laundry-round', scheduleDate: '2026-12-03' } }];
   const calls = [];
   const state = { key: 'tabs', routes, index: 1 };
   const navigation = { getState: () => state, dispatch: action => calls.push(action) };
@@ -151,7 +151,7 @@ test('the outgoing chore guide keeps its detail until the destination tab finish
   assert.deepEqual(calls, []);
   transitionEnd({ target: 'home' });
   assert.deepEqual(calls, [{ type: 'SET_PARAMS', target: 'tabs', source: 'guide',
-    payload: { params: { choreId: undefined, source: undefined, returnTo: undefined } } }]);
+    payload: { params: { choreId: undefined, source: undefined, returnTo: undefined, scheduleId: undefined, scheduleDate: undefined } } }]);
   Object.assign(routes[1].params, calls[0].payload.params);
   assert.equal(options.animation, 'shift');
   assert.ok(options.transitionSpec.config.duration > 0);

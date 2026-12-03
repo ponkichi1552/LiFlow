@@ -15,6 +15,7 @@ import { usePlannerData } from '@/hooks/use-planner-data';
 import { syncGoogleTasksAfterLocalCompletion } from '@/features/google-sync/coordinator';
 import { recordPersonalChore, undoCompletionReceipt } from '@/platform/storage/repository';
 import { completionHistoryDay } from './history-selection';
+import { frequentChoreRecordIds } from './frequent-chore-records';
 import { SharedChoreRecording, type SharedChoreRecordSource } from './shared-chore-recording';
 
 type RecordIntent = { checked: boolean; receipt: ChoreCompletion | undefined };
@@ -71,15 +72,21 @@ function PersonalChoreRecording({ onPersonalSetup }: { onPersonalSetup?: () => v
   };
   const chores = useMemo(() => snapshot?.settings.setupCompleted
     ? snapshot.chores.filter(chore => !chore.archived && chore.personalSchedulingKind !== 'seasonal') : [], [snapshot]);
-  const records = useMemo(() => {
+  const { records, frequentIds } = useMemo(() => {
     const map = new Map<string, ChoreCompletion>();
+    const history: { choreId: string; day: LocalDate }[] = [];
     for (const record of snapshot?.completions ?? []) {
-      if (record.outcome !== 'completed' || completionHistoryDay(record, snapshot?.timeZone) !== date) continue;
+      if (record.outcome !== 'completed') continue;
+      const day = completionHistoryDay(record, snapshot?.timeZone);
+      if (day !== date) {
+        history.push({ choreId: record.choreId, day });
+        continue;
+      }
       const previous = map.get(record.choreId);
       if (!previous || previous.manualRecord && !record.manualRecord) map.set(record.choreId, record);
     }
-    return map;
-  }, [date, snapshot]);
+    return { records: map, frequentIds: frequentChoreRecordIds(chores, history, today, date) };
+  }, [chores, date, snapshot, today]);
 
   const keyFor = (id: string) => `${date}:${id}`;
   const isLocked = (id: string) => {
@@ -141,6 +148,7 @@ function PersonalChoreRecording({ onPersonalSetup }: { onPersonalSetup?: () => v
     {snapshot && !snapshot.settings.setupCompleted ? <View style={styles.empty}><HomeEmptyChores message="個人の家事が未設定です。"
       action={onPersonalSetup ? { title: '個人の家事を設定', onPress: onPersonalSetup } : undefined} /></View>
       : snapshot ? <ChoreLibrary chores={chores} recording={{
+      frequentIds,
       dateControl: <CalendarField label="実施日" hideLabel date={date} minute={0} mode="date" onDate={setDate}
         displayValue={date === today ? '今日' : date.slice(5).replace('-', '/')} minimumDate={minimumDate} maximumDate={today} commitOnDone fullWidth />,
       checked: id => optimistic.get(keyFor(id)) ?? records.has(id),

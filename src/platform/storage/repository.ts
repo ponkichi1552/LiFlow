@@ -740,7 +740,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
           const views = await synchronizePersonalAdaptiveInside(database, context);
           for (const chore of context.chores) {
             const view = views.get(chore.id);
-            if (view) personalCadences[chore.id] = personalCadenceView(chore, view.state);
+            if (view) personalCadences[chore.id] = personalCadenceView(chore, view.state, view.plan);
           }
           return [...seasonal, ...personalAdaptiveEntries(context, views)];
         } } : {}) });
@@ -850,7 +850,7 @@ export async function applyRegionalWeatherToPlannerSnapshot(database: SQLiteData
         const stamp = clock().getTime();
         changed = adjustsChores && saved && (!prior || JSON.stringify(weatherPlanningIntervals(prior.forecast)) !== JSON.stringify(weatherPlanningIntervals(incoming.forecast))
           || weatherCacheFreshness(prior, stamp).placement !== weatherCacheFreshness(incoming, stamp).placement);
-        if (changed) await synchronizeAdaptiveRepositoryInside(transaction, clock(), assertCurrent);
+        if (changed) await synchronizeAdaptiveRepositoryInside(transaction, { now: clock(), assertInputsCurrent: assertCurrent });
         assertCurrent(); await sourceOwner?.assertCommitCurrent?.();
       });
       if (incoming && saved) publishRegionalWeatherCache(database, incoming);
@@ -1127,7 +1127,7 @@ async function completeFirstSetupImpl(database: SQLiteDatabase, submission: Setu
       );
     }
     if (submission.wasteSchedules) await applyFirstSetupWaste(database, wasteSchedules, submission.originalWasteSchedules ?? []);
-    await synchronizeAdaptiveRepositoryInside(database);
+    await synchronizeAdaptiveRepositoryInside(database, { firstSetup: true });
   });
   const household = initializedHouseholds.get(database);
   if (household) household.setupCompleted = true;
@@ -1988,12 +1988,12 @@ async function saveAdaptiveChoreCacheInside(database: SQLiteDatabase, context: N
   await saveScopedScheduleCacheInside(database, context.householdId, [choreId], entry ? [entry] : []);
 }
 
-async function synchronizeAdaptiveRepositoryInside(database: SQLiteDatabase, now = new Date(), assertInputsCurrent: () => void | Promise<void> = () => {}) {
+async function synchronizeAdaptiveRepositoryInside(database: SQLiteDatabase, options: { now?: Date; assertInputsCurrent?(): void | Promise<void>; firstSetup?: boolean } = {}) {
   const context = await readPersonalAdaptiveContextInside(database, { householdId: LOCAL_HOUSEHOLD_ID, memberId: LOCAL_MEMBER_ID,
-    now, timeZone: getDeviceTimeZone(), assertInputsCurrent });
+    now: options.now ?? new Date(), timeZone: getDeviceTimeZone(), assertInputsCurrent: options.assertInputsCurrent });
   if (!context) return;
   const seasonal = await synchronizeSeasonalRepositoryInside(database, context);
-  const views = await synchronizePersonalAdaptiveInside(database, context);
+  const views = await synchronizePersonalAdaptiveInside(database, context, options.firstSetup);
   const choreIds = [...new Set([...views.keys(), ...context.chores.filter(chore => chore.personalSchedulingKind === 'seasonal').map(chore => chore.id)])];
   await saveScopedScheduleCacheInside(database, context.householdId, choreIds, [...seasonal, ...personalAdaptiveEntries(context, views)]);
 }

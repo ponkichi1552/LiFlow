@@ -17,6 +17,8 @@ import { v2InitialTargetFields, v2LocalTimeChoices, v2RuleSelectorFromForm, v2Ta
 import type { V2ValidityChoice } from './target-form';
 import { V2DateTargetFields } from './date-target-fields';
 import { V2DateConfirmation } from './date-confirmation';
+import { DayReason } from '../../chores/day-reason';
+import { sharedGuideDayReason } from '../../planner/scheduled-day-reason';
 import { CalendarField } from '../../calendar/calendar-field';
 import { SettingsAction, SettingsPanel } from '../../../components/settings-controls';
 import type { LocalDate } from '../../../domain/shared/types';
@@ -303,12 +305,15 @@ function DateEditor(props: Props) {
     ? shortcutClockIssue(fields.day, fields.clock, displayed.timeZone) : null;
   const shortcutEndIssue = props.initialDate && !props.renderCalendarForm && mode === 'fixed'
     ? shortcutClockIssue(fields.endDay, fields.endClock, displayed.timeZone) : null;
+  const dayReason = props.initialDate && !props.renderCalendarForm && fields.day === subject.suggestedDate && mode === displayed.mode
+    ? sharedGuideDayReason([round], model.viewerUserId, round.choreId, { scheduleId: subject.id, scheduleDate: subject.suggestedDate }) : undefined;
   if (props.initialDate && !displayed.needsReview && !round.assignmentConflictIds.length) return <DatePresentation {...presentation}><View style={{ gap: 14 }}>
     {!props.renderCalendarForm ? <Text style={styles.caption}>既存の1回だけを変更します。</Text> : null}
     {!props.renderCalendarForm ? <SettingsPanel><View style={{ paddingVertical: 10, gap: 10 }}>
       <Text style={styles.caption}>{displayed.currentLabel}</Text>
       <CalendarField label="変更後の実施日" borderless commitOnDone="or-backdrop" date={fields.day as LocalDate} mode="date" minute={0} disabled={disabled} onDate={date => field('day', date)} />
     </View></SettingsPanel> : null}
+    {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
     {shortcutStartIssue === 'ambiguous' ? <V2TimeDisambiguation label="開始時刻の区別" day={fields.day} clock={fields.clock} timeZone={displayed.timeZone}
       value={fields.clockChoice} disabled={disabled} onChange={value => field('clockChoice', value)} /> : null}
     {shortcutStartIssue === 'missing' ? <View style={{ gap: 6 }}><Text style={styles.error}>開始時刻がこの地域にはありません。別の時刻を選んでください。</Text>

@@ -25,11 +25,12 @@ import type { CalendarDayInfo, PlannerCalendarProps } from '../../calendar/plann
 import type { LocalCalendarBinding } from '../../calendar/use-local-calendar';
 import { calendarChoreDisplayThrough } from '../../calendar/chore-display-range';
 import { timedCalendarChoreSearchTarget } from '../../calendar/timed-chores';
+import type { GuideSchedule } from '../../planner/scheduled-day-reason';
 import { V2CalendarChoreRegistration } from './calendar-chore-registration';
 import type { V2DateFormProps } from './date-form';
 
 export function V2Calendar({ model, personal, privateOverlay: privateValue, privateSource, month, selectedDate, busy, actions, run, onMonth, onReloadMonth = onMonth, onSelectDate, onRound, onDate, header, feedback, local: personalLocal, onNavigate, perform, workspaceName, onGuide, readOwnCalendar, weatherDays }: {
-  perform?: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; onGuide?: (choreId: string, source: 'shared' | 'personal') => void; feedback?: CompletionFeedback; local?: LocalCalendarBinding; onNavigate?: PlannerCalendarProps['onNavigate']; workspaceName?: string;
+  perform?: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>; onGuide?: (choreId: string, source: 'shared' | 'personal', schedule?: GuideSchedule) => void; feedback?: CompletionFeedback; local?: LocalCalendarBinding; onNavigate?: PlannerCalendarProps['onNavigate']; workspaceName?: string;
   model: V2GroupScreenModel; personal?: V2PersonalPlan; month: LocalDate; selectedDate: LocalDate; busy: boolean;
   actions: V2GroupController['actions']; run: (work: () => Promise<unknown>) => Promise<void>;
   onMonth: (month: LocalDate) => void; onReloadMonth?: (month: LocalDate) => void; onSelectDate: (date: LocalDate) => void;
@@ -198,10 +199,10 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
         {!entries.length && loaded(date) && (!privateValue || date > choreThrough || privateReady(date)) && !busy ? <Card><Text style={caption}>この日の共有家事はありません。</Text></Card> : null}
         {entries.map(item =>
           item.source === 'personal' ? <V2PrivateTaskCard key={item.key} compact narrowCalendar={narrowCalendar} row={item.row} today={privateOverlay?.status === 'ready' ? privateOverlay.today : undefined} source={privateSource} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'} timeZone={privateOverlay?.status === 'ready' ? privateOverlay.timeZone : model.plan.timeZone}
-            onOpen={onGuide ? () => onGuide(item.row.chore.id, 'personal') : undefined} />
+            onOpen={onGuide ? (...schedule) => onGuide(item.row.chore.id, 'personal', ...schedule) : undefined} />
             : <V2RoundCard key={item.key} compact narrowCalendar={narrowCalendar} model={model} round={item.entry.round} subject={item.entry.subject} recommendation={item.entry.recommendation} actions={actions} busy={busy} run={run} feedback={feedback} mixedSources={mixedSources} showCalendarTime={view === 'list'}
               onDate={onDate ? () => onDate(item.entry.round.id, item.entry.subject.id, date, item.entry.round.anchorDate) : undefined}
-              onOpen={() => onGuide ? onGuide(item.entry.round.choreId, 'shared') : onRound(item.entry.round.id, item.entry.subject.id, item.entry.round.anchorDate)} />)}
+              onOpen={(...schedule) => onGuide ? onGuide(item.entry.round.choreId, 'shared', ...schedule) : onRound(item.entry.round.id, item.entry.subject.id, item.entry.round.anchorDate)} />)}
       </View>;
     }}
   />;

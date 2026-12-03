@@ -188,7 +188,8 @@ function PersonalHomeScreen() {
         detail={differentDay ? formatNumericDate(row.today, row.today.slice(0, 4) !== today.slice(0, 4)) : undefined}
         executionWindow={task.entry ? { start: task.entry.windowStart, end: task.entry.windowEnd } : task.completion?.scheduledWindowStart && task.completion?.scheduledWindowEnd ? { start: task.completion.scheduledWindowStart, end: task.completion.scheduledWindowEnd } : undefined}
         urgent={isTaskUrgent({ completed: task.completed, load: chore.load, recommendedDate: task.suggestedDate, windowStart: task.entry?.windowStart ?? task.completion?.scheduledWindowStart, windowEnd: task.entry?.windowEnd ?? task.completion?.scheduledWindowEnd }, row.today)}
-        onOpen={() => router.navigate({ pathname: '/(tabs)/guide', params: { choreId: chore.id, returnTo: 'home', ...(combined ? { source: source === 'personal' ? 'personal' : undefined } : {}) } })}
+        onOpen={() => router.navigate({ pathname: '/(tabs)/guide', params: { choreId: chore.id, returnTo: 'home',
+          scheduleId: !task.completed ? task.entry?.id : undefined, scheduleDate: !task.completed ? task.entry?.suggestedDate : undefined, ...(combined ? { source: source === 'personal' ? 'personal' : undefined } : {}) } })}
         onToggle={completion.canToggle(task) ? () => void completion.toggle(task) : undefined} />
     </HomeMotionRow>;
   };

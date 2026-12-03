@@ -19,7 +19,7 @@ export interface AdaptiveRoundRequest {
 /** These are allocation slots, never a requested user start time or a new calendar event. */
 export function planPersonalAdaptiveRounds(input: {
   requests: readonly AdaptiveRoundRequest[]; geometry: ReturnType<typeof prepareAdaptivePlacementInput>;
-  ownerId: string; today: LocalDate; now: number; fixedLoads: readonly AdaptivePlacementLoad[]; fingerprint(value: unknown): string;
+  spreadInitialLightChores?: boolean; ownerId: string; today: LocalDate; now: number; fixedLoads: readonly AdaptivePlacementLoad[]; fingerprint(value: unknown): string;
 }): Map<string, AdaptiveRoundPlacement> {
   const tasks: AdaptivePlacementTask[] = input.requests.map(request => {
     const { state, chore, previous, trigger, roundId } = request; const model = state.model;
@@ -54,7 +54,8 @@ export function planPersonalAdaptiveRounds(input: {
     const plan = explicit.get(task.id);
     return plan ? [{ roundId: task.id, date: plan.recommendedDate, minutes: task.minutes, load: task.load, slot: plan.slot }] : [];
   })];
-  const plans = placeAdaptiveRounds({ ...input.geometry, tasks: tasks.filter(task => !explicit.has(task.id)), today: input.today, now: input.now, fixedLoads });
+  const plans = placeAdaptiveRounds({ ...input.geometry, tasks: tasks.filter(task => !explicit.has(task.id)), today: input.today, now: input.now, fixedLoads,
+    spreadInitialLightChores: input.spreadInitialLightChores });
   return new Map([...explicit, ...plans.map(plan => [plan.id, plan] as const)]);
 }
 

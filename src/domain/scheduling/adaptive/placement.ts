@@ -130,7 +130,7 @@ function* placementWindowCandidates(baseDate: LocalDate, radius: number): Genera
 
 /** Pure finite placement. Caller commits the whole result only against its captured input version. */
 export function placeAdaptiveRounds(input: {
-  tasks: readonly AdaptivePlacementTask[]; days: readonly AdaptivePlacementDay[]; busy: readonly InstantSpan[];
+  spreadInitialLightChores?: boolean; tasks: readonly AdaptivePlacementTask[]; days: readonly AdaptivePlacementDay[]; busy: readonly InstantSpan[];
   fixedLoads: readonly AdaptivePlacementLoad[]; today: LocalDate; now: number; holidaysConfigured: boolean; weatherForecast?: MetForecast;
 }): AdaptiveRoundPlacement[] {
   parseLocalDate(input.today); if (!Number.isFinite(input.now)) throw new Error('予定計算の現在時刻を確認してください。');
@@ -316,8 +316,13 @@ export function placeAdaptiveRounds(input: {
         const own = portions.find(part => part.day.date === day.date)?.minutes ?? 0;
         const suitability = task.weatherSensitive ? weather?.evaluate(slot.start, slot.end).suitable : null;
         if (task.weatherSensitive && suitability === false) continue;
-        choices.push({ day, slot, initialDisplay, score: [(load.minutes + own) / capacity(day), load.heavy + Number(task.load === 'heavy'),
-          load.normal + Number(task.load === 'normal'), load.count + 1] });
+        const score = [(load.minutes + own) / capacity(day), load.heavy + Number(task.load === 'heavy'),
+          load.normal + Number(task.load === 'normal'), load.count + 1];
+        // During onboarding a longer free band should not collect every flexible light chore on that day.
+        if (input.spreadInitialLightChores && task.purpose === 'initial' && task.load === 'light' && !task.fixedDaily) {
+          score.unshift(load.count - load.heavy - load.normal);
+        }
+        choices.push({ day, slot, initialDisplay, score });
         break;
         }
         if (choices.length) break;

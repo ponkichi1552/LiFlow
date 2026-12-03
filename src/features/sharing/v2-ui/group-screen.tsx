@@ -39,6 +39,7 @@ import { HomeMotionList } from '../../../components/home-row-motion';
 import { V2ChoreList } from './chore-list';
 import { V2AddChore } from './add-chore';
 import { V2ChoreProcedures } from './chore-procedures';
+import type { GuideSchedule } from '../../planner/scheduled-day-reason';
 import { hasChoreGuide } from '../../chores/guide-content';
 import { omitsDefaultGuide } from '../../chores/practical-guide-copy';
 import { V2GroupPolicyEditor } from './group-policy-editor';
@@ -87,7 +88,7 @@ export interface V2GroupScreenProps {
   occurrenceId?: string; subjectId?: string; anchorDate?: string; targetDate?: string; calendarAdd?: boolean; onRound?: (occurrenceId: string, subjectId: string, anchorDate?: string) => void; onDate?: (occurrenceId: string, subjectId: string, targetDate?: LocalDate, anchorDate?: LocalDate) => void;
   onBack: () => void; onConfiguration: (choreId: string) => void; onHistory: () => void; onRequests?: () => void;
   onAssignment?: (occurrenceId: string, subjectId?: string, anchorDate?: LocalDate) => void; onAssignmentRequests?: () => void;
-  onCalendar?: () => void; personalGuide?: PersonalGuideSource; guideSource?: 'shared' | 'personal'; onGuide?: (choreId: string, source: 'shared' | 'personal') => void;
+  onCalendar?: () => void; personalGuide?: PersonalGuideSource; guideSource?: 'shared' | 'personal'; guideSchedule?: GuideSchedule; onGuide?: (choreId: string, source: 'shared' | 'personal', schedule?: GuideSchedule) => void;
   onManageChores?: () => void; onDetails?: (choreId: string) => void; onAddChore?: (date?: LocalDate) => void; onChoreCreated?: (choreId: string) => void;
   onGroupPolicy?: () => void; onNotifications?: () => void; onGoogleTasks?: () => void; onPersonalCopy?: () => void;
   onDateRights?: (choreId: string) => void;
@@ -116,7 +117,7 @@ export function readOptionsForView(view: V2GroupScreenProps['view'], anchorDate?
   return view === 'calendar' ? { calendarMonth: 'current', waste: true, wasteCalendarPolicy: true } : view === 'home' ? { waste: true } : undefined;
 }
 
-export function V2GroupScreen({ purpose, personalHistoryPending, personalHistoryError, onRetryPersonalHistory, workspaceName, workspaceError, onManage, onPersonalSetup, subscribe, loadSession, view, choreId, settingsSelection, applianceId, onBack, onConfiguration, onHistory, onRequests, occurrenceId, subjectId, onRound, onDate, onAssignment, onAssignmentRequests, onCalendar, anchorDate, targetDate, calendarAdd, onManageChores, onDetails, onAddChore, onChoreCreated, onGroupPolicy, onNotifications, onGoogleTasks, onPersonalCopy, onDateRights, onWaste, onAppliances, onAppliance, onApplianceReview, localCalendar, onCalendarNavigate, onGuide, personalGuide, guideSource, onPersonalAppliance, onPersonalApplianceReview, analysisDatabase, analysisWorkId, applianceScope, initialDisplay, lifecycleManaged = false, sharedCompletion, personalCompletion, invalidateCompletionDisplay }: V2GroupScreenProps) {
+export function V2GroupScreen({ purpose, personalHistoryPending, personalHistoryError, onRetryPersonalHistory, workspaceName, workspaceError, onManage, onPersonalSetup, subscribe, loadSession, view, choreId, settingsSelection, applianceId, onBack, onConfiguration, onHistory, onRequests, occurrenceId, subjectId, onRound, onDate, onAssignment, onAssignmentRequests, onCalendar, anchorDate, targetDate, calendarAdd, onManageChores, onDetails, onAddChore, onChoreCreated, onGroupPolicy, onNotifications, onGoogleTasks, onPersonalCopy, onDateRights, onWaste, onAppliances, onAppliance, onApplianceReview, localCalendar, onCalendarNavigate, onGuide, personalGuide, guideSource, guideSchedule, onPersonalAppliance, onPersonalApplianceReview, analysisDatabase, analysisWorkId, applianceScope, initialDisplay, lifecycleManaged = false, sharedCompletion, personalCompletion, invalidateCompletionDisplay }: V2GroupScreenProps) {
   const libraryState = useChoreLibraryState();
   const [session, setSession] = useState<V2GroupUiSession | null>(initialDisplay?.session ?? null);
   const [screenModel, setModel] = useState<Awaited<ReturnType<V2GroupUiSession['readModel']>> | null>(initialDisplay?.model ?? null);
@@ -444,7 +445,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
       <V2ChoreList model={model} busy={busy} onDetails={onDetails ?? onConfiguration} onConfiguration={onConfiguration} onAdd={onAddChore} personal={personalGuide} onOpen={onGuide} libraryState={libraryState}
         header={<View style={{ gap: 14 }}><ScreenHeading title="家事一覧" />{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}</View>} />
     </V2ScreenFrame>}
-    detail={view === 'guide' ? <V2ChoreBook key={`${guideSource}:${choreId}`} model={model} personal={personalGuide} selectedId={choreId} source={guideSource} onBack={onBack} onConfiguration={onConfiguration} groupName={groupName} actions={controller.actions} perform={perform} hasTabBar /> : null} />;
+    detail={view === 'guide' ? <V2ChoreBook key={`${guideSource}:${choreId}`} model={model} personal={personalGuide} selectedId={choreId} source={guideSource} schedule={guideSchedule} onBack={onBack} onConfiguration={onConfiguration} groupName={groupName} actions={controller.actions} perform={perform} hasTabBar /> : null} />;
   if (view === 'addChore') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     {calendarAdd && !calendarRegistrationDate(anchorDate) ? <><BackButton onPress={onBack} /><Text accessibilityRole="alert" style={styles.error}>家事を登録する日付を選び直してください。</Text></> : <V2AddChore model={model} actions={controller.actions} busy={busy} run={run} header={notice} onBack={onBack} onCreated={onChoreCreated ?? onDetails ?? onConfiguration}
       calendarDate={calendarAdd ? calendarRegistrationDate(anchorDate) : undefined}
@@ -561,7 +562,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
   const onRecord = purpose === 'workspace' ? () => router.push('/record-chore') : undefined;
   const card = (round: V2PlannedOccurrence, subject: V2SubjectPlan, showHomeSource: boolean | undefined, overdue: boolean, homeDate?: LocalDate) => <V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} home homeDate={homeDate} mixedSources={mixedSources} showHomeSource={showHomeSource} overdue={overdue}
     recommendation={recommendations.get(subject.id)}
-    onOpen={() => onGuide ? onGuide(round.choreId, 'shared') : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
+    onOpen={(...schedule) => onGuide ? onGuide(round.choreId, 'shared', ...schedule) : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
   const beforeUpcoming = <>
     {onRecord ? <HomeRecordChore onPress={onRecord} /> : null}
     {forecast.week ? <HomeWeeklyForecast {...forecast.week} showUnavailable onOpen={() => router.push('/weather-forecast')} /> : null}
@@ -584,7 +585,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
     if (!('item' in item)) return null;
     const row = item.item;
     const showSource = item.kind === 'today' && item.showSource;
-    if (row.source === 'personal') return <V2PrivateTaskCard row={row.row} onOpen={onGuide ? () => onGuide(row.row.chore.id, 'personal') : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
+    if (row.source === 'personal') return <V2PrivateTaskCard row={row.row} onOpen={onGuide ? (...schedule) => onGuide(row.row.chore.id, 'personal', ...schedule) : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
       homeDate={item.kind === 'today' ? model.plan.range.asOfDate : undefined}
       showHomeSource={showSource} overdue={item.kind === 'expired'} />;
     return card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined);

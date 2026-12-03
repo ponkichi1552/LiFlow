@@ -1,5 +1,8 @@
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
@@ -326,4 +329,77 @@ test('first run scrolls once to reveal additional categories on opening and resp
     sectionLayout(44);
     assert.deepEqual(calls, expected, 'individual category changes and collapsing do not start a scroll');
   }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} first setup spreads unknown light chores across available days without inventing history`, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 6, 10) }); // Sunday, with a much longer allowed band than Monday or Tuesday.
+  const folder = mkdtempSync(join(tmpdir(), 'liflow-first-setup-'));
+  const path = join(folder, 'planner.db');
+  const db = createDatabase(path);
+  t.after(() => { db.connection.close(); rmSync(folder, { recursive: true, force: true }); });
+  await repository.initializeLocalDatabase(db.database);
+  const snapshot = await repository.loadPlannerSnapshot(db.database);
+  const today = '2026-12-06';
+  const chores = ['洗面台の清掃', 'シンクの清掃', '玄関の床掃除'];
+  if (platform === 'android') {
+    const current = await repository.loadPersonalPlacementPreferences(db.database);
+    await repository.savePersonalPlacementPreferences(db.database, { ...current, dayOverrides: [{ date: '2026-12-07', maximumMinutes: 0 }] }, current);
+  }
+  let home;
+  const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { platform, exportName: 'FirstRunSetup', database: db.database,
+    props: { snapshot, onComplete: async () => { home = await repository.loadPlannerSnapshot(db.database); } } });
+  t.after(() => ui.unmount());
+  await ui.press('基本を全解除');
+  for (const name of chores) {
+    ui.nodes().find(row => row.props.accessibilityRole === 'checkbox' && row.props.accessibilityLabel === name).props.onPress();
+    await ui.flush();
+  }
+  await ui.press('次へ'); await ui.press('こまめ'); await ui.press('設定して始める');
+  assert.equal(home.settings.setupCompleted, true);
+  assert.equal(home.scheduleEntries.length, chores.length);
+  const dates = home.scheduleEntries.map(entry => entry.suggestedDate).sort();
+  const expectedDays = platform === 'ios' ? ['2026-12-06', '2026-12-07', '2026-12-08'] : ['2026-12-06', '2026-12-08'];
+  assert.deepEqual([...new Set(dates)], expectedDays);
+  const { selectDateTasks } = await import('../src/domain/scheduling/date-tasks.ts');
+  const todayTasks = selectDateTasks(home.scheduleEntries, home.completions, today, 3, home.chores, true);
+  assert.equal(todayTasks.length, dates.filter(date => date === today).length);
+  assert.deepEqual(home.completions, []);
+  assert.ok(home.states.every(state => state.lastCompletedDate === undefined));
+  // A lost setup reply or a subsequent ordinary read cannot distribute these rounds a second time.
+  await repository.completeFirstSetup(db.database, { frequencyMode: 'relaxed', restDays: [], enabledChoreIds: [], previousDates: {}, weatherLocation: null });
+  const reopened = createDatabase(path);
+  try {
+    await repository.initializeLocalDatabase(reopened.database);
+    assert.deepEqual((await repository.loadPlannerSnapshot(reopened.database)).scheduleEntries, home.scheduleEntries);
+    const current = await repository.loadPersonalPlacementPreferences(reopened.database);
+    await repository.savePersonalPlacementPreferences(reopened.database, {
+      ...current, dayOverrides: [...current.dayOverrides, { date: '2026-12-20', maximumMinutes: 15 }],
+    }, current);
+    assert.deepEqual((await repository.loadPlannerSnapshot(reopened.database)).scheduleEntries, home.scheduleEntries);
+  } finally { reopened.connection.close(); }
+});
+
+test('first setup keeps daily and explicit dates while anchoring a dated light chore to the reported previous day', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 6, 10) });
+  const db = createDatabase(); t.after(() => db.connection.close());
+  await repository.initializeLocalDatabase(db.database);
+  const daily = await repository.addPersonalChore(db.database, { name: 'テスト用の日課', intervalDays: 1, load: 'light', estimatedMinutes: 5 });
+  const fixed = await repository.registerPersonalCalendarChore(db.database, { name: 'テスト用の固定家事', operationId: 'calendar-intent.first-setup',
+    date: '2026-12-07', repeat: true, intervalDays: 7,
+    timing: { allDay: true, startMinute: 0, endMinute: 0, endDayOffset: 0, timeZone: 'Asia/Tokyo' }, options: { load: 'light', estimatedMinutes: 5 } });
+  const snapshot = await repository.loadPlannerSnapshot(db.database);
+  let home;
+  const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { exportName: 'FirstRunSetup', database: db.database,
+    props: { snapshot, onComplete: async () => { home = await repository.loadPlannerSnapshot(db.database); } } });
+  t.after(() => ui.unmount());
+  await ui.press('次へ'); await ui.press('こまめ'); await ui.press('前回の実施');
+  await ui.press('洗面台の清掃、昨日'); await ui.press('戻る'); await ui.press('設定して始める');
+  const sink = home.chores.find(chore => chore.name === '洗面台の清掃');
+  const entry = id => home.scheduleEntries.find(row => row.choreId === id);
+  assert.equal(entry(daily.id).suggestedDate, '2026-12-06');
+  assert.equal(entry(fixed.id).suggestedDate, '2026-12-07');
+  assert.equal(home.states.find(state => state.choreId === sink.id).lastCompletedDate, '2026-12-05');
+  assert.equal(entry(sink.id).cycleBaseDate, '2026-12-08');
+  assert.equal(entry(sink.id).suggestedDate, '2026-12-08');
+  assert.deepEqual(home.completions, []);
 });

@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import type { ReactNode } from 'react';
+import { DayReason } from './day-reason';
 import { ScreenHeading, SectionHeading, palette, typography } from '../../components/planner-ui';
 import { ChoreMeta } from '../../components/chore-meta';
 import { ProcedureStep } from '../../components/procedure-step';
@@ -38,11 +39,12 @@ function GuideSteps({ steps }: { steps: readonly string[] }) {
   ))}</View>;
 }
 
-export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { chore: ChoreDefinition; mode: import('@/domain/chores/types').FrequencyMode; procedureAction?: ReactNode; cadenceLabel?: string }) {
+export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReason }: { chore: ChoreDefinition; mode: import('@/domain/chores/types').FrequencyMode; procedureAction?: ReactNode; cadenceLabel?: string; dayReason?: string }) {
   const scheduleAction = hasChoreScheduleSettings(chore) ? procedureAction : undefined;
   const groupedGuide = groupedGuideFor(chore);
   if (groupedGuide) return <>
     <ScreenHeading title={groupedGuide.title} />
+    {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
     {groupedGuide.laundry ? <LaundryCareReference /> : null}
     {groupedGuide.sections.map(({ title, lines }) => <View key={title} style={styles.section}>
       <SectionHeading title={title} level="subsection" />
@@ -74,6 +76,7 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
         <GuideBullets lines={urgentNotice.steps} />
       </View> : null}
       <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel ?? conditionLabel} />
+      {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
       {scheduleNotes && scheduleNotes !== (cadenceLabel ?? conditionLabel) ? <Text style={styles.notes}>{scheduleNotes}</Text> : null}
       {scheduleAction}
       {description ? <Text style={styles.summary}>{description}</Text> : null}

@@ -52,14 +52,14 @@ function requests(input: PersonalAdaptiveContext, views: ReadonlyMap<string, Ada
       state: view.state, previous: view.plan, trigger }] : [];
   });
 }
-function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: ReadonlyMap<string, AdaptivePersonalView>, tasks: readonly AdaptiveRoundRequest[]) {
+function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: ReadonlyMap<string, AdaptivePersonalView>, tasks: readonly AdaptiveRoundRequest[], spreadInitialLightChores = false) {
   const ids = new Set(tasks.map(task => task.chore.id));
   const fixedLoads = [...input.fixedLoads, ...input.chores.flatMap(chore => {
     const view = views.get(chore.id); const plan = view?.plan;
     return chore.enabled && !chore.archived && view?.state.policy.enabled && !input.suppressedChoreIds?.has(chore.id) && !ids.has(chore.id) && plan ? [loadFor(chore, plan)] : [];
   })];
   return planPersonalAdaptiveRounds({ requests: tasks, geometry, ownerId: input.ownerId, today: input.today, now: Date.parse(input.now),
-    fixedLoads, fingerprint: input.fingerprint });
+    fixedLoads, fingerprint: input.fingerprint, spreadInitialLightChores });
 }
 function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Geometry | Promise<Geometry>), views: Map<string, AdaptivePersonalView>, phase: string,
   prepared?: ReadonlyMap<string, AdaptiveRoundPlacement>, globalModeChange = false): AdaptivePersonalPlanning {
@@ -152,7 +152,7 @@ async function saveInput(database: SQLiteDatabase, input: PersonalAdaptiveContex
 }
 
 /** Initial generation and legitimate input changes only. Render/day passage reads the durable projection. */
-export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase, input: PersonalAdaptiveContext) {
+export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase, input: PersonalAdaptiveContext, firstSetup = false) {
   await requireTransaction(database); const views = await readAllAdaptivePersonalInside(database);
   const ownChores = input.chores.filter(chore => usesPersonalAdaptivePlanner(chore) && !chore.archived && personalChoreHistoryPolicy(chore, input.mode).kind === 'personal');
   if (!ownChores.length) return views;
@@ -187,7 +187,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
     const state = replayAdaptiveHistory({ policy, events: [], forecasts: [], fingerprint: input.fingerprint });
     return state.model ? [{ chore, state, previous: null, roundId: adaptivePersonalRoundId(chore.id, state, input.fingerprint), trigger: 'initial' as const }] : [];
   });
-  const initialPlans = allocate(input, geometry, views, initialRequests);
+  const initialPlans = allocate(input, geometry, views, initialRequests, firstSetup);
   for (const chore of missing) {
     const policy = personalChoreHistoryPolicy(chore, input.mode);
     if (policy.kind !== 'personal') continue;
