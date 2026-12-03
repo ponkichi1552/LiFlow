@@ -39,26 +39,34 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
   const showButtonShank = presentedChoreRecipe(chore)?.id === 'liflow-catalog-6.090' && Boolean(guide);
   const scheduleNotes = chore.schedulingNotes?.trim();
   const conditionLabel = chore.requiresCycleSelection && !chore.userIntervalDays ? scheduleNotes : undefined;
-  const cautionCard = cautions.length ? <Card style={[styles.cautionCard, guide?.showCautionsFirst && styles.urgentCautionCard]}>
-    <Text accessibilityRole="header" style={styles.cautionHeading}>注意事項</Text>
-    {cautions.map(caution => <View key={caution} style={styles.listRow}>
-      <Text accessible={false} accessibilityElementsHidden importantForAccessibility="no" style={styles.cautionBullet}>・</Text>
-      <Text style={[styles.body, styles.listText]}>{caution}</Text>
-    </View>)}
-  </Card> : null;
+  const urgentCautions = Boolean(guide?.showCautionsFirst && cautions.length);
+  const regularCautions = !urgentCautions && cautions.length > 0;
+  const hasPreparation = regularCautions || tools.length > 0;
+  const cautionRows = cautions.map(caution => <View key={caution} style={styles.listRow}>
+    <Text accessible={false} accessibilityElementsHidden importantForAccessibility="no" style={styles.body}>・</Text>
+    <Text style={[styles.body, styles.listText]}>{caution}</Text>
+  </View>);
   return (
     <>
       <ScreenHeading title={chore.name} />
-      {guide?.showCautionsFirst ? cautionCard : null}
+      {urgentCautions ? <Card style={styles.urgentCautionCard}>
+        <Text accessibilityRole="header" style={styles.cautionHeading}>注意事項</Text>
+        {cautionRows}
+      </Card> : null}
       <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel ?? conditionLabel} />
       {scheduleNotes && scheduleNotes !== (cadenceLabel ?? conditionLabel) ? <Text style={styles.notes}>{scheduleNotes}</Text> : null}
       {scheduleAction}
       {description ? <Text style={styles.body}>{description}</Text> : null}
-      {guide?.showCautionsFirst ? null : cautionCard}
-      {tools.length || hasSteps ? <Card>
-        {tools.length ? <View style={[styles.toolList, hasSteps && styles.toolsBeforeSteps]}>
-          <SectionHeading title="必要な道具" level={hasSteps ? 'subsection' : 'section'} />
-          <Text style={styles.body}>{tools.join('、')}</Text>
+      {hasPreparation || hasSteps ? <Card>
+        {hasPreparation ? <View style={[styles.preparation, hasSteps && styles.preparationDivider]}>
+          {regularCautions ? <View style={styles.supportingBlock}>
+            <SectionHeading title="注意事項" level="subsection" />
+            {cautionRows}
+          </View> : null}
+          {tools.length ? <View style={styles.supportingBlock}>
+            <SectionHeading title="必要な道具" level="subsection" />
+            <Text style={styles.body}>{tools.join('、')}</Text>
+          </View> : null}
         </View> : null}
         {hasSteps ? <>
           <SectionHeading title="家事の手順" />
@@ -76,25 +84,25 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
       {guide?.leftoversPhoto ? <Image source={require('../../../assets/images/chore-leftovers-storage.jpg')} style={styles.photo}
         resizeMode="contain" accessible accessibilityLabel="残り物を小分けし、ふた付きの容器に入れて冷蔵した例" /> : null}
       {showButtonShank ? <ButtonShankFigure /> : null}
-      {guide?.tips.length ? <Card>
-        <SectionHeading title="判断のポイント" />
-        {guide.tips.map(([title, text]) => <View key={title} style={styles.triviaItem}>
-          <Text style={styles.triviaTitle}>{title}</Text>
-          <Text style={styles.body}>{text}</Text>
-        </View>)}
-      </Card> : null}
       {guide?.laundry ? <LaundryCareReference key={chore.id} /> : null}
-      {trivia.length ? (
-        <Card style={styles.triviaCard}>
-          <SectionHeading title="豆知識" />
+      {guide?.tips.length || trivia.length ? <Card>
+        {guide?.tips.length ? <View style={styles.supplementSection}>
+          <SectionHeading title="判断のポイント" level="subsection" />
+          {guide.tips.map(([title, text]) => <View key={title} style={styles.triviaItem}>
+            <Text style={styles.triviaTitle}>{title}</Text>
+            <Text style={styles.body}>{text}</Text>
+          </View>)}
+        </View> : null}
+        {trivia.length ? <View style={styles.supplementSection}>
+          <SectionHeading title="豆知識" level="subsection" />
           {trivia.map((trivia) => (
             <View key={trivia.id} style={styles.triviaItem}>
               <Text style={styles.triviaTitle}>{trivia.title}</Text>
-              <Text style={styles.triviaBody}>{trivia.body}</Text>
+              <Text style={styles.body}>{trivia.body}</Text>
             </View>
           ))}
-        </Card>
-      ) : null}
+        </View> : null}
+      </Card> : null}
     </>
   );
 }
@@ -105,13 +113,13 @@ const styles = StyleSheet.create({
   figure: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   body: { ...typography.body, color: palette.ink }, procedureSection: { gap: 10 },
   procedureTitle: { ...typography.subheading, color: palette.ink, fontWeight: '700' },
-  toolList: { gap: 6 },
-  toolsBeforeSteps: { borderBottomColor: palette.border, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 12 },
-  cautionCard: { borderLeftWidth: 3, borderLeftColor: palette.warning, gap: 8 },
+  preparation: { gap: 12 },
+  preparationDivider: { borderBottomColor: palette.border, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 12 },
+  supportingBlock: { gap: 6 },
   urgentCautionCard: { backgroundColor: palette.warningSoft },
-  cautionHeading: { ...typography.subheading, color: palette.warning, fontWeight: '700' },
+  cautionHeading: { ...typography.label, color: palette.warning, fontWeight: '700' },
   listRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   listText: { flex: 1 },
-  cautionBullet: { ...typography.body, color: palette.warning },
-  triviaCard: { backgroundColor: palette.accentSoft }, triviaItem: { gap: 6 }, triviaTitle: { ...typography.label, color: palette.ink, fontWeight: '700' }, triviaBody: { ...typography.body, color: palette.ink },
+  supplementSection: { gap: 10 },
+  triviaItem: { gap: 6 }, triviaTitle: { ...typography.label, color: palette.ink, fontWeight: '700' },
 });
