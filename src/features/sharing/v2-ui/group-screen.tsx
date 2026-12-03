@@ -140,7 +140,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
   const hasPersonalIntents = personalIntents.values.size > 0;
   const personalAliases = useMemo(() => {
     const aliases = new Map<string, Set<string>>(); const overlay = composition?.privateValue;
-    if (hasPersonalIntents && overlay?.status === 'ready') for (const rows of [overlay.home, ...overlay.byDate.values()]) for (const row of rows) {
+    if (hasPersonalIntents && overlay?.status === 'ready') for (const rows of [overlay.home, ...overlay.byDate.values(), ...Object.values(overlay.actualDateRows ?? {})]) for (const row of rows) {
       try {
         const key = personalCompletionKey(row.revision);
         const names = aliases.get(key) ?? new Set<string>();

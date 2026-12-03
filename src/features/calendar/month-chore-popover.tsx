@@ -1,0 +1,125 @@
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SymbolView } from 'expo-symbols';
+
+import { palette, typography } from '../../components/planner-ui';
+import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
+import { formatJapaneseDate } from '../../domain/scheduling/local-date';
+import type { LocalDate } from '../../domain/shared/types';
+import type { CalendarHelpHost, CalendarHelpRect } from './help-targets';
+
+export interface MonthChoreAnchor {
+  day: LocalDate;
+  host?: CalendarHelpHost;
+  touch?: { x: number; y: number };
+}
+
+export function MonthChoreCount({ day, label, active, children, onOpen }: {
+  day: LocalDate; label: string; active: boolean; children: ReactNode; onOpen(anchor: MonthChoreAnchor): void;
+}) {
+  const host = useRef<ComponentRef<typeof View>>(null);
+  return <Pressable ref={host} accessibilityRole="button" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の家事一覧`}
+    accessibilityValue={{ text: label }} accessibilityState={{ expanded: active }} hitSlop={{ top: 2, bottom: 2 }}
+    style={({ pressed }) => [baseStyles.count, (active || pressed) && baseStyles.countActive]} onPress={event => {
+      const touch = event?.nativeEvent;
+      onOpen({ day, host: host.current ?? undefined, touch: touch && Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY) ? { x: touch.pageX, y: touch.pageY } : undefined });
+    }}>{children}</Pressable>;
+}
+
+export function monthChorePlacement(width: number, height: number, insets: { left: number; right: number; top: number; bottom: number },
+  rect: CalendarHelpRect, rows: number, fontScale: number) {
+  const margin = 8, gap = 7;
+  const minX = insets.left + margin, right = width - insets.right - margin;
+  const minY = insets.top + margin, bottom = height - insets.bottom - margin;
+  const cardWidth = Math.max(0, Math.min(280 * Math.max(1, fontScale), right - minX));
+  const targetX = rect.x + rect.width / 2;
+  const left = Math.max(minX, Math.min(right - cardWidth, targetX - cardWidth / 2));
+  const targetTop = Math.max(minY, Math.min(bottom, rect.y));
+  const targetBottom = Math.max(minY, Math.min(bottom, rect.y + rect.height));
+  const below = Math.max(0, bottom - targetBottom - gap), above = Math.max(0, targetTop - minY - gap);
+  const preferred = Math.min(340 * fontScale, 54 * fontScale + Math.max(1, rows) * 40 * fontScale);
+  const opensBelow = below >= preferred || below >= above;
+  return { left, width: cardWidth, maxHeight: Math.min(340 * Math.max(1, fontScale), opensBelow ? below : above),
+    ...(opensBelow ? { top: targetBottom + gap } : { bottom: height - targetTop + gap }),
+    opensBelow, arrowX: Math.max(10, Math.min(cardWidth - 18, targetX - left - 4)) };
+}
+
+export function MonthChoreNames({ rows }: { rows: readonly { key: string; name: string; source?: 'personal' | 'shared' }[] }) {
+  const styles = usePlannerBorderStyles(baseStyles);
+  const mixed = rows.some(row => row.source === 'personal') && rows.some(row => row.source === 'shared');
+  return <>{rows.map((row, index) => <View key={row.key} style={[styles.row, index > 0 && styles.divider]}>
+    <Text style={styles.name}>{row.name}</Text>
+    {mixed ? <Text style={styles.source}>{row.source === 'shared' ? '共有' : '個人'}</Text> : null}
+  </View>)}</>;
+}
+
+export function MonthChorePopover({ anchor, count, status, children, onClose }: {
+  anchor: MonthChoreAnchor; count: number; status?: string; children: ReactNode; onClose(): void;
+}) {
+  const styles = usePlannerBorderStyles(baseStyles);
+  const { width, height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const origin = useRef<ComponentRef<typeof View>>(null);
+  const [rect, setRect] = useState<CalendarHelpRect | null>(null);
+  const [size, setSize] = useState({ width, height });
+  const measurement = useRef({ id: 0 });
+  const measureAnchor = useCallback(() => {
+    const request = ++measurement.current.id;
+    const host = anchor.host;
+    if (!host) return;
+    origin.current?.measureInWindow((ox, oy) => {
+      host.measureInWindow((x, y, width, height) => {
+        if (measurement.current.id === request && width > 0 && height > 0)
+          setRect({ x: x - ox, y: y - oy, width, height });
+      });
+    });
+  }, [anchor]);
+  useLayoutEffect(() => {
+    const sequence = measurement.current;
+    measureAnchor();
+    return () => { sequence.id++; };
+  }, [measureAnchor, width, height]);
+  const target = rect ?? { x: anchor.touch?.x ?? size.width / 2, y: anchor.touch?.y ?? size.height / 2, width: 0, height: 0 };
+  const { arrowX, opensBelow, ...placement } = monthChorePlacement(size.width, size.height, insets, target, count, fontScale);
+  return <Modal transparent presentationStyle="overFullScreen" animationType="fade" statusBarTranslucent navigationBarTranslucent onShow={measureAnchor} onRequestClose={onClose}>
+    <View ref={origin} collapsable={false} style={styles.overlay} onLayout={event => {
+      measureAnchor();
+      const { width, height } = event.nativeEvent.layout;
+      setSize(current => current.width === width && current.height === height ? current : { width, height });
+    }}>
+      <Pressable accessible={false} importantForAccessibility="no" testID="month-chores-outside" style={StyleSheet.absoluteFill} onPress={onClose} />
+      <View style={[styles.position, placement]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+        <View pointerEvents="none" style={[styles.arrow, { left: arrowX }, opensBelow ? styles.arrowUp : styles.arrowDown]} />
+        <View style={styles.card}>
+          <ScrollView bounces={false} overScrollMode="never" style={styles.scroll}>
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={styles.title}>{formatJapaneseDate(anchor.day, { weekday: true })}の家事</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="家事一覧を閉じる" onPress={onClose} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+                <SymbolView name={{ ios: 'xmark', android: 'close' }} size={17} tintColor={palette.muted} />
+              </Pressable>
+            </View>
+            <View style={styles.content}>
+              {children}
+              {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+const baseStyles = StyleSheet.create({
+  count: { marginTop: 'auto', alignItems: 'center', flexShrink: 0, backgroundColor: palette.accentSoft, borderRadius: 4 },
+  countActive: { opacity: 0.75 }, overlay: { flex: 1 }, position: { position: 'absolute', boxShadow: '0 3px 12px #00000030' },
+  arrow: { position: 'absolute', width: 10, height: 10, transform: [{ rotate: '45deg' }], borderColor: palette.border, backgroundColor: palette.surface },
+  arrowUp: { top: -5, borderLeftWidth: 1, borderTopWidth: 1 }, arrowDown: { bottom: -5, borderBottomWidth: 1, borderRightWidth: 1 },
+  card: { flexShrink: 1, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, borderRadius: 12, overflow: 'hidden' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
+  title: { ...typography.label, flex: 1, color: palette.ink, fontWeight: '600' },
+  close: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, pressed: { backgroundColor: palette.accentSoft },
+  scroll: { flexShrink: 1 }, content: { paddingHorizontal: 12, paddingVertical: 2 },
+  row: { minHeight: 36, paddingVertical: 7, alignItems: 'center', flexDirection: 'row', gap: 8 },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.border }, name: { ...typography.label, color: palette.ink, flex: 1 },
+  source: { ...typography.caption, color: palette.muted }, status: { ...typography.caption, color: palette.muted, paddingVertical: 8 },
+});

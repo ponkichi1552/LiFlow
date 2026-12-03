@@ -32,7 +32,8 @@ export function selectDateTasks(
 /** One immutable snapshot/optimistic revision owns this reusable lookup. */
 export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | ((date: LocalDate) => readonly ChoreScheduleEntry[]),
   completions: readonly ChoreCompletion[],
-  chores?: readonly (Pick<ChoreDefinition, 'id'> & Partial<Pick<ChoreDefinition, 'enabled' | 'archived'>>)[]) {
+  chores?: readonly (Pick<ChoreDefinition, 'id'> & Partial<Pick<ChoreDefinition, 'enabled' | 'archived'>>)[],
+  actualCompletionDay?: (completion: ChoreCompletion) => LocalDate) {
   const activeIds = chores ? new Set(chores.filter((chore) => chore.enabled !== false && !chore.archived).map((chore) => chore.id)) : undefined;
   const visibleCompletions = activeIds ? completions.filter((completion) => activeIds.has(completion.choreId)) : completions;
   type IndexedCompletion = { completion: ChoreCompletion; index: number };
@@ -52,8 +53,9 @@ export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | 
   // asking for another calendar cell must not reparse every historical instant.
   const displayPeriods = visibleCompletions.filter(completion => completion.outcome === 'completed').map(completion => ({
     completion, ...completionPeriod(completion),
-    recordedDate: completionWasRecordedBeforeWindow(completion) ? null : completionRecordedDate(completion),
+    recordedDate: actualCompletionDay ? actualCompletionDay(completion) : completionWasRecordedBeforeWindow(completion) ? null : completionRecordedDate(completion),
   }));
+  const recordedById = actualCompletionDay ? new Map(displayPeriods.map(period => [period.completion.id, period.recordedDate])) : undefined;
   const periodsByChore = new Map<string, typeof displayPeriods>();
   if (typeof entries === 'function') {
     for (const period of displayPeriods) {
@@ -66,7 +68,7 @@ export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | 
   const dayEntries = typeof entries === 'function' ? entries(date) : entries;
   const periods = typeof entries === 'function'
     ? [...new Set(dayEntries.map(entry => entry.choreId))].flatMap(id => periodsByChore.get(id) ?? []) : displayPeriods;
-  const relevantCompletions = periods.filter(period => date >= period.start && date <= period.end || period.recordedDate === date)
+  const relevantCompletions = periods.filter(period => period.recordedDate === date || !actualCompletionDay && date >= period.start && date <= period.end)
     .map(period => period.completion);
   const byChore = new Map<string, DateTask>();
   const meaningKey = (choreId: string, work?: ChoreScheduleEntry['seasonalWork']) => work ? JSON.stringify([choreId, work]) : choreId;
@@ -78,12 +80,13 @@ export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | 
     const bucket = completionsByChore.get(entry.choreId); const exact = bucket?.exact.get(entry.id);
     const legacy = bucket?.legacy.find(candidate => candidate.index < (exact?.index ?? Infinity) && completionMatchesEntry(candidate.completion, entry));
     const completion = legacy?.completion ?? exact?.completion;
+    if (completion && recordedById && recordedById.get(completion.id) !== date) continue;
     const task: DateTask = {
       id: entry.id, choreId: entry.choreId, suggestedDate: entry.suggestedDate,
       completed: Boolean(completion), entry, completion,
     };
     const key = meaningKey(entry.choreId, entry.seasonalWork); const previous = byChore.get(key);
-    if (!previous || compareOccurrence(task, previous, date) < 0) byChore.set(key, task);
+    if (!previous || compareOccurrence(task, previous, date, recordedById) < 0) byChore.set(key, task);
   }
 
   for (const completion of relevantCompletions) {
@@ -96,15 +99,15 @@ export function createDateTaskSelector(entries: readonly ChoreScheduleEntry[] | 
       completed: true, completion,
     };
     // Today's real completion must remain visible even if recalculation created another overlapping cycle.
-    if (!previous || compareOccurrence(task, previous, date) < 0) byChore.set(key, task);
+    if (!previous || compareOccurrence(task, previous, date, recordedById) < 0) byChore.set(key, task);
   }
   return [...byChore.values()];
   };
 }
 
-function compareOccurrence(left: DateTask, right: DateTask, date: LocalDate): number {
+function compareOccurrence(left: DateTask, right: DateTask, date: LocalDate, recordedById?: ReadonlyMap<string, LocalDate | null>): number {
   const completedOnDate = (task: DateTask) => Boolean(task.completion
-    && completionCycleDate(task.completion) === date);
+    && (recordedById ? recordedById.get(task.completion.id) : completionCycleDate(task.completion)) === date);
   const inWindow = (task: DateTask) => task.entry
     ? task.entry.windowStart <= date && date <= task.entry.windowEnd
     : Boolean(task.completion && completionIncludesDate(task.completion, date));

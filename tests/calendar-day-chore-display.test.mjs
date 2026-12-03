@@ -63,6 +63,9 @@ const local = {
   ], exceptions: [], categories: [], drafts: [] },
 };
 
+function textContent(node) {
+  return typeof node === 'string' ? node : node.children.map(textContent).join('');
+}
 function checkbox(screen) {
   const row = screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === hideLabel);
   assert.ok(row); return row;
@@ -110,15 +113,45 @@ for (const platform of ['ios', 'android']) test(`${platform} calendar settings h
   await controller.actions.addWasteSchedule({ label: waste.label, recurrence: 'monthly', collectionWeekdays: [], monthlyDay: 27 });
   const model = await controller.readModel(range, { waste: true });
   const overlay = projectV2PrivateTasks({ ownerUserId: model.viewerUserId, today: day, timeZone: zone, snapshot: personal }, model.viewerUserId, range);
-  const shared = () => screenHarness('src/features/sharing/v2-ui/calendar.tsx', { exportName: 'V2Calendar', platform, mocks,
-    props: { model, local, month: range.from, selectedDate: day, privateOverlay: overlay, busy: false, actions: controller.actions,
-      run: async () => assert.fail('display changes must not write to the group'), onMonth() {}, onSelectDate() {}, onRound() {} } });
+  const sharedProps = { model: { ...model, plan: { ...model.plan, initialized: false } }, local, month: range.from, selectedDate: day,
+    privateOverlay: overlay, busy: true, actions: controller.actions,
+    run: async () => assert.fail('display changes must not write to the group'), onMonth() {}, onSelectDate() {}, onRound() {} };
+  const shared = () => screenHarness('src/features/sharing/v2-ui/calendar.tsx', { exportName: 'V2Calendar', platform, mocks, props: sharedProps });
   const beforeGroup = device.state();
   for (const open of [openPersonal, shared]) {
     const ui = open();
     try {
       await scrollCalendarToDate(ui, day);
       assert.ok(ui.nodes().some(node => node.props.accessibilityLabel?.startsWith(dayTitle + '、') && node.props.accessibilityLabel.includes('家事')));
+      if (open === shared) {
+        await ui.press(dayTitle + 'の家事一覧');
+        const pending = textContent(ui.nodes().find(node => node.type === 'Modal' && node.props.transparent));
+        assert.match(pending, /家事を読み込み中…/u);
+        assert.match(pending, /個人の洗濯/u);
+        assert.doesNotMatch(pending, /この日の家事はありません|共用の換気/u);
+        sharedProps.model = model;
+        sharedProps.busy = false;
+        ui.render();
+        const loaded = ui.nodes().find(node => node.type === 'Modal' && node.props.transparent);
+        assert.match(textContent(loaded), /共用の換気/u);
+        assert.doesNotMatch(textContent(loaded), /未取得|読み込み中/u);
+        await ui.press('家事一覧を閉じる');
+      }
+      const count = ui.button(dayTitle + 'の家事一覧');
+      const names = ['個人の洗濯', '完了した掃除', '年一回の手入れ'];
+      if (open === shared) names.push('共用の換気', '床を掃除する');
+      assert.equal(textContent(count).replace(/\s/gu, ''), '家事' + names.length + '件');
+      await ui.press(dayTitle + 'の家事一覧');
+      const popup = ui.nodes().find(node => node.type === 'Modal' && node.props.transparent);
+      const items = ui.nodes([popup]);
+      const labels = items.filter(node => node.type === 'Text').map(textContent);
+      for (const name of names) assert.equal(labels.filter(text => text === name).length, 1);
+      assert.equal(labels.includes('共有'), open === shared);
+      assert.equal(labels.includes('個人'), open === shared);
+      assert.ok(labels.includes('10月27日（火）の家事'));
+      assert.deepEqual(items.filter(node => node.props.accessibilityRole === 'button').map(node => node.props.accessibilityLabel), ['家事一覧を閉じる']);
+      await ui.press('家事一覧を閉じる');
+      assert.equal(ui.button('カレンダーの表示を選択').props.accessibilityValue.text, '月表示');
       await ui.press('年表示に戻る');
       assert.ok(ui.nodes().some(node => node.props.testID === 'calendar-year'));
       await selectCalendarView(ui, '1日表示');

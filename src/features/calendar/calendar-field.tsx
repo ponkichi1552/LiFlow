@@ -11,9 +11,9 @@ import { plannerColorsForScheme, plannerPressColorsForScheme } from '../../compo
 import { CalendarTextAction } from './calendar-sheet-header';
 
 /** Pick civil fields in a neutral clock; the event's own timezone validates actual instants later. */
-export function CalendarField({ label, date, minute, mode, onDate, onMinute, disabled = false, hideLabel = false, displayValue, commitOnDone = false, borderless = false, empty = false, minimumDate, maximumDate, fullWidth = false }: {
+export function CalendarField({ label, date, minute, mode, onDate, onMinute, disabled = false, hideLabel = false, inlineLabel = false, displayValue, commitOnDone = false, borderless = false, empty = false, minimumDate, maximumDate, fullWidth = false }: {
   label: string; date: LocalDate; minute: number; mode: 'date' | 'time'; onDate?: (date: LocalDate) => void; onMinute?: (minute: number) => void;
-  disabled?: boolean; hideLabel?: boolean; displayValue?: string; commitOnDone?: boolean | 'or-backdrop'; borderless?: boolean; empty?: boolean;
+  disabled?: boolean; hideLabel?: boolean; inlineLabel?: boolean; displayValue?: string; commitOnDone?: boolean | 'or-backdrop'; borderless?: boolean; empty?: boolean;
   minimumDate?: LocalDate; maximumDate?: LocalDate; fullWidth?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,8 +39,9 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
     if (commitOnDone && (from === 'done' || (commitOnDone === 'or-backdrop' && session.selected))) accept(session.value);
     else if (!commitOnDone && from === 'done' && displayValue !== undefined) accept(value);
   };
-  return <View style={[styles.wrap, !fullWidth && styles.inline]}>{!hideLabel ? <Text style={styles.label}>{label}</Text> : null}
-    <Pressable accessibilityRole="button" accessibilityLabel={`${label}を選択`} accessibilityValue={{ text: empty ? '未指定' : displayValue ?? (mode === 'date' ? date.replaceAll('-', '/') : minuteLabel(minute)) }} disabled={disabled} onPress={() => {
+  const fieldValue = displayValue ?? (mode === 'date' ? date.replaceAll('-', '/') : minuteLabel(minute));
+  return <View style={[styles.wrap, !fullWidth && styles.inline]}>{!hideLabel && !inlineLabel ? <Text style={styles.label}>{label}</Text> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${label}を選択`} accessibilityValue={{ text: empty ? '未指定' : fieldValue }} disabled={disabled} onPress={() => {
       if (Platform.OS === 'android') DateTimePickerAndroid.open({ value, mode, is24Hour: true, timeZoneName: 'UTC', ...dateBounds,
         ...(mode === 'time' ? { minuteInterval: 5 as const, display: 'spinner' as const } : {}), onValueChange: (_event, picked) => accept(picked) });
       else {
@@ -49,7 +50,7 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
         setOpen(true);
       }
     }} style={({ pressed }) => [styles.button, { borderColor: colors.inputBorder }, borderless && { borderWidth: 0, backgroundColor: colors.surface },
-      pressed && !disabled && { backgroundColor: pressColors.tinted }]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[styles.value, { color: empty ? colors.muted : colors.ink }]}>{empty ? '--:--' : displayValue ?? (mode === 'date' ? date.replaceAll('-', '/') : minuteLabel(minute))}</Text>
+      pressed && !disabled && { backgroundColor: pressColors.tinted }]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[styles.value, { color: empty ? colors.muted : colors.ink }]}>{inlineLabel ? `${label}：` : ''}{empty ? '--:--' : fieldValue}</Text>
       <SymbolView name={mode === 'date' ? { ios: 'calendar', android: 'calendar_month' } : { ios: 'clock', android: 'schedule' }} size={19} tintColor={colors.accent} /></Pressable>
     {open && Platform.OS === 'ios' ? <Modal transparent animationType="fade" onRequestClose={() => finishPicker('backdrop')}>
       <View style={styles.pickerOverlay}>

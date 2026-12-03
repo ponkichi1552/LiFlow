@@ -63,6 +63,7 @@ import { timedCalendarChoreEvents, type TimedCalendarChore } from './timed-chore
 import { OWN_BIRTHDAY_EVENT_ID } from '../../domain/calendar/own-birthday';
 import { BirthdayCalendarDate } from '../../components/birthday-cake';
 import { CalendarMonthEvents } from './month-events';
+import { MonthChoreCount, MonthChorePopover, type MonthChoreAnchor } from './month-chore-popover';
 import { CalendarMoveScopeRequiredError, calendarEventValue, calendarMovedDraft, calendarSeriesMovedDraft, calendarFutureMovedDraft, calendarMonthDragTarget, calendarOccurrenceDraft, calendarSlotDraft, calendarAddDraft, type CalendarDragColumn, type CalendarMonthViewport } from './direct-actions';
 import { CalendarTimedEvent } from './calendar-timed-event';
 import { CalendarRecurrenceScopePicker, type CalendarEditScope } from './calendar-recurrence-scope';
@@ -164,6 +165,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     if (first) setAgendaTop(before => before?.anchor === anchor && before.day === first.from ? before : { anchor, day: first.from });
   }, []);
   const [monthPicker, setMonthPicker] = useState(false);
+  const [monthChores, setMonthChores] = useState<MonthChoreAnchor | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [overlap, setOverlap] = useState<{ day: LocalDate; eventIds: readonly string[]; start: number } | null>(null);
   const [searchFocus, setSearchFocus] = useState<{ eventId: string | null; anchorDate?: LocalDate; date: LocalDate; minute: number | null } | null>(null);
@@ -241,15 +243,17 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   };
   useFocusEffect(useCallback(() => () => {
     setSearchOpen(false);
+    setMonthChores(null);
     setSaveNotice(null);
     moveScopeAnswer.current?.(null);
     moveScopeAnswer.current = null;
     setMoveScopeEvent(null);
-  }, [setSearchOpen, setSaveNotice]));
+  }, [setSearchOpen, setMonthChores, setSaveNotice]));
   useEffect(() => () => {
     moveScopeAnswer.current?.(null);
     moveScopeAnswer.current = null;
     setMoveScopeEvent(null);
+    setMonthChores(null);
   }, [local?.database, local?.shared?.groupId, timeZone]);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(undoTimer.current), []);
@@ -261,7 +265,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const openNewEditor = (draft: CalendarEditorDraft) => setEditor({ ...draft, draftId: newCalendarDraftId() });
   const routeParams = useLocalSearchParams<{ calendarDate?: string; calendarMinute?: string; calendarJump?: string }>();
   const activeEditor = editor;
-  const calendarHelp = useCalendarHelp(!activeEditor && !searchOpen && !monthPicker && !viewMenu && !activeDragDay && !moveScopeOpen, preferences?.help);
+  const calendarHelp = useCalendarHelp(!activeEditor && !monthChores && !searchOpen && !monthPicker && !viewMenu && !activeDragDay && !moveScopeOpen, preferences?.help);
   const closeEditor = () => setEditor(null);
   const scroll = useAnimatedRef<FlatList<{ key: string }>>();
   const timelineTop = useRef<number | null>(null);
@@ -307,6 +311,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     return () => clearTimeout(timer);
   }, [month, choreThrough, busy, monthLoaded, onMonth]);
   const showMonth = view === 'month';
+  useEffect(() => () => setMonthChores(null), [showMonth]);
   const monthWindow = useMemo(() => createCalendarMonthWindow(), []);
   const range = view === 'list' ? { from: date, through: addDays(date, agendaLength) }
     : { from: calendarMonth(month, -1), through: addDays(calendarMonth(month, 2), -1) };
@@ -524,7 +529,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       setView('year');
     } else backToMonth();
   };
-  const swipeBlocked = Boolean(activeEditor || searchOpen || calendarHelp.open || monthPicker || viewMenu || overlap || moveScopeOpen);
+  const swipeBlocked = Boolean(activeEditor || monthChores || searchOpen || calendarHelp.open || monthPicker || viewMenu || overlap || moveScopeOpen);
   const horizontal = useMemo(() => createCalendarGesture(), []);
   useLayoutEffect(() => {
     const acceptsTabSwipe = () => !timelineView && !swipeBlocked && !dragDay.current && !modesTouched.current && Boolean(props.onNavigate);
@@ -1232,8 +1237,11 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         detail={monthDetail.value} appearances={appearances} fallbackAppearance={fallbackAppearance} dark={scheme === 'dark'}
         drag={{ helpTarget: registerHelpTarget, canMove: event => canMove(event, true), onBegin: event => beginMove(event, true), onCommit: commitMove,
           activeId: monthDrag.activeId, prepare: monthDrag.prepare, onOpen: openDay }} /> : null}
-      {hasSummary ? info?.loaded ? <View pointerEvents="none" style={styles.monthCount}><Text numberOfLines={1} adjustsFontSizeToFit style={styles.monthCountText}>{total > 0 ? <>家事 <Text style={styles.monthCountNumber}>{total}</Text>件{info.partial ? '+' : ''}</> : '一部未取得'}</Text></View>
-        : <Text pointerEvents="none" numberOfLines={1} style={[styles.caption, styles.monthCountText, { marginTop: 'auto' }]}>{busy ? '読込中' : '未取得'}</Text> : null}
+      {hasSummary && info ? <MonthChoreCount day={day} active={monthChores?.day === day} onOpen={setMonthChores}
+        label={info.partial && !total ? '一部未取得' : info.accessibilityCountLabel ?? (!info.loaded ? '未取得' : info.partial ? `確認できた家事${total}件、一部未取得` : `家事${total}件`)}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.monthCountText}>{!info.loaded ? busy ? '読込中' : '未取得' : total > 0
+          ? <>家事 <Text style={styles.monthCountNumber}>{total}</Text>件{info.partial ? '+' : ''}</> : '一部未取得'}</Text>
+      </MonthChoreCount> : null}
       {hidden.length > 0 ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.hiddenOutline]} /> : null}
     </View>;
   })}</View></View>;
@@ -1243,7 +1251,14 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const modeLabel = view === 'month' ? '月' : view === 'year' ? '年' : CALENDAR_DETAIL_LABELS[view];
   const Search = preview ? CalendarSearchContent : CalendarSearch;
   const yearBody = <CalendarYear initialYear={year} today={today} editorOpen={Boolean(activeEditor)} onMonth={next => navigateMonth(next)} onYear={setYear} onReady={yearReady} />;
-  const auxiliaryOpen = searchOpen || calendarHelp.open || moveScopeOpen || Boolean(overlap);
+  const monthChoreInfo = showMonth && monthChores ? dayInfo(monthChores.day) : null;
+  const monthChoreCount = monthChoreInfo?.total ?? monthChoreInfo?.pending ?? 0;
+  let monthChoreStatus: string | undefined;
+  if (monthChoreInfo && (!monthChoreInfo.loaded || monthChoreInfo.partial)) {
+    if (busy) monthChoreStatus = '家事を読み込み中…';
+    else monthChoreStatus = monthChoreCount || monthChoreInfo.partial ? '一部の家事は未取得です。' : '家事は未取得です。';
+  } else if (monthChoreInfo && !monthChoreCount) monthChoreStatus = 'この日の家事はありません。';
+  const auxiliaryOpen = searchOpen || calendarHelp.open || moveScopeOpen || Boolean(overlap || monthChoreInfo);
   const calendarActions = <View pointerEvents="box-none" testID="calendar-action-dock" style={[styles.actionRow, timelineView ? styles.timelineActions : styles.floatingActions]}>
       <Pressable accessibilityRole="button" accessibilityLabel="今日" onPress={goToday} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={styles.todayActionText}>今日</Text></Pressable>
       {undoMove && undoMove.capture.database === local?.database && undoMove.capture.groupId === local?.shared?.groupId ? <Pressable accessibilityRole="button" accessibilityLabel="移動を元に戻す" onPress={() => void undoLastMove()} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={[styles.caption, { color: palette.accent }]}>元に戻す</Text></Pressable> : null}
@@ -1370,6 +1385,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     </GestureDetector></GestureHandlerRootView>
     {timelineView ? calendarActions : null}
     </View>
+    {monthChores && monthChoreInfo ? <MonthChorePopover anchor={monthChores} count={monthChoreCount} onClose={() => setMonthChores(null)}
+      status={monthChoreStatus}>
+      {monthChoreCount > 0 ? props.renderChores(monthChores.day, 'month') : null}
+    </MonthChorePopover> : null}
     {moveScopeEvent ? <CalendarRecurrenceScopePicker {...moveScopeEvent} onSelect={answerMoveScope} onClose={() => answerMoveScope(null)} /> : null}
     {calendarHelp.open ? <CalendarHelp onClose={calendarHelp.close} onShow={calendarHelp.onShow} view={view} measureTargets={measureHelpTargets} /> : null}
     {overlap ? <CalendarOverlapSheet day={overlap.day} events={eventsOn(overlap.day).filter(event => overlap.eventIds.includes(event.id))}
@@ -1462,7 +1481,7 @@ const baseStyles = StyleSheet.create({
   dayNumber: { ...typography.calendarDate, color: palette.ink, fontWeight: '500', includeFontPadding: false, textAlign: 'center' },
   todayBadge: { backgroundColor: palette.accent }, selectedBadge: { backgroundColor: palette.accentSoft },
   todayNumber: { color: palette.accentInk, fontWeight: '800' }, selectedNumber: { color: palette.accent },
-  monthCount: { marginTop: 'auto', minHeight: MONTH_SUMMARY_HEIGHT, flexShrink: 0, backgroundColor: palette.elevated, borderRadius: 4, alignItems: 'center' }, monthCountText: { fontSize: 12, lineHeight: MONTH_SUMMARY_HEIGHT, color: palette.muted }, monthCountNumber: { fontSize: 13, fontWeight: '700', color: palette.ink },
+  monthCountText: { fontSize: 12, lineHeight: MONTH_SUMMARY_HEIGHT, color: palette.accent }, monthCountNumber: { fontSize: 13, fontWeight: '700', color: palette.accent },
   caption: { ...typography.caption, color: palette.muted }, error: { ...typography.caption, color: palette.warning, flex: 1 }, errorRow: { paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', gap: 8, alignItems: 'center' },
   summary: { flexDirection: 'row', gap: 5, alignItems: 'center', minHeight: 36, paddingHorizontal: 8 }, summaryTitle: { ...typography.label, color: palette.ink, fontWeight: '500', flex: 1 }, choreList: { gap: 0, paddingHorizontal: 2, paddingBottom: 4 },
   dayHeading: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingTop: 7, paddingBottom: 3 }, dayTitle: { ...typography.label, color: palette.ink, fontWeight: '600', textAlign: 'center' },

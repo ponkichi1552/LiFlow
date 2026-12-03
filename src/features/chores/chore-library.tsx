@@ -193,7 +193,7 @@ const baseStyles = StyleSheet.create({
   filters: { gap: 8 },
   horizontalFilters: { flexDirection: 'row', alignItems: 'center' },
   recordSearch: { flex: 1 },
-  recordDate: { minWidth: 105 },
+  recordDate: { minWidth: 150 },
   recordLabel: { flex: 1 },
   recordName: { flex: 0 },
   recordCheck: { width: 23, height: 23, borderRadius: 6, borderWidth: 1.5, borderColor: palette.muted, alignItems: 'center', justifyContent: 'center' },

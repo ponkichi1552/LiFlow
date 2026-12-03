@@ -14,7 +14,7 @@ export interface ApplianceLibraryItem {
   copyGroupId?: string;
 }
 
-function DeviceManualAction() {
+function DeviceManualAction({ prominent = false }: { prominent?: boolean }) {
   const [status, setStatus] = useState<'idle' | 'opening' | 'failed'>('idle');
   const active = useRef<object | null>(null);
   useFocusEffect(useCallback(() => {
@@ -39,7 +39,7 @@ function DeviceManualAction() {
   };
   return <>
     {status === 'failed' ? <Text accessibilityRole="alert" style={baseStyles.previewError}>PDFを開けませんでした。端末で読めるPDFと閲覧アプリを確認してください。</Text> : null}
-    <AppButton variant="quiet" compact title={status === 'opening' ? 'PDFを開いています…' : '端末の説明書を開く'}
+    <AppButton variant={prominent ? 'primary' : 'quiet'} compact title={status === 'opening' ? 'PDFを開いています…' : '端末の説明書を開く'}
       disabled={status === 'opening'} onPress={open} />
   </>;
 }
@@ -53,10 +53,17 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
   const styles = usePlannerBorderStyles(baseStyles);
   const deviceCanPick = allowDeviceManual && (Platform.OS === 'ios' || Platform.OS === 'android');
   const empty = personalReady && sharedReady && !items.length && !hasAnalysis && !analysisPending;
+  const manualNearTitle = deviceCanPick && !analysisAvailable;
   const hasBothSources = joined && items.some(item => item.source === 'shared') && items.some(item => item.source === 'personal');
   const continuing = useRef(false);
   const navigation = useNavigation();
   useEffect(() => navigation.addListener('focus', () => { continuing.current = false; }), [navigation]);
+  const addButton = analysisAvailable ? <AppButton title={joined ? '共有家電を追加' : '家電を追加'} disabled={busy} onPress={() => {
+    if (continuing.current || busy) return;
+    continuing.current = true;
+    try { onAdd(joined ? 'shared' : 'personal'); }
+    catch (cause) { continuing.current = false; throw cause; }
+  }} /> : null;
   return <View style={styles.root}>
     <FlatList data={items} keyExtractor={item => `${item.source}:${item.id}`} initialNumToRender={10}
       contentContainerStyle={styles.list}
@@ -65,13 +72,15 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
           {!analysisAvailable ? <AppButton title="家電の使い方" variant="quiet" compact
             onPress={() => router.push({ pathname: '/help', params: { section: '家電の登録とお手入れ' } })} /> : null}
         </View>
+        {manualNearTitle ? <DeviceManualAction prominent={empty} /> : null}
+        {empty ? addButton : null}
         {header}
         {!personalReady && showPersonalUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.caption}>個人の家電は未取得です。</Text> : null}
         {!analysisAvailable && !empty && (items.length || hasAnalysis) ? <Text style={styles.caption}>{items.length ? 'PDFからの追加は利用できません。登録済みの家電は開けます。' : 'このアプリではPDFから家電を追加できません。'}</Text> : null}
       </View>}
       ListEmptyComponent={empty ? <View style={styles.empty}>
-        <Text style={styles.body}>登録した家電はありません。</Text>
-        {!analysisAvailable ? <Text style={styles.caption}>このアプリではPDFから家電を追加できません。</Text> : null}
+        <Text style={manualNearTitle ? styles.caption : styles.body}>登録した家電はありません。</Text>
+        {!analysisAvailable && !manualNearTitle ? <Text style={styles.caption}>このアプリではPDFから家電を追加できません。</Text> : null}
       </View> : undefined}
       renderItem={({ item }) => {
         const primary = appliancePrimaryName(item, item.displayName);
@@ -88,14 +97,9 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
         <Chevron />
       </Pressable>; }}
       ListFooterComponent={footer ? <>{footer}</> : undefined} />
-    {deviceCanPick || analysisAvailable ? <View style={styles.add}>
-      {deviceCanPick ? <DeviceManualAction /> : null}
-      {analysisAvailable ? <AppButton title={joined ? '共有家電を追加' : '家電を追加'} disabled={busy} onPress={() => {
-        if (continuing.current || busy) return;
-        continuing.current = true;
-        try { onAdd(joined ? 'shared' : 'personal'); }
-        catch (cause) { continuing.current = false; throw cause; }
-      }} /> : null}
+    {(deviceCanPick && !manualNearTitle) || (analysisAvailable && !empty) ? <View style={styles.add}>
+      {deviceCanPick && !manualNearTitle ? <DeviceManualAction /> : null}
+      {!empty ? addButton : null}
     </View> : null}
   </View>;
 }

@@ -5,7 +5,9 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 import { buildHomeRows } from '../src/features/sharing/v2-ui/home-rows.ts';
 import { v2CalendarProjection } from '../src/features/sharing/v2-ui/calendar-projection.ts';
 import { homeReviewData, homeReviewScenarios, homeReviewViewer } from '../src/features/development/ui-review/home-review-data.ts';
-import { addDays } from '../src/domain/scheduling/local-date.ts';
+import { addDays, formatJapaneseDate } from '../src/domain/scheduling/local-date.ts';
+import { projectV2PrivateTasks } from '../src/features/sharing/v2-ui/private-overlay.ts';
+import { scrollCalendarToDate } from './helpers/calendar-ui.mjs';
 import { sharedLocalDate } from '../src/features/sharing/group-clock.ts';
 
 function home(scenario, scope = 'current', expanded = false, order = 'heavy') {
@@ -48,7 +50,8 @@ test('home counts only personal, assigned and open work across all sections, eve
     }));
     for (const scope of ['current', 'next']) {
       const rows = buildHomeRows(f.model, f.personal, f.overlay, scope, 'heavy', new Map(), true, true, true);
-      assert.ok(rows.listRows.some(row => row.item?.source === 'personal') || scope === 'next' && !rows.total);
+      if (scenario === 'completed') assert.equal(rows.listRows.some(row => row.item?.source === 'personal'), false, 'yesterday’s completed card is not assigned to today');
+      else assert.ok(rows.listRows.some(row => row.item?.source === 'personal') || scope === 'next' && !rows.total);
       assert.ok(!rows.listRows.some(row => others.has(row.item?.round?.choreId)));
       assert.equal(rows.total, rows.listRows.filter(row => row.kind === 'today').length);
       assert.equal(rows.done, rows.listRows.filter(row => row.kind === 'today' && row.item.row.completed).length);
@@ -200,6 +203,7 @@ test('the recording screen switches to a shared chore outside its suggested day 
   await screen.press('個人キッチン、1件');
   await tap('共有に記録');
   assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '共有に記録').props.accessibilityState.checked, true);
+  assert.match(screen.text(), /実施日：今日/u);
   assert.match(screen.text(), /よく記録する家事.*共用アイロンがけ/u);
   await screen.press('共用キッチン、1件');
   const sharedCheck = () => screen.nodes().find(node => node.props.accessibilityLabel === sharedChore.name);
@@ -306,9 +310,9 @@ for (const platform of ['ios', 'android']) {
     await screen.press('期限を過ぎた家事（1件）を開く');
     checkbox(screen, '玄関の床掃除を完了').props.onPress();
     await screen.flush();
-    assert.match(screen.text(), /4件中1件/);
+    assert.match(screen.text(), /5件中2件/);
     assert.equal(checkbox(screen, '玄関の床掃除を未完了に戻す').props.accessibilityState.checked, true);
-    screen.button('期限を過ぎた家事（1件）を閉じる');
+    assert.doesNotMatch(screen.text(), /期限を過ぎた家事/u);
     await screen.press('直前の完了を元に戻す');
     assert.match(screen.text(), /4件中1件/);
     assert.equal(checkbox(screen, '玄関の床掃除を完了').props.disabled, false);
@@ -331,7 +335,7 @@ for (const platform of ['ios', 'android']) {
     assert.match(fresh.text(), /4件中1件/);
   });
 
-  test(`${platform} completing several overdue chores keeps the same section and each checkbox can be undone independently`, async t => {
+  test(`${platform} confirmed private overdue chores move to today while pending shared checks remain independently undoable`, async t => {
     for (const scenario of ['overdue', 'expired-only']) {
       const screen = device(platform, scenario);
       t.after(() => screen.unmount());
@@ -341,22 +345,34 @@ for (const platform of ['ios', 'android']) {
       const before = new Map(placements().map(([kind, key]) => [key, kind]));
       assert.equal([...before.values()].filter(kind => kind === 'expired').length, 2);
       const chores = ['ベランダの清掃', '洗濯機の糸くずフィルター清掃'];
-      const verifyPlacement = () => {
-        assert.deepEqual(new Map(placements().map(([kind, key]) => [key, kind])), before);
-        if (scenario === 'overdue') assert.match(screen.text(), /3件中0件/);
-        else assert.doesNotMatch(screen.text(), /今日の家事/u);
+      const privateKey = [...before].find(([key, kind]) => key.startsWith('personal:') && kind === 'expired')[0];
+      const verifyPlacement = completed => {
+        const expected = new Map(before);
+        if (completed) expected.set(privateKey, 'today');
+        assert.deepEqual(new Map(placements().map(([kind, key]) => [key, kind])), expected);
       };
+      const keepExpiredVisible = async () => {
+        const toggle = screen.nodes().find(node => node.props.accessibilityLabel?.match(/^期限を過ぎた家事（\d+件）を開く$/u));
+        if (toggle) await screen.press(toggle.props.accessibilityLabel);
+      };
+      const privateName = screen.nodes().find(node => node.type === 'FlatList').props.data
+        .find(row => row.item?.key === privateKey).item.row.chore.name;
+      let privateCompleted = false;
       for (const chore of chores) {
+        await keepExpiredVisible();
         checkbox(screen, `${chore}を完了`).props.onPress();
         await screen.flush();
+        if (chore === privateName) privateCompleted = true;
+        await keepExpiredVisible();
         assert.equal(checkbox(screen, `${chore}を未完了に戻す`).props.accessibilityState.checked, true);
-        verifyPlacement();
+        verifyPlacement(privateCompleted);
       }
       checkbox(screen, `${chores[0]}を未完了に戻す`).props.onPress();
       await screen.flush();
+      await keepExpiredVisible();
       assert.equal(checkbox(screen, `${chores[0]}を完了`).props.accessibilityState.checked, false);
       assert.equal(checkbox(screen, `${chores[1]}を未完了に戻す`).props.accessibilityState.checked, true);
-      verifyPlacement();
+      verifyPlacement(privateName !== chores[0]);
     }
   });
 }
@@ -535,4 +551,88 @@ test('reading a chore guide retains the position in a long review list', async t
   await screen.press('前の画面に戻る');
   screen.button(opener);
   assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel?.startsWith('共用ワークスペース')));
+});
+
+test('shared Home uses an accepted visible work date or its retained day for that subject', () => {
+  const { model, personal } = homeReviewData('completed');
+  const today = model.plan.range.asOfDate;
+  const round = model.plan.occurrences.find(row => row.assigneeIds.includes(model.viewerUserId));
+  const subject = round.subjects[0];
+  const receipt = model.plan.history.find(record => subject.completionOperationIds.includes(record.operationId));
+  const yesterday = addDays(today, -1);
+  const tomorrow = addDays(today, 1);
+  const project = (values = new Map()) => buildHomeRows(model, personal, undefined, 'current', 'heavy', values, true, true, true)
+    .listRows.filter(row => row.item?.subject?.id === subject.id).map(row => row.kind);
+  const window = (from, through) => {
+    subject.executionWindowStart = from; subject.executionWindowEnd = through;
+    receipt.schedule = { ...receipt.schedule, windowStart: from, windowEnd: through };
+  };
+  window(today, tomorrow);
+  subject.suggestedDate = tomorrow;
+  receipt.performedAt = yesterday + 'T02:00:00Z';
+  receipt.performedTimeConfirmed = true;
+  const pending = { ...receipt, operationId: 'pending-only', performedAt: today + 'T02:00:00Z', acceptance: 'pending' };
+  subject.pendingCompletionIds = [pending.operationId];
+  model.plan.history = [pending, ...model.plan.history];
+  assert.deepEqual(project(), [], 'a confirmed past receipt is absent from today, overdue and upcoming');
+  assert.equal(v2CalendarProjection(model, personal, undefined, true).byDate.get(yesterday)?.some(row => row.id === subject.id), true);
+  window(tomorrow, tomorrow);
+  // Tokyo is already on today's civil date at 16:00 UTC yesterday.
+  receipt.performedAt = yesterday + 'T16:00:00Z';
+  assert.deepEqual(project(), ['today'], 'early completion moves from the recommendation to today once');
+  window(yesterday, yesterday);
+  assert.deepEqual(project(), ['today'], 'late completion moves out of expired');
+  assert.deepEqual(project(new Map([['shared:' + subject.id, false]])), ['expired'], 'pending undo reopens the expired occurrence');
+  receipt.performedTimeConfirmed = false;
+  assert.deepEqual(project(), ['expired'], 'a device-only preview retains the original checkbox before acknowledgment');
+  receipt.performedTimeConfirmed = true;
+  subject.completionOperationIds = ['retained'];
+  subject.retainedCompletion = { checkpointId: 'checkpoint', completedDate: yesterday, recorderUserIds: [model.viewerUserId] };
+  window(today, tomorrow);
+  assert.deepEqual(project(), []);
+  subject.retainedCompletion.completedDate = today;
+  assert.deepEqual(project(), ['today']);
+  round.assigneeIds = ['another-member'];
+  model.plan.policy.showCompletionStatus = false;
+  assert.deepEqual(project(), [], 'a retained receipt cannot expose another person’s card in the home list');
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} shared home and month place an early private completion on its actual day and keep the next cycle`, async t => {
+  const { model, snapshot, personal } = homeReviewData('mixed');
+  const today = model.plan.range.asOfDate;
+  const early = addDays(today, -2), next = addDays(today, 2);
+  const chore = { ...snapshot.chores[0], name: '日付を検証する家事' };
+  const entry = { ...snapshot.scheduleEntries.find(row => row.choreId === chore.id), cycleBaseDate: today, suggestedDate: today, windowStart: today, windowEnd: today };
+  const future = { ...entry, id: 'another-cycle', cycleBaseDate: next, suggestedDate: next, windowStart: next, windowEnd: next };
+  const receipt = { id: 'early-receipt', choreId: chore.id, householdId: chore.householdId, scheduleEntryId: entry.id, completedLocalDate: early,
+    completedAt: early + 'T05:00:00Z', outcome: 'completed', scheduledDate: today, scheduledWindowStart: today, scheduledWindowEnd: today };
+  const data = { ...snapshot, chores: [chore], scheduleEntries: [entry, future], completions: [receipt] };
+  const overlay = projectV2PrivateTasks({ ownerUserId: model.viewerUserId, snapshot: data, today, timeZone: snapshot.timeZone }, model.viewerUserId, model.plan.range);
+  const session = { controller: { actions: {} } };
+  const home = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { platform, exportName: 'V2GroupScreen', props: {
+    purpose: 'workspace', view: 'home', initialDisplay: { session, model: { ...model, personal, privateOverlay: overlay } }, lifecycleManaged: true,
+    loadSession: async () => session, onBack() {}, onConfiguration() {}, onHistory() {},
+  } });
+  t.after(() => home.unmount());
+  const cards = home.nodes().find(node => node.type === 'FlatList').props.data.filter(row => row.item?.row?.chore.id === chore.id);
+  assert.deepEqual(cards.map(row => [row.kind, row.item.row.entryId]), [['upcoming', future.id]]);
+  assert.doesNotMatch(home.text(), /に完了/u);
+  const calendar = screenHarness('src/features/sharing/v2-ui/calendar.tsx', { platform, exportName: 'V2Calendar', props: {
+    model, personal, month: today.slice(0, 7) + '-01', selectedDate: today, privateOverlay: overlay, busy: false,
+    actions: {}, run: () => assert.fail('opening the calendar must not write'), onMonth() {}, onSelectDate() {}, onRound() {},
+  } });
+  t.after(() => calendar.unmount());
+  const popoverNames = async day => {
+    await scrollCalendarToDate(calendar, day);
+    const label = formatJapaneseDate(day, { year: true }) + 'の家事一覧';
+    if (!calendar.nodes().some(node => node.props.accessibilityLabel === label)) return [];
+    await calendar.press(label);
+    const modal = calendar.nodes().find(node => node.type === 'Modal' && node.props.transparent);
+    const names = calendar.nodes([modal]).filter(node => node.type === 'Text').map(node => node.children.join(''));
+    await calendar.press('家事一覧を閉じる');
+    return names;
+  };
+  assert.equal((await popoverNames(early)).filter(name => name === chore.name).length, 1);
+  assert.equal((await popoverNames(today)).includes(chore.name), false);
+  assert.equal((await popoverNames(next)).filter(name => name === chore.name).length, 1);
 });

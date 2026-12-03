@@ -149,7 +149,7 @@ function PersonalChoreRecording({ onPersonalSetup }: { onPersonalSetup?: () => v
       action={onPersonalSetup ? { title: '個人の家事を設定', onPress: onPersonalSetup } : undefined} /></View>
       : snapshot ? <ChoreLibrary chores={chores} recording={{
       frequentIds,
-      dateControl: <CalendarField label="実施日" hideLabel date={date} minute={0} mode="date" onDate={setDate}
+      dateControl: <CalendarField label="実施日" inlineLabel date={date} minute={0} mode="date" onDate={setDate}
         displayValue={date === today ? '今日' : date.slice(5).replace('-', '/')} minimumDate={minimumDate} maximumDate={today} commitOnDone fullWidth />,
       checked: id => optimistic.get(keyFor(id)) ?? records.has(id),
       locked: isLocked,

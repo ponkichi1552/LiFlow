@@ -4,7 +4,7 @@ import type { LoadOrder } from '../../../domain/scheduling/task-priority';
 import { orderTaskRows } from '../../../domain/scheduling/task-row-order.ts';
 import type { V2GroupScreenModel } from '../v2/controller';
 import type { v2CalendarProjection } from './calendar-projection';
-import { privateOverlayForViewer, type V2PrivateOverlayState, type V2PrivateTaskRow } from './private-overlay.ts';
+import { privateOverlayCalendarRows, privateOverlayForViewer, type V2PrivateOverlayState, type V2PrivateTaskRow } from './private-overlay.ts';
 import { createV2RoundVisibility } from './round-visibility.ts';
 import { dateTaskOccurrenceReference } from '../../../domain/scheduling/date-task-reference.ts';
 
@@ -12,7 +12,7 @@ type Projection = ReturnType<typeof v2CalendarProjection>;
 type SharedRow = NonNullable<ReturnType<Projection['byDate']['get']>>[number];
 export type V2HomeUpcomingRow = ({ source: 'shared'; key: string } & SharedRow) | { source: 'personal'; key: string; row: V2PrivateTaskRow };
 
-/** Reuse the calendar projection but show each occurrence only on its recommendation. */
+/** Reuse the calendar projection but show each occurrence on its confirmed completion date or, while pending, its recommendation. */
 export function v2HomeUpcomingRows(model: V2GroupScreenModel, projection: Projection, privateValue: V2PrivateOverlayState | undefined,
   range: { from: LocalDate; through: LocalDate }, order: LoadOrder, values?: ReadonlyMap<string, boolean>) {
   const overlay = privateOverlayForViewer(privateValue, model.viewerUserId);
@@ -26,10 +26,10 @@ export function v2HomeUpcomingRows(model: V2GroupScreenModel, projection: Projec
   const groups: { date: LocalDate; rows: V2HomeUpcomingRow[] }[] = [];
   for (let date = range.from; date <= range.through; date = addDays(date, 1)) {
     const rows: V2HomeUpcomingRow[] = [
-      ...(projection.byDate.get(date) ?? []).filter(entry => entry.date === date && date > model.plan.range.asOfDate && !homeSharedIds.has(entry.subject.id))
+      ...(projection.byDate.get(date) ?? []).filter(entry => (entry.confirmedHomeDate ?? entry.date) === date && date > model.plan.range.asOfDate && !homeSharedIds.has(entry.subject.id))
         .map(entry => ({ ...entry, source: 'shared' as const, key: `shared:${entry.subject.id}` })),
-      ...(overlay?.status === 'ready' ? overlay.byDate.get(date) ?? [] : []).filter(row => row.suggestedDate === date && overlay?.status === 'ready' && date > overlay.today
-        && !homePrivateIds.has(dateTaskOccurrenceReference(row.revision) ?? ''))
+      ...(overlay?.status === 'ready' && date > overlay.today ? privateOverlayCalendarRows(overlay, date) : [])
+        .filter(row => !homePrivateIds.has(dateTaskOccurrenceReference(row.revision) ?? ''))
         .map(row => ({ source: 'personal' as const, key: row.key, row })),
     ];
     if (rows.length) groups.push({ date, rows: orderTaskRows(rows, model.plan.range.asOfDate, item => item.source === 'personal'

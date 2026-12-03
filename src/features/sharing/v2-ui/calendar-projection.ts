@@ -4,7 +4,7 @@ import type { V2GroupScreenModel } from '../v2/controller.ts';
 import type { V2PersonalPlan } from '../v2/personal-plan.ts';
 import { compareDateOccurrence } from '../../../domain/scheduling/date-tasks.ts';
 import { sharedLocalDate } from '../group-clock.ts';
-import { createV2RoundVisibility, v2IsHomeSubject } from './round-visibility.ts';
+import { createV2RoundVisibility, v2CanShowCompletion, v2HomeCompletionDay, v2IsHomeSubject } from './round-visibility.ts';
 import { v2BacklogTarget } from './backlog-target.ts';
 
 export function v2CalendarMonthBounds(day: LocalDate, offset = 0) {
@@ -53,12 +53,14 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
     const override = completionValues?.get(`shared:${target.subject.id}`) ?? completionValues?.get(`shared:${subject.id}`);
     const completed = visible.showStatus && (override ?? subject.completed);
     const pendingUndo = visible.showStatus && subject.completed && override === false && recommendation?.state === 'completed';
-    const completion = completed || pendingUndo ? visible.relatedWork.find(record => record.active && record.outcome === 'completed' && record.acceptance === 'accepted') : undefined;
+    const completion = completed || pendingUndo ? visible.relatedWork.find(record => record.active && record.outcome === 'completed' && record.acceptance === 'accepted'
+      && (!forHome || subject.completionOperationIds.includes(record.operationId) && v2CanShowCompletion(model, record))) : undefined;
     const observedCompletionDate = completion ? sharedLocalDate(new Date(completion.performedAt), model.plan.timeZone) : subject.retainedCompletion?.completedDate;
     const windowStart = completion?.schedule?.windowStart ?? subject.executionWindowStart;
     const windowEnd = completion?.schedule?.windowEnd ?? subject.executionWindowEnd;
     return { id: subject.id, round, subject, recommendation, completed, date: recommendation?.date ?? subject.suggestedDate,
       completedDate: completed ? observedCompletionDate : undefined,
+      confirmedHomeDate: forHome && completed ? v2HomeCompletionDay(model, subject, visible) : undefined,
       // Completed subjects temporarily carry their common suggestion instead of
       // a personal recommendation. Keep the clicked day until the undo and its
       // recommendation are read together. Expired work returns straight to its
@@ -70,7 +72,8 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
   const byDate = new Map<LocalDate, typeof entries>(); const counts = new Map<LocalDate, number>();
   for (const entry of entries) {
     const dates: LocalDate[] = [];
-    if (recommendedOnly) dates.push(entry.pendingUndoDate ?? entry.completedDate ?? entry.date);
+    if (entry.confirmedHomeDate) dates.push(entry.confirmedHomeDate);
+    else if (recommendedOnly) dates.push(entry.pendingUndoDate ?? entry.completedDate ?? entry.date);
     else {
       const from = entry.windowStart > fromDate ? entry.windowStart : fromDate;
       const through = entry.windowEnd < throughDate ? entry.windowEnd : throughDate;
@@ -89,7 +92,7 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
     const selected = new Map<string, typeof entries[number]>();
     const choice = (entry: typeof entries[number]) => ({ id: entry.id, suggestedDate: entry.date,
       completed: entry.completed,
-      completedOnDate: entry.completedDate === date || entry.pendingUndoDate === date,
+      completedOnDate: (entry.confirmedHomeDate ?? entry.completedDate) === date || entry.pendingUndoDate === date,
       inWindow: entry.windowStart <= date && date <= entry.windowEnd });
     for (const entry of list) {
       const key = JSON.stringify([entry.round.choreId, entry.subject.subjectUserId]);

@@ -28,6 +28,7 @@ export interface V2PrivateOverlay {
   status: 'ready'; ownerUserId: string; householdId: string; timeZone: string; today: LocalDate; setupCompleted: boolean;
   range: { from: LocalDate; through: LocalDate }; generatedThrough: LocalDate;
   home: V2PrivateTaskRow[]; byDate: Map<LocalDate, V2PrivateTaskRow[]>; counts: Map<LocalDate, number>;
+  actualDateRows?: Record<string, V2PrivateTaskRow[]>;
   dailyLoad: Partial<Record<LocalDate, V2PersonalDayLoad>>;
   sharedPlanning?: CapturedSharedPlanning;
   calendarLongDates?: LocalDate[];
@@ -59,6 +60,7 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
   for (const completion of snapshot.completions) buckets.get(completion.choreId)?.completions.push(completion);
   const home: V2PrivateTaskRow[] = [];
   const byDate = new Map<LocalDate, V2PrivateTaskRow[]>();
+  const actualDateRows: NonNullable<V2PrivateOverlay['actualDateRows']> = {};
   const counts = new Map<LocalDate, number>();
   const dailyLoad: V2PrivateOverlay['dailyLoad'] = {};
   if (snapshot.settings.setupCompleted) for (const { chore, entries, completions } of buckets.values()) {
@@ -67,12 +69,18 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
     // Keep the original selector and completion ordering. Index once so each calendar cell need not scan unrelated history.
     const firstByEntry = new Map<string, ChoreCompletion>(); const legacy: ChoreCompletion[] = [];
     const needed = new Set<ChoreCompletion>();
+    const legacyOwnerDays = new Map<string, LocalDate>();
     for (const completion of completions) {
       if (completion.outcome !== 'completed') continue;
       if (completion.scheduleEntryId) { if (!firstByEntry.has(completion.scheduleEntryId)) firstByEntry.set(completion.scheduleEntryId, completion); }
       else legacy.push(completion);
       const period = completionPeriod(completion);
       const recordedDate = completionRecordedDate(completion);
+      if (!completion.completedLocalDate) {
+        const ownerDate = completionHistoryDay(completion, timeZone);
+        legacyOwnerDays.set(completion.id, ownerDate);
+        if (ownerDate >= from && ownerDate <= through) needed.add(completion);
+      }
       if (period.start <= through && period.end >= from || completionIncludesDate(completion, today)
         || recordedDate >= from && recordedDate <= through) needed.add(completion);
     }
@@ -82,9 +90,10 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
     }
     const relevant = completions.filter((completion) => needed.has(completion));
     // Old receipts have no frozen civil day. Home and the recording form use the owner's region.
-    const legacyOwnerDays = new Map(relevant.filter(record => !record.completedLocalDate).map(record => [record.id, completionHistoryDay(record, timeZone)]));
     const select = createDateTaskSelector(entries, relevant, [chore]);
-    const rows = (date: LocalDate, graceDays: 0 | 3) => select(date, graceDays, graceDays === 3).map((task): V2PrivateTaskRow => ({
+    const selectActual = relevant.length ? createDateTaskSelector(entries, relevant, [chore],
+      record => record.completedLocalDate ?? legacyOwnerDays.get(record.id)!) : select;
+    const rows = (date: LocalDate, graceDays: 0 | 3, selector = select) => selector(date, graceDays, graceDays === 3).map((task): V2PrivateTaskRow => ({
       ...(task.entry ? { entryId: task.entry.id } : {}), source: 'personal', key: `personal:${JSON.stringify([ownerUserId, snapshot.household.id, date, graceDays, chore.id,
         ...((task.entry?.seasonalWork ?? task.completion?.seasonalWork) ? [task.entry?.seasonalWork ?? task.completion?.seasonalWork] : [])])}`,
       revision: dateTaskRevision(task), ownerUserId, householdId: snapshot.household.id, date, graceDays, chore,
@@ -95,10 +104,23 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
       windowStart: task.completion?.scheduledWindowStart ?? task.entry?.windowStart ?? task.completion?.scheduledDate,
       windowEnd: task.completion?.scheduledWindowEnd ?? task.entry?.windowEnd ?? task.completion?.scheduledDate,
     }));
-    home.push(...rows(today, 3));
+    const calendarToday = rows(today, 3);
+    const actualRows = (date: LocalDate, graceDays: 0 | 3, windowRows: V2PrivateTaskRow[]) => {
+      if (selectActual === select) return windowRows;
+      return rows(date, graceDays, selectActual).map(row => {
+        const other = windowRows.find(item => item.key === row.key);
+        if (other?.revision === row.revision) return other;
+        // The same day can select another cycle in the execution-window view; keep both command identities.
+        const actual = other ? { ...row, key: row.key + ':actual' } : row;
+        (actualDateRows[date] ??= []).push(actual);
+        return actual;
+      });
+    };
+    home.push(...actualRows(today, 3, calendarToday));
     for (let date = range.from; date <= range.through; date = addDays(date, 1)) {
-      const selected = rows(date, date === today ? 3 : 0);
+      const selected = date === today ? calendarToday : rows(date, 0);
       if (selected.length) byDate.set(date, [...(byDate.get(date) ?? []), ...selected]);
+      if (date !== today) actualRows(date, 0, selected);
     }
     for (const [date, count] of calendarPendingCountsByDate(entries, relevant)) {
       if (date < range.from || date > range.through) continue;
@@ -130,16 +152,25 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
   }
   return { status: 'ready', ownerUserId, householdId: snapshot.household.id, today, timeZone, range: { ...range },
     ...(snapshot.personalSharedPlanning?.ownerUserId === ownerUserId ? { sharedPlanning: snapshot.personalSharedPlanning } : {}),
-    generatedThrough: addDays(today, 180), setupCompleted: snapshot.settings.setupCompleted, home: order(home, today), byDate, counts, dailyLoad, calendarLongDates, calendarLongRows };
+    generatedThrough: addDays(today, 180), setupCompleted: snapshot.settings.setupCompleted, home: order(home, today), actualDateRows, byDate, counts, dailyLoad, calendarLongDates, calendarLongRows };
 }
 
 /** Display counts use the same execution-period rows as home and the selected day. */
-export function privateOverlayCalendarRows(rows: readonly V2PrivateTaskRow[], date: LocalDate) {
-  return rows.filter(row => (row.completedDate ?? row.suggestedDate) === date);
+export function privateOverlayCalendarRows(overlay: V2PrivateOverlay, date: LocalDate) {
+  const original = overlay.byDate.get(date) ?? [];
+  const actual = overlay.actualDateRows?.[date];
+  const rows = actual ? [...original.filter(row => !actual.some(other => other.chore.id === row.chore.id && other.seasonalWork === row.seasonalWork)), ...actual] : original;
+  return rows.filter(row => (row.completed ? row.legacyOwnerDate ?? row.completedDate ?? row.suggestedDate : row.suggestedDate) === date);
+}
+export function privateOverlayCalendarDates(overlay: V2PrivateOverlay) {
+  return new Set([...overlay.byDate.keys(), ...Object.keys(overlay.actualDateRows ?? {}) as LocalDate[]]);
 }
 export function privateOverlayPendingCounts(overlay: V2PrivateOverlay | undefined, values?: ReadonlyMap<string, boolean>, recommendedOnly = false) {
   const counts = new Map<LocalDate, number>();
-  if (overlay) for (const [date, rows] of overlay.byDate) counts.set(date, (recommendedOnly ? privateOverlayCalendarRows(rows, date) : rows).filter(row => !(values?.get(row.key) ?? row.completed)).length);
+  if (overlay) for (const date of recommendedOnly ? privateOverlayCalendarDates(overlay) : overlay.byDate.keys()) {
+    const rows = recommendedOnly ? privateOverlayCalendarRows(overlay, date) : overlay.byDate.get(date) ?? [];
+    counts.set(date, rows.filter(row => !(values?.get(row.key) ?? row.completed)).length);
+  }
   return counts;
 }
 
@@ -171,7 +202,7 @@ export function createV2PrivateTaskSource(input: { ownerUserId: string; assertAc
       const value = projectV2PrivateTasks({ ...data, snapshot: { ...data.snapshot, chores: data.snapshot.chores.filter(chore => !common.has(chore.id)) } }, input.ownerUserId, range);
       await input.assertAccess();
       if (generation === reading) {
-        for (const row of [...value.home, ...[...value.byDate.values()].flat(), ...value.calendarLongRows ?? []]) {
+        for (const row of [...value.home, ...Object.values(value.actualDateRows ?? {}).flat(), ...[...value.byDate.values()].flat(), ...value.calendarLongRows ?? []]) {
           if (row.provisional) continue;
           selected.delete(row.key);
           selected.set(row.key, { date: row.date, graceDays: row.graceDays, choreId: row.chore.id, revision: row.revision, completed: row.completed });

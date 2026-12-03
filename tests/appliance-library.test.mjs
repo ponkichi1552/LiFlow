@@ -39,6 +39,8 @@ for (const platform of ['ios', 'android']) {
     });
     t.after(() => screen.unmount());
     const title = '端末の説明書を開く';
+    assert.match(screen.text(), /端末の説明書を開く.*登録した家電はありません/u);
+    assert.doesNotMatch(screen.text(), /PDFから家電を追加できません/u);
     const press = screen.button(title).props.onPress;
     await Promise.all([press(), press()]); await screen.flush();
     assert.equal(pickCount, 1);

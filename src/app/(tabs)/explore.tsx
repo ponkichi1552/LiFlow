@@ -13,12 +13,13 @@ import type { LocalDate } from '@/domain/shared/types';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { useTaskCompletion } from '@/hooks/use-task-completion';
 import { PlannerCalendar } from '@/features/calendar/planner-calendar';
+import { MonthChoreNames } from '@/features/calendar/month-chore-popover';
 import type { CalendarView } from '@/features/calendar/display-store';
 import { useLocalCalendar } from '@/features/calendar/use-local-calendar';
 import { personalCalendarTasks } from '@/features/calendar/personal-projection';
 import { dateTaskKey } from '@/features/planner/task-mutations';
 import { personalLongCalendarPreviews } from '@/features/calendar/long-cycle-preview';
-import { completionRecordedDate } from '@/domain/scheduling/completion-matching';
+import { completionHistoryDay } from '@/features/planner/history-selection';
 import { calendarChoreDisplayThrough } from '@/features/calendar/chore-display-range';
 import { calendarChoreTimeLabel } from '@/features/calendar/chore-time-label';
 import { timedCalendarChoreSearchTarget } from '@/features/calendar/timed-chores';
@@ -73,7 +74,8 @@ function PersonalCalendarScreen() {
     <PlannerCalendar agendaDataRevision={snapshot} today={today} timeZone={timeZone} selectedDate={selectedDate} onSelectDate={setSelectedDate} local={local}
       timedChores={snapshot.scheduleEntries.flatMap(entry => entry.calendarTime && chores.has(entry.choreId) ? [{ id: entry.id, name: chores.get(entry.choreId)!.name, ...entry.calendarTime, onOpen: () => choreSource === 'personal' ? router.navigate({ pathname: '/calendar-chore-date', params: { choreId: entry.choreId, entryId: entry.id } }) : open(entry.choreId) }] : [])}
       busy={completion.pending.size > 0} onNavigate={navigate} weatherDays={forecast.week?.days}
-      loadSearchChores={() => [...new Set([...snapshot.scheduleEntries.map(row => row.suggestedDate), ...snapshot.completions.map(completionRecordedDate), ...longDates])].flatMap(date => [
+      loadSearchChores={() => [...new Set([...snapshot.scheduleEntries.map(row => row.suggestedDate),
+        ...snapshot.completions.map(row => completionHistoryDay(row, snapshot.timeZone)), ...longDates])].flatMap(date => [
         ...rowsFor(date).map(task => ({ key: `personal:${dateTaskKey(task)}:${date}`, title: chores.get(task.choreId)?.name ?? '', date, source: choreSource,
           ...(task.entry?.calendarTime ? timedCalendarChoreSearchTarget(task.entry.id, task.entry.calendarTime.start, timeZone) : {}) })),
         ...tentativeFor(date).map(row => ({ key: `personal:${row.entry.id}`, title: row.chore.name, date, source: choreSource })),
@@ -95,6 +97,10 @@ function PersonalCalendarScreen() {
       notice={error || completion.error ? <View style={styles.notice}><Text accessibilityRole="alert" style={styles.error}>{completion.error ?? error}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact disabled={completion.pending.size > 0 || completion.reading} onPress={() => void completion.retryRead()} /></View> : null}
       renderChores={(date, view) => {
         const tasks = rowsFor(date); const previews = tentativeFor(date);
+        if (view === 'month') return <MonthChoreNames rows={[
+          ...tasks.map(task => ({ key: dateTaskKey(task), name: chores.get(task.choreId)?.name ?? '家事' })),
+          ...previews.map(row => ({ key: row.entry.id, name: row.chore.name })),
+        ]} />;
         return <View style={styles.tasks}>{tasks.map(task => renderTask(task, date, view))}{previews.map(row => <TaskCheckboxRow key={row.entry.id} compact narrowCalendar={view === 'three' || view === 'week' ? view : undefined} provisional chore={row.chore} contextLabel="次回の仮予定" onOpen={() => open(row.chore.id)} executionWindow={{ start: row.entry.windowStart, end: row.entry.windowEnd }} />)}
           {!tasks.length && !previews.length ? <Text style={styles.caption}>この日の家事はありません。</Text> : null}</View>;
       }} />

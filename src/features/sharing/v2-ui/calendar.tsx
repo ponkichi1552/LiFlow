@@ -15,12 +15,13 @@ import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
 import type { V2PersonalPlan } from '../v2/personal-plan';
 import { v2CalendarMonthBounds, v2CalendarProjection } from './calendar-projection';
 import { V2RoundCard } from './round-card';
-import { privateOverlayForViewer, privateOverlayCalendarRows } from './private-overlay';
+import { privateOverlayForViewer, privateOverlayCalendarRows, privateOverlayCalendarDates } from './private-overlay';
 import type { V2PrivateOverlayState, V2PrivateTaskSource } from './private-overlay';
 import { V2PrivateTaskCard } from './private-task-card';
 import { createV2WasteCalendarProjector } from '../v2/calendar-waste-policy.ts';
 import type { V2WasteOccurrence as V2WasteEntry } from '../v2/waste-state';
 import { PlannerCalendar } from '../../calendar/planner-calendar';
+import { MonthChoreNames } from '../../calendar/month-chore-popover';
 import type { CalendarDayInfo, PlannerCalendarProps } from '../../calendar/planner-calendar';
 import type { LocalCalendarBinding } from '../../calendar/use-local-calendar';
 import { calendarChoreDisplayThrough } from '../../calendar/chore-display-range';
@@ -91,7 +92,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
     const next = privateOverlay.calendarLongRows ?? [];
     const nextKeys = new Set(next.map(row => row.key));
     const longChores = new Set(next.map(row => row.chore.id));
-    for (const [date, rows] of privateOverlay.byDate) if (date <= choreThrough) result.set(date, privateOverlayCalendarRows(rows, date)
+    for (const date of privateOverlayCalendarDates(privateOverlay)) if (date <= choreThrough) result.set(date, privateOverlayCalendarRows(privateOverlay, date)
       .filter(row => date < privateOverlay.today || row.completed || !longChores.has(row.chore.id) || nextKeys.has(row.key)));
     for (const row of next) {
       const rows = new Map((result.get(row.date) ?? []).map(value => [value.key, value]));
@@ -193,6 +194,8 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
     wasteLabelsForDate={date => wasteForDate(date).filter(entry => entry.hidden !== true).map(entry => entry.occurrence.label)}
     renderChores={(date, view) => {
       const entries = entriesFor(date);
+      if (view === 'month') return <MonthChoreNames rows={entries.map(item => ({ key: item.key, source: item.source,
+        name: item.source === 'personal' ? item.row.chore.name : chores.get(item.entry.round.choreId)?.name ?? '共有家事' }))} />;
       const mixedSources = entries.some(item => item.source === 'personal') && entries.some(item => item.source === 'shared');
       const narrowCalendar = view === 'three' || view === 'week' ? view : undefined;
       return <View testID="calendar-chore-list">

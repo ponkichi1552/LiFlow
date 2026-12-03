@@ -32,7 +32,7 @@ import type {
 import { householdSettingsFromRow } from './personal-settings-view.ts';
 import type { HouseholdSettingsRow } from './personal-settings-view';
 import { completionCycleDate, completionWasRecordedBeforeWindow } from '@/domain/scheduling/completion-matching';
-import { selectDateTasks } from '@/domain/scheduling/date-tasks';
+import { createDateTaskSelector, selectDateTasks } from '@/domain/scheduling/date-tasks';
 import type { DateTask } from '@/domain/scheduling/date-tasks';
 import { dateTaskRevision, dateTaskOccurrenceReference, sameDateTaskOccurrence } from '@/domain/scheduling/date-task-reference';
 import type { PersonalDateTaskCommand } from '@/domain/scheduling/date-task-reference';
@@ -87,6 +87,7 @@ import { PERSONAL_HOUSEHOLD_ID as LOCAL_HOUSEHOLD_ID } from '../../domain/chores
 import { adaptiveOwnerClock, readAdaptiveOwnerInputs, withAdaptiveOwnerInputScope, withAdaptiveOwnerTransaction, adaptiveOwnerReaderIdentity, AdaptiveOwnerInputsChangedError } from './adaptive-owner-inputs.ts';
 import { adaptiveOwnerCalendarClock } from './calendar-planning-clock.ts';
 import { snapshotPersonalPlacementPreferences } from '../../features/planner/personal-placement-preferences.ts';
+import { completionHistoryDay } from '../../features/planner/history-selection.ts';
 import type { PersonalPlacementPreferences } from '../../features/planner/personal-placement-preferences';
 import type { AdaptiveOwnerInputs, AdaptiveOwnerReader } from './adaptive-owner-inputs';
 import type { CapturedSharedPlanning } from '../../features/planner/shared-adaptive-load';
@@ -1937,6 +1938,12 @@ async function setPersonalDateTaskCompletedImpl(database: SQLiteDatabase, comman
     const candidates = selectDateTasks(entries, completions, command.date, command.graceDays, [chore], command.graceDays === 3);
     let task: DateTask | undefined = candidates.find(task => dateTaskRevision(task) === command.revision)
       ?? (intent ? candidates.find(task => sameDateTaskOccurrence(command.revision, dateTaskRevision(task))) : undefined);
+    if (!task && !intent) {
+      const now = new Date();
+      const { timeZone } = await adaptiveOwnerClock(database, now, { today: localDateFromDate(now), timeZone: getDeviceTimeZone() });
+      const selectByWorkDay = createDateTaskSelector(entries, completions, [chore], record => completionHistoryDay(record, timeZone));
+      task = selectByWorkDay(command.date, command.graceDays, command.graceDays === 3).find(candidate => dateTaskRevision(candidate) === command.revision);
+    }
     if (intent && (!task || !sameDateTaskOccurrence(command.revision, dateTaskRevision(task)))) {
       // Another overlapping cycle may now sort first. Resolve only the exact
       // original cycle, using current stored entries and actual completion facts.

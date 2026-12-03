@@ -16,6 +16,7 @@ import { ChoreDateFields } from '../../calendar/chore-date-fields';
 import { calendarChoreTimeLabel } from '../../calendar/chore-time-label';
 import { INITIAL_CATEGORIES, UNCATEGORIZED_CALENDAR_CATEGORY, minuteLabel, newEventDraft, recurrenceLabel, type CalendarEvent, type CalendarOccurrence, type EventDraft } from '../../calendar/events';
 import { PlannerCalendar } from '../../calendar/planner-calendar';
+import { MonthChoreNames } from '../../calendar/month-chore-popover';
 import type { LocalCalendarBinding } from '../../calendar/use-local-calendar';
 import { V2ChoreProcedures } from '../../sharing/v2-ui/chore-procedures';
 import { V2PrivateTaskNotice } from '../../sharing/v2-ui/private-task-card';
@@ -269,7 +270,9 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
         return { loaded: true, partial: partial && date === today, total: rows.length, pending: pending.length,
           minutes: pending.reduce((value, row) => value + (row.definition.estimatedMinutes ?? 0), 0) };
       }}
-      renderChores={(date, view) => <View testID="calendar-chore-list">
+      renderChores={(date, view) => view === 'month' ? <MonthChoreNames rows={(rowsByDate.get(date) ?? []).map(item => ({
+        key: item.key, name: item.definition.name, source: item.source,
+      }))} /> : <View testID="calendar-chore-list">
         {partial && date === today ? <V2PrivateTaskNotice sharedTimeZone={zone}
           overlay={{ status: 'unavailable', message: 'この日の個人家事は未取得です。' }} /> : null}
         {(rowsByDate.get(date) ?? []).map(item =>

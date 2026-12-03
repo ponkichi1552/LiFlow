@@ -2,7 +2,7 @@ import type { ChoreCompletion, ChoreDefinition, ChoreScheduleEntry } from '../..
 import type { LocalDate } from '../../domain/shared/types';
 import type { PlannerSnapshot } from '../../platform/storage/repository';
 import { compareDateOccurrence, type DateTask } from '../../domain/scheduling/date-tasks.ts';
-import { completionCycleDate, completionMatchesEntry, completionRecordedDate, completionPeriod } from '../../domain/scheduling/completion-matching.ts';
+import { completionMatchesEntry } from '../../domain/scheduling/completion-matching.ts';
 import { addDays, weekdayOf } from '../../domain/scheduling/local-date.ts';
 import { scopedDateTaskKey } from './task-mutations.ts';
 import { orderTaskRows } from '../../domain/scheduling/task-row-order.ts';
@@ -56,57 +56,31 @@ export function orderHomeTaskRows(rows: readonly HomeTaskRow[], today: LocalDate
 export function homeUpcomingTasks(entries: readonly ChoreScheduleEntry[], completions: readonly ChoreCompletion[],
   from: LocalDate, through: LocalDate, chores: readonly ChoreDefinition[]): DateTask[] {
   const active = new Map(chores.filter(chore => chore.enabled && !chore.archived).map(chore => [chore.id, chore.householdId]));
-  const entryIds = new Set(entries.map(entry => entry.id));
-  type IndexedCompletion = { record: ChoreCompletion; index: number };
-  const exact = new Map<string, IndexedCompletion>();
-  const legacy = new Map<string, IndexedCompletion[]>();
-  completions.forEach((record, index) => {
-    if (record.outcome !== 'completed') return;
+  const completedEntries = new Set<string>();
+  const legacy = new Map<string, ChoreCompletion[]>();
+  for (const record of completions) {
+    if (record.outcome !== 'completed' || active.get(record.choreId) !== record.householdId) continue;
     if (record.scheduleEntryId) {
-      if (!entryIds.has(record.scheduleEntryId)) return;
-      const key = JSON.stringify([record.choreId, record.scheduleEntryId]);
-      if (!exact.has(key)) exact.set(key, { record, index });
+      completedEntries.add(JSON.stringify([record.choreId, record.scheduleEntryId]));
     } else {
       const rows = legacy.get(record.choreId) ?? [];
-      rows.push({ record, index });
+      rows.push(record);
       legacy.set(record.choreId, rows);
     }
-  });
-  const occurrences = new Map<string, DateTask>();
+  }
+  const selected = new Map<string, DateTask>();
   for (const entry of entries) {
     if (active.get(entry.choreId) !== entry.householdId) continue;
-    const candidate = exact.get(JSON.stringify([entry.choreId, entry.id]));
-    const older = legacy.get(entry.choreId)?.find(row => (!candidate || row.index < candidate.index) && completionMatchesEntry(row.record, entry));
-    const completion = (older ?? candidate)?.record;
-    // A later recommendation must not move an already recorded occurrence or
-    // display it again beside the completion's original day in the group Home.
-    const suggestedDate = completion?.scheduledDate ?? entry.suggestedDate;
+    const { suggestedDate } = entry;
     if (suggestedDate < from || suggestedDate > through) continue;
-    occurrences.set(entry.id, { id: entry.id, choreId: entry.choreId, suggestedDate, entry, completion, completed: Boolean(completion) });
-  }
-  const recorded = new Set([...occurrences.values()].map(task => task.completion?.id));
-  for (const completion of completions) {
-    if (completion.outcome !== 'completed' || active.get(completion.choreId) !== completion.householdId || recorded.has(completion.id)) continue;
-    const date = completion.scheduledDate ?? completionRecordedDate(completion);
-    const key = completion.scheduleEntryId ?? `completed:${completion.id}`;
-    if (date < from || date > through || occurrences.has(key)) continue;
-    occurrences.set(key, { id: `completed:${completion.id}`, choreId: completion.choreId, suggestedDate: date, completed: true, completion });
-  }
-  // Like the day selector, Home shows one occurrence per chore/meaning/day.
-  // A precompleted round and the real next round may share a recommendation;
-  // retain both in storage, but never show two adjacent copies of that chore.
-  const selected = new Map<string, DateTask>();
-  const choice = (task: DateTask) => {
-    const date = task.suggestedDate;
-    const period = task.completion ? completionPeriod(task.completion) : task.entry ? { start: task.entry.windowStart, end: task.entry.windowEnd } : undefined;
-    return { id: task.id, suggestedDate: date, completed: task.completed,
-      completedOnDate: Boolean(task.completion && completionCycleDate(task.completion) === date),
-      inWindow: Boolean(period && period.start <= date && date <= period.end) };
-  };
-  for (const task of occurrences.values()) {
-    const key = JSON.stringify([task.choreId, task.suggestedDate, task.entry?.seasonalWork ?? task.completion?.seasonalWork ?? null]);
+    if (completedEntries.has(JSON.stringify([entry.choreId, entry.id]))
+      || legacy.get(entry.choreId)?.some(record => completionMatchesEntry(record, entry))) continue;
+    const task = { id: entry.id, choreId: entry.choreId, suggestedDate, entry, completed: false };
+    const key = JSON.stringify([entry.choreId, suggestedDate, entry.seasonalWork ?? null]);
     const prior = selected.get(key);
-    if (!prior || compareDateOccurrence(choice(task), choice(prior), task.suggestedDate) < 0) selected.set(key, task);
+    const choice = (value: DateTask) => ({ ...value, completedOnDate: false,
+      inWindow: Boolean(value.entry && value.entry.windowStart <= suggestedDate && suggestedDate <= value.entry.windowEnd) });
+    if (!prior || compareDateOccurrence(choice(task), choice(prior), suggestedDate) < 0) selected.set(key, task);
   }
   return [...selected.values()];
 }

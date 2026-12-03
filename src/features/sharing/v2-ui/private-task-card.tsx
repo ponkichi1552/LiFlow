@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 import { AppButton, Card } from '../../../components/planner-ui';
 import { TaskCheckboxRow } from '../../../components/task-checkbox-row';
 import { formatJapaneseDate } from '../../../domain/scheduling/local-date';
-import { formatNumericDate, homeCompletionLabel } from '../../../domain/scheduling/date-display';
+import { formatNumericDate } from '../../../domain/scheduling/date-display';
 import type { V2PrivateOverlayState, V2PrivateTaskRow, V2PrivateTaskSource } from './private-overlay';
 import { v2FormStyles as styles } from './form-controls';
 import { V2ChoreProcedures } from './chore-procedures';
@@ -34,7 +34,6 @@ export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = ro
   const queueable = !row.provisional && feedback?.supports?.('personal') && feedback.request;
   return <View style={{ gap: 6 }}>
     <TaskCheckboxRow chore={{ ...chore, category: `本人のみ${chore.category ? ` · ${chore.category}` : ''}` }} completed={completed} source="personal" home={home} compact={compact} narrowCalendar={narrowCalendar} mixedSources={mixedSources} detailsExpanded={onOpen ? undefined : open} homeSourceLabel={showHomeSource ? '個人' : undefined}
-      completedOnLabel={home && completed ? homeCompletionLabel(row.legacyOwnerDate ?? row.completedDate, homeDate ?? today) : undefined}
       detail={homeDate && row.graceDays === 3 && !overdue && row.date !== homeDate ? formatNumericDate(row.date, row.date.slice(0, 4) !== homeDate.slice(0, 4)) : undefined}
       calendarTimeLabel={showCalendarTime ? calendarChoreTimeLabel(row.calendarTime, timeZone) : undefined}
       provisional={row.provisional} contextLabel={row.calendarTimeIssue ? '時刻を確認' : row.provisional ? '次回の仮予定' : undefined}
@@ -54,7 +53,7 @@ export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = ro
           if (!changed || row.completed || !home) return;
           try {
             const next = await source.read({ from: row.date, through: row.date }, new Date());
-            const saved = [...next.home, ...(next.byDate.get(row.date) ?? [])].find(item => item.key === row.key && item.completed
+            const saved = [...next.home, ...(next.byDate.get(row.date) ?? [])].find(item => item.completed
               && sameOccurrenceAfterCompletion(row.revision, item.revision));
             return saved ? { undo: () => source.setCompleted(saved.key, saved.revision, false) } : undefined;
           } catch { /* A missing Undo receipt must not turn a stored completion into a failed write. */ }

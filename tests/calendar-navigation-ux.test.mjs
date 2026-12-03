@@ -35,6 +35,11 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} month mode keeps the last day layout and opens the tapped date`, async t => {
     const screen = make();
     t.after(() => screen.unmount());
+    await screen.press('カレンダーの表示を選択');
+    assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '月表示'), false);
+    assert.match(screen.text(), /日付を開くときの表示/u);
+    assert.equal(screen.button('1日表示').props.accessibilityState.selected, true);
+    await screen.press('表示の選択を閉じる');
     await selectCalendarView(screen, '3日表示');
     await selectCalendarView(screen, '月表示');
     assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, '月表示');
@@ -229,6 +234,38 @@ for (const platform of ['ios', 'android']) {
       }
     } finally { screen.unmount(); }
   });
+  test(`${platform} month chore popover keeps the tapped date and updates partial rows without reporting a false zero`, async t => {
+    const date = '2026-10-30';
+    let info = { loaded: false }, names = [];
+    const screen = make({ selectedDate: '2026-10-31', dayInfo: day => day === date ? info : { loaded: true, total: 0 },
+      onSelectDate: () => assert.fail('inspecting a count must keep the current date'),
+      renderChores: (day, view) => { assert.equal(day, date); assert.equal(view, 'month'); return names.join(' '); } });
+    t.after(() => screen.unmount());
+    await scrollCalendarToDate(screen, date);
+    const trigger = '2026年10月30日の家事一覧';
+    await screen.press(trigger);
+    const body = () => screen.nodes().find(node => node.type === 'Modal' && node.props.transparent);
+    const contents = () => screen.nodes([body()]).find(node => node.type === 'ScrollView');
+    assert.ok(contents());
+    assert.match(screen.text(), /家事は未取得です/u);
+    assert.doesNotMatch(screen.text(), /この日の家事はありません/u);
+    info = { loaded: true, partial: true, total: 0 }; screen.render();
+    assert.match(screen.text(), /一部の家事は未取得/u);
+    assert.doesNotMatch(screen.text(), /この日の家事はありません/u);
+    names = ['浴槽を洗う']; info = { loaded: true, partial: true, total: 1 }; screen.render();
+    assert.match(screen.text(), /浴槽を洗う/u); assert.match(screen.text(), /一部の家事は未取得/u);
+    info = { loaded: true, total: 0 }; screen.render();
+    assert.match(screen.text(), /この日の家事はありません/u);
+    assert.doesNotMatch(screen.text(), /浴槽を洗う/u);
+    body().props.onRequestClose(); await screen.flush();
+    assert.equal(body(), undefined);
+    info = { loaded: true, total: 1 }; screen.render();
+    await screen.press(trigger);
+    screen.nodes().find(node => node.props.testID === 'month-chores-outside').props.onPress();
+    await screen.flush(); assert.equal(body(), undefined);
+    assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, '月表示');
+    assert.equal(screen.button(trigger).props.accessibilityState.expanded, false);
+  });
   test(`${platform} month cells distinguish unavailable partial and zero while total and pending remain separate`, async () => {
     const screen = make({ selectedDate: '2026-10-31', dayInfo: date => date === '2026-10-31' ? { loaded: true, total: 3, pending: 1 }
       : date === '2026-10-30' ? { loaded: true, total: 2, pending: 2, partial: true }
@@ -244,3 +281,21 @@ for (const platform of ['ios', 'android']) {
     assert.ok(screen.text().includes('未取得'));
   });
 }
+
+test('month chore popover fits safe screen edges and scrolls long names with enlarged text', t => {
+  const width = 320, height = 420;
+  const insets = { left: 12, right: 10, top: 26, bottom: 16 };
+  for (const [x, y, side] of [[15, 34, 'top'], [305, 395, 'bottom']]) {
+    const screen = screenHarness('src/features/calendar/month-chore-popover.tsx', { exportName: 'MonthChorePopover', width, height, fontScale: 2.2,
+      mocks: { 'react-native-safe-area-context': { useSafeAreaInsets: () => insets } },
+      props: { anchor: { day: '2026-10-30', touch: { x, y } }, count: 45, status: '一部の家事は未取得です。', children: '家事'.repeat(90), onClose() {} } });
+    t.after(() => screen.unmount());
+    const frame = screen.nodes().find(node => node.props.accessibilityViewIsModal);
+    const position = Object.assign({}, ...frame.props.style);
+    assert.ok(position.left >= insets.left && position.left + position.width <= width - insets.right);
+    assert.equal(position[side], (side === 'top' ? y : height - y) + 7);
+    assert.ok(position.maxHeight <= height - position[side] - (side === 'top' ? insets.bottom : insets.top));
+    assert.ok(screen.nodes([frame]).some(node => node.type === 'ScrollView'));
+    assert.ok(screen.text().includes('家事'.repeat(90)));
+  }
+});

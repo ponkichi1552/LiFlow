@@ -315,6 +315,23 @@
     ]
   },
   {
+    "feature": "calendar-month-chore-count-popover",
+    "tests": [
+      {
+        "file": "tests/calendar-day-chore-display.test.mjs",
+        "name": "${platform} calendar settings hide only day chores on personal and mixed shared calendars and search opens the visible result"
+      },
+      {
+        "file": "tests/calendar-navigation-ux.test.mjs",
+        "name": "${platform} month chore popover keeps the tapped date and updates partial rows without reporting a false zero"
+      },
+      {
+        "file": "tests/calendar-navigation-ux.test.mjs",
+        "name": "month chore popover fits safe screen edges and scrolls long names with enlarged text"
+      }
+    ]
+  },
+  {
     "feature": "optional-calendar-day-chore-visibility",
     "tests": [
       {
@@ -16800,12 +16817,12 @@
         "name": "${platform} Home shows the matched work day and the recording form uses that same owner day"
       },
       {
-        "file": "tests/home-occurrence-projection.test.mjs",
+        "file": "tests/ui-review-home-data.test.mjs",
         "name": "shared Home uses an accepted visible work date or its retained day for that subject"
       },
       {
         "file": "tests/home-occurrence-projection.test.mjs",
-        "name": "personal home keeps a completed occurrence on its saved day and preserves separate later cycles with the same name"
+        "name": "personal calendar shows early completion on the work day and Home keeps the separate later cycle"
       },
       {
         "file": "tests/home-occurrence-projection.test.mjs",

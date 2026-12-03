@@ -9,7 +9,7 @@ import { homeSummary } from '../../planner/home-summary.ts';
 import { v2CalendarProjection } from './calendar-projection.ts';
 import { v2HomeUpcomingRows, type V2HomeUpcomingRow } from './home-upcoming.ts';
 import type { V2PrivateOverlayState } from './private-overlay';
-import { createV2RoundVisibility, v2IsHomeSubject } from './round-visibility.ts';
+import { createV2RoundVisibility, v2CanShowCompletion, v2HomeCompletionDay, v2IsHomeSubject } from './round-visibility.ts';
 import { orderTaskRows } from './task-order.ts';
 
 export function buildHomeRows(
@@ -26,27 +26,30 @@ export function buildHomeRows(
   const visibility = createV2RoundVisibility(model);
   const choreById = new Map(model.plan.chores.map(chore => [chore.id, chore]));
   const sharedExpired = entries.filter(({ round, subject }) => {
-    if (subject.showExpiredOnHome) return true;
-    if (!subject.completed) return false;
-    const { showStatus, relatedWork } = visibility(round, subject);
+    if (!subject.completed) return subject.showExpiredOnHome;
+    const visible = visibility(round, subject);
+    const { showStatus, relatedWork } = visible;
     if (!showStatus) return false;
-    const completion = relatedWork.find(record => record.active && record.outcome === 'completed' && record.acceptance === 'accepted');
+    const completion = relatedWork.find(record => subject.completionOperationIds.includes(record.operationId) && record.active
+      && record.outcome === 'completed' && record.acceptance === 'accepted' && v2CanShowCompletion(model, record));
     if (!isHomeTaskExpired(completion?.schedule?.windowEnd ?? subject.executionWindowEnd, asOfDate)) return false;
     if (completionValues.get(`shared:${subject.id}`) === false) return true;
-    const performedDate = completion ? sharedLocalDate(new Date(completion.performedAt), model.plan.timeZone) : subject.retainedCompletion?.completedDate;
-    return performedDate === asOfDate;
+    // Keep a local, unacknowledged check in its overdue section until its actual day is confirmed.
+    return !v2HomeCompletionDay(model, subject, visible) && completion && !completion.performedTimeConfirmed
+      && sharedLocalDate(new Date(completion.performedAt), model.plan.timeZone) === asOfDate;
   }).map(item => ({ ...item, source: 'shared' as const, key: `shared:${item.subject.id}` }));
   const waste = (model.waste?.occurrences ?? []).filter(entry => entry.occurrence.date === asOfDate && entry.hidden !== true);
   const candidates = [
-    ...today.filter(entry => entry.subject.automaticBacklog !== 'later').map((entry) => ({ source: 'shared' as const, key: `shared:${entry.subject.id}`, ...entry })),
-    ...(privateOverlay?.status === 'ready' ? privateOverlay.home : []).map((row) => ({ source: 'personal' as const, key: row.key, row }))];
+    ...today.filter(entry => entry.subject.automaticBacklog !== 'later' || entry.confirmedHomeDate === asOfDate).map((entry) => ({ source: 'shared' as const, key: `shared:${entry.subject.id}`, ...entry })),
+    ...(privateOverlay?.status === 'ready' ? privateOverlay.home.filter(row => !row.completed || !(row.legacyOwnerDate ?? row.completedDate) || (row.legacyOwnerDate ?? row.completedDate) === privateOverlay.today) : []).map((row) => ({ source: 'personal' as const, key: row.key, row }))];
   type HomeTask = (typeof candidates | typeof sharedExpired)[number];
   const priority = (item: HomeTask): TaskPriority & { asOfDate?: LocalDate; estimatedMinutes?: number } => item.source === 'personal'
       ? { completed: completionValues.get(item.key) ?? item.row.completed, load: item.row.chore.load, estimatedMinutes: item.row.chore.estimatedMinutes, recommendedDate: item.row.suggestedDate, windowStart: item.row.windowStart, windowEnd: item.row.windowEnd, asOfDate: privateOverlay?.status === 'ready' ? privateOverlay.today : undefined }
       : { completed: visibility(item.round, item.subject).showStatus && (completionValues.get(item.key) ?? item.subject.completed),
         load: choreById.get(item.round.choreId)?.load ?? 'light', estimatedMinutes: choreById.get(item.round.choreId)?.estimatedMinutes, recommendedDate: recommendations.get(item.subject.id)?.date ?? item.subject.suggestedDate, windowStart: item.subject.executionWindowStart, windowEnd: item.subject.executionWindowEnd };
   const allHomeRows = orderTaskRows(candidates, model.plan.range.asOfDate, priority, order);
-  const privateExpired = allHomeRows.filter(item => item.source === 'personal' && isHomeTaskExpired(
+  const privateExpired = allHomeRows.filter(item => item.source === 'personal'
+    && !(item.row.completed && (item.row.legacyOwnerDate ?? item.row.completedDate) && completionValues.get(item.key) !== false) && isHomeTaskExpired(
     item.row.windowEnd, privateOverlay?.status === 'ready' ? privateOverlay.today : asOfDate));
   const expiredKeys = new Set([...sharedExpired, ...privateExpired].map(item => item.key));
   const homeRows = allHomeRows.filter(item => !expiredKeys.has(item.key));

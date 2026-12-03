@@ -1,3 +1,4 @@
+import { sharedLocalDate } from '../group-clock.ts';
 import type { V2GroupScreenModel } from '../v2/controller.ts';
 import type { V2PlannedOccurrence, V2SubjectPlan } from '../v2/common-plan.ts';
 import type { V2CompletionRecord } from '../v2/completion-history';
@@ -18,6 +19,17 @@ export function v2CanShowCompletion(model: V2GroupScreenModel, record: V2Complet
   return viewer === model.adminUserId || model.plan.policy?.showCompletionStatus === true
     || record.recorderUserId === viewer || record.performerUserId === viewer || record.subjectUserId === viewer
     || record.subjectUserId === null && (record.originalAssigneeIds.length === 0 || record.originalAssigneeIds.includes(viewer));
+}
+
+/** Only an acknowledged, visible work receipt (or its retained checkpoint) can move a home card. */
+export function v2HomeCompletionDay(model: V2GroupScreenModel, subject: V2SubjectPlan,
+  visibility: ReturnType<ReturnType<typeof createV2RoundVisibility>>) {
+  if (!subject.completed || !visibility.showStatus) return undefined;
+  const record = visibility.relatedWork.find(work => subject.completionOperationIds.includes(work.operationId)
+    && work.active && work.acceptance === 'accepted' && work.outcome === 'completed' && work.performedTimeConfirmed && v2CanShowCompletion(model, work));
+  if (record) return sharedLocalDate(new Date(record.performedAt), model.plan.timeZone);
+  if (visibility.owns || visibility.admin || model.plan.policy?.showCompletionStatus || subject.retainedCompletion?.recorderUserIds.includes(model.viewerUserId))
+    return subject.retainedCompletion?.completedDate;
 }
 
 function v2OwnsSubject(viewer: string, round: V2PlannedOccurrence, subject: V2SubjectPlan) {

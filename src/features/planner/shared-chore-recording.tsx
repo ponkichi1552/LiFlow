@@ -110,7 +110,7 @@ export function SharedChoreRecording({ source, visible }: { source: SharedChoreR
       recording={{
         frequentIds,
         dateControl: <View style={styles.dates}>
-          <CalendarField label="実施日" hideLabel date={date} minute={0} mode="date" onDate={day => { setSelection({ day }); setInputError(undefined); }}
+          <CalendarField label="実施日" inlineLabel date={date} minute={0} mode="date" onDate={day => { setSelection({ day }); setInputError(undefined); }}
             displayValue={date === today ? '今日' : date.slice(5).replace('-', '/')} minimumDate={minimumDate} maximumDate={today} commitOnDone fullWidth />
           {past ? <CalendarField label="実施時刻" hideLabel date={date} minute={selection?.minute ?? 12 * 60} mode="time"
             displayValue={selection?.minute === undefined ? '時刻を選ぶ' : undefined} commitOnDone fullWidth

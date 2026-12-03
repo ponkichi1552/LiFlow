@@ -10,9 +10,9 @@ import { usePlannerTabBarLayout } from '@/components/planner-tab-bar';
 import { TaskCheckboxRow } from '@/components/task-checkbox-row';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { FirstRunSetup } from '@/features/onboarding/first-run-setup';
-import { selectDateTasks, type DateTask } from '@/domain/scheduling/date-tasks';
+import { createDateTaskSelector, type DateTask } from '@/domain/scheduling/date-tasks';
 import { addDays, localDateFromDate } from '@/domain/scheduling/local-date';
-import { formatNumericDate, homeCompletionLabel } from '@/domain/scheduling/date-display';
+import { formatNumericDate } from '@/domain/scheduling/date-display';
 import { completionHistoryDay } from '@/features/planner/history-selection';
 import type { LocalDate } from '@/domain/shared/types';
 import type { ChoreCompletion } from '@/domain/chores/types';
@@ -141,8 +141,11 @@ function PersonalHomeScreen() {
     const tasks = completion.project(rows.map(row => row.task), records);
     return rows.map((row, index) => ({ ...row, task: tasks[index] }));
   };
-  const orderedHomeRows = orderHomeTaskRows(sources.flatMap(scope => projectRows(homeTaskRows(
-    selectDateTasks(scope.snapshot.scheduleEntries, scope.snapshot.completions, scope.today, 3, scope.chores, true), scope.chores, scope.source, scope.today), scope.snapshot.completions)), today, display.order);
+  const orderedHomeRows = orderHomeTaskRows(sources.flatMap(scope => {
+    const select = createDateTaskSelector(scope.snapshot.scheduleEntries, scope.snapshot.completions, scope.chores,
+      record => completionHistoryDay(record, scope.snapshot.timeZone));
+    return projectRows(homeTaskRows(select(scope.today, 3, true), scope.chores, scope.source, scope.today), scope.snapshot.completions);
+  }), today, display.order);
   const homeKeys = new Set(orderedHomeRows.map(row => row.key));
   const { from: periodStart, through: periodEnd } = homeUpcomingRange(today, weekScope);
   const throughNextWeek = homeUpcomingRange(today, 'next').through;
@@ -161,7 +164,7 @@ function PersonalHomeScreen() {
   for (const row of orderedHomeRows) {
     const completion = row.task.completion;
     const windowEnd = completion?.scheduledWindowEnd ?? row.task.entry?.windowEnd ?? completion?.scheduledDate;
-    (isHomeTaskExpired(windowEnd, row.today) ? expiredRows : orderedDueToday).push(row);
+    (!completion && isHomeTaskExpired(windowEnd, row.today) ? expiredRows : orderedDueToday).push(row);
   }
   const todayTotal = orderedDueToday.length;
   const onlyExpired = todayTotal === 0 && expiredRows.length > 0;
@@ -181,12 +184,9 @@ function PersonalHomeScreen() {
   const onRecord = () => router.push('/record-chore');
   const renderTask = (row: HomeTaskRow, index: number, last: boolean, overdue = false, sectionDate = today) => {
     const { task, chore, source } = row;
-    const timeZone = combined && source === 'personal' ? personal.snapshot?.timeZone : snapshot.timeZone;
-    const completedDay = task.completed && task.completion ? completionHistoryDay(task.completion, timeZone) : undefined;
     const differentDay = !overdue && sectionDate === today && row.today !== today;
     return <HomeMotionRow key={row.key} index={index}>
       <TaskCheckboxRow chore={chore} home lastInList={last} completed={task.completed} source={source} mixedSources={mixedSources} overdue={overdue}
-        completedOnLabel={homeCompletionLabel(completedDay, today)}
         seasonalWork={task.entry?.seasonalWork ?? task.completion?.seasonalWork}
         contextLabel={combined ? source === 'personal' ? '個人' : groupName : undefined}
         detail={differentDay ? formatNumericDate(row.today, row.today.slice(0, 4) !== today.slice(0, 4)) : undefined}

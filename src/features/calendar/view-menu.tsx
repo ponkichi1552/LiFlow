@@ -24,10 +24,10 @@ export function CalendarViewMenu({ value, onSelect, onClose, view, monthDetail, 
     <View accessibilityViewIsModal style={[styles.menu, { width: menuWidth, right: Math.min(66 + insets.right, width - insets.left - menuWidth - 12),
       top: insets.top + 54, maxHeight: Math.max(100, height - insets.top - insets.bottom - 70) }]}>
       <ScrollView>
-      <Pressable accessibilityRole="button" accessibilityLabel="月表示" accessibilityState={{ selected: view === 'month' }}
-        onPress={() => { onSelect('month'); onClose(); }} style={({ pressed }) => [styles.option, view === 'month' && styles.pressed, pressed && { opacity: .7 }]}>
-        <Text style={styles.label}>月</Text>{view === 'month' ? <Text aria-hidden style={styles.check}>✓</Text> : null}
-      </Pressable>
+      {view !== 'month' ? <Pressable accessibilityRole="button" accessibilityLabel="月表示"
+        onPress={() => { onSelect('month'); onClose(); }} style={({ pressed }) => [styles.option, pressed && { opacity: .7 }]}>
+        <Text style={styles.label}>月</Text>
+      </Pressable> : null}
       {overview ? <Text accessibilityRole="header" style={[styles.caption, { paddingTop: 8 }]}>日付を開くときの表示</Text> : null}
       {(Object.keys(CALENDAR_DETAIL_LABELS) as CalendarDetailView[]).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${CALENDAR_DETAIL_LABELS[mode]}表示`} accessibilityState={{ selected: selectedDetail === mode }}
         onPress={() => {
