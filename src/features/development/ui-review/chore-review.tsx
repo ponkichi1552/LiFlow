@@ -46,7 +46,7 @@ export function ChoreReview({ scenario, onExit }: { scenario: string; onExit(): 
   if (readFailed) return <PlannerLoadState header={header('家事一覧')} message="家事を読み込んでいます。" error="家事一覧を読み込めませんでした。"
     retry={async () => setReadFailed(false)} />;
   const openGuide = guideId ? chores.find(chore => chore.id === guideId) : undefined;
-  const guide = openGuide ? <Page header={header(openGuide.name, () => setGuideId(undefined), '家事一覧に戻る')}>
+  const guide = openGuide ? <Page header={header('家事の説明', () => setGuideId(undefined), '家事一覧に戻る')}>
     <ChoreGuide chore={openGuide} mode="balanced" />
   </Page> : null;
   const list = toggles ? <Page header={header('家事ごとの設定')}>

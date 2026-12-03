@@ -19,13 +19,13 @@ for (const platform of ['ios', 'android']) {
     await screen.change('家事、素材、困りごとを検索', '水回り ガス');
     await screen.press('水回り設備の点検の説明を開く');
     const warning = 'ガス事業者の緊急窓口へすぐ連絡する。';
-    assert.ok(screen.text().includes(warning), 'Emergency advice is visible without opening the detailed steps');
-    assert.ok(screen.text().indexOf(warning) < screen.text().indexOf('判断のポイント'));
-    await screen.press('詳しい手順・注意点を開く');
-    assert.equal(screen.text().split(warning).length - 1, 1);
-    assert.ok(screen.text().includes('家事の手順'));
+    const text = screen.text();
+    assert.equal(text.split(warning).length - 1, 1);
+    assert.ok(text.includes('家事の手順'));
+    assert.ok(text.indexOf(warning) < text.indexOf('家事の手順'));
+    assert.ok(!text.includes('詳しい手順・注意点'));
   });
-  test(`${platform} bundled guide visuals appear in the matching expanded instructions`, async t => {
+  test(`${platform} bundled guide visuals appear in the matching guide on entry`, t => {
     const chores = createPersonalChoreDefinitions('test');
     for (const [suffix, label] of [
       ['086', '残り物を小分けし、ふた付きの容器に入れて冷蔵した例'],
@@ -35,8 +35,6 @@ for (const platform of ['ios', 'android']) {
       const screen = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide', platform, props: { chore, mode: 'balanced' },
         mocks: { '../../../assets/images/chore-leftovers-storage.jpg': 1 } });
       t.after(() => screen.unmount());
-      assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === label));
-      await screen.press('詳しい手順・注意点を開く');
       assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === label));
     }
   });
@@ -55,7 +53,7 @@ for (const platform of ['ios', 'android']) {
       assert.equal(revealed, 1);
     }
   });
-  test(`${platform} all 36 guides render the document cadence conditions and fixed table minutes`, async () => {
+  test(`${platform} all 36 guides render reviewed instructions on entry with cadence conditions and fixed table minutes`, () => {
     const catalog = createHouseholdChoreDefinitions('local-household');
     for (const [index, source] of HOUSEHOLD_CARE_GUIDE.entries()) {
       const chore = catalog.find(row => row.id === HOUSEHOLD_CARE_IDS[index]);
@@ -64,17 +62,16 @@ for (const platform of ['ios', 'android']) {
       assert.ok(text.includes(source.name));
       assert.ok(text.includes('判断のポイント'));
       assert.ok(!text.includes('確認に使った資料'));
-      assert.ok(!text.includes('家事の手順'));
+      assert.ok(text.includes('家事の手順'));
+      assert.ok(!text.includes('詳しい手順・注意点'));
       assert.ok(text.includes(source.frequency)); if (source.conditions) assert.ok(text.includes(source.conditions));
       assert.ok(text.includes(`目安 約${source.estimatedMinutes}分`));
-      await screen.press('詳しい手順・注意点を開く');
-      const opened = screen.text();
       const description = viewedGuideLine(chore, 'description', source.description);
-      if (description) assert.ok(opened.includes(description));
+      if (description) assert.ok(text.includes(description));
       for (const step of source.instructions) {
         const revised = viewedGuideLine(chore, 'instructions', step);
-        if (revised) assert.ok(opened.includes(revised), `${source.number} shows the reviewed instruction`);
-        else assert.ok(!opened.includes(step), `${source.number} omits the removed duplicate`);
+        if (revised) assert.ok(text.includes(revised), `${source.number} shows the reviewed instruction`);
+        else assert.ok(!text.includes(step), `${source.number} omits the removed duplicate`);
       }
     }
   });

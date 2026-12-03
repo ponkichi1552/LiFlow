@@ -11313,7 +11313,7 @@
       },
       {
         "file": "tests/household-care-guide-ui.test.mjs",
-        "name": "${platform} all 36 guides render the document cadence conditions and fixed table minutes"
+        "name": "${platform} all 36 guides render reviewed instructions on entry with cadence conditions and fixed table minutes"
       },
       {
         "file": "tests/household-care-guide-ui.test.mjs",

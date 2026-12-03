@@ -232,9 +232,8 @@ for (const platform of ['ios', 'android']) {
     screen.button('負荷の並び順：軽い順');
     await screen.press('浴室の清掃の説明を開く');
     assert.match(screen.text(), /判断のポイント/);
-    assert.doesNotMatch(screen.text(), /家事の手順/);
-    await screen.press('詳しい手順・注意点を開く');
     assert.match(screen.text(), /家事の手順/);
+    assert.doesNotMatch(screen.text(), /詳しい手順・注意点/);
     await screen.press('前の画面に戻る');
     await screen.press('設定を開く');
     await screen.press('負荷の並び順：軽い順');

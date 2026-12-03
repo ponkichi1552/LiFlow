@@ -299,7 +299,6 @@ test('feature screen contract: chore categories, kana heading search and trivia 
     const first = screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.endsWith('の説明を開く'));
     assert.ok(first.props.accessibilityLabel.startsWith('キッチン'), 'kana heading matches must come first');
     await screen.press(kitchen.name + 'の説明を開く');
-    await screen.press('詳しい手順・注意点を開く');
     assert.ok(screen.text().includes('注意事項') && screen.text().includes('豆知識'));
     assert.ok(!screen.text().includes('手順、必要な道具、注意事項を確認できます。'), 'obsolete detail header must not return');
     await screen.press('前の画面に戻る'); await screen.change('家事、素材、困りごとを検索', '');

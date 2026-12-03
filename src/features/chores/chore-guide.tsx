@@ -1,7 +1,6 @@
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { useState, type ReactNode } from 'react';
-import { AccordionSection } from '../../components/accordion-section';
+import type { ReactNode } from 'react';
 import { Card, ScreenHeading, SectionHeading, palette, typography } from '../../components/planner-ui';
 import { ChoreMeta } from '../../components/chore-meta';
 import { ProcedureStep } from '../../components/procedure-step';
@@ -11,13 +10,6 @@ import { LaundryCareReference } from './laundry-care-reference';
 import { practicalGuideForChore } from './practical-guide-content';
 import { viewedGuideLine, viewedGuideTrivia } from './practical-guide-copy';
 import { presentedChoreRecipe } from '../../domain/chores/chore-presentation';
-
-function GuideDetails({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <AccordionSection title="詳しい手順・注意点" expanded={open} onToggle={() => setOpen(value => !value)}>
-    {children}
-  </AccordionSection>;
-}
 
 function ButtonShankFigure() {
   return <View style={styles.figure} accessible accessibilityRole="image"
@@ -47,47 +39,13 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
   const showButtonShank = presentedChoreRecipe(chore)?.id === 'liflow-catalog-6.090' && Boolean(guide);
   const scheduleNotes = chore.schedulingNotes?.trim();
   const conditionLabel = chore.requiresCycleSelection && !chore.userIntervalDays ? scheduleNotes : undefined;
-  const cautionCard = cautions.length ? <Card style={styles.cautionCard}>
-    <Text style={styles.cautionHeading}>注意事項</Text>
-    {cautions.map((caution) => <Text key={caution} style={styles.cautionText}>・{caution}</Text>)}
+  const cautionCard = cautions.length ? <Card style={[styles.cautionCard, guide?.showCautionsFirst && styles.urgentCautionCard]}>
+    <Text accessibilityRole="header" style={styles.cautionHeading}>注意事項</Text>
+    {cautions.map(caution => <View key={caution} style={styles.listRow}>
+      <Text accessible={false} accessibilityElementsHidden importantForAccessibility="no" style={styles.cautionBullet}>・</Text>
+      <Text style={[styles.body, styles.listText]}>{caution}</Text>
+    </View>)}
   </Card> : null;
-  const detailedCautions = guide?.showCautionsFirst ? null : cautionCard;
-  const details = description || tools.length || detailedCautions || hasSteps || trivia.length || guide?.leftoversPhoto || showButtonShank ? (
-    <>
-      {description ? <Text style={styles.body}>{description}</Text> : null}
-      {/* Public Domain Mark 1.0. USDA photo by Lance Cheung, https://www.flickr.com/photos/usdagov/49990593307/. */}
-      {guide?.leftoversPhoto ? <Image source={require('../../../assets/images/chore-leftovers-storage.jpg')} style={styles.photo}
-        resizeMode="contain" accessible accessibilityLabel="残り物を小分けし、ふた付きの容器に入れて冷蔵した例" /> : null}
-      {showButtonShank ? <ButtonShankFigure /> : null}
-      {tools.length ? <Card>
-        <SectionHeading title="必要な道具" />
-        <View style={styles.toolList}>{tools.map((tool) => <Text key={tool} style={styles.toolText}>・{tool}</Text>)}</View>
-      </Card> : null}
-      {detailedCautions}
-      {hasSteps ? <Card>
-        <SectionHeading title="家事の手順" />
-        {sections.length ? sections.map((section) => (
-          <View key={section.title} style={styles.procedureSection}>
-            {section.title.trim() ? <Text style={styles.procedureTitle}>{section.title}</Text> : null}
-            {section.steps.map((step, index) => <ProcedureStep key={`${index}-${step}`} step={step} index={index} />)}
-          </View>
-        )) : instructions.map((step, index) => (
-          <ProcedureStep key={`${index}-${step}`} step={step} index={index} />
-        ))}
-      </Card> : null}
-      {trivia.length ? (
-        <Card style={styles.triviaCard}>
-          <Text style={styles.triviaHeading}>豆知識</Text>
-          {trivia.map((trivia) => (
-            <View key={trivia.id} style={styles.triviaItem}>
-              <Text style={styles.triviaTitle}>{trivia.title}</Text>
-              <Text style={styles.triviaBody}>{trivia.body}</Text>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-    </>
-  ) : null;
   return (
     <>
       <ScreenHeading title={chore.name} />
@@ -95,6 +53,29 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
       <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel ?? conditionLabel} />
       {scheduleNotes && scheduleNotes !== (cadenceLabel ?? conditionLabel) ? <Text style={styles.notes}>{scheduleNotes}</Text> : null}
       {scheduleAction}
+      {description ? <Text style={styles.body}>{description}</Text> : null}
+      {guide?.showCautionsFirst ? null : cautionCard}
+      {tools.length || hasSteps ? <Card>
+        {tools.length ? <View style={[styles.toolList, hasSteps && styles.toolsBeforeSteps]}>
+          <SectionHeading title="必要な道具" level={hasSteps ? 'subsection' : 'section'} />
+          <Text style={styles.body}>{tools.join('、')}</Text>
+        </View> : null}
+        {hasSteps ? <>
+          <SectionHeading title="家事の手順" />
+          {sections.length ? sections.map((section) => (
+            <View key={section.title} style={styles.procedureSection}>
+              {section.title.trim() ? <Text accessibilityRole="header" style={styles.procedureTitle}>{section.title}</Text> : null}
+              {section.steps.map((step, index) => <ProcedureStep key={`${index}-${step}`} step={step} index={index} />)}
+            </View>
+          )) : instructions.map((step, index) => (
+            <ProcedureStep key={`${index}-${step}`} step={step} index={index} />
+          ))}
+        </> : null}
+      </Card> : null}
+      {/* Public Domain Mark 1.0. USDA photo by Lance Cheung, https://www.flickr.com/photos/usdagov/49990593307/. */}
+      {guide?.leftoversPhoto ? <Image source={require('../../../assets/images/chore-leftovers-storage.jpg')} style={styles.photo}
+        resizeMode="contain" accessible accessibilityLabel="残り物を小分けし、ふた付きの容器に入れて冷蔵した例" /> : null}
+      {showButtonShank ? <ButtonShankFigure /> : null}
       {guide?.tips.length ? <Card>
         <SectionHeading title="判断のポイント" />
         {guide.tips.map(([title, text]) => <View key={title} style={styles.triviaItem}>
@@ -103,7 +84,17 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel }: { cho
         </View>)}
       </Card> : null}
       {guide?.laundry ? <LaundryCareReference key={chore.id} /> : null}
-      {guide && details ? <GuideDetails key={chore.id}>{details}</GuideDetails> : details}
+      {trivia.length ? (
+        <Card style={styles.triviaCard}>
+          <SectionHeading title="豆知識" />
+          {trivia.map((trivia) => (
+            <View key={trivia.id} style={styles.triviaItem}>
+              <Text style={styles.triviaTitle}>{trivia.title}</Text>
+              <Text style={styles.triviaBody}>{trivia.body}</Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -114,7 +105,13 @@ const styles = StyleSheet.create({
   figure: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   body: { ...typography.body, color: palette.ink }, procedureSection: { gap: 10 },
   procedureTitle: { ...typography.subheading, color: palette.ink, fontWeight: '700' },
-  toolList: { gap: 6 }, toolText: { ...typography.body, color: palette.ink },
-  cautionCard: { backgroundColor: palette.warningSoft }, cautionHeading: { ...typography.subheading, color: palette.warning, fontWeight: '700' }, cautionText: { ...typography.body, color: palette.ink },
-  triviaCard: { backgroundColor: palette.accentSoft }, triviaHeading: { ...typography.subheading, color: palette.ink, fontWeight: '700' }, triviaItem: { gap: 6 }, triviaTitle: { ...typography.label, color: palette.ink, fontWeight: '700' }, triviaBody: { ...typography.body, color: palette.ink },
+  toolList: { gap: 6 },
+  toolsBeforeSteps: { borderBottomColor: palette.border, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 12 },
+  cautionCard: { borderLeftWidth: 3, borderLeftColor: palette.warning, gap: 8 },
+  urgentCautionCard: { backgroundColor: palette.warningSoft },
+  cautionHeading: { ...typography.subheading, color: palette.warning, fontWeight: '700' },
+  listRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  listText: { flex: 1 },
+  cautionBullet: { ...typography.body, color: palette.warning },
+  triviaCard: { backgroundColor: palette.accentSoft }, triviaItem: { gap: 6 }, triviaTitle: { ...typography.label, color: palette.ink, fontWeight: '700' }, triviaBody: { ...typography.body, color: palette.ink },
 });
