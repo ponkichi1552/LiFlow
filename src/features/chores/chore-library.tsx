@@ -154,7 +154,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
           accessibilityState={{ checked, disabled: locked }} disabled={locked}
           onPress={() => openFromList(() => recording.toggle(item.chore))}
           style={({ pressed }) => [styles.row, !search && !item.frequent && styles.choreRow, pressed && styles.pressed]}>
-          <View style={[styles.recordCheck, checked && styles.recordChecked]}>{checked ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
+          <View style={[styles.recordCheck, checked && styles.recordChecked, locked && !checked && styles.recordLocked]}>{checked ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
           <View style={styles.recordLabel}>
             <Text style={[styles.name, styles.choreName, styles.recordName]}>{item.chore.name}</Text>
             {status ? <Text style={styles.caption}>{status}</Text> : null}
@@ -196,8 +196,9 @@ const baseStyles = StyleSheet.create({
   recordDate: { minWidth: 150 },
   recordLabel: { flex: 1 },
   recordName: { flex: 0 },
-  recordCheck: { width: 23, height: 23, borderRadius: 6, borderWidth: 1.5, borderColor: palette.muted, alignItems: 'center', justifyContent: 'center' },
-  recordChecked: { backgroundColor: palette.accent, borderColor: palette.accent },
-  recordCheckmark: { ...typography.caption, color: palette.accentInk, fontWeight: '700' },
+  recordCheck: { width: 23, height: 23, borderRadius: 6, borderWidth: 1.5, borderColor: palette.accentControl, alignItems: 'center', justifyContent: 'center' },
+  recordChecked: { backgroundColor: palette.accentIndicator },
+  recordLocked: { borderColor: palette.inputBorder, backgroundColor: palette.elevated },
+  recordCheckmark: { ...typography.caption, color: palette.accentIndicatorInk, fontWeight: '700' },
   recordUndo: { ...typography.caption, color: palette.accent },
 });

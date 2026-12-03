@@ -24,8 +24,8 @@ export function SettingsCheckboxMark({ value, disabled = false }: { value: boole
   const colors = plannerColorsForScheme(useColorScheme());
   return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[styles.check, { borderColor: disabled ? colors.inputBorder : colors.accentControl,
-      backgroundColor: disabled ? value ? colors.elevated : colors.surface : value ? colors.accentControl : colors.surface }]}>
-    {value ? <Text allowFontScaling={false} style={[styles.mark, { color: disabled ? colors.disabled : colors.accentInk }]}>✓</Text> : null}
+      backgroundColor: disabled ? value ? colors.elevated : colors.surface : value ? colors.accentIndicator : colors.surface }]}>
+    {value ? <Text allowFontScaling={false} style={[styles.mark, { color: disabled ? colors.disabled : colors.accentIndicatorInk }]}>✓</Text> : null}
   </View>;
 }
 const styles = StyleSheet.create({

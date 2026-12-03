@@ -96,7 +96,7 @@ export function PrivateCalendarSourceScreen({ loadRuntime, onBack, onDevices, fo
   const content = <View style={[{ gap: 12 }, embedded && { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14 }]}>
     {embedded && !inlineToggle ? <SectionHeading title="空き時間の端末間同期" level="subsection" /> : null}
     {!inlineToggle ? <Text style={{ ...typography.caption, color: palette.muted }}>予定の時間帯だけを、本人の端末へ同期。</Text> : null}
-    {busy ? <ActivityIndicator color={palette.accent} /> : null}
+    {busy ? <ActivityIndicator color={palette.accentControl} /> : null}
     {view && !approved ? <>
       <Text style={{ ...typography.caption, color: palette.muted }}>{embedded ? '下の「端末間同期」で設定できます。' : '端末間同期の設定が必要です。'}</Text>
       {!embedded ? <SettingsAction placement={embedded ? 'panel' : 'page'} title="端末間同期を設定" accessibilityLabel="本人端末の承認・メイン設定" compact disabled={disabled} onPress={onDevices} /> : null}

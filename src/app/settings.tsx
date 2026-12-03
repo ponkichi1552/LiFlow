@@ -662,7 +662,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
                 accessibilityLabel={`${day.label}曜日`}
                 accessibilityState={{ selected }}
                 onPress={() => toggleRestDay(day.id)}
-                style={({ pressed }) => [styles.weekdayChip, { borderColor: colors.accent, backgroundColor: selected ? colors.accentSoft : colors.surface }, pressed && styles.weekdayChipPressed]}
+                style={({ pressed }) => [styles.weekdayChip, { borderColor: colors.accentControl, backgroundColor: selected ? colors.accentSoft : colors.surface }, pressed && styles.weekdayChipPressed]}
               >
                 <Text style={[styles.weekdayChipText, selected && styles.weekdayChipTextSelected, { color: colors.accent }]}>{day.label}</Text>
               </Pressable>
@@ -819,7 +819,7 @@ const styles = StyleSheet.create({
   rhythmLimitRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: palette.border },
   weekdayRow: { width: '100%', flexDirection: 'row', flexWrap: 'nowrap', gap: 5 },
   weekdayChip: { flex: 1, minWidth: 0, minHeight: 44, borderRadius: 999, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 0 },
-  weekdayChipSelected: { borderColor: palette.accent, backgroundColor: palette.accentSoft },
+  weekdayChipSelected: { borderColor: palette.accentControl, backgroundColor: palette.accentSoft },
   weekdayChipPressed: { opacity: 0.75 },
   weekdayChipText: { ...typography.label, color: palette.muted, fontWeight: '600' },
   weekdayChipTextSelected: { color: palette.accent, fontWeight: '700' },

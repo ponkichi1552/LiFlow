@@ -101,7 +101,7 @@ const baseStyles = StyleSheet.create({
   yearHeading: { paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' }, yearTitle: { ...typography.body, color: palette.ink, fontWeight: '700' },
   monthRow: { flexDirection: 'row', gap: '3%', paddingHorizontal: 12, paddingBottom: 16 },
   month: { width: '31.3%', gap: 4, borderWidth: 1, borderColor: 'transparent', borderRadius: 8, padding: 4 },
-  monthTitle: { ...typography.label, color: palette.ink, fontWeight: '700' }, current: { borderColor: palette.accent, backgroundColor: palette.accentSoft },
+  monthTitle: { ...typography.label, color: palette.ink, fontWeight: '700' }, current: { borderColor: palette.accentControl, backgroundColor: palette.accentSoft },
   days: { flexDirection: 'row', flexWrap: 'wrap' }, weekday: { fontSize: 9, lineHeight: 12, color: palette.muted, textAlign: 'center', width: `${100 / 7}%` },
   dateSlot: { width: `${100 / 7}%`, minHeight: 14 }, date: { fontSize: 9, lineHeight: 12, color: palette.ink, textAlign: 'center' },
 });

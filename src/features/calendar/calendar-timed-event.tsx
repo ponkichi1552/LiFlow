@@ -138,6 +138,6 @@ export function CalendarTimedEvent<Capture>({ event, day, days, columnWidth, hou
 const styles = StyleSheet.create({
   // The outline must not reduce the text area, or clip the date tag above the card.
   hit: { flex: 1 }, active: { zIndex: 20, overflow: 'visible' }, pressed: { opacity: .78 },
-  outline: { borderWidth: 2, borderColor: palette.accent, borderRadius: 5 },
+  outline: { borderWidth: 2, borderColor: palette.accentControl, borderRadius: 5 },
   target: { ...typography.small, position: 'absolute', bottom: '100%', left: 0, color: palette.ink, backgroundColor: palette.surface, paddingHorizontal: 4, borderRadius: 3 },
 });

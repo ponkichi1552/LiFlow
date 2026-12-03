@@ -159,7 +159,7 @@ function GroupSession({ scenario, onExit, groupName = homeReviewGroup }: { scena
       </SettingsGroup> : null}
     </> : null}
     {section === 'requests' ? <>
-      {requestRead === 'loading' ? <><ActivityIndicator accessibilityLabel="変更の申請を確認中" color={palette.accent} />
+      {requestRead === 'loading' ? <><ActivityIndicator accessibilityLabel="変更の申請を確認中" color={palette.accentControl} />
         <SettingsAction title="確認用データの読み込みを完了" onPress={() => setRequestRead('loaded')} />
       </> : requestRead === 'error' ? <><Text accessibilityRole="alert" style={{ color: palette.warning }}>申請を読み込めませんでした。</Text>
         <SettingsAction title="申請を再読込" placement="page" onPress={() => setRequestRead('loaded')} />

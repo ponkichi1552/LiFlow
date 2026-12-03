@@ -136,7 +136,7 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
             accessibilityState={{ selected }} disabled={locked} onPress={() => update({ query: candidate.label, label: candidate.label })}
             style={[styles.candidate, { borderBottomColor: colors.border }, selected && { backgroundColor: colors.accentSoft }]}>
             <WasteTypeIcon label={candidate.label} size={20} /><Text style={[styles.candidateText, { color: wasteTypeColor(candidate.label) }]}>{candidate.label}</Text>
-            {selected ? <Text aria-hidden style={[styles.candidateCheck, { color: colors.accent }]}>✓</Text> : <Chevron color={colors.accent} />}
+            {selected ? <Text aria-hidden style={[styles.candidateCheck, { color: colors.accentControl }]}>✓</Text> : <Chevron />}
           </Pressable>;
         })}
       </View> : null}

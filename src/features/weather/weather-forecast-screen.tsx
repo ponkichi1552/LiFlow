@@ -108,7 +108,7 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
       </> : onRegionChange ? <Pressable accessibilityRole="button" accessibilityLabel={regionLabel ? `市区町村を検索、現在の表示は${regionLabel}` : '市区町村を検索'}
         onPress={() => setQuery(regionLabel)} style={({ pressed }) => [styles.regionButton, pressed && { backgroundColor: colors.accentSoft }]}>
         <Text style={styles.region}>{regionLabel || '市区町村を検索'}</Text>
-        <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} tintColor={colors.accent} aria-hidden />
+        <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} tintColor={colors.accentControl} aria-hidden />
       </Pressable> : regionLabel ? <Text accessibilityRole="header" style={styles.region}>{regionLabel}</Text> : null}
       <ForecastContent cache={cache} now={now} loading={loading} day={day} today={today} week={week}
         onSelectDay={selectDay} onLayout={forecastLayout} onSectionLayout={sectionLayout} />
@@ -371,7 +371,7 @@ function MetricChoices({ metrics, day, time, series, selected, renderGraph, onSe
       <View style={styles.metricEnd}>{!active && direction !== undefined ? <Text aria-hidden style={[styles.value, { transform: [{ rotate: `${direction + 180}deg` }] }]}>↑</Text> : null}
         {active ? null : <Text style={styles.value}>{value}</Text>}
         <SymbolView name={active ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' }
-          : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={14} tintColor={colors.accent} aria-hidden />
+          : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={14} tintColor={colors.accentControl} aria-hidden />
       </View>
     </Pressable>{active ? renderGraph(metric) : null}</View>;
   })}</View>;

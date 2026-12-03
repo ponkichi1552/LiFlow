@@ -107,7 +107,7 @@ export function PrivateCalendarDeviceScreen({ loadSession, onBack, onShare, embe
       <SettingsAction placement={embedded ? 'panel' : 'page'} title="操作を取りやめる" compact disabled={disabled} onPress={() => setReview(null)} /></View>
   </View></SettingsPanel> : null;
   const content = <>
-    {busy ? <ActivityIndicator color={palette.accent} /> : null}
+    {busy ? <ActivityIndicator color={palette.accentControl} /> : null}
     {view && view.phase !== 'unconfigured' ? <View style={styles.status}>
       <SettingsStatus testID="private-device-phase">{approved && !view.keyReady ? '接続処理中' : phaseText[view.phase]}</SettingsStatus>
       {view.pendingKeys > 0 ? <Text style={styles.notice}>追加した端末への接続待ちです。</Text> : null}

@@ -39,10 +39,10 @@ function PrivatePreferenceLoader({ load, onBack, onReload, notice, footer, syncO
   }, [load]);
   if (value) return <PrivatePreferenceEditor {...value} onBack={onBack} onReload={onReload} notice={notice} footer={footer} syncOnly={syncOnly} embedded={embedded} />;
   if (embedded) return <View style={{ gap: 8 }}>{error ? <><Text accessibilityRole="alert" style={styles.error}>端末間同期の設定を読み込めませんでした。</Text>
-    <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人の設定を再読込" compact onPress={onReload} /></> : <ActivityIndicator accessibilityLabel="端末間同期の設定を確認中" color={palette.accent} />}</View>;
+    <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人の設定を再読込" compact onPress={onReload} /></> : <ActivityIndicator accessibilityLabel="端末間同期の設定を確認中" color={palette.accentControl} />}</View>;
   return <Page header={<BackButton onPress={onBack} />}>{notice}<ScreenHeading title="本人の生活リズム" />
     {error ? <Card><Text accessibilityRole="alert" style={typography.body}>本人の設定を読み込めませんでした。</Text>
-      <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人の設定を再読込" onPress={onReload} /></Card> : <ActivityIndicator color={palette.accent} />}</Page>;
+      <SettingsAction placement={embedded ? 'panel' : 'page'} title="本人の設定を再読込" onPress={onReload} /></Card> : <ActivityIndicator color={palette.accentControl} />}</Page>;
 }
 
 function PrivatePreferenceEditor({ session, saved, onBack, onReload, notice, footer, syncOnly, embedded }: { session: Session; saved: SavedPrivatePlannerPreferences | null; onBack(): void; onReload(): void; notice?: ReactNode; footer?: ReactNode; syncOnly?: boolean; embedded: boolean }) {

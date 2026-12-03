@@ -15,7 +15,7 @@ export function NumberInputField({ prefix, suffix = '日', borderless = false, i
   return <Pressable accessible={false} disabled={!editable} onPress={() => input.current?.focus()}
     style={[styles.field, { borderColor: editable ? colors.inputBorder : colors.border, backgroundColor: colors.surface }, borderless && styles.borderless]}>
     <View style={styles.unitSlot} aria-hidden>{editIndicator && !prefix && editable
-      ? <Svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={colors.accent} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="m16 3 5 5M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16l-1 5Z" /></Svg>
+      ? <Svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke={colors.accentControl} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><Path d="m16 3 5 5M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16l-1 5Z" /></Svg>
       : <Text style={[styles.unit, { color: unitColor }]}>{prefix ?? ''}</Text>}</View>
     <TextInput ref={input} placeholderTextColor={editable ? editIndicator ? colors.ink : colors.muted : colors.disabled} {...props} editable={editable}
       accessibilityState={{ ...props.accessibilityState, disabled: !editable }} keyboardType="number-pad" underlineColorAndroid="transparent"

@@ -169,7 +169,7 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
           style={{ padding: 14, minHeight: 64, borderBottomWidth: 1, borderBottomColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, gap: 4 }}><Text style={{ ...typography.body, color: colors.ink }} numberOfLines={2}>{item.title}</Text>
             <Text style={{ ...typography.caption, color: colors.muted }}>{detail}</Text>
-          </View><Chevron color={colors.accent} /></Pressable>;
+          </View><Chevron /></Pressable>;
         }
         const value = item.draft.value;
         const appearance = calendarEventAppearance(categories.get(value.categoryId) ?? colors.muted, scheme === 'dark');
@@ -190,7 +190,7 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
           <View style={{ flex: 1, gap: 4 }}><Text style={{ ...typography.body, color: colors.ink }} numberOfLines={2}>{title}</Text>
             <Text style={{ ...typography.caption, color: colors.muted }}>{dateLabel}{timeLabel}</Text>
             {value.location ? <Text style={{ ...typography.caption, color: colors.muted }} numberOfLines={1}>{value.location}</Text> : null}
-          </View><Chevron color={colors.accent} />
+          </View><Chevron />
         </Pressable>;
       }} />
   </View></KeyboardAvoidingView></NavigationSwipeSurface></Modal>;

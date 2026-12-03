@@ -362,7 +362,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           </View>
           {canAddChore || choreForm ? <View style={styles.choreControls}>
             {canAddChore || choreForm?.entry?.titleEditable ? <Pressable accessibilityRole="button" accessibilityLabel={choreForm ? '追加する家事を選び直す' : '家事を追加'} disabled={busy || readOnly} onPress={() => { if (choreForm) onChooseChore?.(); else openChoreRegistration(); }} style={styles.choreSelect}>
-              <SymbolView name={{ ios: 'checklist', android: 'checklist' }} size={18} tintColor={palette.accent} /><Text style={[styles.action, styles.nameLabel, { flex: 1 }]}>{choreForm ? '家事を選び直す' : '家事を選ぶ'}</Text><Chevron />
+              <SymbolView name={{ ios: 'checklist', android: 'checklist' }} size={18} tintColor={palette.accentControl} /><Text style={[styles.action, styles.nameLabel, { flex: 1 }]}>{choreForm ? '家事を選び直す' : '家事を選ぶ'}</Text><Chevron />
             </Pressable> : null}
             {choreForm && onClearChore ? <ClearChoreButton disabled={busy} onPress={onClearChore} /> : null}
           </View> : null}

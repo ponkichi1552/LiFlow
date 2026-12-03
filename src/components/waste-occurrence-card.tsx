@@ -26,7 +26,8 @@ export function WasteOccurrenceCard({ occurrence, compact = false, hidden = fals
     accessibilityState={{ checked: hidden, disabled: busy }} disabled={busy} hitSlop={8} onPress={onToggle}
     style={[styles.action, listRow && [styles.listAction, { borderColor: colors.border, backgroundColor: colors.surface }], busy && { opacity: 0.5 }]}>
     {listRow ? <Text style={[styles.caption, { color: hidden ? colors.accent : colors.muted }]}>{hidden ? '再表示' : '今回は非表示'}</Text> : compact ? <Text style={styles.caption}>ゴミ出し非表示</Text> : null}
-    {!listRow ? <View style={styles.checkboxColumn}><View style={[styles.checkbox, { borderColor: colors.inputBorder, backgroundColor: colors.surface }, compact && styles.compactCheckbox, hidden && { borderColor: colors.accent, backgroundColor: colors.accent }]}>
+    {!listRow ? <View style={styles.checkboxColumn}><View style={[styles.checkbox, { borderColor: busy ? colors.inputBorder : colors.accentControl,
+      backgroundColor: hidden ? colors.accentIndicator : colors.surface }, compact && styles.compactCheckbox]}>
       {hidden ? <Text style={styles.checkmark}>✓</Text> : null}
     </View></View> : null}
   </Pressable> : null;
@@ -60,6 +61,5 @@ const styles = StyleSheet.create({
   checkboxColumn: { width: 28, alignItems: 'center' },
   checkbox: { width: 28, height: 28, borderRadius: 8, borderWidth: 1.5, borderColor: palette.inputBorder, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' },
   compactCheckbox: { width: 24, height: 24, borderRadius: 7 },
-  checked: { borderColor: palette.accent, backgroundColor: palette.accent },
-  checkmark: { color: palette.accentInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
+  checkmark: { color: palette.accentIndicatorInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
 });

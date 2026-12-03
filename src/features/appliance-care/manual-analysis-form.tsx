@@ -53,7 +53,7 @@ export function ManualAnalysisControls({ retained, hasManual, filename, disabled
   const picker = phase ? <View style={{ gap: 8 }}>
     {filename ? <Text numberOfLines={2} style={[typography.body, { color: palette.ink }]}>{filename}</Text> : null}
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <ActivityIndicator accessible={false} color={palette.accent} />
+      <ActivityIndicator accessible={false} color={palette.accentControl} />
       <Text accessibilityLiveRegion="polite" style={[typography.control, { color: palette.ink, flex: 1 }]}>
         {phase === 'preparing' ? 'PDFを準備中…' : '解析中'}
       </Text>

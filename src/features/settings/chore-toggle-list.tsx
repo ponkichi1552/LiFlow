@@ -75,7 +75,7 @@ export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, r
     </Pressable>
     {!requiresSchedule?.(chore.id) ? <SettingsCheckbox accessibilityLabel={`${chore.name}を${unshared ? 'グループに追加' : '有効にする'}`} value={isEnabled(chore)} disabled={readOnly} pending={busy || recovering}
       onValueChange={value => void toggle([chore], value)} /> : null}
-    <Pressable accessibilityRole="button" accessibilityLabel={`${chore.name}の設定を開く`} accessibilityHint={unshared ? '個人の設定を開きます' : undefined} onPress={() => onOpen(chore.id)} style={styles.arrowTarget}><Chevron color={colors.accent} /></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${chore.name}の設定を開く`} accessibilityHint={unshared ? '個人の設定を開きます' : undefined} onPress={() => onOpen(chore.id)} style={styles.arrowTarget}><Chevron /></Pressable>
   </View>;
   };
   return <View>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -89,7 +89,7 @@ export function ChoreToggleList({ chores, expanded, setExpanded, save, onOpen, r
     return <View key={category} style={[styles.group, { borderTopColor: colors.border }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${category}の家事を${open ? '閉じる' : '開く'}`} accessibilityState={{ expanded: open }}
         onPress={toggleCategory} style={styles.heading}><Text style={styles.title}>{category}</Text>
-        <Text style={styles.count}>{enabledCount}/{rows.length}</Text><Chevron color={colors.accent} direction={open ? 'up' : 'down'} />
+        <Text style={styles.count}>{enabledCount}/{rows.length}</Text><Chevron direction={open ? 'up' : 'down'} />
       </Pressable>
       {open ? families.map(({ chore, children }) => {
         const active = children.some(isEnabled);

@@ -53,5 +53,5 @@ export function CalendarViewMenu({ value, onSelect, onClose, view, monthDetail, 
 const baseStyles = StyleSheet.create({
   overlay: { flex: 1 }, menu: { position: 'absolute', paddingVertical: 4, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, borderRadius: 12, overflow: 'hidden', boxShadow: '0 3px 12px #00000030' },
   detailGroup: { borderTopWidth: 1, borderColor: palette.border, paddingTop: 8 }, caption: { ...typography.caption, color: palette.muted, paddingHorizontal: 16, paddingBottom: 4 }, error: { ...typography.caption, color: palette.warning, padding: 12 },
-  option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12 }, label: { ...typography.body, color: palette.ink, flex: 1 }, check: { ...typography.body, color: palette.accent }, pressed: { backgroundColor: palette.accentSoft },
+  option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12 }, label: { ...typography.body, color: palette.ink, flex: 1 }, check: { ...typography.body, color: palette.accentControl }, pressed: { backgroundColor: palette.accentSoft },
 });

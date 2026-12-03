@@ -55,6 +55,6 @@ function SubscriptionChecking() {
     return () => clearTimeout(timer);
   }, []);
   return <View onLayout={finishStartupDisplay} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: colors.background }}>
-    {visible ? <><ActivityIndicator color={colors.accent} /><Text accessibilityLiveRegion="polite" style={{ ...typography.body, color: colors.ink }}>契約を確認中…</Text></> : null}
+    {visible ? <><ActivityIndicator color={colors.accentControl} /><Text accessibilityLiveRegion="polite" style={{ ...typography.body, color: colors.ink }}>契約を確認中…</Text></> : null}
   </View>;
 }

@@ -46,7 +46,7 @@ export function CalendarDayPicker({ today, initialDate = today, selected, marked
       const locked = disabled || isDateDisabled?.(date) === true;
       return <Pressable key={date} accessibilityRole="button" accessibilityLabel={describe?.(date, active) ?? `${date.replaceAll('-', '/')}を選択`}
         accessibilityState={{ selected: active, disabled: locked }} accessibilityHint={selectionHint?.(active)} disabled={locked} onPress={() => { if (!locked) onSelect(date); }} style={[styles.cell, locked && { opacity: 0.35 }]}>
-        <View style={[styles.day, active && { backgroundColor: colors.accentSoft }, date === today && { borderWidth: 1, borderColor: colors.accent }]}>
+        <View style={[styles.day, active && { backgroundColor: colors.accentSoft }, date === today && { borderWidth: 1, borderColor: colors.accentControl }]}>
           <Text style={[styles.dayText, { color: active ? colors.accent : marked?.(date) ? colors.warning : colors.ink }, active && { fontWeight: '700' }]}>{Number(date.slice(8, 10))}</Text>
         </View>
       </Pressable>;

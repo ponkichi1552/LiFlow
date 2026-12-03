@@ -86,6 +86,12 @@ export function useHomeSupportingColor() {
   return value === 'standard' ? colors.muted : colors.early;
 }
 
+export function useHomeControlColor() {
+  const { value } = useHomeBackground();
+  const colors = plannerColorsForScheme(useColorScheme());
+  return value === 'standard' ? colors.accentControl : colors.accentControlOnTint;
+}
+
 export function HomeWeekSwitcher({ scope, onChange }: { scope: HomeWeekScope; onChange: (scope: HomeWeekScope) => void }) {
   return <SettingsSegments<HomeWeekScope> value={scope} onValueChange={onChange} fullWidth tone="quiet"
     options={[{ id: 'current', label: '今週の残り' }, { id: 'next', label: '来週' }]} />;
@@ -98,10 +104,10 @@ export function HomeUpcomingDate({ date, today }: { date: LocalDate; today: Loca
 
 export function HomeExpiredHeading({ count, expanded, onToggle }: { count: number; expanded: boolean; onToggle: () => void }) {
   const color = useHomeSupportingColor();
-  const { accent } = plannerColorsForScheme(useColorScheme());
+  const controlColor = useHomeControlColor();
   return <Pressable accessibilityRole="button" accessibilityLabel={`期限を過ぎた家事（${count}件）を${expanded ? '閉じる' : '開く'}`}
     accessibilityState={{ expanded }} onPress={onToggle} style={({ pressed }) => [styles.expiredHeading, pressed && styles.pressed]}>
-    <Text style={[styles.expiredTitle, { color }]}>期限を過ぎた家事（{count}件）</Text><Chevron direction={expanded ? 'up' : 'down'} color={accent} />
+    <Text style={[styles.expiredTitle, { color }]}>期限を過ぎた家事（{count}件）</Text><Chevron direction={expanded ? 'up' : 'down'} color={controlColor} />
   </Pressable>;
 }
 
@@ -139,10 +145,10 @@ export function HomeMoreChores({ count, expanded, section, onToggle }: {
   count: number; expanded: boolean; section: string; onToggle: () => void;
 }) {
   const label = expanded ? '折りたたむ' : `残り${count}件を表示`;
-  const { accent } = plannerColorsForScheme(useColorScheme());
+  const controlColor = useHomeControlColor();
   return <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `${section}を折りたたむ` : `${section}の${label}`}
     accessibilityState={{ expanded }} onPress={onToggle} style={({ pressed }) => [styles.moreChores, pressed && styles.pressed]}>
-    <Text style={styles.linkText}>{label}</Text><Chevron direction={expanded ? 'up' : 'down'} color={accent} />
+    <Text style={styles.linkText}>{label}</Text><Chevron direction={expanded ? 'up' : 'down'} color={controlColor} />
   </Pressable>;
 }
 

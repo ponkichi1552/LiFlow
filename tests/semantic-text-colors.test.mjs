@@ -55,14 +55,27 @@ test('home arrows and checkboxes keep a lighter control color with contrast on t
   for (const background of [light.surface, light.accentSoft, '#D2EBF8', '#D8EBC9', '#F7D9EA', '#E7DDF5', '#E6EBF3', '#D8E5EF', '#D9DFF1']) {
     assert.ok(contrastRatio(light.accentControl, background) >= 3, background);
   }
-  assert.ok(contrastRatio(light.accentInk, light.accentControl) >= 3);
+  for (const background of ['#B4DDF3', '#BEE0A5', '#F2C0DF', '#D7C7EF', '#BFD4E4', '#C0CAEA']) {
+    assert.ok(contrastRatio(light.accentControlOnTint, background) >= 3, background);
+  }
+  assert.equal(light.accentIndicator, '#4AADE0');
+  for (const colors of [light, plannerDarkColors]) {
+    assert.ok(contrastRatio(colors.accentIndicatorInk, colors.accentIndicator) >= 4.5);
+  }
+  const arrow = screenHarness('src/components/chevron.tsx', { exportName: 'Chevron' });
+  const stroke = arrow.nodes().find(node => flatten(node.props.style).borderRightWidth);
+  assert.equal(flatten(stroke.props.style).borderColor, light.accentControl);
+  arrow.unmount();
   for (const value of [false, true]) {
     const checkbox = screenHarness('src/components/settings-checkbox.tsx', {
       exportName: 'SettingsCheckboxMark', props: { value },
     });
-    const mark = flatten(checkbox.nodes().find(node => node.props.pointerEvents === 'none').props.style);
+    const container = checkbox.nodes().find(node => node.props.pointerEvents === 'none');
+    const mark = flatten(container.props.style);
     assert.equal(mark.borderColor, light.accentControl);
-    assert.equal(mark.backgroundColor, value ? light.accentControl : light.surface);
+    assert.equal(mark.backgroundColor, value ? light.accentIndicator : light.surface);
+    if (value) assert.equal(flatten(container.props.children.props.style).color, light.accentIndicatorInk);
+    checkbox.unmount();
   }
 });
 

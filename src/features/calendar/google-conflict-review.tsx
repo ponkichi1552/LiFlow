@@ -130,7 +130,7 @@ export function CalendarGoogleConflictNotice({ rows, saving, error, choose }: {
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint="GoogleとLiFlowの変更を比較します"
       onPress={() => setOpen(true)} style={({ pressed }) => [styles.notice, pressed && styles.pressed]}>
-      <Text style={styles.noticeText}>{label}</Text><Chevron color={palette.accent} />
+      <Text style={styles.noticeText}>{label}</Text><Chevron />
     </Pressable>
     {open ? <GoogleCalendarConflictPrompt row={row} busy={saving} error={error?.key === conflictKey(row) ? error.text : undefined}
       onChoose={choice => { void choose(row, choice); }} onLater={() => { if (!saving) setOpen(false); }} /> : null}

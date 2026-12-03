@@ -44,10 +44,10 @@ export function CalendarChorePicker({ chores, onSelect, onNew, onClose }: {
             return next;
           })}
           style={{ minHeight: 52, paddingHorizontal: 18, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-          <Text style={{ ...typography.body, color: colors.ink, fontWeight: '600', flex: 1 }}>{item.category}</Text><Text style={{ ...typography.caption, color: colors.muted }}>{item.count}件</Text><Chevron direction={opened.has(item.category) ? 'up' : 'down'} color={colors.accent} />
+          <Text style={{ ...typography.body, color: colors.ink, fontWeight: '600', flex: 1 }}>{item.category}</Text><Text style={{ ...typography.caption, color: colors.muted }}>{item.count}件</Text><Chevron direction={opened.has(item.category) ? 'up' : 'down'} />
         </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={`${item.chore.name}を選択`} onPress={() => onSelect(item.chore)}
           style={{ minHeight: 52, paddingLeft: item.nested ? 30 : 18, paddingRight: 18, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-          <Text style={{ ...typography.body, color: colors.ink, flex: 1 }}>{item.chore.name}</Text><Chevron color={colors.accent} />
+          <Text style={{ ...typography.body, color: colors.ink, flex: 1 }}>{item.chore.name}</Text><Chevron />
         </Pressable>} />
       <View style={{ padding: 16 }}><SettingsAction title="新しい家事を作る" onPress={onNew} /></View>
   </View>;

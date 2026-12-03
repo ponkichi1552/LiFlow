@@ -55,7 +55,7 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
   const timingDetails = completed ? [] : !overdue && detail && homeTiming ? [detail, homeTiming] : [minutes, !overdue && homeTiming, !overdue && detail];
   const homeMetadata = [completionInfo, ...timingDetails].filter(Boolean).join(' · ');
   const showHomeMetadata = Boolean(homeMetadata || mixedSources && sourceLabel);
-  const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentControl };
+  const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentIndicator };
   const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`${actionName}を${completed ? '未完了に戻す' : '完了'}`}
     accessibilityHint={mixedSources && !homeSourceLabel ? sourceLabel : undefined}
     accessibilityState={{ checked: completed, disabled: !onToggle }} disabled={!onToggle} onPress={toggle} hitSlop={8}
@@ -157,5 +157,5 @@ const baseStyles = StyleSheet.create({
   checkbox: { width: 28, height: 28, borderRadius: 8, borderWidth: 1.5, borderColor: palette.muted, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' },
   homeCheckbox: { backgroundColor: 'transparent' },
   checkboxLayer: { position: 'absolute' },
-  checkmark: { color: palette.accentInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
+  checkmark: { color: palette.accentIndicatorInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
 });
