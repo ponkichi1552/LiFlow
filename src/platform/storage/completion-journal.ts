@@ -19,7 +19,7 @@ export async function seedCompletionJournalInside(database: SQLiteDatabase, chor
   const rows = await database.getAllAsync<{ id: string; completed_at: string; scheduled_date: LocalDate | null;
     completed_local_date: LocalDate | null; completed_time_zone: string | null;
     scheduled_window_start: LocalDate | null; previous_chore_state_json: string | null; source: string; schedule_entry_id: string | null }>(
-    `SELECT c.* FROM chore_completions c WHERE c.chore_id=? AND NOT EXISTS
+    `SELECT c.* FROM chore_completions c WHERE c.chore_id=? AND COALESCE(c.schedule_entry_id, '') NOT LIKE 'chore-history-%' AND NOT EXISTS
       (SELECT 1 FROM chore_completion_actions a WHERE a.completion_id=c.id AND a.action IN ('complete','legacy')) ORDER BY c.rowid`, choreId);
   for (let offset = 0; offset < rows.length; offset += 50) {
     const batch = rows.slice(offset, offset + 50);

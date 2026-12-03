@@ -77,13 +77,27 @@ export function sharedCompletionIntents(input: { userId: string; groupId: string
     if (target.kind !== 'shared') throw new Error('共有家事の保存先を確認できません。');
     const session = await input.loadSession(); guard();
     if (session.groupId !== input.groupId || session.userId !== input.userId) throw new Error('操作する共有グループが変わりました。');
+    const intentRef = { id: intent.id, digest: completionIntentDigest(scope, intent) };
+    if ('historyOnly' in target.ref) {
+      const { v2HistoryOnlyCompletionId } = await import('../../features/sharing/v2/history-only-completion');
+      guard();
+      if (target.ref.subjectUserId !== input.userId || intent.key !== `shared:${v2HistoryOnlyCompletionId(input.groupId, target.ref.choreId, target.ref.anchorDate, input.userId)}`) {
+        throw new Error('共有の実施履歴を確認できません。');
+      }
+      await session.controller.actions.setHistoryOnlyCompletedIntent(intentRef, target.ref, intent.completed, {
+        createdAt: intent.createdAt, performedAt: target.performedAt, observedCompletionIds: target.observedCompletionIds,
+        precedingCompletionIntentIds: target.precedingCompletionIntentIds,
+      });
+      return;
+    }
     const { v2OccurrenceId, v2SubjectOccurrenceId } = await import('../../features/sharing/v2/occurrence-id');
     guard();
     if (intent.key !== `shared:${v2SubjectOccurrenceId(v2OccurrenceId(input.groupId, target.ref.choreId, target.ref.anchorDate), target.ref.subjectUserId)}`) {
       throw new Error('共有家事の回を確認できません。');
     }
-    await session.controller.actions.setCompletedIntent({ id: intent.id, digest: completionIntentDigest(scope, intent) }, target.ref,
+    await session.controller.actions.setCompletedIntent(intentRef, target.ref,
       intent.completed, { createdAt: intent.createdAt, expectedAssigneeIds: target.expectedAssigneeIds,
-        observedCompletionIds: target.observedCompletionIds, precedingCompletionIntentIds: target.precedingCompletionIntentIds, retainedUndo: target.retainedUndo });
+        observedCompletionIds: target.observedCompletionIds, precedingCompletionIntentIds: target.precedingCompletionIntentIds, retainedUndo: target.retainedUndo,
+        performedAt: target.performedAt });
   });
 }

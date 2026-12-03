@@ -2,10 +2,13 @@ import { SettingsCheckbox } from '@/components/settings-checkbox';
 import { FormTextInput as TextInput } from '../../components/form-text-input';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from '@/components/screen-safe-area';
+import { finishStartupDisplay } from '@/platform/diagnostics/startup-splash';
 
-import { AppButton, BackButton, Card, ChoiceChip, Page, ScreenHeading, SectionHeading, StatusBadge, palette, typography } from '@/components/planner-ui';
+import { AppButton, BackButton, Card, ChoiceChip, NavigationHeader, PageNotices, ScreenHeading, SectionHeading, StatusBadge, palette, typography } from '@/components/planner-ui';
 import type { ChoreDefinition } from '@/domain/chores/types';
+import { normalizeSearchText, searchTerms } from '@/domain/search/normalized-search';
 import { choreCadenceLabel } from '@/domain/chores/cycle-policy';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { isRenderableApplianceAnalysis } from '@/features/appliance-care/analysis-validation';
@@ -26,23 +29,32 @@ export default function ChoresScreen() {
 
   const chores = useMemo(() => snapshot?.chores.filter((chore) => !chore.archived) ?? [], [snapshot?.chores]);
   const categories = useMemo(() => ['すべて', ...new Set(chores.map((chore) => chore.category))], [chores]);
+  const terms = useMemo(() => searchTerms(query), [query]);
+  const searching = terms.length > 0;
+  const searchIndex = useMemo(() => searching ? chores.map(chore =>
+    normalizeSearchText(`${chore.name} ${chore.category} ${chore.locationOrAppliance ?? ''}`),
+  ) : undefined, [chores, searching]);
   const visibleChores = useMemo(() => {
-    if (!snapshot) return [];
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    return chores.filter((chore) =>
+    if (!searchIndex && category === 'すべて') return chores;
+    return chores.filter((chore, index) =>
       (category === 'すべて' || chore.category === category)
-      && (!normalizedQuery || `${chore.name} ${chore.category} ${chore.locationOrAppliance ?? ''}`.toLocaleLowerCase().includes(normalizedQuery)),
+      && (!searchIndex || terms.every(term => searchIndex[index].includes(term))),
     );
-  }, [snapshot, chores, query, category]);
+  }, [chores, category, terms, searchIndex]);
+
+  const entries = snapshot?.scheduleEntries;
+  const schedules = useMemo(() => {
+    const byChore = new Map<string, { first: NonNullable<typeof entries>[number]; status: string }>();
+    for (const entry of entries ?? []) {
+      const saved = byChore.get(entry.choreId);
+      if (!saved) byChore.set(entry.choreId, { first: entry, status: entry.status });
+      else if (statusRank(entry.status) < statusRank(saved.status)) saved.status = entry.status;
+    }
+    return byChore;
+  }, [entries]);
 
   const header = <BackButton onPress={() => router.back()} />;
   if (!snapshot) return <PlannerLoadState header={header} title="家事一覧" message="家事を読み込んでいます。" error={error && !retrying ? '家事を読み込めませんでした。' : null} retry={refresh} />;
-
-  const statusByChore = new Map<string, string>();
-  for (const entry of snapshot.scheduleEntries) {
-    const previous = statusByChore.get(entry.choreId);
-    if (!previous || statusRank(entry.status) < statusRank(previous)) statusByChore.set(entry.choreId, entry.status);
-  }
 
   const toggle = async (chore: ChoreDefinition, enabled: boolean) => {
     setWorkingId(chore.id);
@@ -57,9 +69,8 @@ export default function ChoresScreen() {
     }
   };
 
-  return (
-    <Page header={header}>
-
+  const filters = <View style={styles.header}>
+      <PageNotices />
       <ScreenHeading eyebrow="CHORES" title="家事一覧" description={`${chores.filter((chore) => chore.enabled).length}件の家事を有効にしています。検索や設定変更ができます。`} />
       {toggleError ? <Card><Text style={styles.error}>{toggleError}</Text></Card> : null}
       <Card style={styles.applianceCard}>
@@ -94,17 +105,22 @@ export default function ChoresScreen() {
       <View style={styles.categories}>
         {categories.map((item) => <ChoiceChip key={item} label={item} selected={category === item} onPress={() => setCategory(item)} />)}
       </View>
-      {visibleChores.length === 0 ? (
-        <Card><Text style={styles.emptyTitle}>家事が見つかりません</Text><Text style={styles.emptyText}>検索語やカテゴリを変えてください。</Text></Card>
-      ) : visibleChores.map((chore) => (
+    </View>;
+  return <SafeAreaView style={styles.screen} edges={['top']} onLayout={finishStartupDisplay}>
+    <NavigationHeader>{header}</NavigationHeader>
+    <FlatList data={visibleChores} keyExtractor={chore => chore.id} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.list} ListHeaderComponent={filters}
+      ListEmptyComponent={<Card><Text style={styles.emptyTitle}>家事が見つかりません</Text><Text style={styles.emptyText}>検索語やカテゴリを変えてください。</Text></Card>}
+      ListFooterComponent={<Text style={styles.footnote}>家事を無効にしても、過去の完了履歴は残ります。</Text>}
+      renderItem={({ item: chore }) => (
         <Card key={chore.id} style={styles.choreCard}>
           <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/settings/chore/[id]', params: { id: chore.id } })} style={styles.choreCopy}>
             <View style={styles.titleRow}>
               <Text style={styles.choreName}>{chore.name}</Text>
-              {chore.enabled ? <StatusBadge status={statusByChore.get(chore.id) ?? 'initialPending'} /> : <Text style={styles.offTag}>OFF</Text>}
+              {chore.enabled ? <StatusBadge status={schedules.get(chore.id)?.status ?? 'initialPending'} /> : <Text style={styles.offTag}>OFF</Text>}
             </View>
             <Text style={styles.meta}>{chore.category} · {choreCadenceLabel(chore, snapshot.settings.frequencyMode)}{chore.estimatedMinutes ? ` · 約${chore.estimatedMinutes}分` : ''}</Text>
-            {chore.enabled ? <Text style={styles.period}>{scheduleLabel(snapshot.scheduleEntries.find((entry) => entry.choreId === chore.id))}</Text> : null}
+            {chore.enabled ? <Text style={styles.period}>{scheduleLabel(schedules.get(chore.id)?.first)}</Text> : null}
           </Pressable>
           <View style={styles.footer}>
             <AppButton title="個別設定" onPress={() => router.push({ pathname: '/settings/chore/[id]', params: { id: chore.id } })} variant="secondary" compact />
@@ -119,10 +135,8 @@ export default function ChoresScreen() {
             </View>
           </View>
         </Card>
-      ))}
-      <Text style={styles.footnote}>家事を無効にしても、過去の完了履歴は残ります。</Text>
-    </Page>
-  );
+      )} />
+  </SafeAreaView>;
 }
 
 function scheduleLabel(entry: { windowStart: string; windowEnd: string; status: string } | undefined): string {
@@ -136,6 +150,9 @@ function statusRank(status: string): number {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: palette.background },
+  list: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 36, gap: 12 },
+  header: { gap: 12 },
   search: { ...typography.body, minHeight: 54, borderRadius: 14, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, paddingHorizontal: 15, color: palette.ink },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   choreCard: { gap: 12 },

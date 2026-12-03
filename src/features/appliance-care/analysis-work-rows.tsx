@@ -8,7 +8,8 @@ export function AnalysisWorkRows({ items, showScope = false, onOpen, onRetry }: 
 }) {
   return items.length || onRetry ? <View>{items.map(item => {
     const filename = item.filename ?? '取扱説明書PDF';
-    const state = item.state === 'pending' ? '結果待ち' : item.state === 'ready' ? '解析結果を確認' : '解析できませんでした';
+    const state = item.state === 'ready' ? '結果を確認' : item.state === 'failed' ? '解析できませんでした'
+      : item.pendingStatus === 'network' ? '通信の回復待ち' : item.pendingStatus === 'retry' ? '再試行待ち' : '解析中';
     const status = showScope ? `${state} · ${item.groupId ? '共有' : '個人'}` : state;
     return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${filename}、${status}`} onPress={() => onOpen(item)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <View style={styles.labels}>

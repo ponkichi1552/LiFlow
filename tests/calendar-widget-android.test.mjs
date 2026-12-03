@@ -42,3 +42,28 @@ test('Android calendar widget publishes dated and expiring snapshots through its
   await widget.updateSnapshot({ rows: [], accessUntil: 0 });
   assert.deepEqual(writes[1][0].props, { rows: [], accessUntil: 0 });
 });
+
+test('Android calendar opens its displayed date from the full launcher cell before and after its first snapshot', () => {
+  const provider = read('java/expo/modules/liflowcalendarwidget/CalendarWidgetProvider.kt');
+  const view = read('java/expo/modules/liflowcalendarwidget/CalendarWidgetView.kt');
+  const layout = read('res/layout/liflow_calendar_widget.xml');
+  assert.match(layout, /<FrameLayout[^>]*android:id="@android:id\/background"[^>]*android:layout_height="match_parent"/u);
+  assert.match(provider, /setOnClickPendingIntent\(android\.R\.id\.background, PendingIntent\.getActivity/u);
+  assert.match(provider, /setContentDescription\(android\.R\.id\.background, content\.description\(\)\)/u);
+  assert.match(provider, /content\.date\?\.let \{ uri\.appendQueryParameter\("date", it\) \}/u);
+  assert.match(provider, /CalendarWidgetLaunchActivity::class\.java/u);
+  assert.match(view, /date == null -> "アプリで更新"/u);
+  const destinations = [];
+  let date;
+  const { default: open } = loadNativeModule('src/app/widget-calendar.tsx', {
+    'expo-router': { router: { replace: value => destinations.push(value) }, useLocalSearchParams: () => ({ date }) },
+    react: { useEffect: callback => callback() },
+    '../domain/scheduling/local-date': { localDateFromDate: () => '2026-12-02', parseLocalDate: value => value },
+  });
+  open();
+  date = '2026-12-03';
+  open();
+  assert.deepEqual(destinations.map(target => [target.pathname, target.params.calendarDate]), [
+    ['/(tabs)/explore', '2026-12-02'], ['/(tabs)/explore', '2026-12-03'],
+  ]);
+});

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { FlatListProps } from 'react-native';
 import { palette, typography } from '../../components/planner-ui';
@@ -68,7 +68,7 @@ export function CalendarYear({ initialYear, today, editorOpen = false, onMonth, 
     reportedYear.current = next; onYear(next);
   }, [editorOpen, initial, onYear, yearHeight]);
   return <FlatList ref={list} testID="calendar-year" data={rows} keyExtractor={row => row.key} initialScrollIndex={initialIndex} scrollEnabled={!editorOpen}
-    getItemLayout={layout} initialNumToRender={6} maxToRenderPerBatch={5} windowSize={5} contentContainerStyle={{ paddingBottom: 76 }}
+    getItemLayout={layout} initialNumToRender={6} maxToRenderPerBatch={5} updateCellsBatchingPeriod={16} windowSize={7} contentContainerStyle={{ paddingBottom: 76 }}
     onScrollBeginDrag={() => {
       editorOffset.current = null;
       tracking.current = true;
@@ -77,19 +77,26 @@ export function CalendarYear({ initialYear, today, editorOpen = false, onMonth, 
       ? <View style={[styles.yearHeading, { height: headingHeight }]}><Text accessibilityRole="header" style={styles.yearTitle}>{item.year}年</Text></View>
       : <View style={[styles.monthRow, { height: rowHeight }]}>{Array.from({ length: 3 }, (_, column) => {
         const month = item.quarter! * 3 + column;
-        const dates = monthDates(item.year, month);
-        const start = parseLocalDate(dates[0]).getUTCDay();
-        const current = dates[0].slice(0, 7) === today.slice(0, 7);
+        const first = (String(item.year) + '-' + String(month + 1).padStart(2, '0') + '-01') as LocalDate;
+        const current = first.slice(0, 7) === today.slice(0, 7);
         return <Pressable key={month} accessibilityRole="button" accessibilityLabel={`${item.year}年${month + 1}月を表示`} accessibilityHint={current ? '今月' : undefined}
-          onPress={() => onMonth(dates[0])} style={[styles.month, { height: monthHeight }, current && styles.current]}>
+          onPress={() => onMonth(first)} style={[styles.month, { height: monthHeight }, current && styles.current]}>
           <Text style={[styles.monthTitle, current && { color: palette.accent }]}>{month + 1}月</Text>
-          <View style={styles.days}>{['日', '月', '火', '水', '木', '金', '土'].map(day => <Text key={day} style={styles.weekday}>{day}</Text>)}
-            {Array.from({ length: start }, (_, index) => <View key={`empty:${index}`} style={styles.dateSlot} />)}
-            {dates.map(day => <Text key={day} style={[styles.dateSlot, styles.date, japanesePublicHoliday(day) && { color: palette.warning }]}>{Number(day.slice(-2))}</Text>)}
-          </View>
+          <YearMonthDays year={item.year} month={month} />
         </Pressable>;
       })}</View>} />;
 }
+// Parent scroll and header updates leave the mounted date grids untouched.
+const YearMonthDays = memo(function YearMonthDays({ year, month }: { year: number; month: number }) {
+  const styles = usePlannerBorderStyles(baseStyles);
+  const dates = monthDates(year, month);
+  const start = parseLocalDate(dates[0]).getUTCDay();
+  return <View style={styles.days}>{['日', '月', '火', '水', '木', '金', '土'].map(day => <Text key={day} style={styles.weekday}>{day}</Text>)}
+            {Array.from({ length: start }, (_, index) => <View key={`empty:${index}`} style={styles.dateSlot} />)}
+            {dates.map(day => <Text key={day} style={[styles.dateSlot, styles.date, japanesePublicHoliday(day) && { color: palette.warning }]}>{Number(day.slice(-2))}</Text>)}
+          </View>;
+});
+
 const baseStyles = StyleSheet.create({
   yearHeading: { paddingHorizontal: 16, justifyContent: 'center', alignItems: 'center' }, yearTitle: { ...typography.body, color: palette.ink, fontWeight: '700' },
   monthRow: { flexDirection: 'row', gap: '3%', paddingHorizontal: 12, paddingBottom: 16 },

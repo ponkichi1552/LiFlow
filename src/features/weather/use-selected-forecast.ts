@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { publishRegionalWeatherCache, readRegionalWeatherInside, saveRegionalWeatherInside } from '../../platform/storage/regional-weather';
+import { publishRegionalWeatherCache, readRegionalWeatherForDisplay, readRegionalWeatherInside, saveRegionalWeatherInside } from '../../platform/storage/regional-weather';
 import { MetServerForecastProvider, weatherDisplaySources, supabaseWeatherUrl, type RegionalWeatherCache } from './met-server-provider';
 import { municipalityById, municipalityWeatherLocation, type WeatherRegionCandidate } from './municipality-search';
 import { japanWeatherDayStart } from '../../../server/appliance-care-api/src/weather/forecast-details.mjs';
@@ -41,7 +41,9 @@ export function useSelectedForecast(database: SQLiteDatabase | undefined, select
       if (!active || running || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
       running = true;
       try {
-        const cached = preview.current.get(id) ?? (database ? await readRegionalWeatherInside(database, id).catch(() => null) : null);
+        const cached = persist && database
+          ? await readRegionalWeatherForDisplay(database, id).catch(() => preview.current.get(id) ?? null)
+          : preview.current.get(id) ?? (database ? await readRegionalWeatherInside(database, id).catch(() => null) : null);
         if (!active) return;
         const canDisplay = cached && Number.isFinite(weatherDisplaySources(cached, Date.now()).expires);
         if (canDisplay) {

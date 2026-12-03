@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createDatabase } from './helpers/sqlite.mjs';
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ApplianceTaskCycleConflict, applianceTaskCadenceKey } from '../src/features/appliance-care/persistence-policy.ts';
 import { syntheticManual, syntheticPdf } from './helpers/synthetic-pdf.mjs';
 import { withUploadedManual } from './helpers/sharing-v2-appliance.mjs';
@@ -189,6 +192,61 @@ test('saving appliance care refreshes the shared snapshot; reading its detail pr
     await repository.loadApplianceCareReviewContext(database, saved.applianceId);
     assert.equal(repository.readCachedPlannerSnapshot(database), after);
   } finally { connection.close(); }
+});
+
+test('native appliance details and legacy tasks open from the committed owner view during a planner write', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'liflow-appliance-detail-'));
+  const path = join(directory, 'personal.db');
+  const { database, connection } = createDatabase(path);
+  t.after(() => { connection.close(); rmSync(directory, { recursive: true }); });
+  await repository.initializeLocalDatabase(database);
+  const identity = product('掃除機', 'QA-DETAIL');
+  const care = task('ブラシ点検', 7, identity.manualUrl, '毛を取る');
+  const saved = await repository.saveReviewedApplianceCare(database, identity,
+    analysis(identity.modelNumber, [care], '2026-10-24T00:00:00.000Z'), [{ task: care }]);
+  const { appliance, chores } = await repository.loadApplianceCareReviewContext(database, saved.applianceId);
+  connection.prepare('UPDATE appliances SET local_owner_uid=? WHERE id=?').run('owner', appliance.id);
+  const legacy = { ...chores[0], id: 'legacy', applianceCareSource: identity };
+  delete legacy.applianceId;
+  const add = connection.prepare('INSERT INTO chore_definitions(id, household_id, name, enabled, definition_json) VALUES(?,?,?,?,?)');
+  add.run(legacy.id, appliance.householdId, legacy.name, 0, JSON.stringify(legacy));
+  add.run('other', appliance.householdId, 'other', 1, JSON.stringify({ ...legacy, id: 'other', applianceId: 'another-appliance' }));
+  const definitionCounts = [];
+  database.withExclusiveTransactionAsync = async work => {
+    const peer = createDatabase(path);
+    const getAll = peer.database.getAllAsync;
+    peer.database.getAllAsync = async (sql, ...params) => {
+      const rows = await getAll(sql, ...params);
+      if (sql.includes('chore_definitions')) definitionCounts.push(rows.length);
+      return rows;
+    };
+    try { await peer.database.withTransactionAsync(() => work(peer.database)); }
+    finally { peer.connection.close(); }
+  };
+  let start, finish;
+  const started = new Promise(resolve => { start = resolve; });
+  const held = new Promise(resolve => { finish = resolve; });
+  const write = repository.withPlannerDatabaseOperation(database, async () => {
+    connection.exec('BEGIN');
+    connection.prepare('UPDATE appliances SET display_name=? WHERE id=?').run('新しい名前', appliance.id);
+    start();
+    await held;
+    connection.exec('COMMIT');
+  });
+  await started;
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('detail waited for the planner')), 2000); });
+    const [current, denied] = await Promise.race([Promise.all([
+      repository.loadApplianceCareReviewContext(database, appliance.id, 'owner'),
+      repository.loadApplianceCareReviewContext(database, appliance.id, 'other'),
+    ]), timeout]);
+    assert.equal(denied, null);
+    assert.equal(current.appliance.displayName, appliance.displayName);
+    assert.deepEqual(current.chores.map(chore => chore.id).sort(), [chores[0].id, legacy.id].sort());
+    assert.deepEqual(definitionCounts, [2], 'only the matching and legacy tasks cross the SQLite boundary');
+  } finally { clearTimeout(timer); finish(); await write; }
+  assert.equal((await repository.loadApplianceCareReviewContext(database, appliance.id, 'owner')).appliance.displayName, '新しい名前');
 });
 
 test('repository saves and retrieves appliance snapshots, separates no-cycle tasks, distinguishes same-category appliances, and preserves overrides and history on reanalysis', async () => {

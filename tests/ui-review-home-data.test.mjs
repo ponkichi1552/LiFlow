@@ -4,11 +4,129 @@ import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { buildHomeRows } from '../src/features/sharing/v2-ui/home-rows.ts';
 import { homeReviewData, homeReviewScenarios, homeReviewViewer } from '../src/features/development/ui-review/home-review-data.ts';
+import { addDays } from '../src/domain/scheduling/local-date.ts';
+import { sharedLocalDate } from '../src/features/sharing/group-clock.ts';
 
 function home(scenario, scope = 'current', expanded = false, order = 'heavy') {
   const fixture = homeReviewData(scenario);
   return { ...fixture, rows: buildHomeRows(fixture.model, fixture.personal, fixture.overlay, scope, order, new Map(), expanded) };
 }
+
+test('the home recording flow uses named categories and a second tap cancels the same pending completion', async t => {
+  const day = '2026-12-02';
+  const chore = { id: 'sink-test', householdId: 'private', name: 'シンクの清掃', category: 'キッチン', enabled: false };
+  const completion = { id: 'receipt', choreId: chore.id, completedLocalDate: day, outcome: 'completed', manualRecord: true };
+  let snapshot = { today: day, settings: { setupCompleted: true }, chores: [chore], completions: [] };
+  const writes = [];
+  let commit;
+  const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
+    exportName: 'RecordChoreScreen', props: { onBack() {} }, mocks: {
+      '@/hooks/use-planner-data': { usePlannerData: () => ({ database: {}, snapshot, refresh: async () => {} }) },
+      '@/features/google-sync/coordinator': { syncGoogleTasksAfterLocalCompletion() {} },
+      '@/platform/storage/repository': {
+        recordPersonalChore: async (_database, id, date) => {
+          writes.push(['save', id, date]);
+          await new Promise(resolve => { commit = resolve; });
+          snapshot = { ...snapshot, completions: [completion] };
+          return completion;
+        },
+        undoCompletionReceipt: async (_database, receipt) => {
+          writes.push(['undo', receipt.id]);
+          snapshot = { ...snapshot, completions: [] };
+          return true;
+        },
+      },
+    },
+  });
+  t.after(() => screen.unmount());
+  const checkbox = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === chore.name);
+  assert.equal(checkbox(), undefined);
+  await screen.press('キッチン、1件');
+  assert.equal(checkbox().props.accessibilityState.checked, false);
+  checkbox().props.onPress();
+  await screen.flush();
+  assert.equal(checkbox().props.accessibilityState.checked, true);
+  checkbox().props.onPress();
+  await screen.flush();
+  assert.equal(checkbox().props.accessibilityState.checked, false);
+  commit();
+  await screen.flush();
+  assert.deepEqual(writes, [['save', chore.id, day], ['undo', completion.id]]);
+  assert.equal(snapshot.completions.length, 0);
+  assert.equal(checkbox().props.accessibilityState.checked, false);
+  assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '直前の完了を元に戻す'));
+});
+
+test('the recording screen switches to a shared chore outside its suggested day and immediately toggles the correct shared round', async t => {
+  const { model } = homeReviewData('mixed');
+  const { timeZone } = model.plan;
+  const today = sharedLocalDate(new Date(), timeZone);
+  const tomorrow = addDays(today, 1);
+  const round = model.plan.occurrences[0];
+  const sharedChore = { id: 'custom-shared-cleanup', name: '共用台を掃除', category: '共用キッチン', enabled: true };
+  const personalChore = { ...sharedChore, id: 'custom-personal-cleanup', name: '個人の台を掃除', category: '個人キッチン', householdId: 'local' };
+  const subject = { ...round.subjects[0], required: true, subjectUserId: null, assigneeIds: [model.viewerUserId],
+    completed: false, pendingCompletionIds: [], formalDate: { kind: 'automatic' }, executionWindowStart: today,
+    executionWindowEnd: tomorrow, suggestedDate: tomorrow };
+  Object.assign(model.plan, {
+    range: { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today }, chores: [sharedChore], history: [],
+    occurrences: [{ ...round, choreId: sharedChore.id, anchorDate: tomorrow, activeInPeriod: true, assignmentConflictIds: [], subjects: [subject] }],
+  });
+  const requests = [];
+  let queueState = { values: new Map(), pending: new Set(), error: null };
+  const source = {
+    userId: model.viewerUserId, groupId: model.plan.groupId, initial: model,
+    runtime: { queue: {
+      subscribe: () => () => {}, getSnapshot: () => queueState,
+      request(key, target, checked) {
+        requests.push({ key, target, checked });
+        queueState = { ...queueState, values: new Map([[key, checked]]), pending: new Set([key]) };
+        return true;
+      },
+    } },
+  };
+  const screen = screenHarness('src/app/record-chore.tsx', { mocks: {
+      '@/hooks/use-workspace': { useWorkspace: () => ({ ready: true, userId: source.userId,
+        active: { protocol: 2, groupId: source.groupId, userId: source.userId } }) },
+      '@/features/sharing/v2-ui/workspace-data': { useWorkspaceDisplay: () => ({
+        peek: () => ({ model }), sharedCompletion: source.runtime,
+      }) },
+      '@/hooks/use-planner-data': { usePlannerData: () => ({ database: {}, snapshot: { today, settings: { setupCompleted: true }, chores: [personalChore], completions: [] } }) },
+    },
+  });
+  t.after(() => screen.unmount());
+  const tap = async (label) => {
+    const node = screen.nodes().find(entry => entry.props.accessibilityLabel === label && typeof entry.props.onPress === 'function');
+    assert.ok(node, label);
+    node.props.onPress();
+    await screen.flush();
+  };
+  assert.ok(screen.nodes().some(node => node.props.accessibilityRole === 'radiogroup' && node.props.accessibilityLabel === '記録先'));
+  assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '個人に記録').props.accessibilityState.checked, true);
+  await screen.change('家事名を検索', '個人の台');
+  assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === personalChore.name));
+  await screen.change('家事名を検索', '');
+  await screen.press('個人キッチン、1件');
+  await tap('共有に記録');
+  assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '共有に記録').props.accessibilityState.checked, true);
+  await screen.press('共用キッチン、1件');
+  const sharedCheck = () => screen.nodes().find(node => node.props.accessibilityLabel === sharedChore.name);
+  assert.equal(sharedCheck().props.accessibilityState.checked, false);
+  const key = `shared:${subject.id}`;
+  queueState = { ...queueState, values: new Map([[key, true]]), pending: new Set([key]) };
+  await screen.flush();
+  assert.deepEqual(sharedCheck().props.accessibilityState, { checked: false, disabled: true });
+  queueState = { ...queueState, values: new Map(), pending: new Set() };
+  await screen.flush();
+  await tap(sharedChore.name);
+  assert.equal(sharedCheck().props.accessibilityState.checked, true);
+  await tap(sharedChore.name);
+  assert.equal(sharedCheck().props.accessibilityState.checked, false);
+  assert.deepEqual(requests.map(({ target, checked }) => [target.kind, target.ref.choreId, target.ref.anchorDate, checked]),
+    [['shared', sharedChore.id, tomorrow, true], ['shared', sharedChore.id, tomorrow, false]]);
+  await tap('個人に記録');
+  assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === personalChore.name));
+});
 
 test('home review data exercises distinct source, period, completion and empty states using the production home projection', () => {
   const ids = homeReviewScenarios.map(entry => entry.id);
@@ -24,7 +142,8 @@ test('home review data exercises distinct source, period, completion and empty s
   const today = mixed.rows.listRows.filter(row => row.kind === 'today').map(row => row.item);
   assert.equal(mixed.rows.total, 4);
   assert.equal(mixed.rows.done, 1);
-  assert.equal(today.filter(row => row.source === 'waste').length, 1);
+  assert.equal(mixed.rows.waste.length, 1);
+  assert.equal(today.some(row => row.source === 'waste'), false);
   assert.ok(today.some(row => row.source === 'personal' && row.row.chore.name === '洗面台の清掃'));
   assert.ok(today.some(row => row.source === 'shared' && mixed.model.plan.chores.find(chore => chore.id === row.round.choreId)?.name === '洗面台の清掃'));
   assert.equal(home('overdue').rows.expiredCount, 2);
@@ -55,6 +174,8 @@ test('home review data exercises distinct source, period, completion and empty s
   assert.notEqual(home('time-zones').overlay.today, home('time-zones').model.plan.range.asOfDate);
   const long = home('overflow');
   assert.ok(long.rows.total >= 30);
+  assert.equal(long.rows.listRows.filter(row => row.kind === 'today').length, 7);
+  assert.equal(long.rows.listRows[7].kind, 'todayMore');
   const [sharedName, personalName] = long.rows.listRows;
   const shared = long.model.plan.chores.find(chore => chore.id === sharedName.item.round.choreId);
   assert.match(shared.name, /共用ワークスペース/);
@@ -110,6 +231,9 @@ for (const platform of ['ios', 'android']) {
     await screen.press('負荷の並び順：重い順');
     screen.button('負荷の並び順：軽い順');
     await screen.press('浴室の清掃の説明を開く');
+    assert.match(screen.text(), /判断のポイント/);
+    assert.doesNotMatch(screen.text(), /家事の手順/);
+    await screen.press('詳しい手順・注意点を開く');
     assert.match(screen.text(), /家事の手順/);
     await screen.press('前の画面に戻る');
     await screen.press('設定を開く');
@@ -196,11 +320,13 @@ test('home weather can be turned off and on without changing the chores', async 
   assert.match(hourStrip().props.accessibilityLabel, /12月30日.*の時間別予報/u);
   const hour = screen.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith('13:00'));
   await screen.press(hour.props.accessibilityLabel);
-  await screen.press('体感温度のグラフ');
-  assert.equal(screen.button('体感温度のグラフ').props.accessibilityState.selected, true);
-  assert.equal(screen.button('体感温度のグラフ').props.accessibilityValue.text, '10℃');
+  await screen.press('体感温度');
+  assert.equal(screen.button('体感温度').props.accessibilityState.selected, true);
+  assert.equal(screen.nodes().find(node => node.props.testID === 'weather-plot-air_temperature'), undefined);
+  const apparent = screen.nodes().find(node => node.props.testID === 'weather-plot-apparent_air_temperature');
+  assert.equal(apparent?.props.accessibilityValue.text, '13:00、10℃');
   const rain = screen.nodes().find(node => node.props.testID === 'weather-plot-precipitationAmount');
-  assert.equal(rain?.props.accessibilityValue.text, '12:00〜18:00、0 mm');
+  assert.equal(rain?.props.accessibilityValue.text, '13:00〜14:00、0 mm');
   assert.equal(screen.button('湿度のグラフ').props.accessibilityValue.text, '62%');
   await screen.press('湿度のグラフ');
   assert.equal(screen.button('湿度のグラフ').props.accessibilityState.expanded, true);
@@ -218,7 +344,7 @@ test('home weather can be turned off and on without changing the chores', async 
   assert.equal(row(), undefined);
   assert.ok(week());
   assert.equal(details(), undefined);
-  assert.match(screen.text(), /今日の家事.*週間予報.*詳細.*12\/30.*1\/5/u);
+  assert.match(screen.text(), /今日の家事.*週間予報.*12\/30.*1\/5/u);
   await screen.press('詳しい天気予報を開く');
   const day = screen.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith('12月31日'));
   await screen.press(day.props.accessibilityLabel);
@@ -282,6 +408,11 @@ test('shared review rows keep actionable conditions and independent per-member s
   assert.doesNotMatch(screen.text(), /実施記録の確認・承認待ち|引き受けが重なっています|担当が競合しています|以前の担当指定|日時の確認が必要/u);
   assert.deepEqual(sourceIcons(screen.render()), []);
   assert.equal(checkbox(screen, 'ごみ箱の清掃を完了').props.disabled, true);
+  const more = screen.nodes().find(node => node.props.accessibilityLabel?.startsWith('今日の家事の残り'));
+  await screen.press(more.props.accessibilityLabel);
+  const list = screen.nodes().find(node => node.type === 'FlatList');
+  list.props.onScroll({ nativeEvent: { contentOffset: { y: 55 * 5 } } });
+  screen.render();
   const checked = recipe => screen.nodes().find(node => node.type === 'FlatList').props.data
     .find(row => row.item?.source === 'shared' && row.item.round.choreId.endsWith(recipe))?.item.subject.completed;
   assert.equal(checkbox(screen, '槽乾燥の操作を完了').props.disabled, false);
@@ -306,6 +437,9 @@ test('shared review rows keep actionable conditions and independent per-member s
 test('reading a chore guide retains the position in a long review list', async t => {
   const screen = device('ios', 'overflow');
   t.after(() => screen.unmount());
+  const more = screen.nodes().find(node => node.props.accessibilityLabel?.startsWith('今日の家事の残り'));
+  assert.ok(more);
+  await screen.press(more.props.accessibilityLabel);
   const list = screen.nodes().find(node => node.type === 'FlatList');
   list.props.onScroll({ nativeEvent: { contentOffset: { y: 55 * 18 } } });
   screen.render();

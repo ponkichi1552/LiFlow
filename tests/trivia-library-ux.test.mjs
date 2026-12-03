@@ -61,6 +61,19 @@ for (const [platform, names] of [
     }
   });
 
+  test(`${platform} archiving a chore closes its previously opened trivia article on refresh`, t => {
+    const chore = { id: 'retired', name: '以前の家事', trivia: [{ id: 'hint', title: '以前の補足', body: '以前の本文' }] };
+    const snapshot = { household: { id: 'household' }, chores: [chore], settings: {} };
+    const params = { id: 'retired:hint', householdId: 'household' };
+    const screen = screenHarness('src/app/trivia.tsx', { platform, params, snapshot: () => snapshot });
+    t.after(() => screen.unmount());
+    assert.ok(screen.text().includes('以前の本文'));
+    snapshot.chores = [{ ...chore, archived: true }];
+    screen.render();
+    assert.ok(screen.text().includes('この豆知識は見つかりませんでした。'));
+    assert.ok(!screen.text().includes('以前の本文'));
+  });
+
   test(names.route, async t => {
     const chore = { id: 'one', name: '部屋の清掃', category: '部屋・玄関', enabled: true, recommendedCycleDays: 7, estimatedMinutes: 15,
       description: '部屋を拭く', instructions: ['拭く'], tools: [], cautions: [], trivia: [entries()[0].trivia, entries()[1].trivia] };

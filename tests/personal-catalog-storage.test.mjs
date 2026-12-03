@@ -37,6 +37,8 @@ test('catalogue7 clarifies the entrance label without resetting private cadence 
 test('private initialization adopts only the new catalogue with eight defaults and subsequent opens never rewrite its definitions', async t => {
   const h = createDatabase(); t.after(() => h.connection.close());
   await repository.initializeLocalDatabase(h.database);
+  const seedStatements = h.writes.filter(({ sql }) => /^INSERT OR IGNORE INTO (?:chore_definitions|chore_state|chore_assignments)\(/u.test(sql));
+  assert.ok(seedStatements.length < createPersonalChoreDefinitions(house).length, 'seed all three tables in batches');
   const snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-05');
   const expected = createPersonalChoreDefinitions(house);
   assert.deepEqual(snapshot.chores.map(chore => chore.id), expected.map(chore => chore.id));
@@ -90,7 +92,7 @@ test('failed new-catalogue installation rolls back old-history deletion and vers
     .map(({ name }) => [name, h.connection.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}" ORDER BY rowid`).all()]));
   const before = contents(); const run = h.database.runAsync;
   h.database.runAsync = async (sql, ...args) => {
-    if (sql.startsWith('INSERT OR IGNORE INTO chore_definitions') && args[0].endsWith('.002')) throw new Error('disk-full');
+    if (sql.startsWith('INSERT OR IGNORE INTO chore_state') && args.some(value => value.endsWith('.002'))) throw new Error('disk-full');
     return run(sql, ...args);
   };
   await assert.rejects(h.database.withTransactionAsync(() => installPersonalCatalogInside(h.database, house, repository.LOCAL_MEMBER_ID)), /disk-full/u);

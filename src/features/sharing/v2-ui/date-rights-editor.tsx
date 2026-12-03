@@ -1,3 +1,4 @@
+import { useGroupChoreBack } from '../../settings/group-chore-back';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
@@ -61,8 +62,10 @@ function Editor({ model, source, choreId, controller, onSaved, onBack, onGroupPo
     autosave.resolve(userId, value);
   };
   const chore = model.plan.chores.find(value => value.id === choreId);
+  const requestBack = () => { if (!autosave.leaving) void autosave.navigateAfterSave(onBack); };
+  useGroupChoreBack(embedded ? undefined : requestBack);
   const Container = embedded ? View : V2FormScrollView;
-  return <Container {...(embedded ? { style: { gap: 14 } } : { contentContainerStyle: { padding: 16, gap: 16, paddingBottom: 40 }, header: <BackButton disabled={autosave.leaving} onPress={() => void autosave.navigateAfterSave(onBack)} /> })}>{header}
+  return <Container {...(embedded ? { style: { gap: 14 } } : { contentContainerStyle: { padding: 16, gap: 16, paddingBottom: 40 }, header: <BackButton disabled={autosave.leaving} onPress={requestBack} /> })}>{header}
     {!embedded ? <><ScreenHeading title="日時変更の権限" />
     <Text style={styles.body}>{chore?.name}</Text><Text style={styles.caption}>この家事だけに適用します。日時厳守・固定・本人承認などの条件は引き続き適用されます。</Text></> : null}
     {blocked ? <Text accessibilityRole="alert" style={styles.error}>日時変更の権限を確定できません。</Text> : null}

@@ -4,6 +4,7 @@ import type { AnalysisTarget, AnalysisWork, AnalysisWorkSummary, AnalysisWorkBas
 import type { ApplianceCareApiRequest, ApplianceCareApiResponse } from '../../features/appliance-care/api-contracts';
 import { removeUnreferencedApplianceManualInside, storeApplianceManualInside } from './appliance-manual-storage.ts';
 import { withIsolatedSqliteTransaction } from './isolated-transaction.ts';
+import { supportsSeparateSqliteConnection, withReadOnlySqliteConnection } from './read-only-connection.ts';
 import { withPlannerDatabaseOperation } from './repository.ts';
 
 interface WorkSummaryRow {
@@ -52,7 +53,7 @@ const workMetadata = (row: WorkRow) => ({ ...summary(row), owner: row.owner, bas
   firstAttemptAt: row.first_attempt_at ?? undefined });
 const work = (row: WorkRow): AnalysisWork => ({
   ...workMetadata(row), request: parseRecord(row.request_json), basis: row.basis_json ? parseRecord(row.basis_json) : undefined,
-  result: row.output_json ? parseRecord(row.output_json) : null,
+  result: row.state !== 'pending' && row.output_json ? parseRecord(row.output_json) : null,
 });
 const hasTable = async (database: SQLiteDatabase) => {
   if (existing.has(database)) return true;
@@ -60,6 +61,15 @@ const hasTable = async (database: SQLiteDatabase) => {
   existing.add(database);
   return true;
 };
+const withRetryReason = new WeakSet<SQLiteDatabase>();
+async function hasRetryReason(database: SQLiteDatabase, connection = database) {
+  if (withRetryReason.has(database)) return true;
+  const columns = await connection.getAllAsync<{ name: string }>('PRAGMA table_info(appliance_analysis_work)');
+  const found = columns.some(column => column.name === 'retry_reason');
+  if (found) withRetryReason.add(database);
+  return found;
+}
+
 const pendingColumns = 'id,owner,group_id,appliance_id,filename,state,request_json,base_url,manual_digest,basis_json,attempts,retry_at,created_at,first_attempt_at';
 
 export function deviceAnalysisWork(database: SQLiteDatabase) {
@@ -78,7 +88,7 @@ export function deviceAnalysisWork(database: SQLiteDatabase) {
             owner TEXT NOT NULL, id TEXT NOT NULL, target TEXT NOT NULL, group_id TEXT NOT NULL, appliance_id TEXT NOT NULL,
             base_url TEXT NOT NULL, filename TEXT, request_json TEXT NOT NULL, manual_digest TEXT NOT NULL, basis_json TEXT,
             state TEXT NOT NULL, delivery_job_id TEXT, result_json TEXT, created_at INTEGER NOT NULL,
-            attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0, first_attempt_at INTEGER,
+            attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0, first_attempt_at INTEGER, retry_reason TEXT,
             PRIMARY KEY(owner,id), UNIQUE(owner,target));`);
           existing.add(database);
         }
@@ -106,12 +116,24 @@ export function deviceAnalysisWork(database: SQLiteDatabase) {
       if (saved.created) notifyAnalysisWork();
       return saved.id;
     },
-    list: (owner: string, groupId?: string) => withPlannerDatabaseOperation(database, async () => {
-      if (!await hasTable(database)) return [];
-      const rows = await database.getAllAsync<WorkSummaryRow>(`SELECT id,group_id,appliance_id,filename,state FROM appliance_analysis_work
-        WHERE owner=? AND (group_id='' OR group_id=?) ORDER BY created_at DESC`, owner, groupId ?? '');
-      return rows.map(summary);
-    }),
+    list(owner: string, groupId?: string) {
+      const read = async (connection: SQLiteDatabase) => {
+        if (!existing.has(database)) {
+          if (!await hasTable(connection)) return [];
+          existing.add(database);
+        }
+        const network = await hasRetryReason(database, connection) ? "WHEN retry_reason IN ('network','retry') THEN retry_reason" : '';
+        const rows = await connection.getAllAsync<WorkSummaryRow & { pending_status: AnalysisWorkSummary['pendingStatus'] | null }>(
+          `SELECT id,group_id,appliance_id,filename,state,CASE WHEN state='pending' THEN CASE
+            ${network} WHEN retry_at>? THEN 'retry' END END AS pending_status
+          FROM appliance_analysis_work WHERE owner=? AND (group_id='' OR group_id=?) ORDER BY created_at DESC`,
+          Date.now(), owner, groupId ?? '');
+        return rows.map(row => ({ ...summary(row), ...(row.pending_status ? { pendingStatus: row.pending_status } : {}) }));
+      };
+      return supportsSeparateSqliteConnection(database)
+        ? withReadOnlySqliteConnection(database, read)
+        : withPlannerDatabaseOperation(database, () => read(database));
+    },
     hasPending: (owner: string) => withPlannerDatabaseOperation(database, async () => {
       if (!await hasTable(database)) return false;
       return Boolean(await database.getFirstAsync("SELECT 1 FROM appliance_analysis_work WHERE owner=? AND state='pending' LIMIT 1", owner));
@@ -156,12 +178,28 @@ export function deviceAnalysisWork(database: SQLiteDatabase) {
       return read;
     },
     async markAttempt(owner: string, id: string) {
-      const result = await withPlannerDatabaseOperation(database, () => database.runAsync(`UPDATE appliance_analysis_work SET attempts=attempts+1,
-        first_attempt_at=CASE WHEN attempts=0 THEN ? ELSE first_attempt_at END WHERE owner=? AND id=? AND state='pending'`, Date.now(), owner, id));
+      const result = await withPlannerDatabaseOperation(database, async () => {
+        const reset = await hasRetryReason(database) ? ', retry_reason=NULL' : '';
+        return database.runAsync(`UPDATE appliance_analysis_work SET attempts=attempts+1,
+          first_attempt_at=CASE WHEN attempts=0 THEN ? ELSE first_attempt_at END${reset}
+          WHERE owner=? AND id=? AND state='pending'`, Date.now(), owner, id);
+      });
+      if (result.changes === 1) notifyAnalysisWork();
       return result.changes === 1;
     },
-    retry: (owner: string, id: string, at: number) => change(() => database.runAsync(
-      "UPDATE appliance_analysis_work SET retry_at=? WHERE owner=? AND id=? AND state='pending'", at, owner, id)),
+    retry: (owner: string, id: string, at: number, networkUnavailable = false) => change(async () => {
+      if (!await hasRetryReason(database)) {
+        // Existing databases gain the optional column only when needed. Older builds
+        // can still reopen the queue because result_json and the schema version stay intact.
+        try { await database.execAsync('ALTER TABLE appliance_analysis_work ADD COLUMN retry_reason TEXT'); }
+        catch (error) {
+          if (!(error instanceof Error) || !/duplicate column name: retry_reason/iu.test(error.message)) throw error;
+        }
+        withRetryReason.add(database);
+      }
+      return database.runAsync("UPDATE appliance_analysis_work SET retry_at=?,retry_reason=? WHERE owner=? AND id=? AND state='pending'",
+        at, networkUnavailable ? 'network' : 'retry', owner, id);
+    }),
     finish: (owner: string, id: string, result: ApplianceCareApiResponse) => change(() => database.runAsync(
       "UPDATE appliance_analysis_work SET state=?,result_json=?,retry_at=0 WHERE owner=? AND id=? AND state='pending'",
       result.status === 'verified' ? 'ready' : 'failed', JSON.stringify(result), owner, id)),

@@ -32,24 +32,11 @@ test('uncategorized events save and split a local series without writing a categ
   assert.equal(snapshot.exceptions[0].override.categoryId, UNCATEGORIZED_CALENDAR_CATEGORY.id);
   assert.ok(snapshot.categories.every(category => category.id !== UNCATEGORIZED_CALENDAR_CATEGORY.id));
 });
-test('calendar drafts retain whitespace-only unfinished titles without trapping the editor on close', async t => {
-  const h = await fixture(t); const input = draft({ value: value({ title: ' \t ' }) });
-  await store.saveCalendarDraft(h.database, input);
-  assert.equal((await store.readLocalCalendar(h.database)).draft.value.title, input.value.title);
-  await assert.rejects(store.saveCalendarEvent(h.database, { expectedRevision: 0, value: input.value }), /予定名/);
-});
-test('an older local event save cannot erase newer unfinished input for the same editor scope', async t => {
-  const h = await fixture(t); const id = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: value() });
-  await store.saveCalendarDraft(h.database, draft({ eventId: id, revision: 1, value: value({ notes: '別の編集画面で入力中' }) }));
-  await store.saveCalendarEvent(h.database, { id, expectedRevision: 1, value: value({ title: '先に保存を開始した変更' }) });
-  const saved = await store.readLocalCalendar(h.database); assert.equal(saved.events[0].revision, 2);
-  assert.equal(saved.draft?.value.notes, '別の編集画面で入力中');
-});
-test('an invalid occurrence-only draft or empty deletion anchor cannot become a whole-series command', async t => {
+test('an invalid occurrence-only save or empty deletion anchor cannot become a whole-series command', async t => {
   const h = await fixture(t);
   const recurring = value({ recurrence: 'weekly' });
   const id = await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: recurring });
-  for (const anchorDate of [null, '']) await assert.rejects(store.saveCalendarDraft(h.database, draft({ eventId: id, revision: 1, scope: 'one', anchorDate, value: recurring })));
+  for (const anchorDate of [null, '']) await assert.rejects(store.saveCalendarEvent(h.database, { id, expectedRevision: 1, scope: 'one', anchorDate, value: recurring }));
   await assert.rejects(store.deleteCalendarEvent(h.database, { id, expectedRevision: 1, anchorDate: '' }));
   assert.equal((await store.readLocalCalendar(h.database)).events.length, 1);
 });
@@ -94,12 +81,10 @@ for (const platform of ['ios', 'android']) {
       assert.equal(shown, '02:30'); picker.onValueChange({}, picker.value); assert.deepEqual(accepted, [150]);
     } finally { screen.unmount(); if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
   });
-  test(`${platform} adding opens a fresh uncategorized appointment and saved personal and group drafts remain available`, async () => {
-    const personal = draft({ value: value({ title: '個人の下書き' }) });
-    const group = draft({ audience: 'group', groupId: 'test-group', value: value({ title: '共有の下書き' }) });
+  test(`${platform} adding reopens a fresh uncategorized appointment after discarding edits`, async () => {
     const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, props: {
       today: date, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null,
-      local: { database: {}, snapshot: { events: [], exceptions: [], categories: INITIAL_CATEGORIES, drafts: [group, personal], draft: group }, shared: { groupId: 'test-group', name: '検査グループ', enabled: true } },
+      local: { database: {}, snapshot: { events: [], exceptions: [], categories: INITIAL_CATEGORIES }, shared: { groupId: 'test-group', name: '検査グループ', enabled: true } },
     } });
     try {
       await screen.press('予定を追加'); assert.equal(screen.button('個人').props.accessibilityState.selected, true);
@@ -116,11 +101,12 @@ for (const platform of ['ios', 'android']) {
       await screen.press('未分類を選択');
       await screen.press('個人');
       assert.equal(category(), '未分類');
+      await screen.change('予定名', '未保存の予定');
       await screen.press('閉じる');
-      await screen.press('入力中の予定を再開');
-      assert.ok(screen.button('共有の下書きの下書きを再開'));
-      await screen.press('個人の下書きの下書きを再開');
-      assert.equal(title(), personal.value.title);
+      assert.doesNotMatch(screen.text(), /下書きを再開/u);
+      await screen.press('予定を追加');
+      assert.equal(title(), '');
+      assert.equal(category(), '未分類');
     } finally { screen.unmount(); }
   });
   test(`${platform} classification save captures the latest typed name before a React repaint`, async () => {

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { AppButton, BackButton, Card, Page, typography } from '../../../components/planner-ui';
 import { Text } from 'react-native';
+import { PlannerLoadState } from '../../../components/planner-load-state';
 import { useWorkspace } from '../../../hooks/use-workspace';
 import { usePlannerData } from '../../../hooks/use-planner-data';
 import { V2GroupScreen } from './group-screen';
@@ -9,10 +10,16 @@ import { readOptionsForView, workspaceViewHasBack, type V2GroupScreenProps } fro
 import { useWorkspaceDisplay } from './workspace-data';
 import { sharingFailureMessage } from '@/platform/sharing/workspaces';
 import { useLocalCalendar } from '../../calendar/use-local-calendar';
+import { usePersonalApplianceLibrary } from '../../appliance-care/personal-appliance-library';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+function ApplianceWorkspaceScreen(props: V2GroupScreenProps) {
+  const personal = usePersonalApplianceLibrary();
+  return <V2GroupScreen {...props} applianceScope={props.applianceScope && { ...props.applianceScope, personal }} />;
+}
+
 function CalendarWorkspaceScreen({ database, ...props }: V2GroupScreenProps & { database: SQLiteDatabase }) {
-  const localCalendar = useLocalCalendar(database, true);
+  const localCalendar = useLocalCalendar(database);
   return <V2GroupScreen {...props} localCalendar={localCalendar} />;
 }
 
@@ -32,24 +39,30 @@ export function V2WorkspaceRoute({ view }: { view: V2GroupScreenProps['view'] })
   const selected = active ?? context.startupDisplay?.record;
   const back = () => {
     if (view === 'guide') {
-      router.setParams({ choreId: undefined, source: undefined, returnTo: undefined });
       if (params.returnTo === 'home') router.navigate('/(tabs)');
       else if (params.returnTo === 'calendar') router.navigate('/(tabs)/explore');
+      else router.setParams({ choreId: undefined, source: undefined, returnTo: undefined });
     } else if (view !== 'home' && router.canGoBack()) router.back();
     else router.replace('/sharing');
   };
-  if (!context.ready || !selected || selected.userId !== context.userId || (params.groupId !== undefined && params.groupId !== selected.groupId)) return <Page header={workspaceViewHasBack(view, params.choreId) ? <BackButton onPress={back} /> : undefined}><Card><Text style={typography.body}>所属グループを確認してください。</Text>
+  if (!context.ready || !selected && context.restoration === 'waiting') return <PlannerLoadState
+    message="所属グループを確認中…" error={null} onBack={workspaceViewHasBack(view, params.choreId) ? back : undefined} />;
+  if (!selected || selected.userId !== context.userId || (params.groupId !== undefined && params.groupId !== selected.groupId)) return <Page header={workspaceViewHasBack(view, params.choreId) ? <BackButton onPress={back} /> : undefined}><Card><Text style={typography.body}>所属グループを確認してください。</Text>
     <AppButton title="共有グループへ" onPress={() => router.replace('/sharing')} /></Card></Page>;
   const text = (value: unknown) => typeof value === 'string' ? value : undefined;
   const focus = text(params.anchorDate); const anchorContext = focus ? { anchorDate: focus } : {};
   const record = context.group;
-  const Screen = view === 'calendar' ? CalendarWorkspaceScreen : V2GroupScreen;
+  const Screen = view === 'calendar' ? CalendarWorkspaceScreen : view === 'appliances' ? ApplianceWorkspaceScreen : V2GroupScreen;
   return <Screen key={`${selected.userId}:${selected.groupId}:${context.group?.localGeneration ?? 'initial'}`} database={personalDatabase} purpose="workspace" view={view} loadSession={loadSession} subscribe={subscribe} sharedCompletion={sharedCompletion} personalCompletion={personalCompletion} invalidateCompletionDisplay={invalidate} lifecycleManaged initialDisplay={peek(readOptionsForView(view, focus, text(params.choreId), text(params.applianceId)))}
     onCalendarNavigate={tab => router.navigate(({ home: '/(tabs)', calendar: '/(tabs)/explore', chores: '/(tabs)/guide', appliances: '/(tabs)/manual' } as const)[tab])}
     workspaceName={record?.displayName} workspaceError={context.error ?? (view !== 'home' && view !== 'calendar' && record?.lastErrorCode
       ? sharingFailureMessage({ code: record.lastErrorCode }) : undefined)}
     anchorDate={focus} targetDate={text(params.targetDate)} calendarAdd={view === 'addChore' && params.returnTo === 'calendar'} choreId={text(params.choreId)} occurrenceId={text(params.occurrenceId)} subjectId={text(params.subjectId)} applianceId={text(params.applianceId)}
     analysisDatabase={personalDatabase} analysisWorkId={text(params.workId)}
+    personalHistoryPending={view === 'history' && !params.choreId && !personalSnapshot}
+    personalHistoryError={view === 'history' && !params.choreId && !personalSnapshot ? readPersonalError?.() : undefined}
+    onRetryPersonalHistory={refreshPersonal}
+    applianceScope={view === 'appliances' ? { userId: selected.userId, groupId: selected.groupId, personal: null } : undefined}
     personalGuide={personalSnapshot ? { snapshot: personalSnapshot, database: personalDatabase, refresh: refreshPersonal, readError: readPersonalError } : undefined} guideSource={text(params.source) === 'personal' ? 'personal' : 'shared'}
     onGuide={(choreId, source) => router.navigate({ pathname: '/(tabs)/guide', params: { choreId, source, returnTo: view === 'home' ? 'home' : view === 'calendar' ? 'calendar' : undefined } })}
     onManage={() => router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: selected.groupId } })}

@@ -147,7 +147,7 @@ for (const platform of ['ios', 'android']) {
       assert.ok(screen.nodes().filter(node => node.props.accessibilityLabel?.endsWith('の説明を開く')).length < 1000);
       assert.equal(screen.nodes().some(node => node.props.accessibilityLabel?.includes('の名前・手順を編集')), false);
       assert.equal(screen.nodes().some((node) => node.props.accessibilityLabel?.includes('の周期・担当の設定')), false);
-      await screen.change('家事名を検索', '共有家事999'); await screen.press('共有家事999の説明を開く'); assert.deepEqual(opened, ['ui-only-999']);
+      await screen.change('家事、素材、困りごとを検索', '共有家事999'); await screen.press('共有家事999の説明を開く'); assert.deepEqual(opened, ['ui-only-999']);
     } finally { f.close(); }
   });
 

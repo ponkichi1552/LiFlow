@@ -103,9 +103,10 @@ export async function runHostedAnalysisDispatcher({ store, northflank, modal, si
   const jobs = await store.listHostedAnalysisDispatches();
   if (!jobs.length || signal?.aborted) return;
 
-  const slot = await store.getNorthflankAnalysisSlot();
+  const needsNorthflank = jobs.some(job => !job.northflankRejected);
+  const slot = needsNorthflank ? await store.getNorthflankAnalysisSlot() : null;
   const runConcluded = Boolean(slot?.remoteId && !slot.pastDeadline && await northflank.isConcluded(slot.remoteId));
-  const canCheckAvailability = !slot || slot.pastDeadline || slot.workerFinished || runConcluded;
+  const canCheckAvailability = needsNorthflank && (!slot || slot.pastDeadline || slot.workerFinished || runConcluded);
   let availability = canCheckAvailability ? await northflank.availability() : 'busy';
   const recoveredJob = slot && (runConcluded || availability === 'available')
     ? await store.releaseNorthflankAnalysisSlot(slot.ticket, { runConcluded }) : null;

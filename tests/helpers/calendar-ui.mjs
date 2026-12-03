@@ -6,7 +6,18 @@ export async function scrollCalendarToDate(screen, date) {
   let list = screen.nodes().find(node => node.props.testID === 'calendar-weeks');
   if (!list) { await screen.press('月表示に戻る'); list = screen.nodes().find(node => node.props.testID === 'calendar-weeks'); }
   assert.ok(list, 'the month must have its native virtualized week list');
-  const index = list.props.data.findIndex(row => row.days.includes(date)); assert.ok(index >= 0, `date outside native test window: ${date}`);
+  let index = list.props.data.findIndex(row => row.days.includes(date));
+  while (index < 0) {
+    const before = list.props.data;
+    list.props.onScrollBeginDrag();
+    const backwards = date < before[0].days.find(Boolean);
+    if (backwards) list.props.onStartReached(); else list.props.onEndReached();
+    screen.render();
+    list = screen.nodes().find(node => node.props.testID === 'calendar-weeks');
+    const after = list.props.data;
+    assert.ok(backwards ? after[0].id < before[0].id : after.at(-1).id > before.at(-1).id, `date outside scrollable calendar: ${date}`);
+    index = list.props.data.findIndex(row => row.days.includes(date));
+  }
   list.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: list.props.getItemLayout(list.props.data, index).offset } } }); screen.render();
 }
 export async function selectCalendarView(screen, label) {

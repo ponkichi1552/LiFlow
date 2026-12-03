@@ -139,6 +139,10 @@ export interface ChoreCompletion {
   /** Freeze the recording day; a later timezone change never rewrites source history. */
   completedLocalDate?: LocalDate;
   completedTimeZone?: string;
+  /** A manually entered date can be known without a time of day. */
+  timeUnknown?: true;
+  /** Completion recorded by tapping a chore on the date-specific record screen. */
+  manualRecord?: true;
   /** Exact immutable completion action; a stale Undo cannot cancel a subsequent redo. */
   adaptiveOperationId?: string;
   seasonalWork?: 'winterStorage' | 'summerStorage';

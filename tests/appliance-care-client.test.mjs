@@ -347,17 +347,24 @@ test('a lost PDF acceptance response uses persisted admission lookup and resends
         if (url.endsWith('/admission')) {
           assert.equal(options.headers['x-idempotency-key'], storedId);
           if (calls.length === 2) return Response.json({ error: 'lookup unavailable' }, { status: 503 });
+          if (calls.length === 3) return Response.json({ status: 'error', code: 'RATE_LIMITED', message: '少し待って再試行してください。' }, { status: 429 });
           return alreadyAccepted ? Response.json({ jobId: id })
             : Response.json({ status: 'error', code: 'ADMISSION_NOT_FOUND', message: '未受付' }, { status: 404 });
         }
         assert.equal(url.endsWith(`/${id}`), true);
         return Response.json({ stage: 'official_manual_analysis', done: true, result });
       };
+      const connectionFailures = [];
       const run = () => analyzeApplianceCareRequest({ identifyFromManual: true, manual: syntheticManual() },
-        `https://admission-${alreadyAccepted}.example.test`, 2000, undefined, undefined, deliveries);
+        `https://admission-${alreadyAccepted}.example.test`, 2000, undefined, undefined, deliveries, {
+          owner: 'synthetic-owner', id: 'synthetic-upload-id', manualDigest: 'a'.repeat(64), resuming: false,
+          onConnectionError: () => connectionFailures.push(calls.length),
+        });
       assert.equal((await run()).code, 'TEMPORARY_NETWORK_ERROR');
       assert.equal((await run()).code, 'TEMPORARY_NETWORK_ERROR');
-      assert.deepEqual(calls.map(([method]) => method), ['POST', 'GET']);
+      assert.equal((await run()).code, 'TEMPORARY_NETWORK_ERROR');
+      assert.deepEqual(connectionFailures, [1], 'only the rejected upload reports a connection failure; HTTP 503 and 429 reached the server');
+      assert.deepEqual(calls.map(([method]) => method), ['POST', 'GET', 'GET']);
       assert.deepEqual(await run(), result);
       assert.equal(attempts, alreadyAccepted ? 1 : 2);
       assert.equal(job, id);

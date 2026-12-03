@@ -1,21 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { NavigationSwipeExclusion } from '@/components/navigation-swipe-surface';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { SymbolView, type SFSymbol, type AndroidSymbol } from 'expo-symbols';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { ActionLabel, palette, typography } from '../../components/planner-ui';
+import { palette, typography } from '../../components/planner-ui';
 import { Chevron } from '../../components/chevron';
-import { useHomeSupportingColor } from '../../components/home-ui';
+import { HomeNavigationCard, HomeNavigationRow, useHomeSupportingColor } from '../../components/home-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { SettingsLabel, SettingsSegments } from '../../components/settings-controls';
-import { formatJapaneseDate } from '../../domain/scheduling/local-date';
+import { addDays, formatJapaneseDate } from '../../domain/scheduling/local-date';
 import { formatNumericDate } from '../../domain/scheduling/date-display';
 import type { LocalDate } from '../../domain/shared/types';
 import { useHomeBackground, useHomeWeatherDisplay } from '../../hooks/use-home-display';
-import { readRegionalWeatherInside, subscribeRegionalWeatherCache } from '../../platform/storage/regional-weather';
+import { peekRegionalWeather, readRegionalWeatherForDisplay, subscribeRegionalWeatherCache } from '../../platform/storage/regional-weather';
 import type { PlannerSnapshot } from '../../platform/storage/repository';
 import { resolveWeatherMunicipality } from './municipality-search';
-import { homeForecastAt, homeWeatherDate, homeWeeklyForecastAt, type HomeForecastDay } from './home-forecast';
-import type { RegionalWeatherCache } from './met-server-provider';
+import { detailedForecastDaysAt, homeForecastAt, homeWeatherDate, homeWeeklyForecastAt, type HomeForecastDay } from './home-forecast';
+import { weatherDisplaySources, type RegionalWeatherCache } from './met-server-provider';
+import { japanWeatherDayStart } from '../../../server/appliance-care-api/src/weather/forecast-details.mjs';
 import type { HomeWeatherMode } from '../planner/home-display-store';
 
 export function HomeWeatherModeSetting({ mode, onChange }: { mode: HomeWeatherMode; onChange(mode: HomeWeatherMode): void }) {
@@ -86,45 +88,60 @@ export function HomeForecastRow({ region, condition, probability, night, date, h
   </Pressable>;
 }
 
-export function HomeWeeklyForecast({ days, onOpen }: { days: readonly HomeForecastDay[]; onOpen(): void }) {
-  const colors = plannerColorsForScheme(useColorScheme());
-  if (!days.some(day => day.condition || day.probability !== undefined)) return null;
-  return <View testID="home-weekly-forecast" style={styles.week}>
-    <Pressable accessibilityRole="button" accessibilityLabel="詳しい天気予報を開く" onPress={onOpen}
-      style={({ pressed }) => [styles.titleRow, pressed && { backgroundColor: colors.accentSoft }]}>
-      <Text style={styles.weekTitle}>週間予報</Text>
-      <ActionLabel label="詳細" color={colors.accent} style={styles.detailsLabel} />
-    </Pressable>
-    <ForecastDays days={days} />
-  </View>;
+export function HomeWeeklyForecast({ days, showUnavailable = false, onOpen }: {
+  days: readonly HomeForecastDay[]; showUnavailable?: boolean; onOpen(): void;
+}) {
+  const dateColor = useHomeSupportingColor();
+  if (!showUnavailable && !days.some(day => day.condition || day.probability !== undefined)) return null;
+  return <HomeNavigationCard testID="home-weekly-forecast">
+    <HomeNavigationRow title="週間予報" accessibilityLabel="詳しい天気予報を開く" onPress={onOpen} />
+    <View style={styles.weekDays}><ForecastDays days={days} dateColor={dateColor} reserveProbabilityLine /></View>
+  </HomeNavigationCard>;
 }
 
-export function ForecastDays({ days, selectedDate, onSelect }: {
-  days: readonly HomeForecastDay[]; selectedDate?: LocalDate; onSelect?(date: LocalDate): void;
+export function ForecastDays({ days, selectedDate, onSelect, dateColor, reserveProbabilityLine = false }: {
+  days: readonly HomeForecastDay[]; selectedDate?: LocalDate; onSelect?(date: LocalDate): void; dateColor?: string; reserveProbabilityLine?: boolean;
 }) {
   const { width, fontScale } = useWindowDimensions();
   const colors = plannerColorsForScheme(useColorScheme());
   const basis: `${number}%` = width / fontScale >= 350 ? `${100 / 7}%` : '25%';
-  const hasDailyProbabilities = days.some(day => day.probability !== undefined);
-  return <View style={styles.days}>
-    {days.map(({ date, condition, probability }) => {
-      const label = `${formatJapaneseDate(date, { weekday: true })}${condition ? `、${condition}` : ''}${probability === undefined ? '' : `、降水確率${probability}%`}`;
+  const hasDailyProbabilities = reserveProbabilityLine || days.some(day => day.probability !== undefined);
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const viewport = useRef({ width: 0, offset: 0 });
+  const cellWidth = Math.max(48, Math.ceil(48 * fontScale));
+  const selectedIndex = days.findIndex(day => day.date === selectedDate);
+  const revealSelection = useCallback(() => {
+    const { offset, width: visible } = viewport.current;
+    const left = selectedIndex * cellWidth;
+    if (selectedIndex < 0 || visible <= 0 || left >= offset && left + cellWidth <= offset + visible) return;
+    strip.current?.scrollTo({ x: Math.max(0, left - (visible - cellWidth) / 2), animated: false });
+  }, [cellWidth, selectedIndex]);
+  useEffect(revealSelection, [revealSelection]);
+  const dateStyle = [styles.date, dateColor ? { color: dateColor } : undefined];
+  const cells = days.map(({ date, condition, probability, noonTemperature }) => {
+      const label = `${formatJapaneseDate(date, { weekday: true })}${condition ? `、${condition}` : noonTemperature !== undefined ? `、正午の気温${noonTemperature}度` : !onSelect && probability === undefined ? '、予報なし' : ''}${probability === undefined ? '' : `、降水確率${probability}%`}`;
       const selected = date === selectedDate;
-      const body = <><Text style={[styles.date, selected && { color: colors.accent, fontWeight: '700' }]}>{formatNumericDate(date)}</Text>
-        <ForecastIcon condition={condition} />
-        {hasDailyProbabilities ? <Text style={styles.date}>{probability === undefined ? ' ' : `${probability}%`}</Text> : null}</>;
+      const body = <><Text style={[dateStyle, selected && { color: colors.accent, fontWeight: '700' }]}>{formatNumericDate(date)}</Text>
+        {condition || noonTemperature === undefined ? <ForecastIcon condition={condition} />
+          : <Text style={[dateStyle, styles.noonTemperature]}>{noonTemperature}°</Text>}
+        {hasDailyProbabilities ? <Text style={dateStyle}>{probability === undefined ? ' ' : `${probability}%`}</Text> : null}</>;
       return onSelect ? <Pressable key={date} accessibilityRole="button" accessibilityState={{ selected }}
         accessibilityLabel={label} onPress={() => onSelect(date)}
-        style={({ pressed }) => [styles.day, { flexBasis: basis }, (pressed || selected) && { backgroundColor: colors.accentSoft }]}>{body}</Pressable>
+        style={({ pressed }) => [styles.day, { width: cellWidth }, (pressed || selected) && { backgroundColor: colors.accentSoft }]}>{body}</Pressable>
         : <View key={date} accessible accessibilityLabel={label} style={[styles.day, { flexBasis: basis }]}>{body}</View>;
-    })}
-  </View>;
+    });
+  if (!onSelect) return <View style={styles.days}>{cells}</View>;
+  return <NavigationSwipeExclusion><ScrollView ref={strip} testID="weather-date-strip" horizontal showsHorizontalScrollIndicator nestedScrollEnabled
+    accessibilityLabel="予報の日付" keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
+    onLayout={event => { viewport.current.width = event.nativeEvent.layout.width; revealSelection(); }}
+    onScroll={event => { viewport.current.offset = event.nativeEvent.contentOffset.x; }}>{cells}</ScrollView></NavigationSwipeExclusion>;
 }
 
-export function useHomeForecastPresentation(cache: RegionalWeatherCache | null, now: number, mode: HomeWeatherMode, region: string, weatherBackdrop = false) {
+export function useHomeForecastPresentation(cache: RegionalWeatherCache | null, now: number, mode: HomeWeatherMode, region: string, weatherBackdrop = false, calendar = false) {
   const readsCurrent = mode === 'today' || weatherBackdrop;
   const current = useMemo(() => cache && readsCurrent ? homeForecastAt(cache, now) : null, [cache, readsCurrent, now]);
-  const week = useMemo(() => cache && mode === 'week' ? homeWeeklyForecastAt(cache, now) : null, [cache, mode, now]);
+  const week = useMemo(() => cache && mode === 'week'
+    ? (calendar ? detailedForecastDaysAt : homeWeeklyForecastAt)(cache, now) : null, [cache, mode, now, calendar]);
   const next = Math.min(current?.next ?? Infinity, week?.next ?? Infinity);
   return {
     today: mode === 'today' && current?.forecast ? { region, date: homeWeatherDate(now), ...current.forecast } : null,
@@ -134,14 +151,14 @@ export function useHomeForecastPresentation(cache: RegionalWeatherCache | null, 
   };
 }
 
-export function useHomeForecast(database?: SQLiteDatabase, snapshot?: PlannerSnapshot | null, view: 'home' | 'detail' | 'calendar' = 'home') {
-  const display = useHomeWeatherDisplay();
-  const background = useHomeBackground();
+export function useHomeForecast(database?: SQLiteDatabase, snapshot?: PlannerSnapshot | null, view: 'home' | 'detail' | 'calendar' | 'inactive' = 'home') {
+  const display = useHomeWeatherDisplay(view === 'home');
+  const background = useHomeBackground(view === 'home');
   const weatherBackdrop = view === 'home' && background.value === 'weather';
-  const location = display.mode === 'off' && view === 'home' && !weatherBackdrop ? null : resolveWeatherMunicipality(snapshot?.settings.weatherLocation);
+  const location = view === 'inactive' || display.mode === 'off' && view === 'home' && !weatherBackdrop ? null : resolveWeatherMunicipality(snapshot?.settings.weatherLocation);
   const regionId = location?.id;
   const [stored, setStored] = useState<{ database: SQLiteDatabase; cache: RegionalWeatherCache } | null>(null);
-  const cache = stored && stored.database === database && stored.cache.regionId === regionId ? stored.cache : null;
+  const cache = stored && stored.database === database && stored.cache.regionId === regionId ? stored.cache : peekRegionalWeather(database, regionId);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!database || !regionId) return;
@@ -158,28 +175,40 @@ export function useHomeForecast(database?: SQLiteDatabase, snapshot?: PlannerSna
       receivedCommit = true;
       update(value);
     });
-    void readRegionalWeatherInside(database, regionId).then(value => {
+    void readRegionalWeatherForDisplay(database, regionId).then(value => {
       if (!receivedCommit) update(value);
     }).catch(() => {});
     return () => { active = false; unsubscribe(); };
   }, [database, regionId]);
-  const presentation = useHomeForecastPresentation(cache, now, view === 'home' ? display.mode : 'week', location?.name ?? '', weatherBackdrop);
-  const next = presentation.next;
+  const mode = view === 'home' ? display.mode : view === 'calendar' ? 'week' : 'off';
+  const presentation = useHomeForecastPresentation(cache, now, mode, location?.name ?? '', weatherBackdrop, view === 'calendar');
+  // Detail builds its own day strip. Only its clock and source expiry are shared with this hook.
+  const next = useMemo(() => {
+    if (view !== 'detail' || !cache) return presentation.next;
+    const { expires } = weatherDisplaySources(cache, now);
+    return Number.isFinite(expires) ? Math.min(expires, japanWeatherDayStart(now) + 86_400_000) : undefined;
+  }, [view, cache, now, presentation.next]);
   useEffect(() => {
     if (next === undefined) return;
     const timer = setTimeout(() => setNow(Date.now()), Math.max(1, next - Date.now()));
     return () => clearTimeout(timer);
   }, [next, now]);
-  return presentation;
+  const placeholderWeek = useMemo(() => {
+    if (view !== 'home' || display.mode !== 'week' || presentation.week) return null;
+    const today = homeWeatherDate(now);
+    return { days: Array.from({ length: 7 }, (_, index): HomeForecastDay => ({ date: addDays(today, index), condition: null })) };
+  }, [view, display.mode, presentation.week, now]);
+  return { ...presentation, week: presentation.week ?? placeholderWeek };
 }
 
 const styles = StyleSheet.create({
   today: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', borderRadius: 8 },
   forecast: { ...typography.caption, color: palette.muted, flexShrink: 1 },
   week: { paddingVertical: 5, gap: 6 },
-  weekTitle: { ...typography.caption, color: palette.muted, fontWeight: '600' },
+  weekDays: { paddingHorizontal: 8, paddingBottom: 8 },
   days: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
   day: { minHeight: 44, gap: 3, paddingVertical: 4, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'flex-start', minWidth: 0, borderRadius: 8 },
+  noonTemperature: { minHeight: detailedForecastIconSize, textAlignVertical: 'center', color: palette.ink, fontWeight: '600' },
   noSymbol: { justifyContent: 'center' },
   mixedSymbol: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   fogSymbol: { justifyContent: 'center', gap: 2 },
@@ -187,7 +216,4 @@ const styles = StyleSheet.create({
   fogLines: { gap: 2 },
   fogLine: { height: 2, borderRadius: 1 },
   date: { ...typography.small, color: palette.muted },
-  titleRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    gap: 8, marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 10 },
-  detailsLabel: { ...typography.label, fontWeight: '600' },
 });

@@ -1,6 +1,7 @@
 import { authorizeSharedCalendarOperation } from './calendar-state.ts';
 import type { SharedCalendarPayload } from './calendar-state';
-import { supportsRetainedManuals, supportsUploadedManuals, supportsSharedCalendar, supportsCalendarMonthDates, supportsChoreRotation, supportsMonthlyChores, supportsOneOffChores, supportsHistoryRetention } from './payload-schema.ts';
+import { supportsRetainedManuals, supportsUploadedManuals, supportsSharedCalendar, supportsCalendarMonthDates, supportsChoreRotation, supportsMonthlyChores, supportsOneOffChores, supportsHistoryRetention, supportsHistoryOnlyCompletions } from './payload-schema.ts';
+import { v2AllowsHistoryOnlyCompletion, v2HistoryOnlyCompletionId, v2HistoryOnlyDateMatches } from './history-only-completion.ts';
 import { CALENDAR_MONTH_DATES_UPGRADE_MESSAGE, calendarUsesMonthDates } from './calendar-compatibility.ts';
 import { readV2ManualDocument } from './manual-documents.ts';
 import { restoreManualDocument } from '../../appliance-care/manual-document.ts';
@@ -376,7 +377,20 @@ function authorizeV2Operation(view: V2HistoryView, archive: readonly VerifiedSha
   }
   if (op.entityType === 'completionApproval') {
     adminOnly(); const target = observedTarget(view, op, op.payload.completionOperationId as string, 'completion');
-    requireAuthority(target.operationType === 'complete', 'Approval must reference an actual completion fact'); return;
+    requireAuthority(target.operationType === 'complete' && target.payload.historyOnly !== true, 'Approval must reference a scheduled completion fact'); return;
+  }
+  if (op.entityType === 'completion' && op.payload.historyOnly === true) {
+    const { choreId, anchorDate, completedAt, completedByMemberId, subjectUserId } = op.payload;
+    const date = anchorDate as LocalDate;
+    const zone = view.field('settings', 'settings', 'timeZone', op)?.value;
+    requireAuthority(supportsHistoryOnlyCompletions(epoch.body.schedulerVersion), 'グループを更新してから完了を記録してください。');
+    requireAuthority(completedByMemberId === op.authorUserId && subjectUserId === op.authorUserId
+      && op.entityId === v2HistoryOnlyCompletionId(op.groupId, choreId as string, date, op.authorUserId), 'History-only completion must identify the member who performed the chore');
+    requireAuthority(typeof zone === 'string' && zone === op.payload.timeZone && !!op.recordedAt && v2HistoryOnlyDateMatches(date, completedAt as string, op.recordedAt, zone),
+      'History-only completion must match the recorded work day');
+    requireAuthority(v2AllowsHistoryOnlyCompletion(view, op, choreId as string, date), 'History-only completion requires an available chore without a schedule');
+    groupPolicyAt(view, op);
+    return;
   }
   if (op.entityType === 'assignmentCancel') {
     adminOnly(); for (const id of op.payload.targetOperationIds as string[]) {

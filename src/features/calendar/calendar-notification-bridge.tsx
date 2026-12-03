@@ -67,7 +67,7 @@ export function CalendarNotificationBridge() {
     let ready: Promise<void> | undefined;
     return () => ready ??= waitForInitialRead().then(() => waitForInitialFrame());
   }, [waitForInitialRead]);
-  const local = useLocalCalendar(database, false, true);
+  const local = useLocalCalendar(database, true);
   const reminders = useCalendarReminders(database, afterDisplay);
   const workspace = useWorkspace();
   const display = useWorkspaceDisplay();

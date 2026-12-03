@@ -3,6 +3,7 @@ import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, Text, View,
 import { SearchField } from '../../components/search-field';
 import { Chevron } from '../../components/chevron';
 import { typography } from '../../components/planner-ui';
+import { NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { formatJapaneseDate, localDateFromDate } from '../../domain/scheduling/local-date';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock';
@@ -23,7 +24,7 @@ import { searchTerms } from '../../domain/search/normalized-search';
 
 type HistorySearchState = { events: CalendarEvent[]; exceptions: CalendarException[]; loading: boolean; error?: boolean };
 const EMPTY_HISTORY: Pick<HistorySearchState, 'events' | 'exceptions'> = { events: [], exceptions: [] };
-const HISTORY_RETRY_DELAYS = [250, 750] as const;
+const HISTORY_RETRY_DELAYS = [250, 750, 3_000, 8_000, 15_000, 30_000] as const;
 
 function indexSearchData(input: { historyEvents: CalendarEvent[]; historyExceptions: CalendarException[];
   localEvents: readonly CalendarEvent[]; localExceptions: readonly CalendarException[]; focusDate: LocalDate }) {
@@ -112,12 +113,11 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
         setHistoryState({ request: historyRequest, events: [...events.values()], exceptions: [...exceptions.values()], loading: false });
       } catch {
         if (!active()) return;
-        const delay = HISTORY_RETRY_DELAYS[retryCount++];
-        if (delay !== undefined) {
-          timer = setTimeout(() => { void run(); }, delay);
-          return;
+        const delay = HISTORY_RETRY_DELAYS[Math.min(retryCount, HISTORY_RETRY_DELAYS.length - 1)];
+        if (retryCount++ === 2) {
+          setHistoryState({ request: historyRequest, events: [...events.values()], exceptions: [...exceptions.values()], loading: false, error: true });
         }
-        setHistoryState({ request: historyRequest, events: [...events.values()], exceptions: [...exceptions.values()], loading: false, error: true });
+        timer = setTimeout(() => { void run(); }, delay);
       }
     };
     timer = setTimeout(() => { void run(); }, 160);
@@ -137,6 +137,7 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
   const showMore = () => setVisibleCount(count => Math.min(count + 60, result.matches.length));
   const categories = useMemo(() => new Map(local.snapshot.categories.map(category => [category.id, category.color])), [local.snapshot.categories]);
   return <Modal visible={visible} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} transparent={Platform.OS === 'android'} allowSwipeDismissal onRequestClose={close} onDismiss={finish}>
+    <NavigationSwipeSurface onPrevious={close}>
     <KeyboardAvoidingView style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={{ flex: Platform.OS === 'android' ? 0 : 1, ...(Platform.OS === 'android' ? { height: '92%' as const, borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' as const } : {}), backgroundColor: colors.surface, gap: 10 }}>
     <View style={{ width: 34, height: 4, borderRadius: 2, backgroundColor: colors.inputBorder, alignSelf: 'center', marginTop: 8 }} />
@@ -149,7 +150,7 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
       autoFocus={!initialQuery} style={{ marginHorizontal: 12 }} />
     {history.loading ? <Text accessibilityLiveRegion="polite" style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>保存済みの予定を検索中</Text> : null}
     {history.error || local.error && !local.loading ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>
-      一部の予定を検索できませんでした。
+      {history.error ? '一部の予定を検索できませんでした。自動で再試行します。' : '一部の予定を検索できませんでした。'}
     </Text> : null}
     {hasSearchTerms && choresIncomplete && rows.length > 0 ? <Text style={{ ...typography.caption, color: colors.muted, paddingHorizontal: 14 }}>家事は読み込み済みの期間のみ検索しています。</Text> : null}
     {selectionError ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning, paddingHorizontal: 14 }}>{selectionError}</Text> : null}
@@ -192,7 +193,7 @@ export function CalendarSearchContent({ local, chores = [], choresIncomplete, fo
           </View><Chevron color={colors.accent} />
         </Pressable>;
       }} />
-  </View></KeyboardAvoidingView></Modal>;
+  </View></KeyboardAvoidingView></NavigationSwipeSurface></Modal>;
 }
 
 function searchResultDateTime(draft: CalendarEditorDraft, timeZone?: string): { date: LocalDate; minute: number | null } {

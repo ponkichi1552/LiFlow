@@ -4,18 +4,16 @@ import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
-const { OWN_BIRTHDAY_EVENT_ID, deleteCalendarEvent, readLocalCalendar, saveCalendarDraft, saveCalendarEvent, saveOwnBirthday } = await import('../src/platform/storage/calendar-events.ts');
+const { OWN_BIRTHDAY_EVENT_ID, deleteCalendarEvent, readLocalCalendar, saveCalendarEvent, saveOwnBirthday } = await import('../src/platform/storage/calendar-events.ts');
 import { newEventDraft, projectCalendarEvents } from '../src/features/calendar/events.ts';
 import { registerSharedRepositoryAdapter } from '../src/platform/storage/shared-repository-adapter.ts';
 
 async function fixture(t) { const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); return h; }
 const flush = async ui => { for (let i = 0; i < 15; i++) await ui.flush(); };
-test('own birthday date replaces one annual nonblocking event while preserving other birthdays and drafts', async t => {
+test('own birthday date replaces one annual nonblocking event while preserving other birthdays', async t => {
   const h = await fixture(t);
   const other = { ...newEventDraft('2001-04-02', 'Asia/Tokyo', true), title: '友人の誕生日', notes: '残すメモ' };
   const otherId = await saveCalendarEvent(h.database, { value: other, expectedRevision: 0 });
-  const unfinished = { eventId: null, revision: 0, exceptionRevision: 0, anchorDate: null, scope: 'series', value: { ...other, title: '入力中の別の誕生日' } };
-  await saveCalendarDraft(h.database, unfinished);
   await saveOwnBirthday(h.database, { date: '2000-02-29', timeZone: 'Asia/Tokyo', expectedRevision: 0 });
   await saveOwnBirthday(h.database, { date: '2000-03-01', timeZone: 'Asia/Tokyo', expectedRevision: 1 });
   const saved = await readLocalCalendar(h.database); const own = saved.events.find(row => row.id === OWN_BIRTHDAY_EVENT_ID);
@@ -23,7 +21,6 @@ test('own birthday date replaces one annual nonblocking event while preserving o
   assert.equal(own.startDate, '2000-03-01'); assert.equal(own.revision, 2); assert.equal(own.title, '誕生日');
   assert.equal(own.allDay, true); assert.equal(own.birthday, true); assert.equal(own.recurrence, 'yearly'); assert.equal(own.notes, '');
   assert.equal(projectCalendarEvents([own], [], '2027-03-01', '2027-03-01').length, 1);
-  assert.equal(saved.draft.value.title, unfinished.value.title);
   await assert.rejects(saveOwnBirthday(h.database, { date: '2000-05-01', timeZone: 'Asia/Tokyo', expectedRevision: 1 }), /別の画面/);
 });
 test('own birthday registration rejects concurrent copies and restores a cleared date without resetting revisions', async t => {

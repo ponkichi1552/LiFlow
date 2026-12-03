@@ -13,8 +13,9 @@ import { groupChores } from '@/domain/chores/chore-groups';
 import {  AppButton, ScreenHeading, palette } from '@/components/planner-ui';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { SettingsHeader } from '@/components/settings-header';
-import { usePlannerData } from '@/hooks/use-planner-data';
+import { useChoreCatalogData } from '@/features/chores/use-chore-catalog-data';
 import { TriviaLibrary, useTriviaLibraryState } from '@/features/chores/trivia-library';
+import { viewedGuideTrivia } from '@/features/chores/practical-guide-copy';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 
 export default function ChoreGuideScreen() {
@@ -33,7 +34,7 @@ function PersonalChoreGuideScreen() {
     addListener(event: 'tabPress', callback: () => void): () => void;
     setParams(params: { choreId?: string | undefined; returnTo?: 'home' | 'calendar' | undefined; source?: string | undefined }): void;
   };
-  const { snapshot, retrying, error, refresh, database, readError } = usePlannerData({ personal: personalSource });
+  const { snapshot, retrying, error, refresh, database, readError, householdId, personalCadences } = useChoreCatalogData(personalSource);
   const triviaState = useTriviaLibraryState();
   const { reset: resetTrivia } = triviaState;
   const [isTriviaCollectionOpen, setIsTriviaCollectionOpen] = useState(false);
@@ -43,19 +44,24 @@ function PersonalChoreGuideScreen() {
     resetTrivia();
   }), [navigation, personalSource, resetTrivia]);
   const returnFromDetail = () => {
-    navigation.setParams({ choreId: undefined, returnTo: undefined, ...(personalSource ? { source: undefined } : {}) });
-    if (returnTo === 'home') router.navigate('/');
+    if (returnTo === 'home') router.navigate('/(tabs)');
     else if (returnTo === 'calendar') router.navigate('/(tabs)/explore');
+    else navigation.setParams({ choreId: undefined, returnTo: undefined, source: undefined });
   };
   const selectChoreFromList = (choreId: string) => router.setParams({ choreId, returnTo: undefined });
   const returnFromTrivia = () => {
     setIsTriviaCollectionOpen(false); resetTrivia();
   };
   const selectedChoreId = requestedId;
-  const chores = useMemo(() => groupChores(snapshot?.chores ?? []).flatMap(([, rows]) => rows), [snapshot]);
-  const triviaItems = useMemo(() => chores.flatMap((chore) =>
-    (chore.trivia ?? []).map((trivia, index) => ({ id: `${chore.id}:${trivia.id || index}`, chore, trivia })),
-  ), [chores]);
+  const definitions = snapshot?.chores;
+  const chores = useMemo(() => groupChores(definitions ?? []).flatMap(([, rows]) => rows), [definitions]);
+  const triviaCount = useMemo(() => chores.reduce((count, chore) => count + (chore.trivia ?? []).filter(item => viewedGuideTrivia(chore, item)).length, 0), [chores]);
+  const triviaItems = useMemo(() => !isTriviaCollectionOpen ? [] : chores.flatMap((chore) =>
+    (chore.trivia ?? []).flatMap((trivia, index) => {
+      const revised = viewedGuideTrivia(chore, trivia);
+      return revised ? [{ id: `${chore.id}:${trivia.id || index}`, chore, trivia: revised }] : [];
+    }),
+  ), [chores, isTriviaCollectionOpen]);
 
   if (!snapshot) {
     const header = selectedChoreId ? <SettingsHeader title="家事の説明" onBack={returnFromDetail} />
@@ -64,21 +70,21 @@ function PersonalChoreGuideScreen() {
   }
 
   const trivia = <SafeAreaView style={styles.safeArea} edges={['top']}>
-    <TriviaLibrary items={triviaItems} onOpen={id => router.push({ pathname: '/trivia', params: { id, householdId: snapshot.household.id,
+    <TriviaLibrary items={triviaItems} onOpen={id => router.push({ pathname: '/trivia', params: { id, householdId,
       source: personalSource ? 'personal' : 'current', groupId: snapshot.sharing?.groupId ?? '', userId: snapshot.sharing ? workspace?.userId ?? '' : '' } })} onBack={returnFromTrivia} state={triviaState} />
   </SafeAreaView>;
 
   const library = <SafeAreaView style={styles.safeArea} edges={['top']}><ChoreLibrary chores={chores} onOpen={selectChoreFromList} state={libraryState}
     footer={<AppButton title="家事を追加" accessibilityLabel="新しい個人家事を追加" onPress={() => router.push('/settings/add-chore')} />}
     header={<ScreenHeading title="家事一覧" />}
-    triviaCount={triviaItems.length} onTrivia={() => {
+    triviaCount={triviaCount} onTrivia={() => {
       resetTrivia();
       setIsTriviaCollectionOpen(true);
     }} /></SafeAreaView>;
 
   const guide = selectedChoreId ? <ChoreBook chores={chores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} hasTabBar
     renderChore={chore => <View style={{ gap: 12 }}>
-      <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={snapshot.personalCadences?.[chore.id]?.label} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
+      <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}
         retryRead={async () => {
           await refresh();

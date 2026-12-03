@@ -21,7 +21,7 @@ import type { SignedWorkspaceCopy } from './workspace-copy-source.ts';
 import { verifyCopyOrigin } from './workspace-copy-source.ts';
 import { planWorkspaceCopy } from './workspace-copy-plan.ts';
 import { canonicalJson } from '../operations.ts';
-import { WORKSPACE_COPY_SCHEDULER_VERSION } from './payload-schema.ts';
+import { isWorkspaceCopyScheduler } from './payload-schema.ts';
 import type { SharedOperationDraft } from '../../../platform/storage/sharing-ledger.ts';
 
 export class V2WorkspaceMigrationRequiredError extends Error {
@@ -83,7 +83,7 @@ export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies
   };
   const acceptMigrationSnapshot = async (snapshot: VerifiedSharedSnapshot, history: readonly VerifiedSharedRoster[]) => {
     if (snapshot.workspaceCopy) await confirmCopy(snapshot.workspaceCopy);
-    else if (copyOrigin || history.at(-1)?.body.schedulerVersion === WORKSPACE_COPY_SCHEDULER_VERSION) throw new Error('元の実施履歴を確認できません。');
+    else if (copyOrigin || isWorkspaceCopyScheduler(history.at(-1)?.body.schedulerVersion ?? '')) throw new Error('元の実施履歴を確認できません。');
     if (snapshot.base.retention) {
       assertV2RetentionBase(snapshot.base, snapshot.base.retention, history);
       return;
@@ -161,8 +161,8 @@ export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies
   const baseController = createV2GroupController(repository, { makeId, now: () => new Date((deps.now ?? Date.now)()), sync: () => synchronizer.sync({ force: true }) });
   let catalogCheck: Promise<boolean> | undefined;
   const controller = { ...baseController, readModel: async (...args: Parameters<typeof baseController.readModel>) => {
-    if (!copyOrigin && archive().at(-1)?.body.ownerUserId === deps.userId && (!migrating || migration || retainedMigration)) {
-      catalogCheck ??= ensureV2CatalogCurrent(repository, makeId);
+    if (archive().at(-1)?.body.ownerUserId === deps.userId && (!migrating || migration || retainedMigration)) {
+      catalogCheck ??= ensureV2CatalogCurrent(repository, makeId, Boolean(copyOrigin));
       try { if (!await catalogCheck) catalogCheck = undefined; } catch (error) {
         catalogCheck = undefined;
         // A remembered transport permission failure blocks writes, not reading

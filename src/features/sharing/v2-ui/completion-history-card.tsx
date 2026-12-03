@@ -16,7 +16,7 @@ export function V2CompletionHistoryCard({ model, record, actions, busy, run, sho
   if (!record.active || !v2CanShowCompletion(model, record)) return null;
   const admin = model.viewerUserId === model.adminUserId;
   const nameOf = v2MemberLabels(model.plan.members);
-  const performedAt = moment(record.performedAt).tz(model.plan.timeZone);
+  const performedAt = moment(record.performedAt).tz(record.historyTimeZone ?? model.plan.timeZone);
   const performer = nameOf(record.performerUserId);
   const status = record.outcome === 'incomplete' ? '未実施の記録' : record.approvalConflictIds.length ? '代行の回答が競合しています'
     : record.acceptance === 'pending' && !showDate ? '代行の承認待ち' : record.acceptance === 'rejected' ? '代行は非承認 · 実施記録は保持' : undefined;
@@ -25,7 +25,7 @@ export function V2CompletionHistoryCard({ model, record, actions, busy, run, sho
     performer={showDate ? `${performedAt.format('M月D日 HH:mm')} · ${performer}が実施` : undefined}
     attention={Boolean(status && (record.acceptance === 'pending' || record.approvalConflictIds.length > 0))}
     details={<>
-    <Text style={styles.caption}>当時の担当者：{record.originalAssigneeIds.length ? record.originalAssigneeIds.map(nameOf).join('・') : '未確定'}</Text>
+    {!record.historyOnly ? <Text style={styles.caption}>当時の担当者：{record.originalAssigneeIds.length ? record.originalAssigneeIds.map(nameOf).join('・') : '未確定'}</Text> : null}
     {!showDate ? <Text style={styles.caption}>実施者：{performer}</Text> : null}
     </>}>
     {record.strictInstructionFulfilled === false || (record.acceptance === 'pending' && admin) ? <>

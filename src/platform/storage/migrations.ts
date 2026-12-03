@@ -3,12 +3,18 @@ import { initializeGoogleTaskCreateIntentsInside } from './google-task-create-in
 import { initializeAdaptivePersonalSchemaInside, repairLegacyAdaptiveUndoInside } from './adaptive-personal-chores.ts';
 import { initializeGoogleTaskReadCacheInside } from './google-task-read-cache.ts';
 import { initializePlanningInputRevisionInside } from './planning-input-revision.ts';
+import { preserveSubmittedCalendarReminders } from './legacy-calendar-reminder-receipts.ts';
 
 const INITIAL_SCHEMA_VERSION = 1;
-const CURRENT_SCHEMA_VERSION = 35;
+const CURRENT_SCHEMA_VERSION = 37;
+
+export class NewerDatabaseVersionError extends Error {
+  constructor() { super('新しいバージョンで保存されたデータです。LiFlowを更新してください。'); }
+}
 
 function assertReadableVersion(version: number) {
-  if (!Number.isSafeInteger(version) || version < 0 || version > CURRENT_SCHEMA_VERSION) throw new Error('新しいバージョンで保存されたデータです。LiFlowを更新してください。');
+  if (version > CURRENT_SCHEMA_VERSION) throw new NewerDatabaseVersionError();
+  if (!Number.isSafeInteger(version) || version < 0) throw new Error('保存されたデータのバージョンを確認できませんでした。');
 }
 
 const runningMigrations = new WeakMap<SQLiteDatabase, Promise<void>>();
@@ -577,6 +583,15 @@ async function migrateSchema(database: SQLiteDatabase): Promise<void> {
     }
   }
 
+  if (version < 36) {
+    await preserveSubmittedCalendarReminders(database);
+    await database.execAsync('DROP TABLE IF EXISTS calendar_drafts');
+    version = 36;
+  }
+
+  if (version < 37) {
+    await addColumnIfMissing(database, 'chore_completions', 'manual_record', 'INTEGER NOT NULL DEFAULT 0');
+  }
   if (startingVersion < CURRENT_SCHEMA_VERSION) {
     await database.execAsync(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
   }

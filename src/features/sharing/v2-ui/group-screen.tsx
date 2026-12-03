@@ -2,7 +2,7 @@ import { visibleLocalAppliances } from '../../../platform/storage/appliance-acce
 import { V2ChoreSettingsBook } from './chore-settings-book';
 import { ChoreLibraryPane, useChoreLibraryState } from '../../chores/chore-library';
 import { buildHomeRows } from './home-rows';
-import type { HomeWeekScope } from '../../planner/home-presentation';
+import { HOME_CHORE_PREVIEW_LIMIT, type HomeWeekScope } from '../../planner/home-presentation';
 import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentProps } from 'react';
 import { router, useFocusEffect } from 'expo-router';
@@ -43,12 +43,12 @@ import { V2GroupPolicyEditor } from './group-policy-editor';
 import { V2DateRightsEditor } from './date-rights-editor';
 import type { V2MutationOutcome } from './mutation-outcome';
 import { V2WasteScreen } from './waste-screen';
-import { V2WasteOccurrence } from './waste-occurrence';
 import { V2ApplianceScreen } from './appliance-screen';
 import { V2ApplianceLibrary } from './appliance-library';
+import type { PersonalApplianceLibrary } from '../../appliance-care/personal-appliance-library';
 import { V2ChoreBook, type PersonalGuideSource } from './chore-book';
 import type { CompletionFeedback } from './completion-feedback';
-import { HomeHeader, HomeHeaderFrame, sharedHomeListRowStyle, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '../../../components/home-ui';
+import { HomeHeader, HomeHeaderFrame, sharedHomeListRowStyle, HomeLinks, HomeRecordChore, LoadSortButton, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, HomeMoreChores, CompletionToast } from '../../../components/home-ui';
 import { finishStartupDisplay } from '../../../platform/diagnostics/startup-splash';
 import { useHomeDisplay } from '../../../hooks/use-home-display';
 import { HomeForecastRow, HomeWeeklyForecast, useHomeForecast } from '../../weather/home-forecast-row';
@@ -70,9 +70,13 @@ export interface V2GroupScreenProps {
   personalCompletion?: CompletionIntentRuntime;
   invalidateCompletionDisplay?: () => void;
   settingsSelection?: ChoreAudienceSelection;
+  personalHistoryPending?: boolean;
+  personalHistoryError?: string | null;
+  onRetryPersonalHistory?: () => Promise<unknown>;
   initialDisplay?: WorkspaceDisplayValue;
   lifecycleManaged?: boolean;
   analysisDatabase?: SQLiteDatabase; analysisWorkId?: string;
+  applianceScope?: { userId: string; groupId: string; personal: PersonalApplianceLibrary | null };
   localCalendar?: LocalCalendarBinding; onCalendarNavigate?: PlannerCalendarProps['onNavigate'];
   purpose: 'development' | 'workspace'; workspaceName?: string; workspaceError?: string; onManage?: () => void;
   onPersonalSetup?: () => void;
@@ -95,20 +99,22 @@ export function workspaceViewHasBack(view: V2GroupScreenProps['view'], choreId?:
 }
 
 export function readOptionsForView(view: V2GroupScreenProps['view'], anchorDate?: string, choreId?: string, applianceId?: string): Parameters<V2GroupUiSession['readModel']>[0] {
-  if (view === 'history') return { copiedHistory: true };
-  if (view === 'appliances' || view === 'appliance' || view === 'applianceReview') return { management: true, appliances: true, applianceId };
-  if (view === 'waste') return { management: true, waste: true };
+  if (view === 'history') return { copiedHistory: true, sharedOnly: true };
+  if (view === 'appliances') return { management: true, sharedOnly: true, appliances: true };
+  if (view === 'appliance' || view === 'applianceReview') return { management: true, sharedOnly: true, appliances: true, applianceId };
+  if (view === 'waste') return { sharedOnly: true, waste: true };
   if (view === 'groupPolicy') return { management: true, groupPolicy: true };
   if (view === 'dateRights') return { management: true, permissionsChoreId: choreId };
-  if (view === 'assignment') return { focusDate: anchorDate, assignmentReview: true };
+  if (view === 'assignment') return { focusDate: anchorDate, assignmentReview: true, sharedOnly: true };
+  if (view === 'date' || view === 'requests' || view === 'assignmentRequests') return { focusDate: anchorDate, sharedOnly: true };
   if (view === 'details' || view === 'configuration' || view === 'advancedSettings') return { management: true, choreSettings: true };
-  if (view === 'guide' || view === 'chores') return undefined;
-  if (view === 'addChore') return anchorDate ? { focusDate: anchorDate } : { management: true };
+  if (view === 'guide' || view === 'chores') return { management: true, sharedOnly: true };
+  if (view === 'addChore') return { focusDate: anchorDate, sharedOnly: true };
   if (anchorDate) return { focusDate: anchorDate, ...(['calendar', 'home'].includes(view) ? { waste: true } : {}), ...(view === 'calendar' ? { wasteCalendarPolicy: true } : {}) };
   return view === 'calendar' ? { calendarMonth: 'current', waste: true, wasteCalendarPolicy: true } : view === 'home' ? { waste: true } : undefined;
 }
 
-export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage, onPersonalSetup, subscribe, loadSession, view, choreId, settingsSelection, applianceId, onBack, onConfiguration, onHistory, onRequests, occurrenceId, subjectId, onRound, onDate, onAssignment, onAssignmentRequests, onCalendar, anchorDate, targetDate, calendarAdd, onManageChores, onDetails, onAddChore, onChoreCreated, onGroupPolicy, onNotifications, onGoogleTasks, onPersonalCopy, onDateRights, onWaste, onAppliances, onAppliance, onApplianceReview, localCalendar, onCalendarNavigate, onGuide, personalGuide, guideSource, onPersonalAppliance, onPersonalApplianceReview, analysisDatabase, analysisWorkId, initialDisplay, lifecycleManaged = false, sharedCompletion, personalCompletion, invalidateCompletionDisplay }: V2GroupScreenProps) {
+export function V2GroupScreen({ purpose, personalHistoryPending, personalHistoryError, onRetryPersonalHistory, workspaceName, workspaceError, onManage, onPersonalSetup, subscribe, loadSession, view, choreId, settingsSelection, applianceId, onBack, onConfiguration, onHistory, onRequests, occurrenceId, subjectId, onRound, onDate, onAssignment, onAssignmentRequests, onCalendar, anchorDate, targetDate, calendarAdd, onManageChores, onDetails, onAddChore, onChoreCreated, onGroupPolicy, onNotifications, onGoogleTasks, onPersonalCopy, onDateRights, onWaste, onAppliances, onAppliance, onApplianceReview, localCalendar, onCalendarNavigate, onGuide, personalGuide, guideSource, onPersonalAppliance, onPersonalApplianceReview, analysisDatabase, analysisWorkId, applianceScope, initialDisplay, lifecycleManaged = false, sharedCompletion, personalCompletion, invalidateCompletionDisplay }: V2GroupScreenProps) {
   const libraryState = useChoreLibraryState();
   const [session, setSession] = useState<V2GroupUiSession | null>(initialDisplay?.session ?? null);
   const [screenModel, setModel] = useState<Awaited<ReturnType<V2GroupUiSession['readModel']>> | null>(initialDisplay?.model ?? null);
@@ -122,6 +128,8 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const [error, setError] = useState<string | null>(null);
   const [weekScope, setWeekScope] = useState<HomeWeekScope>('current');
   const [expiredExpanded, setExpiredExpanded] = useState(false);
+  const [todayExpanded, setTodayExpanded] = useState(false);
+  const [moreExpired, setMoreExpired] = useState(false);
   const [proceduresOpen, setProceduresOpen] = useState(true);
   const [legacyCompletionValues, setCompletionValues] = useState(new Map<string, boolean>());
   const sharedIntents = useSyncExternalStore(sharedCompletion?.queue.subscribe ?? noCompletionChanges, sharedCompletion?.queue.getSnapshot ?? noCompletionState, noCompletionState);
@@ -147,17 +155,16 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     return values;
   }, [legacyCompletionValues, sharedIntents.values, personalIntents.values, personalAliases]);
   const feedbackEpoch = useRef(0);
-  const display = useHomeDisplay();
-  const readsForecast = view === 'home' || view === 'calendar';
-  const forecast = useHomeForecast(readsForecast ? personalGuide?.database : undefined, readsForecast ? personalGuide?.snapshot : undefined,
-    view === 'calendar' ? 'calendar' : 'home');
+  const display = useHomeDisplay(view === 'home');
+  const forecastView = view === 'home' || view === 'calendar' ? view : 'inactive';
+  const forecast = useHomeForecast(personalGuide?.database, personalGuide?.snapshot, forecastView);
   // The checked glyph follows the accepted intent immediately. Rebuilding the
   // dated list and moving the row can take place in the following render.
   const orderedCompletions = useDeferredValue(view === 'home' ? completionValues : null);
   const home = useMemo(() => view === 'home' && composition?.personal && orderedCompletions
     ? buildHomeRows(composition.model, composition.personal, privateOverlayForViewer(composition.privateValue, composition.model.viewerUserId),
-      weekScope, display.order, orderedCompletions, expiredExpanded)
-    : null, [view, composition, orderedCompletions, weekScope, display.order, expiredExpanded]);
+      weekScope, display.order, orderedCompletions, expiredExpanded, todayExpanded, moreExpired)
+    : null, [view, composition, orderedCompletions, weekScope, display.order, expiredExpanded, todayExpanded, moreExpired]);
   const insets = useSafeAreaInsets();
   const [lastUndo, setLastUndo] = useState<{ undo: () => Promise<unknown>; queuedKey?: string } | null>(null);
   const undoFailed = lastUndo?.queuedKey && (sharedIntents.failed.has(lastUndo.queuedKey) || personalIntents.failed.has(lastUndo.queuedKey));
@@ -178,6 +185,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
   const [calendarMonth, setCalendarMonth] = useState<LocalDate | null>(null);
   const [calendarDay, setCalendarDay] = useState<LocalDate | null>(null);
   const refresh = useCallback(function readDisplay(retry = false): Promise<boolean> {
+    if (!alive.current) return Promise.resolve(false);
     clearTimeout(notificationTimer.current); notificationTimer.current = undefined;
     const options = readOptions.current;
     const pending = refreshPending.current;
@@ -245,7 +253,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     return () => { stops.forEach(stop => stop()); };
   }, [sharedCompletion, personalCompletion, invalidateCompletionDisplay, refresh]);
   useFocusEffect(useCallback(() => {
-    alive.current = true;
+    alive.current = true; setBusy(running.current);
     if (readBinding.current.anchorDate !== anchorDate || readBinding.current.view !== view || readBinding.current.choreId !== choreId || readBinding.current.applianceId !== applianceId) {
       readOptions.current = readOptionsForView(view, anchorDate, choreId, applianceId);
       readBinding.current = { anchorDate, view, choreId, applianceId };
@@ -368,14 +376,35 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     {actionError ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}
     {retryCompletion}
   </View> : null;
-  if ((!screenModel || !session) && (view === 'details' || view === 'configuration')) return <V2ScreenFrame purpose={purpose} startupReady={Boolean(error)} style={styles.safe} edges={['top']}>
+  if (view === 'appliances' && (applianceScope || composition)) {
+    const model = composition?.model;
+    const viewerUserId = applianceScope?.userId ?? model!.viewerUserId;
+    const groupId = applianceScope?.groupId ?? model!.plan.groupId;
+    const appliances = model?.viewerUserId === viewerUserId && model.plan.groupId === groupId ? model.appliances : undefined;
+    const library = applianceScope?.personal;
+    const saved = personalGuide?.snapshot.appliances;
+    const personal = library ? library.items : saved && visibleLocalAppliances(saved, viewerUserId);
+    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
+      <V2ApplianceLibrary viewerUserId={viewerUserId} groupId={groupId} appliances={appliances}
+        personal={personal} personalDatabase={analysisDatabase ?? personalGuide?.database} busy={busy} showPersonalUnavailable={!library}
+        header={<>{notice}{error ? <>
+          {!actionError ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          <AppButton title="共有家電を再読込" variant="quiet" compact onPress={() => void refresh()} />
+        </> : null}{library?.failed ? <>
+          <Text accessibilityRole="alert" style={styles.error}>個人の家電を更新できませんでした。</Text>
+          <AppButton title="個人の家電を再読込" variant="quiet" compact onPress={library.refresh} />
+        </> : null}</>}
+        onOpen={onAppliance} onReview={onApplianceReview} onPersonal={onPersonalAppliance} onPersonalReview={onPersonalApplianceReview} />
+    </V2ScreenFrame>;
+  }
+  if ((!screenModel || !session) && (view === 'details' || view === 'configuration')) return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <NavigationHeader><View style={styles.settingsHeader}><BackButton onPress={onBack} /><Text style={styles.settingsHeaderTitle}>家事ごとの設定</Text></View></NavigationHeader>
     <View style={styles.page}>{error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
       <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /></> : <ActivityIndicator color={palette.accent} />}</View>
   </V2ScreenFrame>;
   if (!screenModel || !session) {
     const hasBack = workspaceViewHasBack(view, choreId) || Boolean(error);
-    return <V2ScreenFrame purpose={purpose} startupReady={Boolean(error)} style={styles.safe} edges={hasBack ? ['top'] : undefined}>
+    return <V2ScreenFrame purpose={purpose} startupReady={hasBack} style={styles.safe} edges={hasBack ? ['top'] : undefined}>
       {hasBack ? <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader> : null}
       <View style={styles.page}>
         {notice}
@@ -392,14 +421,6 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader>{notice}<Text style={styles.error}>対象の共有家電を表示できません。一覧から開き直してください。</Text>
     <AppButton title="家電を再読込" disabled={busy} onPress={() => void refresh()} />
   </V2ScreenFrame>;
-  if (view === 'appliances') {
-    const personalAppliances = personalGuide?.snapshot.appliances;
-    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-      <V2ApplianceLibrary model={model} personal={personalAppliances && visibleLocalAppliances(personalAppliances, model.viewerUserId)}
-        personalDatabase={analysisDatabase ?? personalGuide?.database} busy={busy} header={notice}
-        onOpen={onAppliance} onReview={onApplianceReview} onPersonal={onPersonalAppliance} onPersonalReview={onPersonalApplianceReview} />
-    </V2ScreenFrame>;
-  }
   if (view === 'appliance' || view === 'applianceReview') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <V2ApplianceScreen key={JSON.stringify([model.viewerUserId, model.plan.groupId, view, applianceId, analysisWorkId])} model={model} mode={view} applianceId={applianceId} workId={analysisWorkId} returnsToLibrary={purpose === 'workspace'} actions={controller.actions} busy={busy} perform={perform} refreshDisplay={refresh}
       header={notice} personalDatabase={analysisDatabase ?? personalGuide?.database} onBack={onBack} onOpen={onAppliance} onReview={onApplianceReview} onConfiguration={onConfiguration} onDetails={onDetails} />
@@ -450,9 +471,9 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       if (!await refresh()) throw new Error('保存済みです。表示を更新するため再読込してください。');
     }} />;
   if (view === 'history') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <V2HistoryContent model={model} choreId={choreId} personal={personalGuide} actions={controller.actions} busy={busy} run={run} onBack={onBack} notice={notice} />
+    <V2HistoryContent model={model} choreId={choreId} personal={personalGuide} personalPending={personalHistoryPending} personalError={personalHistoryError} onRetryPersonal={onRetryPersonalHistory} actions={controller.actions} busy={busy} run={run} onBack={onBack} notice={notice} />
   </V2ScreenFrame>;
-  if (!personal) {
+  if (!personal && (view === 'home' || view === 'calendar' || view === 'round')) {
     const hasBack = workspaceViewHasBack(view, choreId);
     return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={hasBack ? ['top'] : undefined}>
       {hasBack ? <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader> : null}
@@ -484,7 +505,7 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
         await perform(async () => {}, false);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '表示する月を確認してください。'); }
     };
-    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2Calendar model={model} personal={personal} privateOverlay={privateOverlay} privateSource={session.privateTasks} month={month} weatherDays={forecast.week?.days}
+    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2Calendar model={model} personal={personal!} privateOverlay={privateOverlay} privateSource={session.privateTasks} month={month} weatherDays={forecast.week?.days}
       selectedDate={calendarDay ?? model.plan.range.asOfDate} feedback={feedback} busy={busy} actions={controller.actions} run={run} perform={perform} local={localCalendar} onNavigate={onCalendarNavigate} onGuide={onGuide} workspaceName={groupName}
       onMonth={selectMonth} onReloadMonth={day => void selectMonth(day, undefined, true)}
       onSelectDate={(day) => { if (day.slice(0, 7) === month.slice(0, 7)) setCalendarDay(day); else void selectMonth(day, day); }}
@@ -493,14 +514,15 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
       header={purpose === 'development' ? <View>{notice}{error ? <AppButton title="この月を再読込" compact variant="quiet" disabled={busy} onPress={() => void selectMonth(month, undefined, true)} /> : null}</View>
         : workspaceError || error ? <View style={{ padding: 8 }}><Text accessibilityRole="alert" style={styles.error}>{workspaceError ?? error}</Text><AppButton title="この月を再読込" compact variant="quiet" disabled={busy} onPress={() => void selectMonth(month, undefined, true)} /></View> : undefined} /></V2ScreenFrame>;
   }
+  const visit = feedbackEpoch.current;
   if (view === 'assignmentRequests') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <NavigationHeader><BackButton onPress={onBack} disabled={busy} /></NavigationHeader>
+    <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader>
     <V2AssignmentRequests model={model} actions={controller.actions} busy={busy} run={run}
       onResolve={onAssignment ? (id, day) => onAssignment(id, model.plan.occurrences.find(entry => entry.id === id)?.subjects[0]?.id, day) : undefined}
       header={<View style={{ gap: 16 }}>{notice}<ScreenHeading title="担当の変更申請" /></View>} />
   </V2ScreenFrame>;
   if (view === 'requests') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-    <NavigationHeader><BackButton onPress={onBack} disabled={busy} /></NavigationHeader>
+    <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader>
     <V2DateRequests model={model} actions={controller.actions} busy={busy} run={run} readOwnCalendar={session.readOwnCalendar}
       header={<View style={{ gap: 16 }}>{notice}<ScreenHeading title="日時の変更申請" /></View>} />
   </V2ScreenFrame>;
@@ -509,47 +531,57 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
     const subject = round?.subjects.find((entry) => entry.id === subjectId) ?? (view === 'assignment' ? round?.subjects[0] : undefined);
     const chore = round ? model.plan.chores.find((entry) => entry.id === round.choreId) : undefined;
     return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2FormScrollView contentContainerStyle={styles.page} header={view === 'date' && calendarRegistrationDate(targetDate)
-      ? <SettingsHeader title="家事の日付変更" onBack={onBack} backDisabled={busy} /> : <BackButton onPress={onBack} disabled={busy} />}>
+      ? <SettingsHeader title="家事の日付変更" onBack={onBack} /> : <BackButton onPress={onBack} />}>
       {notice}
       {round && subject ? <><ScreenHeading title={model.plan.chores.find((entry) => entry.id === round.choreId)?.name ?? '共有家事'} />
         {view === 'assignment' ? <V2AssignmentForm model={model} round={round} actions={controller.actions} busy={busy} run={run} />
-          : view === 'date' ? <V2DateForm model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} readOwnCalendar={session.readOwnCalendar} initialDate={calendarRegistrationDate(targetDate)} onSaved={targetDate ? onCalendar : undefined} /> : <><V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} showActions
+          : view === 'date' ? <V2DateForm model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} readOwnCalendar={session.readOwnCalendar} initialDate={calendarRegistrationDate(targetDate)} onSaved={targetDate && onCalendar ? () => { if (alive.current && feedbackEpoch.current === visit) onCalendar(); } : undefined} /> : <><V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} showActions
           onDate={onDate ? () => onDate(round.id, subject.id) : undefined}
           onAssignment={onAssignment ? () => onAssignment(round.id, subject.id) : undefined}
           onAssignmentRequest={onAssignment ? () => onAssignment(round.id, subject.id) : undefined}
-          recommendation={personal.recommendations.find((entry) => entry.subjectOccurrenceId === subject.id)} onOpen={() => (onDetails ?? onConfiguration)(round.choreId)} />
+          recommendation={personal!.recommendations.find((entry) => entry.subjectOccurrenceId === subject.id)} onOpen={() => (onDetails ?? onConfiguration)(round.choreId)} />
         {chore ? <AccordionSection title="家事の手順" expanded={proceduresOpen} onToggle={() => setProceduresOpen((value) => !value)}>
           <V2ChoreProcedures chore={chore} />
-          {onDetails ? <AppButton title="家事名・手順を編集" compact variant="quiet" disabled={busy} onPress={() => onDetails(round.choreId)} /> : null}
+          {onDetails ? <AppButton title="家事名・手順を編集" compact variant="quiet" onPress={() => onDetails(round.choreId)} /> : null}
         </AccordionSection> : null}
         <V2CompletionForm model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} /></>}
-        <AppButton title="共通の設定を開く" variant="quiet" disabled={busy} onPress={() => onConfiguration(round.choreId)} /></>
+        <AppButton title="共通の設定を開く" variant="quiet" onPress={() => onConfiguration(round.choreId)} /></>
         : <Text style={styles.body}>対象の家事回を表示できません。前の画面で現在の家事回を選んでください。</Text>}
     </V2FormScrollView></V2ScreenFrame>;
   }
   if (!home) return null;
-  const { listRows, expiredCount, onlyExpired, recommendations, total, done, summary, mixedSources } = home;
+  const { listRows, waste, expiredCount, onlyExpired, recommendations, total, done, summary, mixedSources } = home;
   const needsPersonalSetup = privateOverlay?.status === 'ready' && !privateOverlay.setupCompleted;
   const personalSetup = needsPersonalSetup && onPersonalSetup ? { title: '個人の家事を設定', onPress: onPersonalSetup } : undefined;
   const sharedOnly = needsPersonalSetup || privateOverlay?.status === 'unavailable';
   const hasEmptyToday = listRows.some(row => row.kind === 'emptyToday');
-  const sortButton = total > 1 || expiredCount > 1 ? <LoadSortButton order={display.order} onPress={display.toggle} /> : undefined;
+  const sort = total > 1 || expiredCount > 1 ? <LoadSortButton order={display.order} onPress={display.toggle} /> : undefined;
+  const onRecord = purpose === 'workspace' ? () => router.push('/record-chore') : undefined;
   const card = (round: V2PlannedOccurrence, subject: V2SubjectPlan, showHomeSource: boolean | undefined, overdue: boolean, homeDate?: LocalDate) => <V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} home homeDate={homeDate} mixedSources={mixedSources} showHomeSource={showHomeSource} overdue={overdue}
     recommendation={recommendations.get(subject.id)}
     onOpen={() => onGuide ? onGuide(round.choreId, 'shared') : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
-  const weeklyForecast = forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => router.push('/weather-forecast')} /> : null;
+  const beforeUpcoming = <>
+    {onRecord ? <HomeRecordChore onPress={onRecord} /> : null}
+    {forecast.week ? <HomeWeeklyForecast {...forecast.week} showUnavailable onOpen={() => router.push('/weather-forecast')} /> : null}
+  </>;
   const renderHomeRow = (item: typeof listRows[number]) => {
     if (item.kind === 'expiredHeading') return onlyExpired
-      ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
+      ? <SectionHeading title="期限を過ぎた家事" trailing={sort} />
       : <HomeExpiredHeading count={expiredCount} expanded={expiredExpanded} onToggle={() => setExpiredExpanded(value => !value)} />;
-    if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /></>;
+    if (item.kind === 'weeks') return <View style={styles.upcomingControls}>
+      {beforeUpcoming}
+      <HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} />
+    </View>;
+    if (item.kind === 'todayMore') return <HomeMoreChores count={total - HOME_CHORE_PREVIEW_LIMIT} expanded={todayExpanded}
+      section="今日の家事" onToggle={() => setTodayExpanded(value => !value)} />;
+    if (item.kind === 'expiredMore') return <HomeMoreChores count={expiredCount - HOME_CHORE_PREVIEW_LIMIT} expanded={moreExpired}
+      section="期限を過ぎた家事" onToggle={() => setMoreExpired(value => !value)} />;
     if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={model.plan.range.asOfDate} />;
     if (item.kind === 'emptyToday') return <HomeEmptyChores message={sharedOnly ? '今日の共有家事はありません。' : '今日の家事はありません。'} action={personalSetup} />;
     if (item.kind === 'emptyWeek') return <Text style={[styles.caption, styles.emptyWeek]}>{weekScope === 'current' ? '今週の残りの' : '来週の'}{sharedOnly ? '共有家事' : '家事'}はありません。</Text>;
     if (!('item' in item)) return null;
     const row = item.item;
     const showSource = item.kind === 'today' && item.showSource;
-    if (row.source === 'waste') return <V2WasteOccurrence entry={row.entry} inline />;
     if (row.source === 'personal') return <V2PrivateTaskCard row={row.row} onOpen={onGuide ? () => onGuide(row.row.chore.id, 'personal') : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
       homeDate={item.kind === 'today' ? model.plan.range.asOfDate : undefined}
       showHomeSource={showSource} overdue={item.kind === 'expired'} />;
@@ -564,19 +596,21 @@ export function V2GroupScreen({ purpose, workspaceName, workspaceError, onManage
         {actionError || workspaceError || display.error ? <Text accessibilityRole="alert" style={styles.error}>{actionError ?? workspaceError ?? display.error}</Text> : null}
         {privateOverlay?.status === 'unavailable' && !actionError ? <Text style={styles.caption}>個人の家事を読み込み中…</Text> : null}
         {purpose === 'workspace' ? retryCompletion : null}
-        {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
+        <HomeWasteLabels entries={waste.map(entry => ({ key: entry.key, label: entry.occurrence.label }))}
+          conflict={waste.some(entry => entry.hidden === null)} />
+        {total > 0 ? <SectionHeading title="今日の家事" trailing={sort} /> : null}
       </>}
       renderItem={({ item, index }) => <View style={sharedHomeListRowStyle(item.kind, listRows[index - 1]?.kind, listRows[index + 1]?.kind)}>
         {renderHomeRow(item)}
       </View>}
       ListFooterComponent={<View style={styles.footer}>
-        {!listRows.some(row => row.kind === 'weeks') ? weeklyForecast : null}
+        {!listRows.some(row => row.kind === 'weeks') ? beforeUpcoming : null}
         {purpose === 'development' ? notice : null}
         {personalSetup && !hasEmptyToday ? <HomeEmptyChores action={personalSetup} /> : null}
         <HomeLinks onHistory={onHistory} onWaste={onWaste} />
         {purpose === 'development' ? <View style={{ gap: 8 }}>{onRequests ? <AppButton title="日時の変更申請" onPress={onRequests} /> : null}{onAssignmentRequests ? <AppButton title="担当の変更申請" onPress={onAssignmentRequests} /> : null}</View> : null}
         {purpose === 'development' ? <Card><SectionHeading title="設定を検査" />{model.configurations.map((entry) =>
-          <AppButton key={entry.choreId} title={`「${model.plan.chores.find((chore) => chore.id === entry.choreId)?.name ?? '家事'}」の設定`} variant="quiet" disabled={busy} onPress={() => onConfiguration(entry.choreId)} />)}</Card> : null}
+          <AppButton key={entry.choreId} title={`「${model.plan.chores.find((chore) => chore.id === entry.choreId)?.name ?? '家事'}」の設定`} variant="quiet" onPress={() => onConfiguration(entry.choreId)} />)}</Card> : null}
       </View>} />
     {lastUndo && !undoFailed ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: Math.max(insets.bottom, 8) }}><CompletionToast busy={busy && !lastUndo.queuedKey} onUndo={() => {
       if ((!lastUndo.queuedKey && running.current) || !alive.current) return; const receipt = lastUndo;
@@ -594,6 +628,7 @@ function V2ScreenFrame({ purpose, children, startupReady = true, ...props }: Com
 }
 const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: palette.background }, page: { padding: 16, gap: 10, paddingBottom: 40 },
   homeContent: { paddingTop: 4, gap: 0 },
+  upcomingControls: { gap: 12 },
   emptyWeek: { ...typography.body, color: palette.muted, paddingVertical: 10 },
   settingsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   settingsHeaderTitle: { ...typography.body, color: palette.ink, fontWeight: '700', flex: 1 },

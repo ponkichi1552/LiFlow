@@ -1,3 +1,4 @@
+import type { SharedCalendarReminderIntent } from '../../../platform/storage/sharing-v2-calendar-reminder-receipts';
 import { createV2CalendarFutureActions } from './calendar-future-actions.ts';
 import type { createV2EventRepository } from '../../../platform/storage/sharing-v2-events';
 import { validateEventDraft } from '../../../domain/calendar/events.ts';
@@ -42,12 +43,12 @@ export function createV2CalendarActions(repository: ReturnType<typeof createV2Ev
         return [{ operationId, entityType: 'calendarEvent', entityId: operationId, operationType: 'patch', payload: payload as unknown as Record<string, JsonValue> }];
       });
     },
-    saveCalendarEvent: (command: V2CalendarCommand & { intentId?: string }) => {
+    saveCalendarEvent: (command: V2CalendarCommand & { intentId?: string; deviceReminder?: SharedCalendarReminderIntent }) => {
       const input = captureV2Input(command);
       if (input.scope === 'future') return future.saveCalendarFutureEvent(input);
       const scope = input.scope;
       const commit = input.intentId ? repository.commitCalendarIntent.bind(repository,
-        { id: input.intentId, digest: v2CalendarCommandDigest(input, repository.scope) }) : repository.commitCurrent;
+        { id: input.intentId, digest: v2CalendarCommandDigest(input, repository.scope), deviceReminder: input.deviceReminder }) : repository.commitCurrent;
       return commit(async state => {
       const at = v2ReadPoint(state.assessment.view, state.archive.at(-1)!);
       const current = input.eventId ? readSharedCalendar(state.assessment.view, at, input.eventId)[0] : undefined;

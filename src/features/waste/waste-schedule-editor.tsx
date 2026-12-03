@@ -14,7 +14,7 @@ import { addDays, daysBetween, formatJapaneseDate, localDateFromDate, parseLocal
 import type { LocalDate, Weekday } from '@/domain/shared/types';
 import type { WasteRecurrence, WasteScheduleInput } from './contracts';
 import { nextWasteWeekday, normalizeWasteSchedule, wasteWeekdays } from './schedule-policy';
-import { searchWasteTypes } from './waste-types';
+import { normalizeWasteTypeText, searchWasteTypes } from './waste-types';
 import { useWasteTypeColor } from './use-waste-type-color';
 
 interface WasteScheduleForm {
@@ -24,6 +24,10 @@ interface WasteScheduleForm {
   weekdays: Weekday[];
   anchorDate?: LocalDate;
   monthlyDay: string;
+}
+
+function matchingWasteLabel(query: string, firstMatch?: string) {
+  return normalizeWasteTypeText(query) ? firstMatch ?? query.trim() : query.trim();
 }
 
 export type WasteSetupStatus = 'idle' | 'ready' | 'saving';
@@ -65,10 +69,11 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
   const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const candidates = label ? [] : searchWasteTypes(query);
+  const suggestedLabel = label ?? matchingWasteLabel(query, candidates[0]?.label);
   const locked = disabled || saving;
   const nextDate = weekdays[0] ? nextWasteWeekday(today, weekdays[0]) : undefined;
   const validMonthlyDay = /^\d{1,2}$/.test(monthlyDay) && Number(monthlyDay) >= 1 && Number(monthlyDay) <= 31;
-  const canSave = Boolean(label && (recurrence === 'monthly' ? validMonthlyDay : weekdays.length && (recurrence !== 'biweekly' || anchorDate)));
+  const canSave = Boolean(suggestedLabel && (recurrence === 'monthly' ? validMonthlyDay : weekdays.length && (recurrence !== 'biweekly' || anchorDate)));
 
   const changeRecurrence = (value: WasteRecurrence) => {
     const current = draft.current;
@@ -88,13 +93,14 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
   };
   const save = useCallback(async () => {
     const current = draft.current;
-    if (disabled || savingRef.current || !current.label) return false;
+    const saveLabel = current.label ?? matchingWasteLabel(current.query, searchWasteTypes(current.query)[0]?.label);
+    if (disabled || savingRef.current || !saveLabel) return false;
     savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
       if (current.recurrence === 'monthly' && !/^\d{1,2}$/.test(current.monthlyDay)) throw new RangeError('毎月の収集日を1〜31日の整数で入力してください');
-      await onSubmit(normalizeWasteSchedule({ id: initialId, label: current.label, collectionWeekdays: current.weekdays, recurrence: current.recurrence,
+      await onSubmit(normalizeWasteSchedule({ id: initialId, label: saveLabel, collectionWeekdays: current.weekdays, recurrence: current.recurrence,
         anchorDate: current.anchorDate, ...(current.recurrence === 'monthly' ? { monthlyDay: Number(current.monthlyDay) } : {}) }));
       update({ query: '', label: null, weekdays: [], recurrence: 'weekly', anchorDate: undefined, monthlyDay: String(Number(today.slice(-2))) });
       setup?.drafts.delete(formKey);
@@ -115,7 +121,7 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
       {initial ? <Text style={[styles.label, { color: colors.ink }]}>収集日を編集</Text> : null}
       <SettingsPanel><View style={styles.fields}>
       <View style={[styles.inputShell, { borderColor: colors.inputBorder, backgroundColor: colors.surface }]}>
-        <WasteTypeIcon label={label ?? 'その他'} size={20} color={label ? wasteTypeColor(label) : colors.muted} />
+        <WasteTypeIcon label={suggestedLabel || 'その他'} size={20} color={suggestedLabel ? wasteTypeColor(suggestedLabel) : colors.muted} />
         <TextInput accessibilityLabel="ゴミの種類" value={query} editable={!locked}
         onChangeText={(value) => {
           update({ query: value, label: null });
@@ -123,17 +129,17 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
         }} maxLength={80}
         placeholder="ゴミの種類を検索" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.ink }]} returnKeyType="done" />
       </View>
-      {!label && query.trim() ? (
-        <View style={styles.suggestions}>
-          {candidates.map((candidate) => <Pressable key={candidate.label} accessibilityRole="button" accessibilityLabel={`${candidate.label}を選択`} disabled={locked}
-            onPress={() => update({ query: candidate.label, label: candidate.label })} style={[styles.candidate, { borderBottomColor: colors.border }]}>
-            <WasteTypeIcon label={candidate.label} size={20} /><Text style={[styles.candidateText, { color: wasteTypeColor(candidate.label) }]}>{candidate.label}</Text><Chevron color={colors.accent} />
-          </Pressable>)}
-          {!candidates.length ? <Pressable accessibilityRole="button" disabled={locked} onPress={() => update({ query: query.trim(), label: query.trim() })} style={[styles.candidate, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.candidateText, { color: colors.ink }]}>「{query.trim()}」を使う</Text><Chevron color={colors.accent} />
-          </Pressable> : null}
-        </View>
-      ) : null}
+      {candidates.length ? <View style={styles.suggestions}>
+        {candidates.map(candidate => {
+          const selected = candidate.label === suggestedLabel;
+          return <Pressable key={candidate.label} accessibilityRole="button" accessibilityLabel={`${candidate.label}を選択`}
+            accessibilityState={{ selected }} disabled={locked} onPress={() => update({ query: candidate.label, label: candidate.label })}
+            style={[styles.candidate, { borderBottomColor: colors.border }, selected && { backgroundColor: colors.accentSoft }]}>
+            <WasteTypeIcon label={candidate.label} size={20} /><Text style={[styles.candidateText, { color: wasteTypeColor(candidate.label) }]}>{candidate.label}</Text>
+            {selected ? <Text aria-hidden style={[styles.candidateCheck, { color: colors.accent }]}>✓</Text> : <Chevron color={colors.accent} />}
+          </Pressable>;
+        })}
+      </View> : null}
       <View style={styles.row}><Text style={[styles.label, { color: colors.ink }]}>繰り返し</Text>
         <SettingsSegments options={[{ id: 'weekly', label: '毎週' }, { id: 'biweekly', label: '隔週' }, { id: 'monthly', label: '毎月' }] as const}
           value={recurrence} onValueChange={changeRecurrence} disabled={locked} />
@@ -154,7 +160,7 @@ export function WasteScheduleEditor({ initial, onSubmit, onCancel, disabled = fa
       ) : (
         <>
           <Text style={[styles.label, { color: colors.ink }]}>{recurrence === 'biweekly' ? '隔週の曜日（1つ）' : '収集曜日'}</Text>
-          <WeekdayChoices options={wasteWeekdays} selected={weekdays} disabled={locked} onToggle={day => toggleWeekday(day as Weekday)} />
+          <WeekdayChoices wrap="auto" options={wasteWeekdays} selected={weekdays} disabled={locked} onToggle={day => toggleWeekday(day as Weekday)} />
         </>
       )}
       {recurrence === 'biweekly' && nextDate ? (
@@ -185,5 +191,6 @@ const styles = StyleSheet.create({
   monthlyRow: { minHeight: 56, borderTopWidth: 1, paddingTop: 8 },
   suggestions: { gap: 0 },
   candidate: { minHeight: 46, borderBottomWidth: 1, paddingHorizontal: 6, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  candidateCheck: { ...typography.label, width: 22, textAlign: 'center', fontWeight: '700' },
   candidateText: { ...typography.label, color: palette.ink, flex: 1, fontWeight: '600' },
 });

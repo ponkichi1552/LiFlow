@@ -59,7 +59,11 @@ test('v2 actions keep bootstrap separate, require explicit activation and protec
     await a.configureChore(choreId, { policy: chorePolicyFromPreset('eachMember'), anchorDate: '2026-10-29', intervalDays: 3, windowBeforeDays: 0, windowAfterDays: 1, effectiveFrom: '2026-10-29', active: true });
     plan = await a.readPlan(range); assert.equal(plan.occurrences[0].anchorDate, '2026-10-29');
     const facts = await loadSharedFacts(owner.database, groupId);
-    await applyReceivedSharedFacts(member.database, groupId, facts, String(facts.length), member.repository.project, null, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(facts)));
+    for (let start = 0; start < facts.length; start += 100) {
+      const page = facts.slice(start, start + 100);
+      await applyReceivedSharedFacts(member.database, groupId, page, String(start + page.length), member.repository.project,
+        start ? String(start) : null, now().getTime(), member.repository.evidenceForServerReceipts(receiptsFor(page)));
+    }
     await assert.rejects(actions(member).configureChore(choreId, { ...plan.occurrences[0].configuration, effectiveFrom: '2026-10-30', active: false }, { expectedRuleVersion: 1 }), { code: 'sharing/v2-authority-denied' });
     assert.equal((await listSharingOutbox(member.database, groupId)).length, 0);
   } finally { owner.connection.close(); member.connection.close(); }

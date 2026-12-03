@@ -15,11 +15,10 @@ export function groupSignInCancelled(cause: unknown) {
     || ('name' in cause && cause.name === 'GoogleAuthorizationCancelledError');
 }
 
-export function GroupSettingsStatusRows({ active, admin, busy, pending, held, syncFailed, reviewSummary, onOpen }: {
+export function GroupSettingsStatusRows({ active, admin, pending, held, syncFailed, reviewSummary, onOpen }: {
   active: boolean;
   admin: boolean;
-  busy: boolean;
-  pending: number;
+  pending?: number;
   held?: number;
   syncFailed?: boolean;
   reviewSummary?: string;
@@ -27,9 +26,9 @@ export function GroupSettingsStatusRows({ active, admin, busy, pending, held, sy
 }) {
   const status = syncFailed ? '同期に失敗' : held ? `確認待ち ${held}件` : pending ? `未送信 ${pending}件` : undefined;
   return <>
-    {active ? <SettingsRow title={groupSettingsTitles.requests} disabled={busy} onPress={() => onOpen('requests')} /> : null}
-    {active && admin ? <SettingsRow title={groupSettingsTitles.review} summary={reviewSummary} disabled={busy} onPress={() => onOpen('review')} /> : null}
-    <SettingsRow title={groupSettingsTitles.sync} summary={status} disabled={busy} onPress={() => onOpen('sync')} />
+    {active ? <SettingsRow title={groupSettingsTitles.requests} onPress={() => onOpen('requests')} /> : null}
+    {active && admin ? <SettingsRow title={groupSettingsTitles.review} summary={reviewSummary} onPress={() => onOpen('review')} /> : null}
+    <SettingsRow title={groupSettingsTitles.sync} summary={status} onPress={() => onOpen('sync')} />
   </>;
 }
 
@@ -62,7 +61,7 @@ export function GroupSignInActions({ checking = false, busy, onGoogle, onApple }
 }
 
 export function GroupSyncStatus({ pending, held, lastSyncAt, disabled, onSync }: {
-  pending: number; held?: number; lastSyncAt?: number | null; disabled: boolean; onSync(): void;
+  pending?: number; held?: number; lastSyncAt?: number | null; disabled: boolean; onSync(): void;
 }) {
   return <View style={styles.syncBody}>
     {pending ? <Text style={styles.body}>未送信：{pending}件</Text> : null}

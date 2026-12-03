@@ -209,6 +209,29 @@ test('Northflank refusal immediately switches the same queued job to Modal and f
   assert.equal(await f.worker.takeHostedModalSubmission(f.tickets.modal[0]), true);
 });
 
+test('a resumed Modal-only PDF dispatch skips the primary slot and its availability wait', async () => {
+  const f = fixture();
+  await f.tick();
+  const job = await f.gateway.admit(f.input('resume-fallback'));
+  const store = f.dispatcher();
+  const rejected = await store.reserveHostedAnalysisDispatch(job.jobId, 'northflank');
+  await store.recordHostedAnalysisSubmission(rejected, { status: 'rejected' });
+
+  const before = f.now();
+  let slotReads = 0;
+  let availabilityChecks = 0;
+  await f.tick({
+    store: { ...store, getNorthflankAnalysisSlot: () => { slotReads++; return store.getNorthflankAnalysisSlot(); } },
+    northflank: { availability: async () => { availabilityChecks++; f.advance(8000); return 'unavailable'; } },
+  });
+  assert.deepEqual({ slotReads, availabilityChecks, waitedMs: f.now() - before },
+    { slotReads: 0, availabilityChecks: 0, waitedMs: 0 });
+  assert.deepEqual([f.tickets.northflank.length, f.tickets.modal.length], [0, 1]);
+  assert.equal(await f.worker.takeHostedAnalysisDispatch(rejected.ticket, 'northflank'), null);
+  assert.equal(await f.worker.takeHostedModalSubmission(f.tickets.modal[0]), true);
+  assert.equal((await f.worker.takeHostedAnalysisDispatch(f.tickets.modal[0], 'modal')).jobId, job.jobId);
+});
+
 test('a terminal Northflank run that never took its ticket falls back even without another queued PDF', async () => {
   const f = fixture();
   await f.tick();

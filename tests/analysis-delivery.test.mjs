@@ -11,6 +11,7 @@ import { createPublicApiAccess, publicKey, PUBLIC_API_POLICY } from '../server/a
 import { createApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
 import { analysisDeliveryJson } from '../server/appliance-care-api/src/analysis-delivery-contract.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
+import { screenHarness } from './helpers/screen-harness.mjs';
 import { loadNativeModule } from './helpers/native-module.mjs';
 import * as manualDocument from '../src/features/appliance-care/manual-document.ts';
 import { syntheticManual, syntheticPdf } from './helpers/synthetic-pdf.mjs';
@@ -26,6 +27,7 @@ const workStoragePorts = {
   './isolated-transaction.ts': { withIsolatedSqliteTransaction: async (database, work) => {
     let value; await database.withTransactionAsync(async () => { value = await work(database); }); return value;
   } },
+  './read-only-connection.ts': await import('../src/platform/storage/read-only-connection.ts'),
   './appliance-manual-storage.ts': { removeUnreferencedApplianceManualInside, storeApplianceManualInside },
   '../../features/appliance-care/analysis-work.ts': workPolicy,
   '../../features/appliance-care/manual-document.ts': manualDocument,
@@ -61,10 +63,12 @@ test('pending analysis result, PDF and receipt survive cold reopen without shari
   await inbox.admission(owner, requestKey, id);
   await inbox.recordJob(owner, requestKey, id, jobId);
   assert.equal(await work.markAttempt(owner, id), true);
+  await work.retry(owner, id, Date.now(), true);
   file.connection.close(); file = createDatabase(path);
   work = storage.deviceAnalysisWork(file.database); inbox = deviceAnalysisDeliveries(file.database);
   const resumed = await work.next(owner, baseUrl);
   assert.equal(resumed.attempts, 1);
+  assert.equal((await work.list(owner, groupId))[0].pendingStatus, 'network');
   assert.deepEqual(await inbox.admission(owner, requestKey, 'new-uuid'), { id, jobId });
   const result = withUploadedManual(applianceResult(), manual);
   result.product.modelNumber = null;
@@ -181,6 +185,67 @@ async function analysisResumeFixture(t, analyze) {
   return { database, connection, work, owner, id, manual, target, transport, resume: options => resumeAnalysisWork(database, owner, options) };
 }
 
+test('the appliance tab shows persisted network and retry reasons and opens the same result after recovery', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const response = withUploadedManual(applianceResult(), syntheticManual());
+  let finish;
+  const replies = [
+    { status: 'error', code: 'TEMPORARY_NETWORK_ERROR', message: '試験用の通信中断' },
+    { status: 'error', code: 'TEMPORARY_NETWORK_ERROR', message: '試験用の受付制限' },
+    new Promise(resolve => { finish = resolve; }),
+  ];
+  let started;
+  const running = new Promise(resolve => { started = resolve; });
+  const h = await analysisResumeFixture(t, async (_request, _url, _timeout, _stage, _signal, _inbox, work) => {
+    if (replies.length === 3) work.onConnectionError();
+    if (replies.length === 1) started();
+    return replies.shift();
+  });
+  // Simulate an existing installation opened by both the old and the updated app.
+  h.connection.exec('ALTER TABLE appliance_analysis_work DROP COLUMN retry_reason');
+  const legacyRead = () => h.connection.prepare('SELECT state,result_json FROM appliance_analysis_work WHERE owner=? AND id=?').get(h.owner, h.id);
+  const oldSchemaVersion = h.connection.prepare('PRAGMA user_version').get().user_version;
+  const routes = [];
+  let items = await h.work.list(h.owner);
+  const tab = screenHarness('src/app/(tabs)/manual/index.tsx', {
+    snapshot: () => ({ appliances: [] }), navigate: (...route) => routes.push(route),
+    mocks: {
+      '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children },
+      '@/hooks/use-workspace': { useWorkspace: () => ({ userId: h.owner }) },
+      '@/features/appliance-care/use-analysis-work': { useAnalysisWorkList: () => ({ items }) },
+    },
+  });
+  t.after(() => tab.unmount());
+  const verify = async (state, suffix) => {
+    items = await h.work.list(h.owner);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].id, h.id);
+    assert.equal(items[0].state, state);
+    tab.render();
+    tab.button('取扱説明書PDF、' + suffix);
+  };
+  await verify('pending', '解析中');
+  for (const [label, reason] of [['通信の回復待ち', 'network'], ['再試行待ち', 'retry']]) {
+    const { retryAt } = await h.resume();
+    await verify('pending', label);
+    assert.equal(items[0].pendingStatus, reason);
+    assert.equal((await h.work.read(h.owner, h.target)).result, null);
+    assert.deepEqual({ ...legacyRead() }, { state: 'pending', result_json: null });
+    assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, oldSchemaVersion);
+    assert.deepEqual(await h.work.list('other-owner'), []);
+    t.mock.timers.tick(retryAt - Date.now());
+    await verify('pending', label);
+  }
+  const resuming = h.resume();
+  await running;
+  try { await verify('pending', '解析中'); }
+  finally { finish(response); await resuming; }
+  await verify('ready', '結果を確認');
+  await tab.press('取扱説明書PDF、結果を確認');
+  assert.deepEqual(routes, [['push', { pathname: '/manual/appliance-care', params: { returnTo: '/manual', workId: h.id, applianceId: undefined } }]]);
+  assert.equal(h.transport.mock.callCount(), 3);
+});
+
 test('a transient stored PDF read failure preserves the attempted analysis and retries with the same admission', async t => {
   const result = withUploadedManual(applianceResult(), syntheticManual());
   const h = await analysisResumeFixture(t, async () => result);
@@ -201,7 +266,9 @@ test('a transient stored PDF read failure preserves the attempted analysis and r
   const call = h.transport.mock.calls[0].arguments;
   assert.equal(h.transport.mock.callCount(), 1);
   assert.deepEqual(call[0].manual, h.manual);
-  assert.deepEqual(call[6], { owner: h.owner, id: h.id, manualDigest: pending.manualDigest, resuming: true });
+  const { onConnectionError, ...workIdentity } = call[6];
+  assert.equal(typeof onConnectionError, 'function');
+  assert.deepEqual(workIdentity, { owner: h.owner, id: h.id, manualDigest: pending.manualDigest, resuming: true });
   assert.deepEqual((await h.work.read(h.owner, h.target)).result, result);
 });
 

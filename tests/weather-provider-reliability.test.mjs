@@ -71,6 +71,43 @@ test('forecast throttling and joined reads retain a newer durable forecast inste
   assert.deepEqual(await joined,newer,'a parallel lifecycle already saved a newer valid forecast');
   stamp++;assert.deepEqual(await provider.refresh(location,newer),newer);assert.equal(calls,1);
 });
+test('a stalled Supabase weather read returns the saved forecast on deadline and the next refresh recovers', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start });
+  for (const phase of ['headers', 'body']) {
+    const saved = cache(location.municipalityId, start - 60_000);
+    const fresh = cache(location.municipalityId, start);
+    const called = [];
+    let release;
+    let recovery = false;
+    const provider = new MetServerForecastProvider({ supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+      fetcher: async (url, init) => {
+        called.push([new URL(url).pathname, init.method]);
+        if (!url.includes('/met/')) return new Response(null, { status: 404 });
+        if (recovery) return Response.json(fresh);
+        const delayed = new Promise(done => { release = done; });
+        return phase === 'headers' ? delayed : { status: 200, headers: new Headers(), text: () => delayed };
+      } });
+    let delivered;
+    const first = provider.refresh(location, saved).then(value => { delivered = value; });
+    await new Promise(setImmediate);
+    assert.equal(typeof release, 'function');
+    t.mock.timers.tick(15_000);
+    await new Promise(setImmediate);
+    const onDeadline = delivered;
+    const beforeLateResponse = called.length;
+    release(phase === 'headers' ? Response.json(fresh) : JSON.stringify(fresh));
+    await first;
+    await new Promise(setImmediate);
+    assert.deepEqual(onDeadline, saved, phase);
+    assert.equal(called.length, beforeLateResponse, 'a late result must not start a refresh POST');
+    recovery = true;
+    t.mock.timers.tick(15 * 60_000);
+    const next = await provider.refresh(location, saved);
+    assert.equal(next.checkedAt, fresh.checkedAt);
+    assert.equal(called.filter(([path]) => path.includes('/met/')).length, 2);
+  }
+});
+
 test('a regional forecast body cannot bypass its byte limit by omitting or understating Content-Length',async()=>{
   const old=cache(location.municipalityId,start-1000);const incoming={...cache(location.municipalityId,start),extra:'x'.repeat(513*1024)};
   for(const headers of [{},{'content-length':'1'}]){

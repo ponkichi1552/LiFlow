@@ -1,3 +1,4 @@
+import { useGroupChoreBack } from '../../settings/group-chore-back';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View, useColorScheme } from 'react-native';
@@ -49,6 +50,8 @@ function Editor({ model, source, controller, onSaved, onBack, header }: Paramete
   const autosave = useV2FieldAutosave({ fields: { ...model.groupSettings, configuration: source },
     codecs: { name: groupNameCodec, timeZone: groupRegionCodec, configuration: policyCodec },
     save: edits => controller.actions.editGroupOptions(edits), onSaved });
+  const requestBack = () => { if (!autosave.leaving) void autosave.navigateAfterSave(onBack); };
+  useGroupChoreBack(requestBack);
   const policy = autosave.fields.configuration.kind === 'conflict' ? null : autosave.raw.configuration as unknown as GroupPolicy;
   const patch = (value: Partial<GroupPolicy>) => autosave.changeWith('configuration', raw => ({ ...raw as object, ...value }) as JsonValue);
   const details = (value: GroupPolicy, editable: boolean) => <View style={styles.group}>
@@ -62,7 +65,7 @@ function Editor({ model, source, controller, onSaved, onBack, header }: Paramete
       </View>
     </SettingsGroup>)}
   </View>;
-  return <V2FormScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, gap: 16, paddingBottom: 40 }} header={<SettingsHeader title="グループ名・ルール" backDisabled={autosave.leaving} onBack={() => void autosave.navigateAfterSave(onBack)} />}>{header}
+  return <V2FormScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, gap: 16, paddingBottom: 40 }} header={<SettingsHeader title="グループ名・ルール" backDisabled={autosave.leaving} onBack={requestBack} />}>{header}
     {!admin ? <Text style={styles.caption}>変更は管理者が行います。</Text> : null}
     {model.groupSettings ? <View>
       <V2GroupSettingsFields autosave={autosave} model={model} admin={admin} />

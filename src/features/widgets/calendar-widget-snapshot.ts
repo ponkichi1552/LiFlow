@@ -23,6 +23,7 @@ export interface CalendarWidgetRow {
 export interface CalendarWidgetDay {
   start: number;
   end: number;
+  agenda?: { rows: readonly CalendarWidgetRow[]; count: number };
   allDay?: CalendarWidgetRow;
   allDayCount: number;
   timed: readonly (CalendarWidgetRow & { start: number; end: number; lane: number; split: boolean })[];
@@ -45,6 +46,8 @@ export interface CalendarWidgetProps {
   remaining: number;
   nextRemaining: number;
   hadEvents?: boolean;
+  /** Full-day agenda remains valid while the upcoming list needs a new publication. */
+  agendaOnlyDate?: LocalDate;
 }
 
 export function calendarWidgetReadRange(date: LocalDate) {
@@ -98,19 +101,32 @@ export function createCalendarWidgetTimeline(
   const allDay = entries.filter(item => !item.timed);
   const visible = timed.filter(item => item.lane < 2).slice(0, 16);
   const day: CalendarWidgetDay = { start, end, allDayCount: allDay.length,
+    agenda: {
+      rows: [...allDay, ...entries.filter(item => item.timed)].slice(0, 12).map(item => item.row),
+      count: entries.length,
+    },
     ...(allDay.length ? { allDay: allDay[0].row } : {}),
     timed: visible.map(item => ({ ...rowsById.get(item.row.id)!, start: item.start,
       end: Math.min(end, item.end), lane: item.lane, split: item.lanes > 1 })),
     hidden: timed.length - visible.length };
   const boundaries = [...new Set(entries.map(row => row.ends).filter(at => now.getTime() < at && at < deadline))]
-    .sort((a, b) => a - b).slice(0, 24);
-  const base = { date, dateLabel: formatJapaneseDate(date, { weekday: true }), weekday: '日月火水木金土'[weekdayOf(date)],
+    .sort((a, b) => a - b);
+  const base = { dateLabel: formatJapaneseDate(date, { weekday: true }), weekday: '日月火水木金土'[weekdayOf(date)],
     contentUntil, day, ...(appearance ? { appearance } : {}),
     ...(accessUntil === undefined ? {} : { accessUntil }), hadEvents: entries.length > 0 };
-  const snapshots = [now.getTime(), ...boundaries].map(at => {
+  // Keep full-day agenda payloads bounded. Once the next unrepresented event ends,
+  // upcoming views must stop using the previous list. The last end restores an exact list.
+  const overflow = boundaries.length > 26 ? boundaries[24] : undefined;
+  const regularBoundaries = overflow === undefined ? boundaries
+    : [...boundaries.slice(0, 24), overflow, boundaries[boundaries.length - 1]];
+  const snapshots = [now.getTime(), ...regularBoundaries].map(at => {
+    if (at === overflow) {
+      const props: CalendarWidgetProps = { ...base, agendaOnlyDate: date, rows: [], remaining: 0, nextRemaining: 0 };
+      return { date: new Date(at), props };
+    }
     const active = entries.filter(row => at < row.ends && at < deadline);
     const compact = [...active.filter(row => row.timed), ...active.filter(row => !row.timed)].slice(0, 3);
-    const props: CalendarWidgetProps = { ...base, rows: active.slice(0, 4).map(item => item.row),
+    const props: CalendarWidgetProps = { ...base, date, rows: active.slice(0, 4).map(item => item.row),
       compactRows: compact.map(item => item.row), largeRows: active.slice(0, 8).map(item => item.row), count: active.length,
       remaining: Math.max(0, active.length - 4), nextRemaining: Math.max(0, active.length - compact.length) };
     return { date: new Date(at), props };

@@ -8,7 +8,10 @@ test('calendar forecasts annotate dates without changing date actions or adding 
   const screen = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar',
     layoutEffect: effect => effect(), props: {
       today: '2026-12-10', timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true }), renderChores: () => null,
-      weatherDays: [{ date: '2026-12-10', condition: '晴れ' }, { date: '2026-12-11', condition: '雨' }, { date: '2026-12-12', condition: null }],
+      weatherDays: [
+        { date: '2026-12-10', condition: '晴れ' }, { date: '2026-12-11', condition: '雨' },
+        { date: '2026-12-12', condition: null }, { date: '2026-12-25', condition: null, noonTemperature: 8.3 },
+      ],
     } });
   t.after(() => screen.unmount());
   await openCalendarDay(screen, '2026-12-11', { chores: false });
@@ -18,6 +21,10 @@ test('calendar forecasts annotate dates without changing date actions or adding 
   await openCalendarDay(screen, '2026-12-12', { chores: false });
   assert.equal(screen.nodes().some(node => node.props.testID === 'calendar-time-heading-2026-12-12'), false);
   assert.ok(screen.nodes().some(node => node.props.accessibilityState?.selected && node.props.accessibilityLabel?.includes('12月12日') && !node.props.accessibilityLabel.includes('天気')));
+  await openCalendarDay(screen, '2026-12-25', { chores: false });
+  assert.ok(screen.nodes().some(node => node.props.testID === 'calendar-time-heading-2026-12-25'
+    && node.props.accessibilityLabel.endsWith('正午の予報気温 8.3度')));
+  assert.match(screen.text(), /8°/u);
   assert.equal(screen.nodes().some(node => node.props.accessibilityLabel?.endsWith('の天気予報を開く')), false);
 });
 
@@ -25,6 +32,16 @@ for (const platform of ['ios', 'android']) {
   const make = (extra = {}) => screenHarness('src/features/calendar/planner-calendar.tsx', { platform, exportName: 'PlannerCalendar', layoutEffect: effect => effect(), props: {
     today: '2026-10-31', selectedDate: '2026-12-10', timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, pending: 0, total: 0 }), renderChores: () => null, ...extra,
   } });
+  test(`${platform} month mode keeps the last day layout and opens the tapped date`, async t => {
+    const screen = make();
+    t.after(() => screen.unmount());
+    await selectCalendarView(screen, '3日表示');
+    await selectCalendarView(screen, '月表示');
+    assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, '月表示');
+    await openCalendarDay(screen, '2026-12-11', { chores: false });
+    assert.equal(screen.button('カレンダーの表示を選択').props.accessibilityValue.text, '3日');
+    assert.match(screen.text(), /12月11日/u);
+  });
   test(`${platform} Today remains available and preserves each calendar view while moving to the current date`, async () => {
     for (const [button, id] of [['1日表示', 'calendar-timeline'], ['2日表示', 'calendar-timeline'], ['リスト表示', 'calendar-agenda']]) {
       const screen = make(); await selectCalendarView(screen, button); await screen.press('今日'); await screen.flush();

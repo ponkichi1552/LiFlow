@@ -10,6 +10,7 @@ export interface AnalysisWorkSummary extends AnalysisTarget {
   id: string;
   filename?: string;
   state: 'pending' | 'ready' | 'failed';
+  pendingStatus?: 'network' | 'retry';
 }
 
 export interface AnalysisWork extends AnalysisWorkSummary {

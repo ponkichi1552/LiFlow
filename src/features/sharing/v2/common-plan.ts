@@ -10,7 +10,7 @@ import { sharedLocalDate } from '../group-clock.ts';
 import type { assessV2BusinessHistory } from './receiver-authority.ts';
 import type { DateTarget, DesignationMode, GroupPolicy, ManualRuleFact, SharedOccurrence, SharedChoreConfiguration } from './model.ts';
 import type { V2ServerReceipt } from './server-receipts.ts';
-import { isSupportedV2Scheduler, supportsOneOffChores } from './payload-schema.ts';
+import { isSupportedV2Scheduler, supportsHistoryOnlyCompletions, supportsOneOffChores } from './payload-schema.ts';
 import { v2ReadPoint } from './view-point.ts';
 import { commonFrame, commonFrames } from './common-frames.ts';
 import { v2AnchorAtIndex, v2AnchorIndexBefore, v2AnchorIndexOnOrAfter } from './cadence.ts';
@@ -141,6 +141,7 @@ export function buildV2CommonPlan(input: { assessment: V2Assessment; archive: re
   const history = v2CompletionHistory(view, at, input.receipts);
   const historyByFrame = new Map<string, V2CompletionRecord[]>(); const recordsByChore = new Map<string, V2CompletionRecord[]>();
   for (const record of history) {
+    if (record.historyOnly) continue;
     const list = historyByFrame.get(record.occurrenceId) ?? []; list.push(record); historyByFrame.set(record.occurrenceId, list);
     const chores = recordsByChore.get(record.choreId) ?? []; chores.push(record); recordsByChore.set(record.choreId, chores);
     if (record.approvalConflictIds.length) issue('substitutionApprovalConflict', record.choreId, record.occurrenceId, record.subjectUserId, record.approvalConflictIds);
@@ -152,7 +153,8 @@ export function buildV2CommonPlan(input: { assessment: V2Assessment; archive: re
     try { alive = view.field('chore', id, '$alive', at)?.value === true; } catch { issue('choreDeletionConflict', id); }
     const cfg = view.ofType('chorePolicy').find((op) => op.entityId === id)?.payload.configuration as unknown as SharedChoreConfiguration | undefined;
     const cycle = cfg?.intervalDays ?? 7;
-    return { description: '', category: '家事', frequencyDaysByMode: { frequent: cycle, balanced: cycle, relaxed: cycle },
+    const historyOnly = supportsHistoryOnlyCompletions(roster.body.schedulerVersion) && !cfg && (data.requiresCycleSelection === true || data.category === '追加した家事');
+    return { description: '', category: '家事', frequencyDaysByMode: historyOnly ? {} : { frequent: cycle, balanced: cycle, relaxed: cycle },
       windowRadiusDays: 2, maxShiftDays: 4, load: 'normal', holidayPriority: false, everyday: false, instructions: [], tools: [], cautions: [],
       ...data, id, name: typeof data.name === 'string' ? data.name : '家事の設定を確認',
       enabled: initialized && alive && data.enabled === true && data.archived !== true && data.requiresCycleSelection !== true && !issues.some((entry) => entry.choreId === id && entry.kind.startsWith('fieldConflict')),
@@ -194,7 +196,7 @@ export function buildV2CommonPlan(input: { assessment: V2Assessment; archive: re
     if (!previous || instant > previous.instant || instant === previous.instant && anchorDate > previous.anchorDate) completionFrontiers.set(key, { date, anchorDate, instant });
   };
   for (const state of [...retention?.anchors ?? [], ...retained.filter(row => row.reports.length)]) rememberCompletion(state.choreId, state.ruleVersion, state.subjectUserId, state.anchorDate, state.instant);
-  for (const record of history) if (usable(record)) rememberCompletion(record.choreId, Number(view.byId(record.operationId)!.payload.ruleVersion), record.subjectUserId, record.anchorDate, Date.parse(record.performedAt));
+  for (const record of history) if (!record.historyOnly && usable(record)) rememberCompletion(record.choreId, Number(view.byId(record.operationId)!.payload.ruleVersion), record.subjectUserId, record.anchorDate, Date.parse(record.performedAt));
   const occurrences: V2PlannedOccurrence[] = [];
   const historyAtCut = new Map<string, V2CompletionRecord[]>();
   function usable(record: V2CompletionRecord): boolean {

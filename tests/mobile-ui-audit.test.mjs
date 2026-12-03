@@ -353,6 +353,13 @@ for (const leave of ['back', 'unmount', 'blur']) {
     });
     const screen = mount(); t.after(() => screen.unmount());
     await screen.press('取扱説明書PDFを選ぶ');
+    await screen.press('解析内容を確認');
+    assert.match(screen.text(), /LiFlowのサーバー経由でOpenAI/u);
+    assert.equal(requests, 0);
+    await screen.press('キャンセル');
+    assert.equal(requests, 0);
+    assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
+    await screen.press('解析内容を確認');
     const start = screen.button('送信に同意して解析'); start.props.onPress(); start.props.onPress(); await screen.flush();
     assert.equal(requests, 1); assert.equal(job.get('owner').state, 'pending');
     job.setFocused(false);
@@ -382,17 +389,17 @@ test('a rejected appliance PDF must be replaced before another analysis can star
   } });
   t.after(() => screen.unmount());
   await screen.press('取扱説明書PDFを選ぶ');
-  await screen.press('送信に同意して解析');
+  await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
   await screen.flush();
   assert.match(screen.text(), /別の取扱説明書PDFを選んでください/u);
-  assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
+  assert.doesNotMatch(screen.text(), /解析内容を確認/u);
   assert.equal(requests, 1);
   await screen.press('PDFを変更');
   assert.doesNotMatch(screen.text(), /別の取扱説明書PDFを選んでください/u);
-  await screen.press('送信に同意して解析');
+  await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
   await screen.flush();
   assert.match(screen.text(), /サーバーが応答しませんでした/u);
-  assert.equal(screen.button('送信に同意して解析').props.accessibilityState.disabled, false);
+  assert.equal(screen.button('解析内容を確認').props.accessibilityState.disabled, false);
   assert.equal(requests, 2);
 });
 
@@ -434,7 +441,7 @@ test('an appliance display failure after saving can retry the read without repea
     },
   } });
   t.after(() => screen.unmount());
-  await screen.press('取扱説明書PDFを選ぶ'); await screen.press('送信に同意して解析');
+  await screen.press('取扱説明書PDFを選ぶ'); await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
   for (let n = 0; n < 20 && reads < 2; n++) await screen.flush();
   assert.equal(reads, 2);
   assert.doesNotMatch(screen.text(), /家電は保存済みです。|表示を再読込/u);
@@ -461,12 +468,13 @@ test('leaving a personal appliance during its committed save preserves the save 
         } },
       } });
     await screen.press('取扱説明書PDFを選ぶ'); await screen.flush();
+    await screen.press('解析内容を確認');
     const originalStart = screen.button('送信に同意して解析'); originalStart.props.onPress();
     for (let n = 0; n < 30 && saves === 0; n++) await screen.flush(); assert.equal(saves, 1); assert.equal(requests, 1);
     job.setFocused(false); await screen.flush();
     assert.equal(job.get('owner').state, 'ready', 'leaving keeps the received result until the SQLite save finishes');
     assert.match(screen.text(), /解析結果を保存中/u);
-    assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
+    assert.doesNotMatch(screen.text(), /解析内容を確認/u);
     originalStart.props.onPress(); await screen.flush(); assert.equal(requests, 1); assert.equal(saves, 1);
     gate.resolve(); await done.promise;
     for (let n = 0; n < 30 && !screen.text().includes('解析結果を保存し'); n++) await screen.flush();

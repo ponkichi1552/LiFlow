@@ -43,12 +43,22 @@ export async function saveCalendarReminderInside(database: SQLiteDatabase, rule:
   if (rule.anchorDate) parseLocalDate(rule.anchorDate);
   await database.runAsync('INSERT INTO calendar_notification_rules(scope,event_id,anchor_date,minutes) VALUES(?,?,?,?) ON CONFLICT(scope,event_id,anchor_date) DO UPDATE SET minutes=excluded.minutes', rule.scope, rule.eventId, rule.anchorDate ?? '', minutes);
 }
-export async function saveCalendarReminder(database: SQLiteDatabase, rule: CalendarReminderRule) {
-  await withPlannerDatabaseOperation(database, async () => {
+export async function saveCalendarReminder(database: SQLiteDatabase, rule: CalendarReminderRule, delivery?: { intentId: string; assertCurrent(): void }) {
+  const changed = await withPlannerDatabaseOperation(database, async () => {
     await personalReminderDatabase(database);
-    await withIsolatedSqliteTransaction(database, tx => saveCalendarReminderInside(tx, rule));
+    return withIsolatedSqliteTransaction(database, async tx => {
+      if (delivery) {
+        delivery.assertCurrent();
+        await tx.execAsync('CREATE TABLE IF NOT EXISTS calendar_applied_shared_reminders(scope TEXT NOT NULL,intent_id TEXT NOT NULL,PRIMARY KEY(scope,intent_id)) WITHOUT ROWID');
+        const claimed = await tx.runAsync('INSERT OR IGNORE INTO calendar_applied_shared_reminders VALUES(?,?)', rule.scope, delivery.intentId);
+        if (!claimed.changes) return false;
+      }
+      await saveCalendarReminderInside(tx, rule);
+      delivery?.assertCurrent();
+      return true;
+    });
   });
-  notifyCalendarRemindersChanged(database);
+  if (changed) notifyCalendarRemindersChanged(database);
 }
 type StoredRule = { event_id: string; anchor_date: string; minutes: number | null };
 /** The caller owns the transaction. Rules anchored at their existing dates take precedence over a moved rule. */
@@ -132,11 +142,12 @@ export async function recoverCalendarReminderUndos(database: SQLiteDatabase, sco
   }
 }
 /** Shared calendar business operations never carry the viewer's private reminder rules. */
-export async function forkCalendarReminders(database: SQLiteDatabase, input: { scope: string; sourceId: string; branchId: string; source: CalendarEvent; anchor: LocalDate; next: EventDraft; minutes?: number | null }) {
+export async function forkCalendarReminders(database: SQLiteDatabase, input: { scope: string; sourceId: string; branchId: string; source: CalendarEvent; anchor: LocalDate; next: EventDraft; minutes?: number | null; assertCurrent?: () => void }) {
   const read = (tx: SQLiteDatabase) => readForkRules(tx, input.scope, input.sourceId, input.branchId);
   const receipt = await withPlannerDatabaseOperation(database, async () => {
     await personalReminderDatabase(database);
     return withIsolatedSqliteTransaction(database, async tx => {
+      input.assertCurrent?.();
       await tx.execAsync(`CREATE TABLE IF NOT EXISTS calendar_reminder_forks (
         scope TEXT NOT NULL, branch_id TEXT NOT NULL, PRIMARY KEY(scope,branch_id)
       ) WITHOUT ROWID`);
@@ -163,6 +174,7 @@ export async function forkCalendarReminders(database: SQLiteDatabase, input: { s
       // Receipt and preferences commit together, including a split with no rules to move.
       await tx.runAsync('INSERT INTO calendar_reminder_forks(scope,branch_id) VALUES (?,?)', input.scope, input.branchId);
       const expected = JSON.stringify(await read(tx));
+      input.assertCurrent?.();
       return { before, expected, changed: expected !== JSON.stringify(before) };
     });
   });

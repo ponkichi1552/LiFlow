@@ -28,8 +28,8 @@ test('chore search retains the query after returning from the guide', async t =>
   await ui.press(result.props.accessibilityLabel);
   assert.match(ui.text(), /手順/u);
   await ui.press('家事一覧に戻る');
-  assert.equal(ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '家事名を検索').props.value, '洗濯');
-  await ui.change('家事名を検索', 'ハンダ付け');
+  assert.equal(ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '家事、素材、困りごとを検索').props.value, '洗濯');
+  await ui.change('家事、素材、困りごとを検索', 'ハンダ付け');
   assert.match(ui.text(), /一致する家事はありません/u);
 });
 

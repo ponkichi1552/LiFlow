@@ -6,7 +6,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture, seeds, now, receiptsFor } from './helpers/sharing-v2-repository-fixture.mjs';
-import { createV2CalendarActions } from '../src/features/sharing/v2/calendar-actions.ts';
+import { preserveSubmittedCalendarReminders, readLegacyReminderReceipts } from '../src/platform/storage/legacy-calendar-reminder-receipts.ts';
+import { createV2CalendarActions, v2CalendarCommandDigest } from '../src/features/sharing/v2/calendar-actions.ts';
 import { createSharedCalendarRecovery } from '../src/features/calendar/shared-recovery.ts';
 import { readSharedCalendar } from '../src/features/sharing/v2/calendar-state.ts';
 import { newEventDraft, projectCalendarEvents } from '../src/domain/calendar/events.ts';
@@ -17,8 +18,8 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 import { selectCalendarView } from './helpers/calendar-ui.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { applyReceivedSharedFacts, loadSharedFacts, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
-const { initializeLocalDatabase, withPlannerDatabaseOperation } = await import('../src/platform/storage/repository.ts');
-const { calendarDraftKey, readLocalCalendar, saveCalendarDraft } = await import('../src/platform/storage/calendar-events.ts');
+const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
+const { readLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
 const { calendarReminderMinutes, calendarReminderScope, readCalendarReminders, recoverCalendarReminderUndos, saveCalendarReminder } = await import('../src/platform/storage/calendar-reminders.ts');
 
 const category = { id: 'personal', name: '私用', color: '#348DC2', revision: 1 };
@@ -58,54 +59,56 @@ async function sharedEditorFixture(platform) {
   await d.repository.commit(seeds()); await initializeLocalDatabase(local.database);
   const actions = { ...createV2CalendarActions(d.repository, () => `durable-calendar-${++ordinal}`), ...createSharedCalendarRecovery(d.repository) };
   const records = async () => readSharedCalendar((await d.repository.readState()).assessment.view);
-  const readDrafts = (user = 'owner') => readLocalCalendar(local.database, calendarReminderScope(user, d.options.groupId));
-  const open = async (overrides = {}) => {
+  const readCalendar = () => readLocalCalendar(local.database);
+  const noDrafts = () => {
+    if (local.connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='calendar_drafts'").get())
+      assert.equal(local.connection.prepare('SELECT COUNT(*) AS n FROM calendar_drafts').get().n, 0);
+  };
+  const open = async (overrides = {}, recover = false) => {
     let binding;
     const model = { viewerUserId: 'owner', adminUserId: 'owner', calendarSupported: true,
       plan: { groupId: d.options.groupId }, calendar: await records() };
-    const props = { local: { database: local.database, snapshot: await readDrafts(overrides.model?.viewerUserId), refresh: async () => {}, error: null, loading: false },
+    const props = { local: { database: local.database, snapshot: await readCalendar(), refresh: async () => {}, error: null, loading: false },
       model, actions, perform: async work => {
         try { await work(); return { committed: true, refreshed: true }; }
         catch (error) { return { committed: false, refreshed: false, error }; }
       }, capture: value => { binding = value; }, ...overrides };
-    const screen = screenHarness('tests/helpers/calendar-source-host.tsx', { exportName: 'CalendarSourceHost', platform, props, effectDependencies: true, layoutEffect: fn => fn() });
+    const screen = screenHarness('tests/helpers/calendar-source-host.tsx', { exportName: 'CalendarSourceHost', platform, props, effectDependencies: true, layoutEffect: fn => fn(), effect: recover ? fn => fn() : undefined });
     return { get binding() { screen.render(); return binding; }, props, screen };
   };
   const input = (user = 'owner') => ({ audience: 'group', groupId: d.options.groupId, ownerScope: calendarReminderScope(user, d.options.groupId), eventId: null, anchorDate: null,
     revision: 0, exceptionRevision: 0, scope: 'series', value: draft() });
-  return { ...f, d, local, actions, records, open, input, readDrafts, close() { d.connection.close(); local.connection.close(); } };
+  const restartAndRecover = async () => {
+    const host = await open({}, true);
+    try {
+      const pending = async () => [...await actions.pendingCalendarReminders(),
+        ...await readLegacyReminderReceipts(local.database, calendarReminderScope('owner', d.options.groupId), d.options.groupId)];
+      for (let i = 0; i < 60 && (await pending()).length; i++) await host.screen.flush();
+      assert.deepEqual(await pending(), []);
+    } finally { host.screen.unmount(); }
+  };
+  return { ...f, d, local, actions, records, open, input, noDrafts, restartAndRecover, close() { d.connection.close(); local.connection.close(); } };
 }
 
 for (const platform of ['ios', 'android']) {
-  test(`${platform} switching accounts inside the same group isolates unsent calendar drafts and restores each owners own draft`, async t => {
+  test(`${platform} shared appointment entry and temporary categories stay in the open editor and are scoped to its owner`, async t => {
     const f = await sharedEditorFixture(platform); t.after(() => f.close());
     const owner = await f.open(); t.after(() => owner.screen.unmount());
-    const legacy = { ...f.input(), ownerScope: undefined, value: draft({ title: '旧形式' }) };
-    await f.local.database.runAsync('INSERT INTO calendar_drafts(slot,draft_json) VALUES(?,?)', calendarDraftKey(legacy), JSON.stringify(legacy));
-    const oldRow = await f.local.database.getFirstAsync('SELECT slot,draft_json FROM calendar_drafts');
-    await assert.rejects(owner.binding.persistDraft(legacy), /アカウント/u);
     const categoryId = await owner.binding.saveCategory({ name: '未共有の分類', color: '#31648A', expectedRevision: 0 }, 'group');
-    const first = { ...f.input(), value: draft({ title: '最初の下書き', categoryId }) }; await owner.binding.persistDraft(first);
-    const saved = (await f.readDrafts()).draft;
-    const model = { viewerUserId: 'member', adminUserId: 'owner', calendarSupported: true, plan: { groupId: f.d.options.groupId }, calendar: await f.records() };
-    let submissions = 0;
-    const actions = { ...f.actions, async saveCalendarEvent() { submissions++; throw new Error('unexpected write'); } };
-    const member = await f.open({ model, actions }); t.after(() => member.screen.unmount());
-    assert.equal(member.binding.snapshot.drafts.length, 0);
+    const typed = { ...f.input(), value: draft({ title: '入力途中', categoryId }) };
+    assert.equal(owner.binding.persistDraft, undefined);
+    assert.ok(owner.binding.categoriesFor('group').some(row => row.id === categoryId));
+    const model = { ...owner.props.model, viewerUserId: 'member' };
+    const member = await f.open({ model }); t.after(() => member.screen.unmount());
     assert.equal(member.binding.categoriesFor('group').some(row => row.id === categoryId), false);
-    await assert.rejects(member.binding.saveEvent(saved, false), /アカウント|本人/u); assert.equal(submissions, 0);
-    const second = { ...f.input('member'), value: draft({ title: '次の下書き' }) }; await member.binding.persistDraft(second);
-    const ownerAgain = await f.open(), memberAgain = await f.open({ model, actions });
-    t.after(() => { ownerAgain.screen.unmount(); memberAgain.screen.unmount(); });
-    assert.deepEqual(ownerAgain.binding.snapshot.drafts.map(row => row.value.title), [first.value.title]);
-    assert.deepEqual(memberAgain.binding.snapshot.drafts.map(row => row.value.title), [second.value.title]);
-    assert.ok(ownerAgain.binding.categoriesFor('group').some(row => row.id === categoryId));
-    assert.deepEqual(await f.local.database.getFirstAsync('SELECT slot,draft_json FROM calendar_drafts WHERE slot=?', oldRow.slot), oldRow);
-    assert.equal((await f.local.database.getFirstAsync('SELECT COUNT(*) AS total FROM calendar_drafts')).total, 3);
-    assert.equal((await f.records()).length, 0);
+    await assert.rejects(member.binding.saveEvent(typed, false), /アカウント|本人/u);
+    const reopened = await f.open(); t.after(() => reopened.screen.unmount());
+    assert.equal(reopened.binding.categoriesFor('group').some(row => row.id === categoryId), false);
+    assert.deepEqual(await f.records(), []); f.noDrafts();
+    assert.deepEqual(await f.actions.pendingCalendarReminders(), []);
   });
 
-  test(`${platform} an account switch while editing a shared event stops queued draft writes and deferred signed submissions`, async t => {
+  test(`${platform} an account switch while editing a shared event stops deferred signed submissions without saving the input`, async t => {
     const f = await sharedEditorFixture(platform); t.after(() => f.close());
     await f.actions.saveCalendarEvent({ scope: 'series', anchorDate: null, value: draft(), category });
     const waiting = Promise.withResolvers(), release = Promise.withResolvers();
@@ -119,31 +122,24 @@ for (const platform of ['ios', 'android']) {
     const edit = owner.prepareDraft({ eventId: event.id, anchorDate: '2026-11-03', revision: event.revision, exceptionRevision: 0,
       scope: 'one', value: draft({ title: '入力中のこの回', startDate: '2026-11-03', endDate: '2026-11-03', recurrence: 'none' }) });
     assert.equal(edit.ownerScope, calendarReminderScope('owner', f.d.options.groupId));
-    await owner.persistDraft(edit);
     const deferred = owner.saveEvent(edit, false);
     await waiting.promise;
-    const before = await f.readDrafts();
-    const gate = Promise.withResolvers(), held = withPlannerDatabaseOperation(f.local.database, () => gate.promise);
-    const queued = owner.persistDraft({ ...edit, value: { ...edit.value, notes: '遅延した保存' } });
     host.props.model = { ...host.props.model, viewerUserId: 'member' };
-    host.props.local = { ...host.props.local, snapshot: before };
     const next = host.binding;
-    assert.deepEqual(next.snapshot.drafts, []);
     assert.throws(() => next.prepareDraft(edit), /アカウント/u);
     assert.equal(next.canEditEvent(event.id), false);
-    const refused = Promise.all([assert.rejects(queued, /アカウント/u), assert.rejects(deferred, /アカウント/u)]);
-    gate.resolve(); release.resolve(); await Promise.all([held, refused]);
-    assert.deepEqual((await f.readDrafts()).drafts, before.drafts);
+    const refused = assert.rejects(deferred, /アカウント/u);
+    release.resolve(); await refused;
+    f.noDrafts();
     const record = (await f.records())[0];
     assert.equal(record.heads.length, 1); assert.equal(record.exceptions.length, 0);
     const restored = await f.open(); t.after(() => restored.screen.unmount());
-    assert.deepEqual(restored.binding.snapshot.drafts, before.drafts);
-    await restored.binding.saveEvent(restored.binding.snapshot.draft, false);
+    await restored.binding.saveEvent(edit, false);
     assert.deepEqual((await f.records())[0].exceptions.map(row => row.anchorDate), [edit.anchorDate]);
-    assert.equal((await f.readDrafts()).draft, null);
+    f.noDrafts();
   });
 
-  test(`${platform} a resumed shared future draft refuses a newly received exception but a one occurrence edit may keep the unrelated change`, async t => {
+  test(`${platform} an open shared future edit refuses a newly received exception but a one occurrence edit may keep the unrelated change`, async t => {
     const f = await sharedEditorFixture(platform); t.after(() => f.close());
     const member = await f.device('member', f.member); t.after(() => member.connection.close());
     const groupId = f.d.options.groupId;
@@ -160,16 +156,15 @@ for (const platform of ['ios', 'android']) {
     const local = host.binding, parent = local.snapshot.events.find(row => row.id.startsWith('group.')), anchor = '2026-11-03';
     const pending = local.prepareDraft({ eventId: parent.id, anchorDate: anchor, revision: parent.revision, exceptionRevision: 0, scope: 'future',
       value: { ...calendarFutureBase(parent, anchor), location: 'ローカルの編集' } });
-    await local.persistDraft(pending);
     const otherDay = '2026-11-10', remoteValue = draft({ title: '相手が保存した回', startDate: otherDay, endDate: otherDay, recurrence: 'none' });
     await author.saveCalendarEvent({ eventId: creation.operationId, scope: 'one', anchorDate: otherDay, basisRevision: JSON.stringify([[creation.operationId], []]),
       value: remoteValue, category });
     await deliver(member, f.d);
     const resumed = await f.open(); t.after(() => resumed.screen.unmount());
-    const client = resumed.binding, prior = await f.records(), input = client.snapshot.draft, facts = await loadSharedFacts(f.d.database, groupId);
+    const client = resumed.binding, prior = await f.records(), input = pending, facts = await loadSharedFacts(f.d.database, groupId);
     await assert.rejects(client.saveEvent(input, false), /更新/u);
     assert.deepEqual(await loadSharedFacts(f.d.database, groupId), facts); assert.deepEqual(await f.records(), prior);
-    assert.deepEqual((await f.readDrafts()).draft.value, pending.value);
+    f.noDrafts();
     const one = { ...input, scope: 'one', value: { ...input.value, recurrence: 'none', untilDate: null } };
     await client.saveEvent(one, false);
     const [current] = await f.records();
@@ -237,7 +232,7 @@ for (const platform of ['ios', 'android']) {
     let h = createDatabase(path); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database);
     const groupId = f.d.options.groupId, scope = calendarReminderScope('owner', groupId);
     let signed = false;
-    const editor = await f.open({ local: { database: h.database, snapshot: await readLocalCalendar(h.database, scope), refresh: async () => {} },
+    const editor = await f.open({ local: { database: h.database, snapshot: await readLocalCalendar(h.database), refresh: async () => {} },
       actions: { ...f.actions, async undoCalendarFutureEvent(command) {
         const result = await f.actions.undoCalendarFutureEvent(command);
         signed = true;
@@ -295,18 +290,17 @@ for (const platform of ['ios', 'android']) {
       const committed = await f.records(); assert.equal(committed.length, 2);
       const outbox = () => f.d.connection.prepare('SELECT COUNT(*) AS n FROM sharing_outbox').get().n;
       const beforeRetry = outbox(), current = await f.open(); t.after(() => current.screen.unmount());
-      const resumed = current.binding, saved = (await f.readDrafts()).draft;
-      const branch = resumed.snapshot.events.find(row => row.id !== parent.id); assert.ok(branch); assert.ok(saved?.submission);
+      const resumed = current.binding;
+      const branch = resumed.snapshot.events.find(row => row.id !== parent.id); assert.ok(branch); f.noDrafts();
       const chosenAfterSplit = anchor !== parent.startDate;
       if (chosenAfterSplit) await saveCalendarReminder(f.local.database, { scope, eventId: branch.id, anchorDate: null, minutes: 0 });
-      const canRetry = async () => resumed.saveEvent(saved, false);
-      await canRetry(); assert.equal((await f.readDrafts()).draft, null);
+      await f.restartAndRecover();
       const rules = async () => (await readCalendarReminders(f.local.database)).rules.filter(row => row.scope === scope);
       const after = await rules();
       assert.ok(after.some(row => row.eventId === branch.id && row.anchorDate === null && row.minutes === (chosenAfterSplit ? 0 : 60)));
       assert.ok(after.some(row => row.eventId === branch.id && row.anchorDate === addDays(following, 1) && row.minutes === 10));
       assert.ok(!after.some(row => row.eventId === parent.id && row.anchorDate === following));
-      await canRetry(); assert.deepEqual(await rules(), after); assert.deepEqual(await f.records(), committed); assert.equal(outbox(), beforeRetry);
+      await f.restartAndRecover(); assert.deepEqual(await rules(), after); assert.deepEqual(await f.records(), committed); assert.equal(outbox(), beforeRetry);
     }
   });
 
@@ -326,12 +320,9 @@ for (const platform of ['ios', 'android']) {
     await assert.rejects(local.saveEvent(edit, false), /series reminder failed/u);
     const committed = await f.records();
     assert.equal(committed[0].heads[0].payload.value.startDate, '2026-10-28');
-    const saved = (await f.readDrafts()).draft;
-    assert.ok(saved?.submission);
+    f.noDrafts(); assert.equal((await f.actions.pendingCalendarReminders()).length, 1);
     f.local.connection.exec('DROP TRIGGER fail_series_reminder');
-    const resumed = await f.open(); t.after(() => resumed.screen.unmount());
-    await resumed.binding.saveEvent(saved, false);
-    await resumed.binding.saveEvent(saved, false);
+    await f.restartAndRecover(); await f.restartAndRecover();
     assert.deepEqual(await f.records(), committed);
     const rules = await readCalendarReminders(f.local.database);
     assert.equal(calendarReminderMinutes(rules, ownerScope, parent.id, '2026-11-03'), null);
@@ -341,7 +332,7 @@ for (const platform of ['ios', 'android']) {
     assert.equal(calendarReminderMinutes(rules, memberScope, parent.id, '2026-11-04'), null);
   });
 
-  test(`${platform} a resumed shared occurrence draft keeps its edits and saves the latest exact location once on the future branch`, async t => {
+  test(`${platform} a shared occurrence keeps edits within the open form and saves the latest exact location once on the future branch`, async t => {
     const f = await sharedEditorFixture(platform); t.after(() => f.close());
     const parent = draft({ title: '週の予定', location: '本館', notes: '毎週のメモ' });
     await f.actions.saveCalendarEvent({ scope: 'series', anchorDate: null, value: parent, category });
@@ -357,20 +348,14 @@ for (const platform of ['ios', 'android']) {
       const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial, local, onClose() {}, onSaved() {}, ...callbacks } });
       t.after(() => ui.unmount()); return ui;
     };
-    let closed = 0;
-    const first = editor(initial, local, { onClose() { closed++; } });
-    await first.change('予定の場所', '長い下書きの場所');
-    await first.change('予定のメモ', '再開前のメモ');
-    await first.press('予定の編集を閉じる'); await first.press('下書き保存');
-    for (let i = 0; i < 20 && !closed; i++) await first.flush();
-    assert.equal(closed, 1);
-
-    const sourceAfterRestart = await f.open(); t.after(() => sourceAfterRestart.screen.unmount());
-    const restarted = sourceAfterRestart.binding; let saves = 0;
-    const form = editor(restarted.snapshot.draft, restarted, { onSaved() { saves++; } });
+    let saves = 0;
+    const form = editor(initial, local, { onSaved() { saves++; } });
+    await form.change('予定の場所', '編集中の場所');
+    await form.change('予定のメモ', '編集中のメモ');
+    f.noDrafts();
     await form.press('変更する範囲を選択'); await form.press('今後の予定すべて');
     const location = () => form.nodes().find(row => row.type === 'TextInput' && row.props.accessibilityLabel === '予定の場所').props;
-    assert.equal(location().value ?? location().defaultValue, '長い下書きの場所');
+    assert.equal(location().value ?? location().defaultValue, '編集中の場所');
     await form.change('予定の場所', parent.location);
     await form.press('変更する範囲を選択'); await form.press('この予定だけ');
     assert.equal(location().value ?? location().defaultValue, parent.location);
@@ -384,10 +369,10 @@ for (const platform of ['ios', 'android']) {
     assert.equal(saves, 1, form.text());
     const records = await f.records(); assert.equal(records.length, 2);
     const branch = records.find(row => row.id !== record.id), past = records.find(row => row.id === record.id);
-    assert.deepEqual(branch.heads[0].payload.value, { ...parent, startDate: anchor, endDate: anchor, location: finalLocation, notes: '再開前のメモ' });
+    assert.deepEqual(branch.heads[0].payload.value, { ...parent, startDate: anchor, endDate: anchor, location: finalLocation, notes: '編集中のメモ' });
     assert.deepEqual(branch.exceptions[0].heads[0].payload.value, override);
     assert.deepEqual(past.heads[0].payload.value, { ...parent, untilDate: '2026-11-02' });
-    assert.equal((await f.readDrafts()).draft, null);
+    f.noDrafts();
   });
 
   test(`${platform} editing moving and deleting a detached shared occurrence of a single event changes only that occurrence`, async t => {
@@ -441,99 +426,127 @@ for (const platform of ['ios', 'android']) {
     assert.ok(confirm); confirm.onPress(); await verify(removal, null);
   });
 
-  test(`${platform} a committed shared calendar save survives draft-cleanup failure and restart without duplicating a series`, async () => {
-    const f = await sharedEditorFixture(platform);
-    try {
-      const editor = await f.open(); const input = f.input();
-      const run = f.local.database.runAsync; let failCleanup = true;
-      f.local.database.runAsync = async (sql, ...params) => {
-        if (failCleanup && sql.startsWith('DELETE FROM calendar_drafts WHERE slot=? AND draft_json=?')) throw new Error('synthetic cleanup unavailable');
-        return run(sql, ...params);
-      };
-      await editor.binding.saveEvent(input, false);
-      assert.equal((await f.records()).length, 1);
-      assert.equal(editor.binding.displayUpdateError, undefined, 'the first failed cleanup is retried silently');
-      await editor.binding.refresh();
-      assert.equal((await f.records()).length, 1);
-      const restored = (await f.readDrafts()).draft; assert.ok(restored.submission);
-      const restarted = await f.open(); failCleanup = false;
-      await restarted.binding.saveEvent(restored, false);
-      assert.equal((await f.records()).length, 1);
-      assert.equal(f.d.connection.prepare('SELECT count(*) AS n FROM sharing_v2_mutation_intents').get().n, 1);
-      assert.equal((await f.readDrafts()).draft, null);
-      // A genuinely new event with identical content is a separate user action.
-      await (await f.open()).binding.saveEvent(f.input(), false);
-      assert.equal((await f.records()).length, 2);
-    } finally { f.close(); }
+  test(`${platform} replaying the same explicit calendar save signs once and a separate identical new event signs again`, async t => {
+    const f = await sharedEditorFixture(platform); t.after(() => f.close());
+    const editor = await f.open(); t.after(() => editor.screen.unmount());
+    const input = f.input();
+    await editor.binding.saveEvent(input, false); await editor.binding.saveEvent(input, false);
+    assert.equal((await f.records()).length, 1);
+    await editor.binding.saveEvent(f.input(), false); assert.equal((await f.records()).length, 2);
+    f.noDrafts();
   });
-  test(`${platform} shared calendar post-commit cleanup preserves a newer draft saved by another editor`, async () => {
-    const f = await sharedEditorFixture(platform);
-    try {
-      const newer = { ...f.input(), value: draft({ title: 'New unsaved event' }) };
-      const editor = await f.open({ actions: { ...f.actions, saveCalendarEvent: async command => {
-        const result = await f.actions.saveCalendarEvent(command);
-        await saveCalendarDraft(f.local.database, newer, false, editor.binding.assertDraftAccess); return result;
-      } } });
-      await editor.binding.saveEvent(f.input(), false);
-      assert.equal((await f.records()).length, 1);
-      assert.deepEqual((await f.readDrafts()).draft, newer);
-    } finally { f.close(); }
+
+  test(`${platform} finishing a recovered shared reminder cannot overwrite a newer personal notification choice`, async t => {
+    const f = await sharedEditorFixture(platform); t.after(() => f.close());
+    const editor = await f.open({ actions: { ...f.actions, async finishCalendarReminder() { throw new Error('acknowledgement lost'); } } });
+    t.after(() => editor.screen.unmount());
+    await assert.rejects(editor.binding.saveEvent({ ...f.input(), reminderMinutes: 60 }, false), /acknowledgement lost/);
+    const [rule] = (await readCalendarReminders(f.local.database)).rules;
+    await saveCalendarReminder(f.local.database, { ...rule, minutes: 10 });
+    await f.restartAndRecover();
+    assert.deepEqual((await readCalendarReminders(f.local.database)).rules, [{ ...rule, minutes: 10 }]);
+    assert.equal((await f.records()).length, 1); f.noDrafts();
   });
-  test(`${platform} a lost shared calendar commit reply retries the persisted command and failed pre-commit saves retain their draft`, async () => {
-    const f = await sharedEditorFixture(platform);
-    try {
-      let before = true; let lostReply = true;
-      const editor = await f.open({ actions: { ...f.actions, saveCalendarEvent: async command => {
-        if (before) throw new Error('before commit');
-        const result = await f.actions.saveCalendarEvent(command);
-        if (lostReply) throw new Error('commit reply lost'); return result;
-      } } });
-      const input = { ...f.input(), submission: { id: 'calendar-intent.previous-restored-command', digest: '0'.repeat(64) } };
-      await assert.rejects(editor.binding.saveEvent(input, false), /before commit/);
-      assert.equal((await f.records()).length, 0); assert.ok((await f.readDrafts()).draft);
-      before = false;
-      await assert.rejects(editor.binding.saveEvent(input, false), /reply lost/);
-      assert.equal((await f.records()).length, 1);
-      lostReply = false;
-      await editor.binding.saveEvent(input, false);
-      assert.equal((await f.records()).length, 1, 'an edited restored draft must reuse the current attempt instead of its obsolete submission');
-      // Closing after recovery must persist the current submission, not the
-      // obsolete identity that came with the original restored draft.
-      await editor.binding.persistDraft(input);
-      const restored = (await f.readDrafts()).draft;
-      await (await f.open()).binding.saveEvent(restored, false);
-      assert.equal((await f.records()).length, 1); assert.equal((await f.readDrafts()).draft, null);
-    } finally { f.close(); }
+
+  test(`${platform} lost shared calendar replies retry once while rejected submissions leave no saved input or reminder work`, async t => {
+    const f = await sharedEditorFixture(platform); t.after(() => f.close());
+    let before = true, lost = true;
+    const editor = await f.open({ actions: { ...f.actions, async saveCalendarEvent(command) {
+      if (before) throw new Error('before commit');
+      const result = await f.actions.saveCalendarEvent(command);
+      if (lost) throw new Error('lost reply');
+      return result;
+    } } }); t.after(() => editor.screen.unmount());
+    const input = { ...f.input(), reminderMinutes: 10, value: draft({ title: 'private title', location: 'secret place', notes: 'secret note' }) };
+    await assert.rejects(editor.binding.saveEvent(input, false), /before commit/);
+    assert.deepEqual(await f.actions.pendingCalendarReminders(), []); assert.deepEqual(await f.records(), []); f.noDrafts();
+    before = false;
+    await assert.rejects(editor.binding.saveEvent(input, false), /lost reply/);
+    const receipts = await f.actions.pendingCalendarReminders(); assert.equal(receipts.length, 1);
+    const privateRows = JSON.stringify(f.d.connection.prepare('SELECT * FROM sharing_v2_local_calendar_reminders').all());
+    for (const value of [input.value.title, input.value.location, input.value.notes]) assert.ok(!privateRows.includes(value));
+    f.noDrafts(); lost = false;
+    await editor.binding.saveEvent(input, false); assert.equal((await f.records()).length, 1);
+    assert.deepEqual(await f.actions.pendingCalendarReminders(), []);
   });
-  test(`${platform} edits and deletion retry the committed shared intent using the projected event identity and original basis`, async () => {
-    const f = await sharedEditorFixture(platform);
-    try {
-      await (await f.open()).binding.saveEvent(f.input(), false);
-      let editor = await f.open(); const event = editor.binding.snapshot.events.find(row => row.id.startsWith('group.'));
-      const input = editor.binding.prepareDraft({ ...f.input(), audience: undefined, groupId: undefined, eventId: event.id,
-        revision: event.revision, value: { ...event, title: 'Edited shared event' } });
-      const run = f.local.database.runAsync; let failCleanup = true;
-      f.local.database.runAsync = async (sql, ...params) => {
-        if (failCleanup && sql.startsWith('DELETE FROM calendar_drafts WHERE slot=? AND draft_json=?')) throw new Error('cleanup unavailable');
-        return run(sql, ...params);
-      };
-      await editor.binding.saveEvent(input, false);
-      const restored = (await f.readDrafts()).draft;
-      failCleanup = false; editor = await f.open(); await editor.binding.saveEvent(restored, false);
-      let record = (await f.records())[0]; assert.equal(record.heads[0].payload.value.title, 'Edited shared event');
-      assert.equal((await f.d.repository.readState()).replica.operations.filter(row => row.entityType === 'calendarEvent').length, 2);
-      editor = await f.open(); const updated = editor.binding.snapshot.events.find(row => row.id === event.id);
-      const remove = editor.binding.prepareDraft({ ...f.input(), audience: undefined, groupId: undefined, eventId: updated.id,
-        revision: updated.revision, value: updated });
-      failCleanup = true; await editor.binding.deleteEvent(remove);
-      const retryDelete = (await f.readDrafts()).draft;
-      failCleanup = false; editor = await f.open(); await editor.binding.deleteEvent(retryDelete);
-      record = (await f.records())[0]; assert.equal(record.heads[0].payload.value, null);
-      assert.equal((await f.d.repository.readState()).replica.operations.filter(row => row.entityType === 'calendarEvent').length, 3);
-      assert.equal((await f.readDrafts()).draft, null);
-    } finally { f.close(); }
+
+  test(`${platform} edits and deletion retry the committed shared intent using the projected event identity and original basis`, async t => {
+    const f = await sharedEditorFixture(platform); t.after(() => f.close());
+    const creator = await f.open(); t.after(() => creator.screen.unmount()); await creator.binding.saveEvent(f.input(), false);
+    const editor = await f.open(); t.after(() => editor.screen.unmount()); const [event] = editor.binding.snapshot.events;
+    const edit = editor.binding.prepareDraft({ ...f.input(), audience: undefined, eventId: event.id, revision: event.revision, value: { ...event, title: 'Edited shared event' } });
+    await editor.binding.saveEvent(edit, false); await editor.binding.saveEvent(edit, false);
+    assert.equal((await f.records())[0].heads[0].payload.value.title, edit.value.title);
+    const deleter = await f.open(); t.after(() => deleter.screen.unmount()); const [updated] = deleter.binding.snapshot.events;
+    const remove = deleter.binding.prepareDraft({ ...f.input(), audience: undefined, eventId: updated.id, revision: updated.revision, value: updated });
+    await deleter.binding.deleteEvent(remove); await deleter.binding.deleteEvent(remove);
+    assert.equal((await f.records())[0].heads[0].payload.value, null);
+    assert.equal((await f.d.repository.readState()).replica.operations.filter(row => row.entityType === 'calendarEvent').length, 3); f.noDrafts();
   });
+
 }
+
+test('legacy draft removal recovers only verified submitted reminders without retaining appointment text or signing again', async t => {
+  const f = await sharedEditorFixture('ios'); t.after(() => f.close());
+  const input = { ...f.input(), reminderMinutes: 60, value: draft({ title: 'Legacy title', notes: 'Legacy note', location: 'Legacy place' }) };
+  const { groupId } = f.d.options, owner = calendarReminderScope('owner', groupId);
+  const command = { scope: 'series', anchorDate: null, value: input.value, category };
+  const submission = { id: 'calendar-intent.legacy-confirmed', digest: v2CalendarCommandDigest(command, f.d.repository.scope) };
+  const signed = await f.actions.saveCalendarEvent({ ...command, intentId: submission.id });
+  const [created] = await f.records(); const projected = (await f.open()).binding.snapshot.events[0].id;
+  const splitAnchor = '2026-11-03', sourceHead = created.heads[0].operationId;
+  const splitValue = { ...input.value, startDate: splitAnchor, endDate: splitAnchor };
+  const split = { eventId: created.id, scope: 'future', anchorDate: splitAnchor, value: splitValue, category, basisRevision: basis(created), expectedExceptionIds: [] };
+  const splitSubmission = { id: 'calendar-intent.legacy-split', digest: v2CalendarCommandDigest(split, f.d.repository.scope) };
+  await f.actions.saveCalendarEvent({ ...split, intentId: splitSubmission.id });
+  const facts = await loadSharedFacts(f.d.database, groupId);
+  await f.local.database.execAsync('CREATE TABLE IF NOT EXISTS calendar_drafts(slot TEXT PRIMARY KEY,draft_json TEXT NOT NULL)');
+  const saveOld = (slot, value) => f.local.database.runAsync('INSERT INTO calendar_drafts VALUES(?,?)', `owned:${owner}:${slot}`, JSON.stringify(value));
+  await saveOld('confirmed', { ...input, submission });
+  await saveOld('rejected', { ...input, submission: { ...submission, id: 'calendar-intent.legacy-rejected' } });
+  await saveOld('never-submitted', input);
+  await saveOld('wrong-digest', { ...input, submission: { id: 'calendar-intent.legacy-other', digest: '1'.repeat(64) } });
+  await saveOld('split', { ...input, scope: 'future', eventId: projected, anchorDate: splitAnchor, value: splitValue,
+    basisRevision: JSON.stringify({ series: [sourceHead], exceptions: {} }), submission: splitSubmission });
+  await preserveSubmittedCalendarReminders(f.local.database);
+  await f.local.database.execAsync('DROP TABLE calendar_drafts');
+  const rows = await readLegacyReminderReceipts(f.local.database, owner, groupId);
+  assert.equal(rows.length, 4);
+  for (const text of [input.value.title, input.value.notes, input.value.location]) assert.ok(!JSON.stringify(rows).includes(text));
+  assert.deepEqual(await readLegacyReminderReceipts(f.local.database, calendarReminderScope('member', groupId), groupId), []);
+  await f.restartAndRecover();
+  const rules = (await readCalendarReminders(f.local.database)).rules; assert.equal(rules.length, 2);
+  assert.ok(rules.every(row => row.scope === owner && row.minutes === 60)); assert.ok(rules.some(row => row.eventId === projected));
+  assert.equal(signed.length, 1); assert.deepEqual(await loadSharedFacts(f.d.database, groupId), facts);
+});
+
+test('private reminder receipts leave signed calendar creation, exception, future split, Undo and the received projection identical', async t => {
+  const f = await fixture(); const plain = await f.device(), privateDevice = await f.device();
+  t.after(() => { plain.connection.close(); privateDevice.connection.close(); });
+  const { calendarFutureUndoCommand } = await import('../src/features/sharing/v2/calendar-future-actions.ts');
+  const run = async (d, attach) => {
+    await d.repository.commit(seeds()); let seq = 99;
+    const actions = createV2CalendarActions(d.repository, () => `reverse-${--seq}`);
+    const create = await actions.saveCalendarEvent({ scope: 'series', anchorDate: null, value: draft(), category, intentId: 'calendar-intent.wire-create',
+      ...(attach ? { deviceReminder: { scope: 'series', anchorDate: null, minutes: 10 } } : {}) });
+    const id = create[0].payload.eventId, anchor = '2026-11-03', later = '2026-11-10';
+    await actions.saveCalendarEvent({ eventId: id, scope: 'one', anchorDate: later, basisRevision: JSON.stringify([[id], []]),
+      value: draft({ startDate: later, endDate: later, recurrence: 'none' }), category });
+    const [original] = readSharedCalendar((await d.repository.readState()).assessment.view);
+    const splitInput = { eventId: id, scope: 'future', anchorDate: anchor, basisRevision: basis(original), expectedExceptionIds: original.exceptions.map(row => row.heads[0].operationId),
+      value: draft({ startDate: anchor, endDate: anchor }), category, intentId: 'calendar-intent.wire-split',
+      ...(attach ? { deviceReminder: { scope: 'future', anchorDate: anchor, sourceId: id, sourceHead: id, minutes: 60 } } : {}) };
+    const split = await actions.saveCalendarEvent(splitInput), replay = await actions.saveCalendarEvent(splitInput);
+    assert.equal(replay.length, 0); assert.equal(replay.calendarEventId, split[0].payload.eventId);
+    const undo = calendarFutureUndoCommand(original, split, 'calendar-intent.wire-undo');
+    assert.ok(undo); await actions.undoCalendarFutureEvent(undo);
+    return { facts: await loadSharedFacts(d.database, d.options.groupId), projection: d.state(),
+      calendar: readSharedCalendar((await d.repository.readState()).assessment.view) };
+  };
+  const before = await run(plain, false), after = await run(privateDevice, true);
+  assert.deepEqual(after, before); assert.ok(!JSON.stringify(after.facts).includes('deviceReminder'));
+  assert.ok(!JSON.stringify(after.facts).includes('minutes'));
+});
 
 test('shared calendar intent identity rejects a different command and captures nested input before asynchronous access checks', async () => {
   const f = await fixture(); const d = await f.device(); let ordinal = 0;
@@ -607,9 +620,9 @@ for (const platform of ['ios', 'android']) test(`${platform} shared event remind
     f.local.connection.exec("CREATE TRIGGER fail_reminder BEFORE INSERT ON calendar_notification_rules BEGIN SELECT RAISE(ABORT,'reminder write failed'); END");
     await assert.rejects(editor.binding.saveEvent(input, false), /reminder write failed/);
     assert.equal((await f.records()).length, 1);
-    const saved = (await f.readDrafts()).drafts.find(row => row.audience === 'group'); assert.equal(saved.reminderMinutes, 60);
+    assert.equal((await f.actions.pendingCalendarReminders())[0].minutes, 60); f.noDrafts();
     f.local.connection.exec('DROP TRIGGER fail_reminder');
-    await (await f.open()).binding.saveEvent(saved, false);
+    await f.restartAndRecover();
     const records = await f.records(); assert.equal(records.length, 1);
     assert.ok(!JSON.stringify(records[0].heads[0].payload).includes('reminderMinutes'));
     assert.deepEqual(f.d.connection.prepare('PRAGMA table_info(sharing_v2_calendar_intent_results)').all().map(row => row.name), ['intent_id', 'event_id']);
@@ -617,4 +630,27 @@ for (const platform of ['ios', 'android']) test(`${platform} shared event remind
     assert.equal(rules.length, 1);
     assert.deepEqual(rules[0], { scope: calendarReminderScope('owner', f.d.options.groupId), eventId: sharedCalendarEventId(f.d.options.groupId, records[0].id), anchorDate: null, minutes: 60 });
   } finally { f.close(); }
+});
+
+test('a recovery visit overlapping a lost reply delivers the confirmed private reminder without another visit', async t => {
+  const f = await sharedEditorFixture('ios'); t.after(() => f.close());
+  const signed = Promise.withResolvers(), reply = Promise.withResolvers(), read = Promise.withResolvers();
+  const first = { ...f.actions, saveCalendarEvent: async command => {
+    await f.actions.saveCalendarEvent(command); signed.resolve();
+    await reply.promise; throw new Error('lost after sharing commit');
+  } };
+  const ui = await f.open({ actions: first }, true); t.after(() => ui.screen.unmount());
+  for (let n = 0; n < 8; n++) await ui.screen.flush();
+  const result = ui.binding.saveEvent({ ...f.input(), reminderMinutes: 45 });
+  await signed.promise;
+  ui.props.actions = { ...f.actions, pendingCalendarReminders: async id => {
+    const rows = await f.actions.pendingCalendarReminders(id);
+    if (!id && rows.length) read.resolve();
+    return rows;
+  } };
+  ui.screen.render(); await read.promise; await ui.screen.flush();
+  reply.resolve(); await assert.rejects(result, /lost after sharing commit/);
+  for (let i = 0; i < 20 && (await f.actions.pendingCalendarReminders()).length; i++) await ui.screen.flush();
+  assert.deepEqual(await f.actions.pendingCalendarReminders(), []);
+  assert.deepEqual((await readCalendarReminders(f.local.database)).rules.map(rule => rule.minutes), [45]);
 });

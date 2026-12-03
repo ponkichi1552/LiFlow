@@ -1,3 +1,4 @@
+import type { SharedCalendarReminderIntent } from '../../../platform/storage/sharing-v2-calendar-reminder-receipts';
 import type { createV2EventRepository } from '../../../platform/storage/sharing-v2-events';
 import type { CalendarCategory, EventDraft } from '../../../domain/calendar/events';
 import type { LocalDate } from '../../../domain/shared/types';
@@ -33,10 +34,10 @@ export function createV2CalendarFutureActions(repository: ReturnType<typeof crea
   const operation = (payload: SharedCalendarPayload, operationId = makeId()): SharedOperationDraft => ({ operationId, entityType: 'calendarEvent', entityId: operationId, operationType: 'patch', payload: payload as unknown as SharedOperationDraft['payload'] });
   const one = (eventId: string, anchorDate: LocalDate, value: EventDraft | null, category: SharedCalendarPayload['category']) => operation({ eventId, scope: 'one', anchorDate, value, category, basisOperationIds: [], resetExceptionIds: [] });
   return {
-    saveCalendarFutureEvent(command: V2CalendarCommand & { intentId?: string }) {
+    saveCalendarFutureEvent(command: V2CalendarCommand & { intentId?: string; deviceReminder?: SharedCalendarReminderIntent }) {
       const input = captureV2Input(command);
       if (input.scope !== 'future' || !input.eventId || !input.anchorDate || !input.value || !input.category || input.resetExceptions) throw new Error('変更する繰り返しの範囲を確認してください。');
-      const commit = input.intentId ? repository.commitCalendarIntent.bind(repository, { id: input.intentId, digest: digest(input, repository.scope) }) : repository.commitCurrent;
+      const commit = input.intentId ? repository.commitCalendarIntent.bind(repository, { id: input.intentId, digest: digest(input, repository.scope), deviceReminder: input.deviceReminder }) : repository.commitCurrent;
       return commit(async state => {
         assertCalendarMonthDatesCompatibility(input.value, state.archive.at(-1)!.body.schedulerVersion);
         const current = readSharedCalendar(state.assessment.view, v2ReadPoint(state.assessment.view, state.archive.at(-1)!), input.eventId)[0];

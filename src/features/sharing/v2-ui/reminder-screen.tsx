@@ -89,18 +89,18 @@ function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermis
   async function toggle(enabled: boolean) {
     if (working.current) return; working.current = true; setBusy(true); setMessage(null);
     try {
-      if (!await store.flush()) return;
-      if (enabled && !await runtime.requestPermission(() => { if (alive.current) setOpenDeviceSettings(true); })) {
-        if (alive.current) { setPermissionDenied(true); setMessage('通知が許可されていません。'); }
+      const current = () => alive.current && !store.getSnapshot().leaving;
+      if (!await store.flush() || !current()) return;
+      if (enabled && !await runtime.requestPermission(() => { if (current()) setOpenDeviceSettings(true); })) {
+        if (current()) { setPermissionDenied(true); setMessage('通知が許可されていません。'); }
         return;
       }
-      if (alive.current) setPermissionDenied(false);
-      if (!alive.current) return;
-      store.resumeNavigation();
+      if (!current()) return;
+      setPermissionDenied(false);
       store.change({ enabled });
       await store.flush();
     } catch { if (alive.current) setMessage('通知の許可を確認できませんでした。'); }
-    finally { store.resumeNavigation(); working.current = false; if (alive.current) setBusy(false); }
+    finally { working.current = false; if (alive.current) setBusy(false); }
   }
   const change = (patch: Parameters<typeof store.change>[0]) => { if (!working.current) store.change(patch); };
   const Container = embedded ? View : Card;
@@ -130,5 +130,5 @@ function ReminderEditor({ runtime, saved, onBack, notice, embedded, devicePermis
       onAutomaticOpen={openDeviceSettings ? () => setOpenDeviceSettings(false) : undefined}
       onGranted={state.raw.enabled ? () => updateDelivery() : permissionDenied ? () => toggle(true) : undefined} /> : null}
   </>;
-  return embedded ? <View style={{ gap: 12 }}>{content}</View> : <Page keyboardAware header={<BackButton disabled={busy} onPress={() => { void navigateAfterSave(onBack); }} />}>{content}</Page>;
+  return embedded ? <View style={{ gap: 12 }}>{content}</View> : <Page keyboardAware header={<BackButton onPress={() => { void navigateAfterSave(onBack); }} />}>{content}</Page>;
 }

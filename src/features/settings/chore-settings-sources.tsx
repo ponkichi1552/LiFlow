@@ -113,7 +113,6 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
   const readOnly = value.model.viewerUserId !== value.model.adminUserId;
   const configured = new Set(value.model.configurations.filter(row => row.configuration || row.candidates.length).map(row => row.choreId));
   const open = (id: string) => {
-    if (wasteSaving.current) return;
     const personalId = personalChoiceSourceId(id);
     router.push({ pathname: '/settings/chore/[id]', params: personalId
       ? { id: personalId, source: 'personal' }
@@ -131,7 +130,7 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
     }
     }
   };
-  const add = <SettingsAction title="家事を追加" accessibilityLabel="新しい共有家事を追加" intent="primary" placement="page" compact={false} disabled={wasteBusy} onPress={() => router.push('/group-v2/add-chore')} />;
+  const add = <SettingsAction title="家事を追加" accessibilityLabel="新しい共有家事を追加" intent="primary" placement="page" compact={false} onPress={() => router.push('/group-v2/add-chore')} />;
   return layout(<View style={styles.body}>{readOnly ? <Text style={styles.hint}>有効・無効と周期は管理者が変更できます。</Text> : null}
     {value.personalChoicesError ? <><Text accessibilityRole="alert" style={styles.error}>{value.personalChoicesError}</Text>
       <SettingsAction title="追加できる家事を再読込" placement="page" onPress={() => void data.source.refresh()} /></> : null}

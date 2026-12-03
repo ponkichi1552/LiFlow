@@ -5,8 +5,8 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { createV2AuthorityIndex } from '../src/features/sharing/v2/history-view.ts';
 import { readV2EditableField } from '../src/features/sharing/v2/field-edit.ts';
 import { createGoogleTaskCreateJournal, initializeGoogleTaskCreateIntentsInside, reserveGoogleTaskCreateInside } from '../src/platform/storage/google-task-create-intents.ts';
+const { readLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
-const { readLocalCalendar, saveCalendarDraft } = await import('../src/platform/storage/calendar-events.ts');
 const { connectPersonalGoogleCalendar, readPersonalGoogleCalendarControl, refreshPersonalGoogleCalendars } = await import('../src/platform/storage/personal-google-calendar.ts');
 const { newEventDraft } = await import('../src/domain/calendar/events.ts');
 
@@ -43,23 +43,6 @@ test('audit50 rejecting a Tasks creation batch uses bounded exact-attempt SQL an
   assert.ok(deletes.every(row => row.params.length <= 999));
 });
 
-test('audit50 saving one existing calendar draft does not load and validate the other forty nine drafts', async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database);
-  const drafts = Array.from({ length: 50 }, (_, n) => ({ eventId: `event-${n}`, revision: 1, exceptionRevision: 0,
-    scope: 'series', anchorDate: null, value: { ...newEventDraft('2026-11-07', 'Asia/Tokyo'), title: `draft-${n}` } }));
-  const insert = h.connection.prepare('INSERT INTO calendar_drafts(slot,draft_json) VALUES(?,?)');
-  for (const row of drafts) insert.run(`event:${row.eventId}:series:`, JSON.stringify(row));
-  let loaded = 0; const read = h.database.getAllAsync;
-  h.database.getAllAsync = async (sql, ...args) => {
-    const rows = await read(sql, ...args);
-    if (sql.includes('FROM calendar_drafts')) loaded += rows.length;
-    return rows;
-  };
-  await saveCalendarDraft(h.database, { ...drafts[20], value: { ...drafts[20].value, title: 'new text' } });
-  assert.ok(loaded <= 1, `full draft bodies loaded while saving one: ${loaded}`);
-  assert.equal(h.connection.prepare('SELECT count(*) AS n FROM calendar_drafts').get().n, 50);
-  assert.equal(JSON.parse(h.connection.prepare('SELECT draft_json FROM calendar_drafts WHERE slot=?').get('event:event-20:series:').draft_json).value.title, 'new text');
-});
 
 test('audit50 Calendar permission reconciliation indexes prior identities and batches reimports for one thousand changed roles', async t => {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); await readLocalCalendar(h.database);

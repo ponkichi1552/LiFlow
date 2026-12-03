@@ -11,6 +11,34 @@ const descendants = node => (node.children ?? []).flatMap(child => typeof child 
 const mirror = '洗面所の鏡を拭くの今回の日付を変更';
 const filter = 'リビングと寝室のエアコンのフィルターと吹き出し口を順番に掃除する';
 
+for (const platform of ['ios', 'android']) test(`${platform} adjacent overnight chore rounds keep separate dates and preview their full title when it fits`, async t => {
+  const ui = make('week', platform === 'android'
+    ? { platform, width: 1080 / 2.625, fontScale: 1.15, pixelRatio: 2.625 } : { platform, width: 390 });
+  t.after(() => ui.unmount());
+  const title = '洗濯乾燥機のフィルターを確認する';
+  for (const date of ['27', '28']) {
+    const entry = controls(ui, `${title}を編集`).find(node => node.props.accessibilityValue.text.startsWith(`11月${date}日、23:45`));
+    assert.ok(entry, `separate starting occurrence on November ${date}`);
+    assert.match(entry.props.accessibilityValue.text, /00:05$/u);
+    const label = descendants(entry).find(node => node.type === 'Text' && node.props.ellipsizeMode === 'clip' && node.props.importantForAccessibility !== 'no-hide-descendants');
+    assert.equal(label.children.join(''), title);
+    const type = Object.assign({}, ...[label.props.style].flat(Infinity).filter(Boolean));
+    const cell = ui.nodes().find(node => node.props.testID?.startsWith('calendar-movable-chore-time:') && descendants(node).includes(entry));
+    assert.ok(cell);
+    const geometry = Object.assign({}, ...[cell.props.style].flat(Infinity).filter(Boolean));
+    const innerWidth = geometry.width - geometry.borderLeftWidth - (geometry.paddingLeft ?? geometry.paddingHorizontal) - geometry.paddingHorizontal;
+    assert.ok(label.props.numberOfLines * Math.floor(innerWidth / type.fontSize) >= [...title].length,
+      'the full title fits in the measured bounds of its own date');
+    entry.props.onPress();
+    await ui.flush();
+    assert.ok(ui.button('詳細を閉じる'));
+    assert.match(ui.text(), /23:45/u);
+    assert.equal(ui.button('開始日を選択').props.accessibilityValue.text, `2026/11/${date}`);
+    assert.equal(ui.button('終了日を選択').props.accessibilityValue.text, `2026/11/${Number(date) + 1}`);
+    await ui.press('詳細を閉じる');
+  }
+});
+
 for (const platform of ['ios', 'android']) test(`${platform} calendar offers one tap to review a deferred personal change in every calendar view`, async t => {
   const ui = make('google-conflict', { platform });
   t.after(() => ui.unmount());

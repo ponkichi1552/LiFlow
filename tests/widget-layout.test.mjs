@@ -32,12 +32,14 @@ function loadWidgetLayout(platform, clock = Date, name = 'NextChoreWidget') {
   const layout = declaration.init.quasis[0].value.cooked;
   const jsx = (type, props, key) => ({ type, props, key });
   const globals = { _jsx: jsx, _jsxs: jsx, _Fragment: 'Fragment', Date: clock, shapes: { rectangle: () => ({}) } };
-  for (const component of ['Button', 'Column', 'HStack', 'Image', 'Rectangle', 'Row', 'Spacer', 'Text', 'VStack', 'ZStack']) {
+  globals.Overlay = { Content: 'OverlayContent' };
+  for (const component of ['Box', 'Button', 'Column', 'HStack', 'Image', 'LinearProgressIndicator', 'Link', 'ProgressView',
+    'Rectangle', 'Row', 'Spacer', 'Text', 'VStack', 'ZStack']) {
     globals[component] = component;
   }
   for (const modifier of ['background', 'border', 'buttonStyle', 'containerBackground', 'fillMaxWidth', 'font', 'height', 'width',
     'foregroundStyle', 'lineLimit', 'padding', 'paddingAll', 'accessibilityHidden', 'accessibilityLabel', 'contentShape',
-    'cornerRadius', 'fixedSize', 'frame', 'offset', 'privacySensitive', 'strikethrough', 'widgetURL']) {
+    'cornerRadius', 'fixedSize', 'frame', 'layoutPriority', 'offset', 'opacity', 'privacySensitive', 'progressViewStyle', 'strikethrough', 'tint', 'widgetURL']) {
     globals[modifier] = (...args) => ({ modifier, args });
   }
   // Native widget execution receives only the serialized function and SDK globals.
@@ -92,12 +94,21 @@ test('the small iOS chore widget fits two tasks and shows a recent check when ro
   const render = input => nodes(layout(input, env));
   const text = tree => tree.filter(row => row.type === 'Text').map(row => row.props.children);
   const tree = render(props);
+  assert.ok(tree[0].props.modifiers.some(modifier =>
+    modifier.modifier === 'widgetURL' && modifier.args[0] === 'houseworkplanner:///'));
   assert.ok(text(tree).includes('残り5件'));
-  assert.ok(text(tree).includes('期限超過'));
+  assert.ok(text(tree).includes('今日の家事'));
+  const heading = tree.find(row => row.type === 'Link');
+  assert.equal(heading.props.destination, 'houseworkplanner:///');
+  assert.ok(text(nodes(heading)).includes('今日の家事'));
+  assert.ok(!nodes(heading).some(row => row.type === 'Button'));
+  assert.ok(!text(tree).some(label => label.includes('期限超過')));
   assert.ok(text(tree).includes('ほかの家事'));
   assert.ok(!text(tree).includes('さらに次の家事'));
   const action = tree.find(row => row.type === 'Button');
   assert.equal(action.props.target, 'complete:overdue');
+  assert.ok(action.props.modifiers.some(modifier =>
+    modifier.modifier === 'accessibilityLabel' && modifier.args[0] === '期限を過ぎた長い家事名を完了'));
   const update = plain(action.props.onPress());
   assert.equal(update.pendingCount, 4);
   assert.deepEqual(update.pendingWidgetCompletionIds, ['overdue']);
@@ -112,7 +123,7 @@ test('the small iOS chore widget fits two tasks and shows a recent check when ro
   assert.ok(text(second).includes('さらに次の家事'));
 });
 
-test('the Android chore widget shows priority and remaining count and updates it after a single tap', () => {
+test('the Android chore widget shows the remaining count and supplied chore order and updates it after a single tap', () => {
   const layout = loadWidgetLayout('android');
   const props = { chores: [{ id: 'late', name: 'フィルターの掃除', entry: { status: 'overdue' }, completed: false },
     { id: 'next', name: '次の家事', completed: false }],
@@ -122,13 +133,112 @@ test('the Android chore widget shows priority and remaining count and updates it
   const short = nodes(layout(props, { contentHeight: 64 }));
   assert.equal(short.filter(node => node.type === 'Button').length, 1);
   assert.ok(short.some(node => node.type === 'Text' && node.props.children === '残り3件'));
-  assert.ok(tree.some(node => node.type === 'Text' && node.props.children === '期限超過' && node.props.color === '#FF9C9C'));
+  const labels = tree => (Array.isArray(tree) ? tree : nodes(tree)).filter(node => node.type === 'Text').map(node => node.props.children);
+  assert.ok(labels(tree).includes('今日の家事'));
+  assert.ok(!labels(tree).some(value => /期限超過|⚠/.test(String(value))));
+  assert.equal(tree.find(node => node.props.target === 'complete:late').props.label, 'フィルターの掃除を完了');
+  assert.deepEqual(tree.filter(node => node.type === 'Button').map(node => node.props.target), ['complete:late', 'complete:next']);
   assert.ok(tree.some(node => node.type === 'Text' && node.props.children === '残り3件'));
   const update = tree.find(node => node.type === 'Button').props.onClick();
   assert.equal(update.pendingCount, 2);
   const updated = render({ ...props, ...update });
-  assert.ok(!updated.some(node => node.type === 'Text' && node.props.children === '期限超過'));
-  assert.ok(updated.some(node => node.type === 'Text' && node.props.children === '☑'));
+  assert.ok(!updated.some(node => node.type === 'Text' && String(node.props.children).includes('期限超過')));
+  assert.ok(updated.some(node => node.type === 'Image' && node.props.source.uri === 'liflow_chore_widget_done'));
+});
+
+test('Android chore widgets expose the number of completion rows that fit and replay every tall target without a drawing height', () => {
+  const layout = loadWidgetLayout('android');
+  const props = { chores: ['床', '浴室', '台所', '洗濯', '玄関'].map((name, n) => ({ id: String(n), name, completed: false })),
+    pendingCount: 5, remainingCount: 0, pendingWidgetCompletionIds: [] };
+  const buttons = (data, env) => nodes(layout(data, env)).filter(node => node.type === 'Button');
+  for (const [height, count] of [[54, 1], [101, 1], [102, 2], [107, 2], [128, 2], [180, 3], [240, 4]]) {
+    assert.deepEqual(buttons(props, { contentHeight: height }).map(node => node.props.target),
+      props.chores.slice(0, count).map(chore => `complete:${chore.id}`));
+  }
+  const compact = nodes(layout(props, { contentHeight: 54 }));
+  const compactTarget = compact.find(node => node.type === 'Button');
+  const labels = tree => nodes(tree).filter(node => node.type === 'Text').map(node => node.props.children);
+  assert.equal(compactTarget.props.label, '床を完了');
+  assert.deepEqual(labels(compactTarget), [], 'the title, count and name remain part of the home-opening surface');
+  assert.ok(nodes(compactTarget).some(node => node.type === 'Image' && node.props.source.uri === 'liflow_chore_widget_check'));
+  assert.ok(compact.some(node => node.type === 'LinearProgressIndicator'));
+  for (const text of ['今日の家事', '残り5件', '床']) assert.ok(compact.some(node => node.type === 'Text' && node.props.children === text));
+  const standard = nodes(layout(props, { contentWidth: 225, contentHeight: 107 }));
+  const standardText = standard.filter(node => node.type === 'Text').map(node => node.props.children);
+  assert.equal(standardText.filter(text => text === '今日の家事').length, 1);
+  assert.equal(standardText.filter(text => text === '残り5件').length, 1);
+  assert.ok(standardText.includes('床') && standardText.includes('浴室'));
+  for (const action of standard.filter(node => node.type === 'Button')) {
+    assert.deepEqual(labels(action), []);
+    assert.ok(action.props.modifiers.some(modifier => modifier.modifier === 'width' && modifier.args[0] >= 48));
+  }
+  const narrow = layout(props, { contentWidth: 150, contentHeight: 107 });
+  for (const text of ['今日の家事', '残り5件', '床', '浴室']) assert.ok(labels(narrow).includes(text));
+  assert.deepEqual(Array.from(nodes(narrow).filter(node => node.type === 'Button'), node => node.props.target), ['complete:0', 'complete:1']);
+  assert.ok(nodes(narrow).some(node => node.type === 'LinearProgressIndicator'));
+  const recent = layout({ ...props, chores: [{ ...props.chores[0], completed: true }, props.chores[1]],
+    lastWidgetCompletionId: '0', pendingCount: 1 }, { contentWidth: 225, contentHeight: 107 });
+  assert.deepEqual(nodes(recent).filter(node => node.type === 'Button').map(node => node.props.target), ['complete:1']);
+  assert.ok(nodes(recent).some(node => node.type === 'Image' && node.props.source.uri === 'liflow_chore_widget_done'));
+  const palette = createRequire(import.meta.url)('../src/components/planner-color-values.js');
+  for (const scheme of ['light', 'dark']) {
+    const themed = nodes(layout({ ...props, chores: [{ ...props.chores[0], completed: true }, props.chores[1]],
+      lastWidgetCompletionId: '0', pendingCount: 1 }, { colorScheme: scheme, contentHeight: 107, contentWidth: 225 }));
+    for (const [text, color] of [['浴室', 'ink'], ['残り1件', 'accent']]) {
+      assert.equal(themed.find(node => node.type === 'Text' && node.props.children === text)?.props.color, palette[color][scheme]);
+    }
+  }
+  const last = buttons(props, { contentHeight: 240 }).at(-1).props.target;
+  const replay = buttons(props, undefined).find(node => node.props.target === last);
+  const update = plain(replay.props.onClick());
+  assert.deepEqual(update.pendingWidgetCompletionIds, ['3']);
+  assert.equal(update.pendingCount, 4);
+  assert.deepEqual(buttons({ ...props, ...update }, { contentHeight: 240 }).map(node => node.props.target),
+    ['complete:0', 'complete:1', 'complete:2', 'complete:4']);
+});
+
+test('wide Android chore widgets show four or more tasks and replay late completion targets without dimensions', () => {
+  const layout = loadWidgetLayout('android');
+  const chores = Array.from({ length: 12 }, (_, index) => ({ id: String(index), name: `家事${index + 1}`, completed: false }));
+  const props = { chores, pendingCount: chores.length, remainingCount: 0, pendingWidgetCompletionIds: [] };
+  const buttons = environment => nodes(layout(props, environment)).filter(node => node.type === 'Button');
+  for (const [height, count] of [[158, 4], [310, 10], [320, 12]]) {
+    const visible = buttons({ contentWidth: 284, contentHeight: height });
+    assert.deepEqual(visible.map(node => node.props.target), chores.slice(0, count).map(chore => `complete:${chore.id}`));
+    const target = visible.at(-1).props.target;
+    const replay = buttons({ colorScheme: 'light' }).find(node => node.props.target === target);
+    const update = plain(replay.props.onClick());
+    assert.deepEqual(update.pendingWidgetCompletionIds, [String(count - 1)]);
+    assert.deepEqual(update.chores.filter(chore => chore.completed).map(chore => chore.id), [String(count - 1)]);
+  }
+});
+
+test('only a known total and pending count produce chore progress on both platforms', () => {
+  const props = { chores: [{ id: 'one', name: '台所の掃除', completed: false }, { id: 'two', name: '床掃除', completed: false }],
+    pendingWidgetCompletionIds: [], remainingCount: 3, pendingCount: 4 };
+  for (const platform of ['android', 'ios']) {
+    const layout = loadWidgetLayout(platform);
+    const environment = { contentWidth: 150, contentHeight: 107, widgetFamily: 'systemSmall' };
+    const render = input => nodes(layout(input, environment));
+    const value = tree => {
+      const progress = tree.find(node => node.type === 'LinearProgressIndicator' || node.type === 'ProgressView')?.props;
+      return progress?.progress ?? progress?.value;
+    };
+    const initial = render(props);
+    assert.equal(value(initial), 1 / 5);
+    const button = initial.find(node => node.type === 'Button');
+    assert.equal(value(render({ ...props, ...(button.props.onClick ?? button.props.onPress)() })), 2 / 5);
+    const legacy = { ...props, pendingCount: undefined };
+    const legacyLayout = render(legacy);
+    assert.equal(value(legacyLayout), undefined);
+    const legacyButton = legacyLayout.find(node => node.type === 'Button');
+    const legacyUpdate = (legacyButton.props.onClick ?? legacyButton.props.onPress)();
+    assert.equal(legacyUpdate.pendingCount, undefined);
+    assert.equal(value(render({ ...legacy, ...legacyUpdate })), undefined);
+    assert.equal(value(render({ ...props, contentStale: true })), undefined);
+    assert.equal(value(render({ ...props, subscriptionLocked: true })), undefined);
+    assert.equal(value(render({ ...props, pendingCount: 0, upcomingChore: { name: '洗濯' } })), undefined);
+  }
 });
 
 test('the iOS calendar widget opens its displayed day and hides expired titles', () => {
@@ -147,11 +257,16 @@ test('the iOS calendar widget opens its displayed day and hides expired titles',
   assert.equal(route(small), 'houseworkplanner:///widget-calendar?date=2026-12-01');
   assert.ok(!nodes(small).some(row => row.props?.systemName === 'chevron.right'));
   assert.ok(labels(small).includes('サンプル予定'));
+  assert.ok(labels(small).includes('4件'));
   assert.ok(!labels(small).includes('ほか1件'));
   assert.ok(labels(small).includes('資料提出'));
   assert.ok(labels(small).includes('三番目の予定'));
   assert.ok(!labels(small).includes('四番目の予定'));
   assert.ok(labels(small).includes('22:30–23:20'));
+  const compactAppointment = nodes(small).find(row => row.type === 'VStack' && Array.isArray(row.props.children)
+    && row.props.children.some(child => child?.type === 'Text' && child.props.children === next.title));
+  assert.deepEqual(plain(labels(compactAppointment)), [next.title, '22:30–23:20']);
+  assert.ok(!labels(layout({ ...props, count: 3 }, { widgetFamily: 'systemSmall' })).includes('3件'));
   assert.ok(nodes(small).some(row => row.type === 'Rectangle' && row.props.modifiers.some(modifier =>
     modifier.modifier === 'foregroundStyle' && modifier.args[0] === '#8049AC')));
   const medium = layout(props, { widgetFamily: 'systemMedium' });
@@ -308,6 +423,69 @@ test('the iOS large calendar widget keeps short consecutive appointments readabl
   }
 });
 
+test('the iOS calendar timeline preserves full ranges in both overlapping lanes', () => {
+  const layout = loadWidgetLayout('ios', Date, 'TodayCalendarWidget');
+  const timed = [
+    { title: '午前の打ち合わせ', start: 540, end: 600, lane: 0, split: true, time: '9:00' },
+    { title: '荷物の受け取り', start: 550, end: 610, lane: 1, split: true, time: '9:10' },
+  ];
+  const view = layout({ date: '2026-12-03', rows: [],
+    day: { start: 540, end: 660, allDayCount: 0, hidden: 0, timed } }, { widgetFamily: 'systemLarge' });
+  const labels = nodes(view).filter(node => node.type === 'Text').map(node => node.props.children);
+  for (const label of ['午前の打ち合わせ', '荷物の受け取り', '9:00–10:00', '9:10–10:10']) {
+    assert.ok(labels.includes(label), label);
+  }
+});
+
+test('the medium iOS calendar widget displays six upcoming events in row order and counts the remainder', () => {
+  const layout = loadWidgetLayout('ios', Date, 'TodayCalendarWidget');
+  const rows = Array.from({ length: 7 }, (_, index) => ({
+    title: `予定${index + 1}`, time: `${9 + index}:00`, endTime: `${9 + index}:30`,
+  }));
+  const view = (count, largeRows) => layout({
+    date: '2026-12-03', rows: rows.slice(0, 4), largeRows, count,
+  }, { widgetFamily: 'systemMedium' });
+  const visibleNodes = tree => {
+    if (Array.isArray(tree)) return tree.flatMap(visibleNodes);
+    if (!tree || typeof tree !== 'object') return [];
+    if (tree.props?.modifiers?.some(modifier => modifier.modifier === 'accessibilityHidden' && modifier.args[0])) return [];
+    return [tree, ...visibleNodes(tree.props?.children)];
+  };
+  const labels = (count, largeRows) => visibleNodes(view(count, largeRows)).filter(node => node.type === 'Text').map(node => node.props.children);
+  const full = labels(7, rows);
+  assert.deepEqual(plain(full.slice(2)), rows.slice(0, 6).flatMap(row => [row.title, `${row.time}–${row.endTime}`]));
+  assert.ok(full.includes('ほか1件'));
+  assert.ok(!labels(6, rows.slice(0, 6)).some(label => label.startsWith('ほか')));
+  const pairs = visibleNodes(view(7, rows)).filter(node => node.type === 'HStack' && node.props.spacing === 10);
+  assert.equal(pairs.length, 3);
+  assert.ok(pairs.every(pair => pair.props.children.every(cell => cell.type === 'VStack')));
+  const legacy = labels(7, undefined);
+  assert.ok(legacy.includes('予定4'));
+  assert.ok(!legacy.includes('予定5'));
+  assert.ok(legacy.includes('ほか3件'));
+});
+
+test('the large iOS calendar grid displays twelve full-day entries and keeps the gap when all fit', () => {
+  const layout = loadWidgetLayout('ios', Date, 'TodayCalendarWidget');
+  const rows = [
+    { title: '終日の予定', time: '終日' },
+    { title: '終わった予定', time: '9:00', endTime: '10:00', start: 540, end: 600 },
+    ...Array.from({ length: 11 }, (_, index) => ({ title: `午後の予定${index + 1}`, time: '13:00', endTime: '14:00' })),
+  ];
+  const render = (visible, count) => nodes(layout({
+    date: '2026-12-03', rows: rows.slice(2, 6), count: rows.length - 2,
+    day: { agenda: { rows: visible, count }, allDay: rows[0], allDayCount: 1, hidden: 0,
+      timed: [rows[1], { ...rows[2], start: 780, end: 840 }] },
+  }, { widgetFamily: 'systemLarge' })).filter(node => node.type === 'Text').map(node => node.props.children);
+  const full = render(rows, rows.length);
+  assert.deepEqual(plain(full.slice(0, 6)), ['2026-12-03', 'ほか1件', '終日の予定', '終日', '終わった予定', '9:00–10:00']);
+  assert.ok(full.includes('午後の予定10'));
+  assert.ok(!full.includes('午後の予定11'));
+  assert.ok(!full.includes('予定の合間'));
+  assert.ok(render(rows.slice(0, 3), 3).includes('10:00–13:00'));
+  assert.equal(render(rows.slice(0, 12), 12)[1], '予定の合間 10:00–13:00');
+});
+
 for (const platform of ['android', 'ios']) test(`${platform} widget brings forward queued chores after repeated single-tap completions`, () => {
   const layout = loadWidgetLayout(platform);
   let props = { chores: Array.from({ length: 5 }, (_, i) => ({ id: `row-${i}`, name: `家事${i}`, completed: false })),
@@ -357,4 +535,17 @@ test('the medium iOS chore widget offers four distinct completion targets and pr
   const update = plain(buttons(props, 'systemMedium')[2].props.onPress());
   assert.deepEqual(update.pendingWidgetCompletionIds, ['3']);
   assert.deepEqual(targets({ ...props, ...update }, 'systemMedium'), ['complete:1', 'complete:2', 'complete:4', 'complete:5']);
+});
+
+test('dense iOS calendar widgets keep the full-day agenda and identify unavailable upcoming rows', () => {
+  const layout = loadWidgetLayout('ios', Date, 'TodayCalendarWidget');
+  const row = { title: '当日の予定', time: '8:00' };
+  const props = { agendaOnlyDate: '2026-12-01', rows: [], remaining: 0, hadEvents: true,
+    day: { start: 480, end: 1200, allDayCount: 0, timed: [], hidden: 0, agenda: { rows: [row], count: 26 } } };
+  const labels = family => nodes(layout(props, { widgetFamily: family })).filter(node => node.type === 'Text').map(node => node.props.children);
+  for (const size of ['systemSmall', 'systemMedium']) {
+    assert.ok(labels(size).includes('続きはアプリで確認'));
+    assert.ok(!labels(size).includes('このあとの予定なし'));
+  }
+  assert.ok(labels('systemLarge').includes(row.title));
 });

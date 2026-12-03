@@ -26,7 +26,7 @@ export interface V2GroupUiSession {
   privateTasks?: V2PrivateTaskSource;
   readOwnCalendar?: PrivateCalendarRuntime['readOwnCalendar'];
   invalidate?: () => void;
-  readModel: (options?: { calendarMonth?: string; calendarRange?: { from: LocalDate; through: LocalDate }; focusDate?: string; detailChoreId?: string; choreSettings?: boolean; management?: boolean; groupPolicy?: boolean; permissionsChoreId?: string; waste?: boolean; wasteCalendarPolicy?: boolean; appliances?: boolean; applianceId?: string; reminders?: boolean; assignmentReview?: boolean; copiedHistory?: boolean }) => Promise<V2GroupScreenModel & { personal?: V2PersonalPlan; privateOverlay?: V2PrivateOverlayState }>;
+  readModel: (options?: { sharedOnly?: boolean; calendarMonth?: string; calendarRange?: { from: LocalDate; through: LocalDate }; focusDate?: string; detailChoreId?: string; choreSettings?: boolean; management?: boolean; groupPolicy?: boolean; permissionsChoreId?: string; waste?: boolean; wasteCalendarPolicy?: boolean; appliances?: boolean; applianceId?: string; reminders?: boolean; assignmentReview?: boolean; copiedHistory?: boolean }) => Promise<V2GroupScreenModel & { personal?: V2PersonalPlan; privateOverlay?: V2PrivateOverlayState }>;
 }
 
 /** The UI computes its range and personal suggestions from one authenticated group clock. */
@@ -68,7 +68,7 @@ export function createV2ScreenSession(input: { controller: V2GroupController; gr
         if (!options.calendarMonth || from > through || through > addDays(from, 366)) throw new Error('表示するカレンダーの期間を確認してください。');
       }
       const instant = input.now();
-      const preferences = options?.management ? null : await traceStartup('display.preferences', input.readPreferences);
+      const preferences = options?.management || options?.sharedOnly ? null : await traceStartup('display.preferences', input.readPreferences);
       if (preferences && preferences.ownerUserId !== input.userId) throw new Error('本人の予定設定を確認してください。');
       const model = await traceStartup('display.sharedPlan', () => input.controller.readModel(({ timeZone }) => {
         const date = sharedLocalDate(instant, timeZone);

@@ -69,7 +69,9 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
     if (accountOperation) accountLease.current = { version, release: accountOperation.release };
     working.current = kind; setBusy(kind); setMessage(null);
     try {
-      const result = await work(); const current = await runtime.readControl();
+      const result = await work();
+      if (!alive.current || generation.current !== version) return;
+      const current = await runtime.readControl();
       if (alive.current && generation.current === version) {
         setControl(current);
         setMessage(result === '同期待ち' && current.state?.status === 'retryPending' ? null : result);
@@ -142,5 +144,5 @@ function Connection({ runtime, control: initial, onBack, notice, embedded }: { r
     {message ? <Text accessibilityRole="alert" style={typography.body}>{message}</Text> : null}
   </>;
   return embedded ? <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14 }}>{content}</View>
-    : <Page header={<BackButton disabled={busy !== null && busy !== 'sync'} onPress={onBack} />}>{content}</Page>;
+    : <Page header={<BackButton onPress={onBack} />}>{content}</Page>;
 }

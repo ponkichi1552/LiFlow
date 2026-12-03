@@ -45,7 +45,7 @@ export function planV2HistoryRetention(input: { replica: SharedReplica; assessme
   if (typeof timeZone !== 'string') throw new Error('Missing shared history region');
   if (input.previous && cutoff < input.previous.cutoff) throw new Error('History retention cannot move backwards');
   const expired = new Set(replica.operations.filter(op => op.entityType === 'completion' && op.operationType === 'complete'
-    && sharedLocalDate(new Date(String(op.payload.completedAt)), timeZone) < cutoff).map(op => op.operationId));
+    && (op.payload.historyOnly === true ? String(op.payload.anchorDate) : sharedLocalDate(new Date(String(op.payload.completedAt)), timeZone)) < cutoff).map(op => op.operationId));
   const records = v2CompletionHistory(assessment.view, at, receipts);
   const anchors = new Map<string, V2RetentionAnchor>(); const rounds = new Map<string, V2RetainedRoundState>();
   const save = (anchor: V2RetentionAnchor) => {
@@ -60,7 +60,7 @@ export function planV2HistoryRetention(input: { replica: SharedReplica; assessme
     if (anchor.reports.length && anchor.through < cutoff) rememberRotation(anchor.choreId, anchor.ruleVersion, anchor.anchorDate);
     if (anchor.reports.length) save(anchor); if (anchor.through >= cutoff) rounds.set(`${anchor.choreId}\0${anchor.subjectUserId}\0${anchor.anchorDate}`, anchor);
   }
-  for (const record of records) if (expired.has(record.operationId) && record.active && record.outcome === 'completed'
+  for (const record of records) if (!record.historyOnly && expired.has(record.operationId) && record.active && record.outcome === 'completed'
     && record.acceptance === 'accepted' && record.performedTimeConfirmed) {
     if (isRetiredBuiltInChore(record.choreId)) continue;
     const operation = assessment.view.byId(record.operationId)!;

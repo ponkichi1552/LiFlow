@@ -23,8 +23,8 @@ export function SettingsCheckbox({ value, onValueChange, label, description, acc
 export function SettingsCheckboxMark({ value, disabled = false }: { value: boolean; disabled?: boolean }) {
   const colors = plannerColorsForScheme(useColorScheme());
   return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={[styles.check, { borderColor: disabled ? colors.inputBorder : colors.accent,
-      backgroundColor: disabled ? value ? colors.elevated : colors.surface : value ? colors.accent : colors.surface }]}>
+    style={[styles.check, { borderColor: disabled ? colors.inputBorder : colors.accentControl,
+      backgroundColor: disabled ? value ? colors.elevated : colors.surface : value ? colors.accentControl : colors.surface }]}>
     {value ? <Text allowFontScaling={false} style={[styles.mark, { color: disabled ? colors.disabled : colors.accentInk }]}>✓</Text> : null}
   </View>;
 }

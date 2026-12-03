@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as purchaseFlow from '../src/features/subscription/purchase-flow.ts';
 import { loadNativeModule } from './helpers/native-module.mjs';
+import { screenHarness } from './helpers/screen-harness.mjs';
 
 async function fixture(platform, run, applicationId = 'app.current.build') {
   const fields = ['EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID', 'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID', 'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_BASE_PLAN_ID'];
   const old = fields.map(key => process.env[key]); fields.forEach(key => { process.env[key] = 'monthly'; });
   const state = { userId: 'person-a', phase: 'locked', purchaseStores: { apple: true, google: true },
     account: { appAccountToken: '12345678-1234-1234-1234-123456789012', obfuscatedAccountId: 'a'.repeat(64) } };
+  let catalogueWait;
+  let restores = 0;
+  let applyCertificate = () => {};
   let catalogueFailures = 0; let queries = 0; let available = []; let request = async () => {}; let verify = async () => ({ body: {
     userId: 'person-a', status: 'active', checkedAt: Date.now(), expiresAt: Date.now() + 60_000, validUntil: Date.now() + 60_000 } });
   const updated = []; const removed = []; const finished = []; let accepted = 0; const requests = []; const opened = [];
@@ -18,16 +22,18 @@ async function fixture(platform, run, applicationId = 'app.current.build') {
     const api = loadNativeModule('src/platform/subscription/purchases.ts', {
       'expo-application': { applicationId },
       'react-native': { Platform: { OS: platform }, Linking: { openURL: async url => { opened.push(url); } } }, '../../features/subscription/purchase-flow': purchaseFlow,
-      './runtime': { subscriptionSnapshot: () => state, subscriptionCurrentTime: () => state.clock ?? Date.now(), acceptSubscription: async () => { accepted++; },
+      './runtime': { subscriptionSnapshot: () => state, subscriptionCurrentTime: () => state.clock ?? Date.now(), acceptSubscription: async certificate => { accepted++; applyCertificate(certificate); },
         subscriptionRequest: async (path, evidence) => path === 'status' ? {} : verify(evidence) },
       'expo-iap': { initConnection: async () => true, purchaseUpdatedListener: fn => { updated.push(fn); return { remove() { removed.push(fn); } }; },
         purchaseErrorListener: () => ({ remove() {} }), ErrorCode: {},
-        fetchProducts: async () => { queries++; if (catalogueFailures-- > 0) throw new Error('catalogue offline'); return [product]; },
+        fetchProducts: async () => { queries++; await catalogueWait; if (catalogueFailures-- > 0) throw new Error('catalogue offline'); return [product]; },
         getAvailablePurchases: async () => available, requestPurchase: async value => { requests.push(value); await request(value); },
-        restorePurchases: async () => {}, finishTransaction: async value => { finished.push(value.purchase.id); } },
+        restorePurchases: async () => { restores++; }, finishTransaction: async value => { finished.push(value.purchase.id); } },
     });
     const receipt = { id: 'receipt-a', productId: 'monthly', store: platform === 'ios' ? 'apple' : 'google', storeId: platform === 'ios' ? 'apple' : 'play', purchaseState: 'purchased', purchaseToken: 'synthetic-paid-proof' };
-    await run({ api, state, updated, removed, receipt, requests, finished, opened, accepted: () => accepted, queries: () => queries,
+    await run({ api, state, updated, removed, receipt, requests, finished, opened, accepted: () => accepted, queries: () => queries, restores: () => restores,
+      waitForCatalogue: promise => { catalogueWait = promise; },
+      onAccept: apply => { applyCertificate = apply; },
       failCatalogue: count => { catalogueFailures = count; }, setAvailable: value => { available = value; }, setRequest: fn => { request = fn; }, setVerify: fn => { verify = fn; } });
   } finally { fields.forEach((key, i) => { if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i]; }); }
 }
@@ -65,6 +71,53 @@ test('audit100 an expired finished purchase is verified again before reporting a
 });
 
 for (const platform of ['ios', 'android']) {
+  test(`${platform} restore reports an unavailable product configuration without leaving the store busy`, () => fixture(platform, async h => {
+    delete process.env[platform === 'ios' ? 'EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID' : 'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID'];
+    await h.api.restoreSubscription();
+    assert.equal(h.api.subscriptionPurchaseSnapshot().busy, false);
+    assert.match(h.api.subscriptionPurchaseSnapshot().message, /復元/);
+    assert.equal(h.restores(), 0);
+    assert.equal(h.requests.length, 0);
+  }));
+  test(`${platform} the subscription route restores a paid purchase while the price is still loading`, () => fixture(platform, async h => {
+    let releaseCatalogue;
+    let accountChecks = 0;
+    h.onAccept(certificate => { h.state.entitlement = certificate; h.state.phase = 'active'; });
+    h.waitForCatalogue(new Promise(resolve => { releaseCatalogue = resolve; }));
+    const runtime = {
+      subscribeSubscription: () => () => {}, subscriptionSnapshot: () => h.state,
+      startSubscriptions: async () => {}, refreshSubscription: async () => { accountChecks++; }, subscriptionCurrentTime: Date.now,
+    };
+    const screen = screenHarness('src/app/subscription.tsx', {
+      platform, effectDependencies: true, effect: callback => callback(),
+      mocks: { '@/platform/subscription/runtime': runtime, '@/platform/subscription/purchases': h.api,
+        '@/platform/sharing/auth': { sharingAccountProviders: async () => [] },
+        '@/platform/sharing/account-deletion-config': { accountDeletionEnabled: false },
+        '@/features/settings/account-deletion-screen': { AccountDeletionScreen: () => null } },
+    });
+    try {
+      await screen.flush();
+      assert.equal(h.queries(), 1);
+      assert.equal(h.accepted(), 0);
+      // The transaction is visible after the startup scan, when the user requests restoration.
+      h.setAvailable([h.receipt]);
+      await screen.press('購入を復元');
+      assert.equal(h.restores(), 1, 'the price lookup must not delay native restore');
+      assert.equal(h.accepted(), 1);
+      assert.deepEqual(h.finished, [h.receipt.id]);
+      assert.equal(h.api.subscriptionPurchaseSnapshot().product, null);
+      assert.equal(h.api.subscriptionPurchaseSnapshot().busy, false);
+      assert.equal(h.requests.length, 0);
+      assert.match(screen.text(), /契約中|まで利用可能/);
+      await screen.press('契約状態を確認');
+      assert.equal(accountChecks, 1);
+      assert.equal(screen.button('契約状態を確認').props.disabled, false, 'a completed account check is ready even while pricing is loading');
+    } finally {
+      releaseCatalogue();
+      await screen.flush();
+      screen.unmount();
+    }
+  }));
   test(`${platform} a store sheet without a result releases restore while preventing a duplicate purchase`, () => fixture(platform, async h => {
     await h.api.purchaseSubscription();
     assert.equal(h.api.subscriptionPurchaseSnapshot().busy, false);
@@ -94,10 +147,15 @@ for (const platform of ['ios', 'android']) {
     assert.equal(playLink.searchParams.get('sku'), appleOnDevice ? null : 'monthly');
   }));
   test(`${platform} a recovered store catalogue can be fetched again without signing out or losing the purchase observer`, () => fixture(platform, async h => {
-    h.failCatalogue(1); await h.api.startSubscriptionPurchases('person-a');
+    h.failCatalogue(1);
+    const loading = h.api.startSubscriptionPurchases('person-a');
+    assert.equal(h.api.subscriptionPurchaseSnapshot().priceStatus, 'loading');
+    await loading;
     assert.equal(h.api.subscriptionPurchaseSnapshot().product, null);
+    assert.equal(h.api.subscriptionPurchaseSnapshot().priceStatus, 'failed');
     await h.api.recoverSubscriptionPurchases('person-a');
     assert.equal(h.api.subscriptionPurchaseSnapshot().product.price, '¥90');
+    assert.equal(h.api.subscriptionPurchaseSnapshot().priceStatus, 'ready');
     assert.equal(h.queries(), 2); assert.equal(h.updated.length, 1);
   }));
   test(`${platform} a failed purchase from a previous login cannot clear the current accounts in-flight action`, () => fixture(platform, async h => {

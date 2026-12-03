@@ -11,9 +11,10 @@ import { plannerColorsForScheme, plannerPressColorsForScheme } from '../../compo
 import { CalendarTextAction } from './calendar-sheet-header';
 
 /** Pick civil fields in a neutral clock; the event's own timezone validates actual instants later. */
-export function CalendarField({ label, date, minute, mode, onDate, onMinute, disabled = false, hideLabel = false, displayValue, commitOnDone = false, borderless = false, empty = false }: {
+export function CalendarField({ label, date, minute, mode, onDate, onMinute, disabled = false, hideLabel = false, displayValue, commitOnDone = false, borderless = false, empty = false, minimumDate, maximumDate, fullWidth = false }: {
   label: string; date: LocalDate; minute: number; mode: 'date' | 'time'; onDate?: (date: LocalDate) => void; onMinute?: (minute: number) => void;
   disabled?: boolean; hideLabel?: boolean; displayValue?: string; commitOnDone?: boolean | 'or-backdrop'; borderless?: boolean; empty?: boolean;
+  minimumDate?: LocalDate; maximumDate?: LocalDate; fullWidth?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const scheme = useColorScheme();
@@ -24,6 +25,10 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
   const colors = plannerColorsForScheme(scheme);
   const pressColors = plannerPressColorsForScheme(scheme);
   const value = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate(), mode === 'date' ? 12 : Math.floor(minute / 60), mode === 'date' ? 0 : minute % 60));
+  const dateBounds = mode === 'date' ? {
+    minimumDate: minimumDate ? new Date(`${minimumDate}T12:00:00Z`) : undefined,
+    maximumDate: maximumDate ? new Date(`${maximumDate}T12:00:00Z`) : undefined,
+  } : {};
   const accept = (picked?: Date) => { if (!picked || disabled || !Number.isFinite(picked.getTime())) return;
     if (mode === 'date') onDate?.(picked.toISOString().slice(0, 10) as LocalDate); else onMinute?.(picked.getUTCHours() * 60 + picked.getUTCMinutes()); };
   const finishPicker = (from: 'done' | 'backdrop') => {
@@ -34,9 +39,9 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
     if (commitOnDone && (from === 'done' || (commitOnDone === 'or-backdrop' && session.selected))) accept(session.value);
     else if (!commitOnDone && from === 'done' && displayValue !== undefined) accept(value);
   };
-  return <View style={styles.wrap}>{!hideLabel ? <Text style={styles.label}>{label}</Text> : null}
+  return <View style={[styles.wrap, !fullWidth && styles.inline]}>{!hideLabel ? <Text style={styles.label}>{label}</Text> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}を選択`} accessibilityValue={{ text: empty ? '未指定' : displayValue ?? (mode === 'date' ? date.replaceAll('-', '/') : minuteLabel(minute)) }} disabled={disabled} onPress={() => {
-      if (Platform.OS === 'android') DateTimePickerAndroid.open({ value, mode, is24Hour: true, timeZoneName: 'UTC',
+      if (Platform.OS === 'android') DateTimePickerAndroid.open({ value, mode, is24Hour: true, timeZoneName: 'UTC', ...dateBounds,
         ...(mode === 'time' ? { minuteInterval: 5 as const, display: 'spinner' as const } : {}), onValueChange: (_event, picked) => accept(picked) });
       else {
         pickerSession.current = { value, selected: false };
@@ -51,7 +56,7 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
         <Pressable accessibilityRole="button" accessibilityLabel="日時選択を閉じる" onPress={() => finishPicker('backdrop')} style={StyleSheet.absoluteFill} />
         <View style={[styles.pickerPanel, { paddingBottom: Math.max(12, insets.bottom) }]}>
           <View style={[styles.pickerHeader, { borderColor: colors.border }]}><View style={styles.actionSlot} /><Text style={styles.pickerTitle}>{label}</Text><CalendarTextAction title="完了" label={`${label}の選択を完了`} onPress={() => finishPicker('done')} /></View>
-          <DateTimePicker value={commitOnDone ? pickedValue ?? value : value} mode={mode} timeZoneName="UTC" display="spinner" minuteInterval={mode === 'time' ? 5 : 1} locale="ja-JP" disabled={disabled} themeVariant={scheme === 'dark' ? 'dark' : 'light'}
+          <DateTimePicker value={commitOnDone ? pickedValue ?? value : value} mode={mode} timeZoneName="UTC" display="spinner" minuteInterval={mode === 'time' ? 5 : 1} locale="ja-JP" disabled={disabled} themeVariant={scheme === 'dark' ? 'dark' : 'light'} {...dateBounds}
             onValueChange={(_event, picked) => {
               if (!pickerSession.current || !picked || !Number.isFinite(picked.getTime())) return;
               if (!commitOnDone) { accept(picked); return; }
@@ -63,7 +68,7 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
     </Modal> : null}
   </View>;
 }
-const styles = StyleSheet.create({ wrap: { flex: 1, gap: 5 }, label: { ...typography.caption, color: palette.muted },
+const styles = StyleSheet.create({ wrap: { gap: 5 }, inline: { flex: 1 }, label: { ...typography.caption, color: palette.muted },
   button: { borderWidth: 1, borderColor: palette.inputBorder, borderRadius: 12, minHeight: 46, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
   value: { ...typography.body, color: palette.ink, flex: 1 },
   pickerOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: palette.overlay },

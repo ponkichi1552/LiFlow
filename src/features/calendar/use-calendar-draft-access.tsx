@@ -13,6 +13,6 @@ export function useCalendarDraftAccess(groupId?: string, ownerScope?: string) {
     return () => { active.current = null; };
   }, [session]);
   return useCallback((draft: CalendarEditorDraft) => {
-    if (active.current !== session || !canReadCalendarDraft(draft, session.groupId, session.ownerScope)) throw new Error('下書きを保存したアカウントとグループを確認してください。');
+    if (active.current !== session || !canReadCalendarDraft(draft, session.groupId, session.ownerScope)) throw new Error('共有予定のアカウントとグループを確認してください。');
   }, [session]);
 }

@@ -8,7 +8,7 @@ import { calendarEventsInTimeZone, calendarMonth, dateInMonth, indexCalendarOccu
 import { addDays } from '../src/domain/scheduling/local-date.ts';
 import { calendarSwipe, timelineEvents } from '../src/features/calendar/layout.ts';
 const { initializeLocalDatabase, loadPlannerSnapshot } = await import('../src/platform/storage/repository.ts');
-const { deleteCalendarEvent, readLocalCalendar, saveCalendarCategory, saveCalendarDraft, saveCalendarEvent, subscribeLocalCalendar, restoreCalendarOccurrence } = await import('../src/platform/storage/calendar-events.ts');
+const { deleteCalendarEvent, readLocalCalendar, saveCalendarCategory, saveCalendarEvent, subscribeLocalCalendar, restoreCalendarOccurrence } = await import('../src/platform/storage/calendar-events.ts');
 
 const draft = (patch = {}) => ({ ...newEventDraft('2026-10-30', 'Asia/Tokyo'), title: '授業', ...patch });
 const event = (patch = {}) => ({ ...draft(patch), id: 'event.test', revision: 1 });
@@ -41,21 +41,6 @@ test('local calendar validates real dates durations timezones recurrence and bou
     { startDate: '2026-11-01', endDate: '2026-11-01', startMinute: 90, endMinute: 180, timeZone: 'America/New_York' }]) assert.throws(() => validateEventDraft(draft(patch)));
 });
 
-test('a stale recurring editor draft can be explicitly discarded without deleting another round or a newer draft', async t => {
-  const h = await fixture(t); const { discardCalendarDraftIfUnchanged } = await import('../src/platform/storage/calendar-events.ts');
-  const value = draft({ recurrence: 'weekly' }); const id = await saveCalendarEvent(h.database, { value, expectedRevision: 0 });
-  const a = { eventId: id, scope: 'one', anchorDate: '2026-11-06', revision: 1, exceptionRevision: 0, value: draft({ title: '保留した編集', startDate: '2026-11-06', endDate: '2026-11-06' }) };
-  const b = { ...a, anchorDate: '2026-11-13' }; await saveCalendarDraft(h.database, a); await saveCalendarDraft(h.database, b);
-  await saveCalendarEvent(h.database, { id, value: { ...value, title: '新しい系列名' }, expectedRevision: 1, scope: 'series' });
-  await assert.rejects(saveCalendarEvent(h.database, { id, scope: 'one', anchorDate: a.anchorDate, expectedRevision: a.revision, expectedExceptionRevision: 0, value: a.value }));
-  await discardCalendarDraftIfUnchanged(h.database, a);
-  let current = await readLocalCalendar(h.database); assert.equal(current.drafts.length, 1); assert.equal(current.drafts[0].anchorDate, b.anchorDate);
-  const newer = { ...b, value: { ...b.value, notes: '別の画面で更新' } }; await saveCalendarDraft(h.database, newer);
-  await assert.rejects(discardCalendarDraftIfUnchanged(h.database, b), /別の画面/);
-  assert.equal((await readLocalCalendar(h.database)).drafts[0].value.notes, '別の画面で更新');
-  await saveCalendarEvent(h.database, { id, scope: 'one', anchorDate: a.anchorDate, expectedRevision: 2, expectedExceptionRevision: 0, value: a.value });
-  current = await readLocalCalendar(h.database); assert.equal(current.events[0].title, '新しい系列名'); assert.equal(current.exceptions.length, 1);
-});
 test('local calendar seeks long running daily and biweekly series and honors the inclusive recurrence end without duplicating instances', () => {
   const daily = projectCalendarEvents([event({ startDate: '2010-01-01', endDate: '2010-01-01', recurrence: 'daily' })], [], '2026-10-01', '2026-10-31');
   assert.equal(daily.length, 31); assert.equal(new Set(daily.map(row => row.id)).size, 31);
@@ -128,7 +113,7 @@ test('calendar date indexing preserves complete cross-midnight all-day moved and
   assert.ok(!indexed.get('2026-10-31')?.some(row => row.eventId === 'overnight'));
   assert.ok(indexed.get('2026-11-06').some(row => row.id === 'daily-0:2026-11-03'));
 });
-test('local calendar SQLite CRUD CAS exceptions and drafts survive reopen while personal chores history and Google links remain independent', async t => {
+test('local calendar SQLite CRUD and exceptions preserve personal chores history and Google links', async t => {
   const h = await fixture(t); const before = await loadPlannerSnapshot(h.database, '2026-10-30');
   const id = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ recurrence: 'weekly' }) });
   await saveCalendarEvent(h.database, { id, expectedRevision: 1, scope: 'one', anchorDate: '2026-11-06', value: draft({ title: '変更した回', startDate: '2026-11-07', endDate: '2026-11-07' }) });
@@ -137,8 +122,6 @@ test('local calendar SQLite CRUD CAS exceptions and drafts survive reopen while 
   await assert.rejects(saveCalendarEvent(h.database, { id, expectedRevision: 1, scope: 'one', anchorDate: '2026-11-05', value: draft() }), /別の画面/);
   await deleteCalendarEvent(h.database, { id, expectedRevision: 1, anchorDate: '2026-11-06', expectedExceptionRevision: 1 });
   saved = await readLocalCalendar(h.database); assert.equal(saved.exceptions[0].override, null); assert.equal(saved.exceptions[0].revision, 2);
-  const temporary = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: draft({ title: '', endMinute: 1 }) };
-  await saveCalendarDraft(h.database, temporary); assert.deepEqual((await readLocalCalendar(h.database)).draft, temporary);
   const after = await loadPlannerSnapshot(h.database, '2026-10-30');
   for (const field of ['chores', 'states', 'completions', 'wasteSchedules', 'scheduleEntries']) assert.deepEqual(after[field], before[field]);
   assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM google_task_links').get().n, 0);
@@ -174,41 +157,6 @@ test('local series moves carry exception slots while retaining their dates and s
   saved = await readLocalCalendar(h.database); rows = projectCalendarEvents(saved.events, saved.exceptions, '2026-11-01', '2026-11-15');
   assert.ok(rows.some(row => row.title === '個別変更' && row.startDate === '2026-11-08'));
   await saveCalendarEvent(h.database, { id, expectedRevision: 4, scope: 'one', anchorDate: '2026-11-07', expectedExceptionRevision: saved.exceptions[0].revision, value: { ...explicit, title: '保持後の編集' } });
-});
-test('saving another calendar event never discards an unrelated new or existing draft', async t => {
-  const h = await fixture(t);
-  const a = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ title: 'A' }) });
-  const b = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ title: 'B' }) });
-  const pending = (eventId, title) => ({ eventId, anchorDate: null, revision: eventId ? 1 : 0, exceptionRevision: 0, scope: 'series', value: draft({ title }) });
-  // Keep the single draft slot used by the initial implementation readable.
-  await h.database.runAsync("INSERT INTO calendar_drafts(slot,draft_json) VALUES('editor',?)", JSON.stringify(pending(null, '新しい予定の途中')));
-  await saveCalendarDraft(h.database, pending(a, 'Aの途中'));
-  await saveCalendarDraft(h.database, pending(b, 'Bの途中'));
-  assert.equal((await readLocalCalendar(h.database)).drafts.length, 3);
-  await saveCalendarEvent(h.database, { id: a, expectedRevision: 1, value: draft({ title: 'Aの途中' }) });
-  assert.deepEqual((await readLocalCalendar(h.database)).drafts.map(row => row.value.title).sort(), ['Bの途中', '新しい予定の途中'].sort());
-  await saveCalendarDraft(h.database, null);
-  assert.deepEqual((await readLocalCalendar(h.database)).drafts.map(row => row.value.title), ['Bの途中']);
-  await deleteCalendarEvent(h.database, { id: b, expectedRevision: 1 });
-  assert.equal((await readLocalCalendar(h.database)).draft, null);
-});
-test('birthday and ordinary event drafts remain independent when saved discarded and resumed from calendar', async t => {
-  const h = await fixture(t);
-  const ordinary = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: draft({ title: '入力途中の予定' }) };
-  const birthday = { ...ordinary, value: { ...newEventDraft('2026-10-30', 'Asia/Tokyo', true), title: '入力途中の誕生日' } };
-  await saveCalendarDraft(h.database, ordinary); await saveCalendarDraft(h.database, birthday);
-  assert.equal((await readLocalCalendar(h.database)).drafts.length, 2);
-  await saveCalendarEvent(h.database, { expectedRevision: 0, value: birthday.value });
-  assert.equal((await readLocalCalendar(h.database)).draft.value.title, ordinary.value.title);
-  await saveCalendarDraft(h.database, birthday); await saveCalendarDraft(h.database, null);
-  assert.equal((await readLocalCalendar(h.database)).draft.value.title, birthday.value.title);
-  const local = { database: h.database, snapshot: await readLocalCalendar(h.database), loading: false, error: null, refresh: async () => {} };
-  const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', props: { initial: birthday, local, onClose() {}, onSaved() {} } });
-  assert.equal(screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '予定名').props.defaultValue, birthday.value.title);
-  await screen.press('予定の編集を閉じる');
-  await screen.press('入力を破棄');
-  for (let n = 0; n < 15 && (await readLocalCalendar(h.database)).draft; n++) await screen.flush();
-  assert.equal((await readLocalCalendar(h.database)).draft, null);
 });
 test('local classification colors are reused by reference and invalid or duplicate categories never overwrite a saved color', async t => {
   const h = await fixture(t); await saveCalendarCategory(h.database, { id: 'personal', expectedRevision: 1, name: '私用', color: '#123456' });
@@ -283,4 +231,16 @@ test('unchanged local Calendar reads perform no category writes and still restor
     const repaired = await readLocalCalendar(h.database);
     assert.equal(writes, 1); assert.equal(repaired.categories.length, initial.categories.length);
   } finally { h.connection.close(); }
+});
+
+test('version 36 removes legacy appointment drafts and keeps saved events exceptions and reminders', async t => {
+  const h = await fixture(t);
+  const id = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft({ recurrence: 'weekly' }), reminderMinutes: 10 });
+  await saveCalendarEvent(h.database, { id, expectedRevision: 1, scope: 'one', anchorDate: '2026-11-06', value: draft({ title: '保存済みの個別変更' }) });
+  const before = await readLocalCalendar(h.database);
+  await h.database.execAsync("CREATE TABLE calendar_drafts (slot TEXT PRIMARY KEY NOT NULL, draft_json TEXT NOT NULL); PRAGMA user_version = 35;");
+  await h.database.runAsync("INSERT INTO calendar_drafts VALUES (?, ?), (?, ?)", 'new', '{"title":"昔の入力"}', 'owned:shared', '{"title":"昔の共有入力"}');
+  assert.deepEqual(await readLocalCalendar(h.database), before);
+  assert.equal(await h.database.getFirstAsync("SELECT name FROM sqlite_master WHERE name='calendar_drafts'"), null);
+  assert.equal((await h.database.getFirstAsync("SELECT minutes FROM calendar_notification_rules WHERE event_id=?", id)).minutes, 10);
 });

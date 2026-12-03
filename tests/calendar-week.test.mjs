@@ -1,6 +1,7 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { calendarPreviewTitleLayout, calendarWeekTitleLayout } from '../src/features/calendar/event-preview-title-layout.ts';
 import { calendarWeekDays, calendarWeekLabel } from '../src/features/calendar/week-layout.ts';
 import { createCalendarDisplayStore, CALENDAR_IDLE_RESET_MS } from '../src/features/calendar/display-store.ts';
 import { addDays, daysBetween, formatJapaneseDate } from '../src/domain/scheduling/local-date.ts';
@@ -33,6 +34,83 @@ const day = '2026-11-11';
 const event = (extra = {}) => ({ ...newEventDraft(day, 'Asia/Tokyo'), id: 'appointment', revision: 2, title: '会議', startMinute: 600, endMinute: 660, ...extra });
 const binding = (extra = {}) => ({ database: {}, loading: false, error: null, snapshot: { events: [event()], exceptions: [], categories: [], drafts: [] }, refresh: async () => {}, ...extra });
 const find = (ui, id) => { const node = ui.nodes().find(node => node.props.testID === id); assert.ok(node, id); return node; };
+test('a narrow week preview gives up extra characters before the requested reading size', () => {
+  const title = '洗濯乾燥機のフィルターを点検';
+  for (const scale of [1, 1.4]) {
+    const preferred = 13 * scale, minimum = 12 * scale;
+    const short = calendarPreviewTitleLayout(title, 32, 32 * scale, preferred, 16 * scale, minimum);
+    assert.equal(short.fits, false);
+    assert.ok(short.fontSize >= minimum && short.lineHeight * short.lines <= 32 * scale);
+    const longer = calendarPreviewTitleLayout(title, 52 * scale, 48 * scale, preferred, 16 * scale, minimum);
+    assert.equal(longer.fits, true);
+    assert.ok(longer.fontSize >= minimum && longer.lineHeight * longer.lines <= 48 * scale);
+  }
+});
+
+test('weekly title fitting keeps enlarged text unless a moderate adjustment completes the actual name', () => {
+  const name = '洗濯乾燥機のフィルターを確認する';
+  const density = 420 / 160, scale = 1.15, width = 1080 / density / 7 - 7;
+  const standard = calendarWeekTitleLayout('会議', width, 54, scale, density);
+  const fitted = calendarWeekTitleLayout(name, width, 54, scale, density);
+  const stillTooLong = calendarWeekTitleLayout(name.repeat(4), width, 54, scale, density);
+  assert.ok(standard.fits && fitted.fits);
+  assert.ok(fitted.fontSize < standard.fontSize && fitted.lineHeight * fitted.lines <= 54);
+  assert.equal(fitted.lineHeight * density, Math.round(fitted.lineHeight * density));
+  assert.equal(stillTooLong.fits, false);
+  assert.ok(stillTooLong.fontSize > fitted.fontSize);
+  assert.ok(calendarWeekTitleLayout(name, width, 54, 1.5, density).fontSize > stillTooLong.fontSize);
+});
+
+test('the weekly opening keeps now and the first real appointment visible together only when both fit', async t => {
+  async function position(first, hasEvent) {
+    const calls = [];
+    let recenter;
+    const props = {
+      date: day, currentDay: day, currentMinute: 180, defaultMinute: first, height: 600, bottomClearance: 60,
+      dragging: false, activeDay: null, hourHeight: 72,
+      timelineColumns: new Map([[day, { groups: hasEvent ? [[{ start: first, top: first, bottom: first + 30 }]] : [] }]]),
+      renderHeading: () => null, renderDay: () => null, onChangeWeek() {},
+      onReady(action) { recenter = action; }, onScroll() {},
+    };
+    const ui = screenHarness('src/features/calendar/calendar-week.tsx', { exportName: 'CalendarWeek', props, layoutEffect: effect => effect() });
+    t.after(() => ui.unmount());
+    const scroll = find(ui, 'calendar-week-time-scroll');
+    scroll.props.ref.current = { scrollTo: value => calls.push(value.y) };
+    scroll.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
+    await ui.flush();
+    const opening = calls.at(-1);
+    recenter();
+    return { opening, today: calls.at(-1) };
+  }
+  const morning = await position(480, true);
+  assert.ok(morning.opening > morning.today);
+  assert.ok(180 / 60 * 72 >= morning.opening && 480 / 60 * 72 < morning.opening + 540);
+  for (const result of [await position(1320, true), await position(540, false)]) assert.equal(result.opening, result.today);
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} an expanded weekly chore can open its full-width day and retain the other expanded dates on return`, async t => {
+  const next = addDays(day, 1);
+  const selected = [];
+  const label = value => formatJapaneseDate(value, { year: true });
+  const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
+    width: 350, fontScale: 1.25, layoutEffect: effect => effect(), props: {
+      today: day, timeZone: 'Asia/Tokyo', local: binding(), dayInfo: () => ({ loaded: true, total: 9 }),
+      renderChores: (date, mode) => `家事一覧 ${date} ${mode}`, onSelectDate: date => selected.push(date),
+    } });
+  t.after(() => ui.unmount());
+  await selectCalendarView(ui, '7日表示');
+  await ui.press(`${label(day)}の家事を開く`);
+  await ui.press(`${label(next)}の家事を開く`);
+  await layoutCalendarChores(ui, next, 396);
+  await ui.press(`${label(next)}の家事を1日表示で見る`);
+  assert.equal(selected.at(-1), next);
+  assert.equal(ui.button('カレンダーの表示を選択').props.accessibilityValue.text, '1日');
+  assert.equal(ui.button(`${label(next)}の家事を閉じる`).props.accessibilityState.expanded, true);
+  assert.ok(ui.text().includes(`家事一覧 ${next} day`));
+  await selectCalendarView(ui, '7日表示');
+  for (const date of [day, next]) assert.equal(ui.button(`${label(date)}の家事を閉じる`).props.accessibilityState.expanded, true);
+});
+
 for (const platform of ['ios', 'android']) test(`${platform} overlapping appointments keep their real duration and each of three simultaneous labels can be opened`, async t => {
   const names = ['短い予定', '夜間の作業', '長い予定'];
   const parts = [625, 740, 840].map((endMinute, index) => event({ id: `overlap-${index}`, title: names[index], endMinute }));
@@ -76,7 +154,7 @@ for (const platform of ['ios', 'android']) test(`${platform} overlapping appoint
     assert.equal(visibleText(eventNodes[0]).trim(), names[0]);
     assert.match(visibleText(eventNodes[1]), /10:00/u);
     assert.ok(cards[0].height < cards[1].height);
-    assert.equal(ui.button(`${names[0]}を編集`).props.accessibilityValue.text, '10:00〜10:25');
+    assert.equal(ui.button(`${names[0]}を編集`).props.accessibilityValue.text, (mode === '7日表示' ? `${formatJapaneseDate(day)}、` : '') + '10:00〜10:25');
     const later = style(find(ui, `calendar-movable-later:${day}`));
     assert.ok(later.borderLeftWidth > 0, 'a lone title beside an earlier rail uses a single background and edge');
     assert.ok(later.left > rails[2].left + rails[2].width, 'another appointment’s rail stays visually separate');
@@ -112,7 +190,7 @@ for (const platform of ['ios', 'android']) test(`${platform} overlapping appoint
       assert.ok(!ui.nodes().some(node => node.props.testID === `calendar-duration-${id}:${day}`),
         'one attached edge and its background share the same frame');
     }
-    assert.equal(ui.button('荷物を渡すを編集').props.accessibilityValue.text, '18:00〜18:05');
+    assert.equal(ui.button('荷物を渡すを編集').props.accessibilityValue.text, (mode === '7日表示' ? `${formatJapaneseDate(day)}、` : '') + '18:00〜18:05');
     if (sameHeight.length) await ui.press('短い連絡 2を編集');
     else {
       await ui.press(`${formatJapaneseDate(day)} 17:00、重なった予定2件を開く`);
@@ -383,17 +461,21 @@ for (const platform of ['ios', 'android']) test(`${platform} short overlaps afte
       await ui.flush();
     }
     const [first, second, short] = rows.slice(0, 3).map(row => style(find(ui, `calendar-movable-${row.id}:${day}`)));
-    const collisionCards = mode === '3日表示' ? rows.slice(3).map(row => style(find(ui, `calendar-movable-${row.id}:${day}`)))
-      : [style(ui.button(`${formatJapaneseDate(day)} 01:05、重なった予定2件を開く`))];
+    const cluster = ui.nodes().find(node => node.props.accessibilityLabel === `${formatJapaneseDate(day)} 01:05、重なった予定2件を開く`);
+    const collisionCards = cluster ? [style(cluster)] : rows.slice(3).map(row => style(find(ui, `calendar-movable-${row.id}:${day}`)));
     for (const [index, label] of [first, second].entries()) {
       const rail = style(find(ui, `calendar-duration-${rows[index].id}:${day}`));
       assert.equal(rail.top, 0);
       assert.equal(label.left, rail.left + rail.width);
-      if (collisionCards.length === 2) assert.ok(collisionCards.every(card => label.width > card.width));
+      if (mode === '3日表示') assert.ok(collisionCards.every(card => label.width > card.width));
       assert.ok(label.top >= rail.top && label.top + label.height <= rail.top + rail.height);
       assert.ok([short, ...collisionCards].every(card => label.top >= card.top + card.height || label.top + label.height <= card.top));
     }
-    if (collisionCards.length === 2) assert.notEqual(collisionCards[0].left, collisionCards[1].left);
+    if (collisionCards.length === 2) {
+      const [a, b] = collisionCards;
+      assert.ok(a.left !== b.left || a.top + a.height <= b.top || b.top + b.height <= a.top);
+      for (const row of rows.slice(3)) assert.ok(ui.button(`${row.title}を編集`));
+    }
     for (const row of rows.slice(0, 3)) assert.ok(ui.button(`${row.title}を編集`));
   }
 });
@@ -848,7 +930,9 @@ for (const [platform, ...testNames] of [
     find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 350 } } }); await ui.flush();
     ui.button('会議を編集').props.onLongPress(); await ui.flush(); card().props.onPanResponderGrant();
     assert.equal(find(ui, 'calendar-week-time-scroll').props.scrollEnabled, false);
-    card().props.onPanResponderRelease(null, { dx: 1000, dy: 44 }); await ui.flush();
+    const grid = find(ui, `calendar-week-time:${day}`);
+    const displayedHour = grid.children[1].props.style.at(-1).top - grid.children[0].props.style.at(-1).top;
+    card().props.onPanResponderRelease(null, { dx: 1000, dy: displayedHour }); await ui.flush();
     assert.equal(writes.length, 1); assert.equal(writes[0].value.startDate, '2026-11-14'); assert.equal(writes[0].value.startMinute, 660);
     assert.equal(find(ui, 'calendar-week-time-scroll').props.scrollEnabled, true);
     await ui.press('移動を元に戻す');

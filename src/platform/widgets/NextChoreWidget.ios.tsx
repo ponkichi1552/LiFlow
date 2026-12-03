@@ -1,16 +1,22 @@
-import { Button, HStack, Image, Spacer, Text, VStack } from '@expo/ui/swift-ui';
+import { Button, HStack, Image, Link, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
   accessibilityHidden,
   accessibilityLabel,
+  background,
   buttonStyle,
   contentShape,
   containerBackground,
+  cornerRadius,
   font,
   foregroundStyle,
   frame,
   lineLimit,
-  shapes,
   padding,
+  progressViewStyle,
+  shapes,
+  strikethrough,
+  tint,
+  widgetURL,
 } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
@@ -33,7 +39,9 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Widge
   const ink = dark ? '#EDF2FA' : '#292C3B';
   const muted = dark ? '#A7B4C9' : '#68718B';
   const accent = dark ? '#57D4EE' : '#1176A3';
-  const warning = dark ? '#FF9C9C' : '#BB4242';
+  const accentSoft = dark ? '#193A47' : '#E4F7FC';
+  const divider = dark ? '#36404E' : '#DFE4EF';
+  const success = dark ? '#89C9A1' : '#287554';
   const pending = chores.filter(chore => !chore.completed);
   const pendingCount = locked || stale ? 0 : props.pendingCount ?? ((props.remainingCount ?? 0) === 0 ? pending.length : undefined);
   const checked = chores.find(chore => chore.completed && chore.id === props.lastWidgetCompletionId);
@@ -45,24 +53,36 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Widge
   const upcoming = !locked && !stale && pendingCount === 0 ? props.upcomingChore : undefined;
   const countLabel = pendingCount ? `残り${pendingCount}件` : undefined;
   const emptyLabel = locked ? 'アプリで契約を確認' : stale ? 'アプリで更新' : '今日の家事なし';
+  const homeURL = 'houseworkplanner:///';
+  const openApp = widgetURL(homeURL);
+  const column = frame({ minWidth: 0, maxWidth: 1000, alignment: 'leading' });
+  const total = chores.length + (props.remainingCount ?? 0);
+  const done = pendingCount === undefined ? undefined : total - pendingCount;
+  const progress = !locked && !stale && Number.isInteger(total) && total > 0 && done !== undefined && Number.isInteger(done)
+    && done >= 0 && done <= total ? done / total : undefined;
+  const summary = countLabel !== undefined || complete || visible.length > 0;
+  const header = <HStack alignment="center" spacing={3} modifiers={[column]}>
+    <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>今日の家事</Text>
+    <Spacer minLength={0} />
+    {countLabel ? <Text modifiers={[font({ size: 11, weight: 'bold' }), foregroundStyle(accent), lineLimit(1)]}>
+      {countLabel}
+    </Text> : null}
+  </HStack>;
+  const check = (done: boolean) => <Image systemName={done ? 'checkmark.square.fill' : 'square'} modifiers={[
+    font({ size: 17, weight: 'medium' }), foregroundStyle(done ? accent : muted), accessibilityHidden(true),
+  ]} />;
   if (upcoming) {
-    const accentSoft = dark ? '#193A47' : '#E4F7FC';
-    const estimateInk = dark ? muted : '#465674';
-    return <VStack alignment="leading" spacing={0} modifiers={[containerBackground(accentSoft, 'widget'),
-      frame({ minWidth: 0, maxWidth: 1000, alignment: 'leading' })]}>
-      <Text modifiers={[font({ textStyle: 'footnote', weight: 'semibold' }), foregroundStyle(accent), lineLimit(1)]}>
+    return <VStack alignment="leading" spacing={6} modifiers={[containerBackground(accentSoft, 'widget'), openApp, column]}>
+      <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(accent), lineLimit(1)]}>
         {upcoming.heading ?? upcoming.dateLabel}
       </Text>
-      <Spacer minLength={8} />
-      <VStack alignment="leading" spacing={5}>
-        <Text modifiers={[font({ size: small ? 15 : 19, weight: 'semibold' }), foregroundStyle(ink), lineLimit(2)]}>
+      <VStack alignment="leading" spacing={4} modifiers={[padding({ top: 4 })]}>
+        <Text modifiers={[font({ size: small ? 13 : 14 }), foregroundStyle(ink), lineLimit(2)]}>
           {upcoming.name}
         </Text>
-        {typeof upcoming.estimatedMinutes === 'number' ? (
-          <Text modifiers={[font({ textStyle: 'caption', weight: 'medium' }), foregroundStyle(estimateInk), lineLimit(1)]}>
-            {`約${upcoming.estimatedMinutes}分`}
-          </Text>
-        ) : null}
+        {typeof upcoming.estimatedMinutes === 'number' ? <Text modifiers={[font({ size: 11 }), foregroundStyle(muted), lineLimit(1)]}>
+          {`約${upcoming.estimatedMinutes}分`}
+        </Text> : null}
       </VStack>
       <Spacer minLength={0} />
     </VStack>;
@@ -87,65 +107,65 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Widge
     };
   };
 
-  const renderChore = (chore: typeof visible[number]) => {
-    const overdue = !chore.completed && chore.entry?.status === 'overdue';
+  const renderChore = (chore: typeof visible[number], separated: boolean) => {
     const showEstimate = !compactRow && !chore.completed && typeof chore.estimatedMinutes === 'number';
-    const mark = <Image systemName={chore.completed ? 'checkmark.square.fill' : 'square'} modifiers={[
-      font({ size: 15, weight: 'medium' }), foregroundStyle(accent), accessibilityHidden(true),
-    ]} />;
-    const label = <Text modifiers={[font({ textStyle: 'caption2', weight: 'semibold' }), foregroundStyle(warning), lineLimit(1)]}>期限超過</Text>;
-    const rowHeight = compactRow ? 42 : 30;
-    const row = <HStack alignment="center" spacing={6} modifiers={[
-      frame({ maxWidth: 1000, minHeight: rowHeight, maxHeight: rowHeight, alignment: 'leading' }), contentShape(shapes.rectangle()),
-    ]}>
-      <HStack modifiers={[frame({ width: 16, alignment: 'leading' })]}>{mark}</HStack>
-      <VStack alignment="leading" spacing={1}>
-        {compactRow && overdue ? label : null}
-        <Text modifiers={[font({ textStyle: 'footnote', weight: 'semibold' }),
-          foregroundStyle(chore.completed ? muted : ink), lineLimit(compactRow ? 2 : 1)]}>{chore.name}</Text>
-      </VStack>
-      {!compactRow && overdue ? label : null}
-      {showEstimate
-        ? <Text modifiers={[font({ textStyle: 'caption2', weight: 'medium' }), foregroundStyle(muted), lineLimit(1)]}>
-          {`約${chore.estimatedMinutes}分`}
-        </Text> : null}
+    const rowBounds = frame({ maxWidth: 1000, minHeight: 44, maxHeight: 44, alignment: 'leading' });
+    const row = <HStack alignment="center" spacing={8} modifiers={[rowBounds, contentShape(shapes.rectangle())]}>
+      <HStack modifiers={[frame({ width: 17, alignment: 'leading' })]}>{check(chore.completed)}</HStack>
+      <Text modifiers={[font({ size: compactRow ? 12 : 13 }), foregroundStyle(chore.completed ? muted : ink),
+        lineLimit(2), ...(chore.completed ? [strikethrough({ isActive: true, pattern: 'solid' })] : [])]}>{chore.name}</Text>
+      {showEstimate ? <Text modifiers={[font({ size: 11 }), foregroundStyle(muted), lineLimit(1)]}>
+        {`約${chore.estimatedMinutes}分`}
+      </Text> : null}
       <Spacer minLength={0} />
     </HStack>;
-    if (chore.completed) return <HStack key={chore.id} modifiers={[accessibilityLabel(`${chore.name}、完了済み`)]}>{row}</HStack>;
-    return <Button key={chore.id} target={`complete:${chore.id}`} onPress={() => save(chore.id)}
-      modifiers={[buttonStyle('plain'), accessibilityLabel(`${chore.name}を完了${overdue ? '、期限超過' : ''}${showEstimate ? `、約${chore.estimatedMinutes}分` : ''}`)]}>{row}</Button>;
+    const control = chore.completed ? <HStack modifiers={[column, accessibilityLabel(`${chore.name}、完了済み`)]}>{row}</HStack>
+      : <Button target={`complete:${chore.id}`} onPress={() => save(chore.id)}
+        modifiers={[buttonStyle('plain'), rowBounds, contentShape(shapes.rectangle()), accessibilityLabel(`${chore.name}を完了${showEstimate ? `、約${chore.estimatedMinutes}分` : ''}`)]}>{row}</Button>;
+    return <VStack key={chore.id} alignment="leading" spacing={0} modifiers={[column]}>
+      {separated ? <HStack spacing={0}>
+        <Spacer minLength={25} modifiers={[frame({ width: 25 })]} />
+        <Rectangle modifiers={[foregroundStyle(divider), frame({ height: 1 }), accessibilityHidden(true)]} />
+      </HStack> : null}
+      {control}
+    </VStack>;
   };
-  const column = frame({ minWidth: 0, maxWidth: 1000, alignment: 'leading' });
 
   return (
-    <VStack alignment="leading" spacing={small ? 4 : 5} modifiers={[containerBackground(surface, 'widget')]}>
-      <HStack alignment="center" spacing={4}>
-        <Text modifiers={[font({ textStyle: 'footnote', weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>
-          今日の家事
-        </Text>
-        <Spacer minLength={0} />
-        {countLabel ? <Text modifiers={[font({ textStyle: 'caption2', weight: 'medium' }), foregroundStyle(accent), lineLimit(1)]}>{countLabel}</Text> : null}
-      </HStack>
-      {complete ? <HStack alignment="center" spacing={6} modifiers={[padding({ top: 11 })]}>
-        <Image systemName="checkmark.circle.fill" modifiers={[font({ size: 17 }), foregroundStyle(accent), accessibilityHidden(true)]} />
-        <Text modifiers={[font({ textStyle: 'footnote', weight: 'semibold' }), foregroundStyle(ink)]}>すべて完了</Text>
+    <VStack alignment="leading" spacing={4} modifiers={[containerBackground(surface, 'widget'), openApp, column,
+      frame({ maxHeight: 1000, alignment: 'topLeading' })]}>
+      <Link destination={homeURL} modifiers={[buttonStyle('plain')]}>
+        {summary ? <VStack alignment="leading" spacing={3} modifiers={[column,
+          padding({ horizontal: 7, vertical: 5 }), background(accentSoft), cornerRadius(9), contentShape(shapes.rectangle())]}>
+          {header}
+          {progress !== undefined ? <ProgressView value={progress} modifiers={[
+            progressViewStyle('linear'), tint(accent), frame({ maxWidth: 1000, minHeight: 3, maxHeight: 3 }),
+            accessibilityLabel(`今日の家事、${total}件中${done}件完了`),
+          ]} /> : null}
+        </VStack> : header}
+      </Link>
+      {complete ? <HStack alignment="center" spacing={8} modifiers={[padding({ top: 9 })]}>
+        {check(true)}
+        <Text modifiers={[font({ size: 14, weight: 'semibold' }), foregroundStyle(success)]}>すべて完了</Text>
       </HStack> : visible.length === 0 ? (
-        <Text modifiers={[font({ textStyle: 'footnote', weight: 'medium' }), foregroundStyle(muted)]}>
-          {pendingCount ? '続きはアプリで確認' : emptyLabel}
+        <Text modifiers={[font({ size: 13 }), foregroundStyle(muted), padding({ top: 7 })]}>
+          {countLabel || (!locked && !stale && pendingCount === undefined && props.remainingCount > 0) ? '続きはアプリで確認' : emptyLabel}
         </Text>
       ) : twoColumns ? (
-        <>
-          <HStack spacing={12}>
-            <VStack modifiers={[column]}>{renderChore(visible[0])}</VStack>
-            <VStack modifiers={[column]}>{renderChore(visible[1])}</VStack>
+        <VStack alignment="leading" spacing={0} modifiers={[column]}>
+          <HStack spacing={14} modifiers={[column]}>
+            {renderChore(visible[0], false)}
+            {renderChore(visible[1], false)}
           </HStack>
-          <HStack spacing={12}>
-            <VStack modifiers={[column]}>{renderChore(visible[2])}</VStack>
-            <VStack modifiers={[column]}>{visible[3] ? renderChore(visible[3]) : <Spacer minLength={0} />}</VStack>
+          <HStack spacing={14} modifiers={[column]}>
+            {renderChore(visible[2], true)}
+            {visible[3] ? renderChore(visible[3], true) : <Spacer minLength={0} modifiers={[column]} />}
           </HStack>
-        </>
-      ) : visible.map(renderChore)}
-      <Spacer minLength={0} />
+        </VStack>
+      ) : <VStack alignment="leading" spacing={0} modifiers={[column]}>
+        {visible.map((chore, index) => renderChore(chore, index > 0))}
+      </VStack>}
+      {visible.length < 2 ? <Spacer minLength={0} /> : null}
     </VStack>
   );
 }

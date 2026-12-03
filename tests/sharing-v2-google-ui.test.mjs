@@ -117,3 +117,17 @@ for (const platform of ['ios', 'android']) {
     assert.deepEqual(h.calls, []);
   });
 }
+
+for (const platform of ['ios', 'android']) test(`${platform} Back remains available during a confirmed shared Google pause and the pause runs once`, async t => {
+  const h = fixture(), gate = Promise.withResolvers(); let pauses = 0;
+  h.control.state = { enabled: true, disconnected: false, status: 'idle' };
+  const pause = h.runtime.pause;
+  h.runtime.pause = async (...args) => { pauses++; await gate.promise; await pause(...args); };
+  const ui = await open(h, platform);
+  t.after(() => { gate.resolve(); ui.screen.unmount(); });
+  await ui.screen.press('Google連携を一時停止');
+  assert.equal(pauses, 1); assert.equal(ui.screen.button('Google連携を一時停止').props.disabled, true);
+  await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1);
+  gate.resolve(); await flush(ui.screen);
+  assert.equal(h.control.state.enabled, false); assert.deepEqual(h.calls, [['pause', false]]);
+});

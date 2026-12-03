@@ -5,7 +5,7 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { newEventDraft } from '../src/domain/calendar/events.ts';
 import { privateCalendarReadOnlySource, canEditPrivateCalendarEvent } from '../src/features/calendar/private-event-projection.ts';
-const { readLocalCalendar, saveCalendarDraft, saveCalendarEvent } = await import('../src/platform/storage/calendar-events.ts');
+const { readLocalCalendar, saveCalendarEvent } = await import('../src/platform/storage/calendar-events.ts');
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
 const { readCalendarReminders, saveCalendarReminder, subscribeCalendarReminders } = await import('../src/platform/storage/calendar-reminders.ts');
 
@@ -50,31 +50,28 @@ test('calendar edit authority indexes an observed snapshot and rebuilds when lin
 });
 
 for (const platform of ['ios', 'android']) {
-  test(`${platform} a resumed edited appointment rolls back on draft cleanup failure and saves exactly once on retry`, async t => {
+  test(`${platform} an appointment stays editable when its save fails and saves exactly once on retry`, async t => {
     const db = await setup(t);
-    await saveCalendarDraft(db.database, draft({ ...newEventDraft(day, 'Asia/Tokyo'), title: '入力中' }));
     const snapshot = await readLocalCalendar(db.database);
     const saved = [];
     const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { platform, exportName: 'CalendarEditor', database: db.database, props: {
-      initial: snapshot.draft, local: { database: db.database, snapshot, refresh: async () => {} }, onClose() {}, onSaved: date => saved.push(date),
+      initial: draft({ ...newEventDraft(day, 'Asia/Tokyo'), title: '入力中' }), local: { database: db.database, snapshot, refresh: async () => {} }, onClose() {}, onSaved: date => saved.push(date),
     } });
     t.after(() => screen.unmount());
     await screen.change('予定名', '更新した予定');
     const run = db.database.runAsync;
     let fail = true;
     db.database.runAsync = async (sql, ...args) => {
-      if (fail && sql.startsWith('DELETE FROM calendar_drafts')) { fail = false; throw new Error('下書きを整理できませんでした'); }
+      if (fail && sql.startsWith('INSERT INTO calendar_events')) { fail = false; throw new Error('予定を書き込めませんでした'); }
       return run(sql, ...args);
     };
     await screen.press('予定を保存'); await flush(screen);
     assert.equal(fail, false);
     assert.equal((await readLocalCalendar(db.database)).events.length, 0);
-    assert.equal((await readLocalCalendar(db.database)).draft.value.title, '入力中');
     assert.deepEqual(saved, []);
     await screen.press('予定を保存'); await flush(screen);
     const current = await readLocalCalendar(db.database);
     assert.deepEqual(current.events.map(row => row.title), ['更新した予定']);
-    assert.equal(current.draft, null);
     assert.deepEqual(saved, [day]);
   });
 

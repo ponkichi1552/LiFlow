@@ -16,7 +16,7 @@ test('mobile verifies cold-start subscription time before opening saved content 
   const certificate = signer.sign(body);
   const saved = new Map([['subscription-certificate:person-a', JSON.stringify({ entitlement: certificate, lastWall: at })]]);
   let changed; let response; let calls = 0;
-  const auth = { currentUser: { uid: 'person-a', getIdToken: async () => 'synthetic-firebase-token' }, authStateReady: async () => {} };
+  const auth = { currentUser: { uid: 'person-a', email: 'sample@example.invalid', getIdToken: async () => 'synthetic-firebase-token' }, authStateReady: async () => {} };
   const previousFetch = globalThis.fetch;
   const env = ['EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS', 'EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY', 'EXPO_PUBLIC_APPLIANCE_CARE_API_URL'];
   const previous = env.map(key => process.env[key]);
@@ -36,6 +36,7 @@ test('mobile verifies cold-start subscription time before opening saved content 
     assert.equal(runtime.subscriptionSnapshot().phase, 'checking', 'a cached grant must wait for trusted time without opening the purchase screen');
     assert.throws(runtime.captureSubscriptionAccess(), /同期を中断/, 'saved content must remain protected during this check');
     assert.equal(runtime.subscriptionSnapshot().userId, 'person-a');
+    assert.equal(runtime.subscriptionSnapshot().accountLabel, 's•••e@example.invalid');
     await new Promise(setImmediate); assert.equal(calls, 1);
     const initialRefresh = runtime.refreshSubscription();
     response({ ok: true, json: async () => ({ entitlement: certificate,
@@ -45,7 +46,8 @@ test('mobile verifies cold-start subscription time before opening saved content 
     assert.ok(!phases.includes('locked'), 'a valid account must not trigger purchase or expired-feature cleanup on its way to the home');
     const refresh = runtime.refreshSubscription();
     await new Promise(setImmediate);
-    auth.currentUser = { uid: 'person-b', getIdToken: async () => 'synthetic-other-token' }; changed(auth.currentUser);
+    auth.currentUser = { uid: 'person-b', displayName: '別の利用者', getIdToken: async () => 'synthetic-other-token' }; changed(auth.currentUser);
+    assert.equal(runtime.subscriptionSnapshot().accountLabel, '別の利用者');
     assert.notEqual(runtime.subscriptionSnapshot().phase, 'active');
     response({ ok: true, json: async () => ({ entitlement: signer.sign({ ...body, revision: 3 }),
       account: { appAccountToken: '12345678-1234-1234-1234-123456789012', obfuscatedAccountId: 'a'.repeat(64) } }) });

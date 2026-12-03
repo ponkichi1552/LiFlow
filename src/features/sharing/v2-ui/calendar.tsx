@@ -163,7 +163,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
   const personalUnavailable = Boolean(privateValue && range.from <= rangeEnd
     && (!privateReady(range.from) || !privateReady(rangeEnd)));
   const missing = sharedUnavailable ? personalUnavailable ? '個人の家事・共有予定' : '共有予定' : personalUnavailable ? '個人の家事' : null;
-  return <PlannerCalendar today={model.plan.range.asOfDate} timeZone={model.plan.timeZone} selectedDate={selectedDate} local={local} busy={busy} workspaceName={workspaceName}
+  return <PlannerCalendar agendaDataRevision={model} today={model.plan.range.asOfDate} timeZone={model.plan.timeZone} selectedDate={selectedDate} local={local} busy={busy} workspaceName={workspaceName}
     timedChores={timedChores} weatherDays={weatherDays}
     loadSearchChores={() => {
       const timed = new Map(timedChores.map(chore => [chore.id, timedCalendarChoreSearchTarget(chore.id, chore.start, model.plan.timeZone)]));
@@ -174,7 +174,7 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
         source: 'personal' as const, ...timed.get(`personal:${row.entryId ?? row.key}`) })))];
     }} searchChoresIncomplete
     extendedChoreDates={extendedDates}
-    repeatReturnTo="group" onSelectDate={onSelectDate} onMonth={onMonth} monthLoaded={target => { const grid = v2CalendarMonthBounds(target); const through = grid.through < choreThrough ? grid.through : choreThrough;
+    onSelectDate={onSelectDate} onMonth={onMonth} monthLoaded={target => { const grid = v2CalendarMonthBounds(target); const through = grid.through < choreThrough ? grid.through : choreThrough;
       return loaded(grid.from) && loaded(through) && Boolean(wasteLoaded(grid.from) && wasteLoaded(through))
         && (privateOverlay?.status !== 'ready' || Boolean(privateReady(grid.from) && privateReady(through))); }}
     onNavigate={onNavigate} renderChoreRegistration={sheet => <V2CalendarChoreRegistration {...sheet} local={local} model={model} actions={actions} busy={busy} run={run} readOwnCalendar={readOwnCalendar} />}

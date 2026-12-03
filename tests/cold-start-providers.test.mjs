@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { env } from 'node:process';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { loadNativeModule } from './helpers/native-module.mjs';
+const { NewerDatabaseVersionError } = await import('../src/platform/storage/migrations.ts');
 
 function deferred() {
   let resolve;
@@ -16,6 +18,8 @@ for (const platform of ['ios', 'android']) {
       const started = [], mounted = [];
       let phase = 'checking', initialization, databaseReady = false;
       const database = {};
+      const failedInitializations = new WeakMap();
+      let nextOpenError;
       const workspaceContext = { _currentValue: null };
       workspaceContext.Provider = { harnessContext: workspaceContext };
       const child = name => ({ children }) => { mounted.push(name); return children; };
@@ -24,7 +28,9 @@ for (const platform of ['ios', 'android']) {
         platform, effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
         mocks: {
           'expo-router': { ThemeProvider: ({ children }) => children, DarkTheme: { colors: {} }, DefaultTheme: { colors: {} } },
-          'expo-sqlite': { SQLiteProvider: ({ onInit, children }) => {
+          'expo-sqlite': { SQLiteProvider: ({ onInit, onError, children }) => {
+            if (nextOpenError) { failedInitializations.set(onInit, nextOpenError); nextOpenError = undefined; }
+            if (failedInitializations.has(onInit)) { onError(failedInitializations.get(onInit)); return null; }
             initialization ??= onInit(database).then(() => { databaseReady = true; });
             return databaseReady ? children : null;
           } },
@@ -42,7 +48,6 @@ for (const platform of ['ios', 'android']) {
           '@/platform/sharing/workspaces': { readSharingSelection: async () => null, hasSharingSessionEnabled: async () => false,
             subscribeSharingChanges: () => () => {} },
           '@/platform/sharing/auth': {}, '@/platform/sharing/private-calendar-sync': {},
-          '@/components/planner-ui': { palette: {} },
           '@/platform/diagnostics/startup-splash': { prepareStartupDisplay() {}, finishStartupDisplay() {} },
           '@/hooks/use-app-appearance': { initializeAppAppearance() {} },
           '@/hooks/use-planner-data': { PlannerDataProvider: child('planner'), usePlannerData: () => ({ database, refresh: async () => {} }) },
@@ -73,6 +78,19 @@ for (const platform of ['ios', 'android']) {
       assert.match(screen.text(), /authorized-navigation/);
       phase = 'locked'; await screen.flush();
       assert.equal(screen.text(), 'subscription-screen'); assert.equal(started.length, 2);
+      await t.test(first === 'database' ? 'retry reopens the failed connection' : 'future schema shows the update instruction', async () => {
+        phase = 'active';
+        nextOpenError = first === 'database' ? new Error('synthetic transient storage failure') : new NewerDatabaseVersionError();
+        await screen.flush(); await screen.flush();
+        if (first === 'database') {
+          assert.match(screen.text(), /家事を読み込めませんでした/u);
+          await screen.press('もう一度読み込む'); await screen.flush();
+          assert.match(screen.text(), /authorized-navigation/u);
+        } else {
+          assert.match(screen.text(), /LiFlowを更新してください/u);
+          assert.doesNotMatch(screen.text(), /もう一度読み込む|authorized-navigation/u);
+        }
+      });
     });
   }
 }
@@ -80,8 +98,8 @@ for (const platform of ['ios', 'android']) {
 test('restoring the named sharing Auth starts Firestore only when the first database consumer needs it', t => {
   const keys = ['API_KEY', 'PROJECT_ID', 'AUTH_DOMAIN', 'APP_ID'].map(key => `EXPO_PUBLIC_FIREBASE_${key}`);
   for (const key of keys) {
-    const before = process.env[key]; process.env[key] = 'synthetic';
-    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
+    const before = env[key]; env[key] = 'synthetic';
+    t.after(() => { if (before === undefined) delete env[key]; else env[key] = before; });
   }
   const app = { name: 'liflow-sharing' }, auth = {}, vault = {}, persistence = {}, firestore = {};
   const calls = [];

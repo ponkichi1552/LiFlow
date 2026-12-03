@@ -80,6 +80,28 @@ test('a shared custom chore atomically creates its policy using today for both d
  assert.equal(plan.occurrences.find(row=>row.choreId===ops[0].entityId).assigneeIds[0],'owner');
 });
 for(const platform of ['ios','android']){
+ test(`${platform} a name alone adds a personal or shared chore without creating a schedule`,async t=>{
+  const h=await personal(t);
+  const personalScreen=screenHarness('src/features/chores/add-personal-chore.tsx',{exportName:'AddPersonalChoreScreen',platform,
+    personalData:()=>({database:h.database,refresh:async()=>{},readError:()=>null}),navigate:()=>{}});
+  const f=await fixture();const d=await f.device();await d.repository.commit(seeds());let n=0;let created;
+  const controller=createV2GroupController(d.repository,{makeId:()=>`history-only-custom-${++n}`,now,sync:async()=>{}});
+  const range={from:'2026-10-27',through:'2026-11-30',asOfDate:'2026-10-27'};
+  const sharedScreen=screenHarness('src/features/sharing/v2-ui/add-chore.tsx',{exportName:'V2AddChore',platform,
+    props:{model:await controller.readModel(range),actions:controller.actions,busy:false,run:work=>work(),onCreated:id=>{created=id;},onBack(){}}});
+  t.after(()=>{personalScreen.unmount();sharedScreen.unmount();d.connection.close();});
+  for(const screen of [personalScreen,sharedScreen]){
+   await screen.change('追加する家事の名前','ボタンをつけ直す');
+   assert.equal(screen.button('追加').props.disabled,false);
+   await screen.press('追加');
+   for(let i=0;i<20;i++)await screen.flush();
+  }
+  assert.equal(h.connection.prepare("SELECT enabled FROM chore_definitions WHERE name='ボタンをつけ直す'").get().enabled,0);
+  assert.ok(created);
+  const plan=await controller.readModel(range,{historyOnlyDate:true});
+  assert.ok(plan.historyOnly.choreIds.includes(created));
+  assert.ok(!plan.plan.occurrences.some(row=>row.choreId===created));
+ });
  test(`${platform} personal creation accepts optional settings and steps without requiring a second edit`,async t=>{
   const h=await personal(t);const navigation=[];const data={database:h.database,refresh:async()=>{},readError:()=>null};
   const s=screenHarness('src/features/chores/add-personal-chore.tsx',{exportName:'AddPersonalChoreScreen',platform,personalData:()=>data,navigate:(...args)=>navigation.push(args)});
@@ -126,6 +148,18 @@ for(const platform of ['ios','android']){
   assert.equal(cfg.anchorDate,'2026-11-05');
   assert.equal(cfg.effectiveFrom,cfg.anchorDate);
   assert.equal(cfg.policy.assignment.mode,'open');
+ });
+ test(`${platform} leaving a saved personal chore during refresh never opens its detail later`, async t => {
+   const h = await personal(t), entered = Promise.withResolvers(), release = Promise.withResolvers();
+   const navigation = [];
+   const data = { database: h.database, readError: () => null, refresh: async () => { entered.resolve(); await release.promise; } };
+   const s = screenHarness('src/features/chores/add-personal-chore.tsx', { exportName: 'AddPersonalChoreScreen', platform,
+     personalData: () => data, navigate: (...args) => navigation.push(args) });
+   t.after(() => { release.resolve(); s.unmount(); });
+   await s.change('追加する家事の名前', '確認用の追加'); await s.change('追加する家事の周期', '7'); await s.press('追加'); await entered.promise; await s.flush();
+   await s.press('戻る'); assert.equal(navigation.length, 1);
+   release.resolve(); await s.flush(); assert.equal(navigation.length, 1);
+   assert.equal(h.connection.prepare('SELECT COUNT(*) n FROM chore_definitions WHERE name=?').get('確認用の追加').n, 1);
  });
  test(`${platform} personal add saves same-frame input once and a failed refresh reopens the existing chore without duplicate insertion`,async t=>{
   const h=await personal(t);

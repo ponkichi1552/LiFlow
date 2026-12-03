@@ -591,3 +591,76 @@ for (const platform of ['ios', 'android']) test(`${platform} status-only sync no
     assert.equal(screen.nodes().find(node => node.props.value)?.props.value.active, null);
   } finally { dispose?.(); screen.unmount(); }
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} a pending group invitation still receives approval after its foreground listener terminates`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const effects = [];
+  const record = { userId: 'member', groupId: 'house', status: 'joining' };
+  const watches = [];
+  let approved = false;
+  let refresh;
+  let receives = 0;
+  const memberWorkspace = { ...record, protocol: 2, drain: async () => {} };
+  const pendingWorkspace = {
+    protocol: null,
+    watch(changed, failed) {
+      const listener = { changed, failed, closed: false };
+      watches.push(listener);
+      if (watches.length === 2) failed(new Error('synthetic repeated terminal transport error'));
+      return () => { listener.closed = true; };
+    },
+    async sync() {
+      receives++;
+      if (approved) {
+        record.status = 'active';
+        refresh(record);
+      }
+      return { complete: approved, pending: 0, waitingForApproval: !approved };
+    },
+  };
+  const screen = screenHarness('src/hooks/use-workspace.tsx', { platform, exportName: 'WorkspaceProvider',
+    effect: callback => effects.push(callback), mocks: {
+      '@/components/planner-ui': {}, '@/contexts/workspace-context': { WorkspaceContext: { Provider: 'WorkspaceContextProvider' } },
+      'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
+      '@/platform/sharing/auth': { observeSharingUser: () => () => {} },
+      '@/platform/sharing/private-calendar-sync': { startPrivateCalendarForeground: () => () => {}, syncKnownPrivateCalendar: async () => {} },
+      '@/platform/sharing/startup-display': { readSavedStartupDisplay: async () => null, canShowPersonalStartup: async () => false,
+        startupDisplayCache: { read: async () => null } },
+      '@/platform/sharing/workspaces': { readSharingSelection: async () => null, hasSharingSessionEnabled: async () => true,
+        sharingSessionUser: async () => ({ uid: record.userId }), currentSharingWorkspace: async () => record,
+        openSharedWorkspace: async () => record.status === 'joining' ? pendingWorkspace : memberWorkspace,
+        saveSharingSelection: async () => {}, subscribeSharingChanges: fn => { refresh = fn; return () => {}; },
+        syncSharingWorkspace: async () => ({ kind: 'pending', waitingForSignal: true }) },
+    } });
+  const disposeBoot = effects[0]();
+  let disposeForeground;
+  try {
+    await screen.flush();
+    disposeForeground = effects.at(-1)();
+    await screen.flush();
+    assert.equal(watches.length, 1);
+    watches[0].failed(new Error('synthetic terminal transport error'));
+    await screen.flush();
+    assert.equal(receives, 1);
+    t.mock.timers.tick(30_000);
+    await screen.flush();
+    assert.equal(watches.length, 2, 'the invitation needs a live listener even while waiting for a human');
+    assert.equal(watches[0].closed, true);
+    t.mock.timers.tick(29_999);
+    await screen.flush();
+    assert.equal(watches.length, 2, 'a transport that fails on attachment cannot cause an immediate retry loop');
+    t.mock.timers.tick(1);
+    await screen.flush();
+    assert.equal(watches.length, 3);
+    assert.equal(watches[1].closed, true);
+    const settled = receives;
+    t.mock.timers.tick(600_000);
+    await screen.flush();
+    assert.equal(receives, settled, 'a healthy invitation listener stays idle');
+    approved = true;
+    watches[2].changed();
+    await screen.flush();
+    const state = screen.nodes().find(node => node.props.value?.ready)?.props.value;
+    assert.equal(state?.active, memberWorkspace, 'approval opens the membership in the same foreground session');
+  } finally { disposeForeground?.(); disposeBoot?.(); screen.unmount(); }
+});

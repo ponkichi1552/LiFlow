@@ -253,6 +253,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   };
 
   const manualForm = <ManualAnalysisForm retained={Boolean(retainedDigest)} hasManual={Boolean(manual)}
+    documentKey={manual ?? retainedDigest} getDocumentKey={() => manualRef.current ?? retainedDigest} reviewScope={owner ?? undefined}
     filename={analyzing ? analysis?.filename : filename ?? analysis?.filename} phase={analyzing ? 'analyzing' : preparing ? 'preparing' : undefined}
     picking={picking} canAnalyze={canAnalyze} reanalysis={Boolean(applianceId)} reviewing={Boolean(verified)}
     invalidManual={invalidManual ? result.message : undefined}
@@ -275,15 +276,16 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       setDisplayError(false);
     }} onAnalyze={() => void analyze()} />;
 
-  const header = <SettingsHeader title={verified ? '解析結果' : applianceId ? 'PDFを再解析' : '家電を追加'} onBack={() => { if (returnTo) router.dismissTo(returnTo); else router.back(); }} />;
-  if (selectedWorkId && !analysis && !result && !preparing) return <Page header={header}>
+  const goBack = () => { if (returnTo) router.dismissTo(returnTo); else router.back(); };
+  const header = <SettingsHeader title={verified ? '解析結果' : applianceId ? 'PDFを再解析' : '家電を追加'} onBack={goBack} />;
+  if (selectedWorkId && !analysis && !result && !preparing) return <Page header={header} onEdgeBack={goBack}>
     <Text accessibilityRole={workReadFailed || analysis === null || !owner ? 'alert' : undefined} style={styles.body}>
       {workReadFailed ? '保存した解析を読み込めませんでした。' : !owner || analysis === null ? 'この解析は見つかりませんでした。' : '保存した解析を読み込んでいます。'}
     </Text>
     {workReadFailed ? <AppButton title="解析状況を確認" onPress={retryWorkRead} /> : null}
   </Page>;
   return (
-    <Page keyboardAware header={header}>
+    <Page keyboardAware header={header} onEdgeBack={goBack}>
       {targetError ? <Card><Text accessibilityRole="alert" style={styles.message}>登録した家電を読み込めませんでした。</Text>
         <AppButton title="家電を再読込" variant="secondary" onPress={() => {
           setTargetRead(null);

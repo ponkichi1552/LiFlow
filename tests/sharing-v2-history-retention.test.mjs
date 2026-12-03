@@ -1,7 +1,7 @@
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture, draft, groupId, seeds } from './helpers/sharing-v2-repository-fixture.mjs';
+import { fixture, draft, groupId, receiptsFor, seeds } from './helpers/sharing-v2-repository-fixture.mjs';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { loadSharedFacts, applyReceivedSharedFacts, readSharingCheckpoint, applySharingSnapshot } from '../src/platform/storage/sharing-ledger.ts';
 import { buildSharedReplica, compactSharedReplica } from '../src/features/sharing/replica.ts';
@@ -18,6 +18,29 @@ import { createV2HistoryRetentionRuntime } from '../src/features/sharing/v2/hist
 import { sharedRosterDigest } from '../src/features/sharing/roster.ts';
 import { readFileSync } from 'node:fs';
 import { loadNativeModule } from './helpers/native-module.mjs';
+
+test('expired schedule-free shared completions are removed without making a schedule anchor or a rotation report', async t => {
+  let now = new Date('2026-09-02T01:00:00Z');
+  const f = await fixture({ clock: () => now }); const h = await f.device();
+  t.after(() => h.connection.close());
+  await h.repository.commit(seeds());
+  let ordinal = 0;
+  const actions = createV2PlannerActions(h.repository, { makeId: () => `retention-manual-${++ordinal}`, now: () => now });
+  const [{ entityId: choreId }] = await actions.addChore('臨時の家事');
+  const [report] = await actions.setHistoryOnlyCompletedIntent({ id:'completion-intent.55a4e011-1dac-4c8d-b817-a67189ae3912', digest: sharedDocumentDigest(choreId) },
+    { historyOnly: true, choreId, anchorDate: '2026-09-02', subjectUserId: 'owner', expectedTimeZone: 'Asia/Tokyo' },
+    true, { createdAt: now.toISOString() });
+  const facts = await loadSharedFacts(h.database, groupId);
+  await applyReceivedSharedFacts(h.database, groupId, facts, String(facts.length), h.repository.project,
+    null, now.getTime(), h.repository.evidenceForServerReceipts(receiptsFor(facts)));
+  now = new Date('2026-11-03T01:00:00Z');
+  const state = await h.repository.readState();
+  const plan = planV2HistoryRetention({ ...state, archive: f.archive, cutoff: '2026-10-03', throughSequence: facts.length, format: 3 });
+  assert.ok(plan.removedIds.includes(report.operationId));
+  assert.ok(!plan.body.anchors.some(row => row.choreId === choreId));
+  assert.ok(!plan.body.roundStates.some(row => row.choreId === choreId));
+  assert.deepEqual(plan.body.rotationProgress, []);
+});
 async function prepared(t, anchorDate = '2026-09-01', manualCertificate = true, format = 2, schedulerVersion) {
   let clock = new Date('2026-09-02T01:00:00Z'); const f = await fixture({ clock: () => clock, schedulerVersion });
   const owner = await f.device();
@@ -264,10 +287,12 @@ test('legacy archive deletion checks the collective certificate every original i
   assert.equal(events.includes('remove'), false); assert.equal(events.includes('close'), true);
   assert.ok(await h.owner.database.getFirstAsync("SELECT 1 FROM sync_outbox WHERE id='private-work'"));
   await h.owner.database.runAsync("DELETE FROM sync_outbox WHERE id='private-work'");
+  await h.owner.database.execAsync("CREATE TABLE calendar_drafts (slot TEXT PRIMARY KEY, draft_json TEXT)");
   await h.owner.database.runAsync("INSERT INTO calendar_drafts (slot, draft_json) VALUES ('personal', '{}')");
   events.length = 0; await removeRetainedLegacyArchive(input);
   assert.equal(events.includes('remove'), false); assert.equal(events.includes('close'), true);
   await h.owner.database.runAsync("DELETE FROM calendar_drafts WHERE slot='personal'");
+  await h.owner.database.execAsync("DROP TABLE calendar_drafts");
   const originalReceipt = h.receipts.values().next().value;
   const later = { ...originalReceipt, uploadSequence: h.head() + 1 };
   const updateReceipt = 'UPDATE sharing_v2_server_receipts SET receipt_json=? WHERE group_id=? AND operation_id=?';

@@ -10,9 +10,11 @@ import { createGoogleTaskCreateJournal, reserveGoogleTaskCreateInside, rejectGoo
 import type { GoogleTaskCreateIdentity, GoogleTaskCreateIntent } from '../../features/google-sync/task-create-intent';
 import { createGoogleTaskReadCache } from './google-task-read-cache.ts';
 import { withIsolatedSqliteTransaction } from './isolated-transaction.ts';
+import { supportsSeparateSqliteConnection, withReadOnlySqliteConnection } from './read-only-connection.ts';
 import { PlannerInputsChangedError } from './planner-read-retry.ts';
 import { actionCycleDate, previousCompletionState, appendCompletionActionInside, appendCompletionUndoInside, readCompletionJournalInside, seedCompletionJournalInside } from './completion-journal.ts';
-import { personalChoreHistoryCutoffInstant } from '../../domain/chores/history-retention.ts';
+import { choreHistoryCutoff, personalChoreHistoryCutoffInstant } from '../../domain/chores/history-retention.ts';
+import { localDayBoundary } from '../../domain/scheduling/local-day-boundary.ts';
 
 import { compareBuiltInChoreOrder } from '@/domain/chores/catalog';
 import { choreScheduleDefaults, resetChoreSchedule } from '@/domain/chores/schedule-defaults';
@@ -304,6 +306,7 @@ interface CompletionRow {
   completed_time_zone?: string | null;
   adaptive_operation_id?: string | null;
   seasonal_work?: ChoreCompletion['seasonalWork'] | null;
+  manual_record?: number;
   completed_by_member_id: string | null;
   outcome: ChoreCompletion['outcome'];
   source: ChoreCompletion['source'] | null;
@@ -322,9 +325,11 @@ function completionFromRow(row: CompletionRow): ChoreCompletion {
     ...(row.completed_time_zone ? { completedTimeZone: row.completed_time_zone } : {}),
     ...(row.adaptive_operation_id ? { adaptiveOperationId: row.adaptive_operation_id } : {}),
     ...(row.seasonal_work ? { seasonalWork: row.seasonal_work } : {}),
-    scheduledDate: (row.scheduled_date ?? undefined) as LocalDate | undefined,
-    scheduledWindowStart: (row.scheduled_window_start ?? undefined) as LocalDate | undefined,
-    scheduledWindowEnd: (row.scheduled_window_end ?? undefined) as LocalDate | undefined,
+    ...(row.manual_record === 2 ? { timeUnknown: true } : {}),
+    ...(row.manual_record ? { manualRecord: true } : {}),
+    scheduledDate: (row.manual_record ? undefined : row.scheduled_date ?? undefined) as LocalDate | undefined,
+    scheduledWindowStart: (row.manual_record ? undefined : row.scheduled_window_start ?? undefined) as LocalDate | undefined,
+    scheduledWindowEnd: (row.manual_record ? undefined : row.scheduled_window_end ?? undefined) as LocalDate | undefined,
     ...(row.source === 'googleTasks' ? { estimatedDate: false } : {}),
   };
 }
@@ -386,11 +391,15 @@ const localWasteScheduleQuery = 'SELECT id, household_id, label, weekdays_json, 
 const localHiddenWasteQuery = `SELECT h.schedule_id, h.occurrence_date FROM hidden_waste_occurrences h
   JOIN weekly_waste_schedules w ON w.id = h.schedule_id WHERE w.household_id = ?`;
 
-function wasteScheduleSettings(wasteRows: WasteRow[], hiddenRows: HiddenWasteRow[], today: LocalDate) {
-  const wasteSchedules = wasteRows.map((row): WeeklyWasteSchedule => ({
+function storedWasteSchedule(row: WasteRow): WeeklyWasteSchedule {
+  return {
     id: row.id, householdId: row.household_id, label: row.label, collectionWeekdays: parseJson<Weekday[]>(row.weekdays_json, []),
     recurrence: row.recurrence, anchorDate: (row.anchor_date ?? undefined) as LocalDate | undefined, monthlyDay: row.monthly_day ?? undefined,
-  }));
+  };
+}
+
+function wasteScheduleSettings(wasteRows: WasteRow[], hiddenRows: HiddenWasteRow[], today: LocalDate) {
+  const wasteSchedules = wasteRows.map(storedWasteSchedule);
   const through = addDays(today, 35);
   const dates = wasteSchedules.flatMap(schedule => generateWeeklyCollectionDates(schedule, today, through));
   const hidden = new Set(hiddenRows.map(row => `${row.schedule_id}:${row.occurrence_date}`));
@@ -517,27 +526,30 @@ async function loadApplianceCareReviewContextImpl(
   applianceId: EntityId,
   viewer: string | null = null,
 ): Promise<ApplianceCareReviewContext | null> {
-  const row = await database.getFirstAsync<ApplianceRow>(
-    `SELECT id, household_id, manufacturer, product_name, model_number, category, display_name,
-     official_product_url, official_manual_url, analysis_json, local_owner_uid, created_at, updated_at
-     FROM appliances WHERE id = ? AND household_id = ?`, applianceId, LOCAL_HOUSEHOLD_ID,
+  const row = await database.getFirstAsync<ApplianceRow & { frequency_mode: FrequencyMode | null }>(
+    `SELECT a.id, a.household_id, a.manufacturer, a.product_name, a.model_number, a.category, a.display_name,
+     a.official_product_url, a.official_manual_url, a.analysis_json, a.local_owner_uid, a.created_at, a.updated_at, s.frequency_mode
+     FROM appliances a LEFT JOIN household_settings s ON s.household_id=a.household_id
+     WHERE a.id=? AND a.household_id=?`, applianceId, LOCAL_HOUSEHOLD_ID,
   );
   if (!row || !canReadLocalAppliance(row.local_owner_uid, viewer)) return null;
-  const settings = await database.getFirstAsync<{ frequency_mode: FrequencyMode }>('SELECT frequency_mode FROM household_settings WHERE household_id=?', LOCAL_HOUSEHOLD_ID);
   const definitionRows = await database.getAllAsync<DefinitionRow>(
-    'SELECT id, enabled, definition_json FROM chore_definitions WHERE household_id = ?', LOCAL_HOUSEHOLD_ID,
+    `SELECT id, enabled, definition_json FROM chore_definitions WHERE household_id=? AND (
+       json_extract(definition_json,'$.applianceId')=? OR (
+         COALESCE(json_extract(definition_json,'$.applianceId'),'')='' AND
+         json_extract(definition_json,'$.applianceCareSource.manufacturer')=? AND
+         json_extract(definition_json,'$.applianceCareSource.productName')=? AND
+         json_extract(definition_json,'$.applianceCareSource.modelNumber')=?))`,
+    LOCAL_HOUSEHOLD_ID, applianceId, row.manufacturer || null, row.product_name || null, row.model_number || null,
   );
   return {
-    frequencyMode: settings?.frequency_mode ?? 'balanced',
+    frequencyMode: row.frequency_mode ?? 'balanced',
     appliance: applianceFromRow(row),
     chores: definitionRows.map((definitionRow) => ({
       ...(JSON.parse(definitionRow.definition_json) as ChoreDefinition),
       id: definitionRow.id,
       enabled: Boolean(definitionRow.enabled),
-    })).filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && row.manufacturer && row.product_name && row.model_number
-      && chore.applianceCareSource?.manufacturer === row.manufacturer
-      && chore.applianceCareSource.productName === row.product_name
-      && chore.applianceCareSource.modelNumber === row.model_number)),
+    })),
   };
 }
 
@@ -589,7 +601,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
       'SELECT id, predecessor_chore_id, successor_chore_id, policy_json FROM chore_dependencies WHERE household_id = ?', LOCAL_HOUSEHOLD_ID,
     ),
     database.getAllAsync<CompletionRow>(
-      `SELECT id, household_id, chore_id, completed_at, completed_local_date, completed_time_zone, adaptive_operation_id, seasonal_work, completed_by_member_id, source, schedule_entry_id,
+      `SELECT id, household_id, chore_id, completed_at, completed_local_date, completed_time_zone, adaptive_operation_id, seasonal_work, manual_record, completed_by_member_id, source, schedule_entry_id,
               scheduled_date, scheduled_window_start, scheduled_window_end, outcome
        FROM chore_completions WHERE household_id = ? AND
          (julianday(completed_at) >= julianday(?) OR scheduled_date >= ? OR scheduled_window_start >= ?) ORDER BY julianday(completed_at) DESC`,
@@ -1018,7 +1030,47 @@ export interface SetupSubmission {
   previousDates: Record<EntityId, { date?: LocalDate; estimated?: boolean; unknownReason?: 'unknown' | 'skipped' }>;
   weatherLocation: WeatherLocation | null;
   wasteSchedules?: readonly WasteScheduleInput[];
+  originalWasteSchedules?: readonly WeeklyWasteSchedule[];
   dayTypes?: import('../../features/planner/day-type-capacity').DayTypeCapacity;
+}
+
+export class FirstSetupWasteConflict extends Error {
+  readonly scheduleId: string;
+  readonly latest: WeeklyWasteSchedule | null;
+
+  constructor(original: WeeklyWasteSchedule, latest: WeeklyWasteSchedule | null) {
+    super(latest ? `「${original.label}」の収集日が変更されました。最新の内容を確認してください。`
+      : `「${original.label}」の収集日は削除されています。必要な場合は追加してください。`);
+    this.scheduleId = original.id;
+    this.latest = latest;
+  }
+}
+
+async function applyFirstSetupWaste(database: SQLiteDatabase, schedules: WasteScheduleInput[], originals: readonly WeeklyWasteSchedule[]) {
+  const proposals = new Map(schedules.map(schedule => [schedule.id, schedule]));
+  for (const original of originals) {
+    const proposed = proposals.get(original.id);
+    proposals.delete(original.id);
+    const originalValue = JSON.stringify(normalizeWasteSchedule(original));
+    if (proposed && JSON.stringify(proposed) === originalValue) continue;
+    const row = await database.getFirstAsync<WasteRow>('SELECT * FROM weekly_waste_schedules WHERE id=? AND household_id=?', original.id, LOCAL_HOUSEHOLD_ID);
+    const latest = row && storedWasteSchedule(row);
+    if (!proposed) {
+      if (!row || !latest) continue;
+      if (JSON.stringify(normalizeWasteSchedule(latest)) !== originalValue) throw new FirstSetupWasteConflict(original, latest);
+      await moveWasteScheduleToTrash(database, row);
+    } else {
+      if (!latest) throw new FirstSetupWasteConflict(original, null);
+      let merged: WasteScheduleInput;
+      try { merged = mergeWasteScheduleEdits(latest, proposed, original); }
+      catch { throw new FirstSetupWasteConflict(original, latest); }
+      await saveWeeklyWasteScheduleImpl(database, merged);
+    }
+  }
+  // The unclaimed IDs and all ID-less proposals are new registrations.
+  for (const schedule of schedules) {
+    if (!schedule.id || proposals.has(schedule.id)) await saveWeeklyWasteScheduleImpl(database, schedule);
+  }
 }
 
 async function completeFirstSetupImpl(database: SQLiteDatabase, submission: SetupSubmission): Promise<void> {
@@ -1074,7 +1126,7 @@ async function completeFirstSetupImpl(database: SQLiteDatabase, submission: Setu
         !previous.date ? 1 : 0, !previous.date ? previous.unknownReason ?? 'unknown' : null,
       );
     }
-    for (const schedule of wasteSchedules) await saveWeeklyWasteScheduleImpl(database, schedule);
+    if (submission.wasteSchedules) await applyFirstSetupWaste(database, wasteSchedules, submission.originalWasteSchedules ?? []);
     await synchronizeAdaptiveRepositoryInside(database);
   });
   const household = initializedHouseholds.get(database);
@@ -1218,15 +1270,15 @@ async function resetAllChoreSchedulesImpl(database: SQLiteDatabase): Promise<voi
   if (changed) plannerVersions.set(database, (plannerVersions.get(database) ?? 0) + 1);
 }
 
-async function addPersonalChoreImpl(database: SQLiteDatabase, input: { name: string; intervalDays: number } & CustomChoreOptions): Promise<ChoreDefinition> {
+async function addPersonalChoreImpl(database: SQLiteDatabase, input: { name: string; intervalDays?: number } & CustomChoreOptions): Promise<ChoreDefinition> {
   if (sharedRepositoryAdapter(database)) throw new Error('個人用の保存先を確認してください。');
   const chore = createCustomPersonalChore(createId('custom-chore'), LOCAL_HOUSEHOLD_ID, input.name, input.intervalDays, input);
   await ensureLocalHouseholdImpl(database);
   await withAdaptiveOwnerTransaction(database, async () => {
     const { today } = await adaptiveOwnerClock(database, new Date(), { today: localDateFromDate(new Date()), timeZone: getDeviceTimeZone() });
     await database.runAsync('INSERT INTO chore_definitions(id,household_id,name,enabled,definition_json) VALUES(?,?,?,?,?)',
-      chore.id, chore.householdId, chore.name, 1, JSON.stringify(chore));
-    await database.runAsync('INSERT INTO chore_state(chore_id,initial_pending,initial_scheduled_date) VALUES(?,1,?)', chore.id, today);
+      chore.id, chore.householdId, chore.name, Number(chore.enabled), JSON.stringify(chore));
+    await database.runAsync('INSERT INTO chore_state(chore_id,initial_pending,initial_scheduled_date) VALUES(?,1,?)', chore.id, chore.enabled ? today : null);
     await database.runAsync('INSERT INTO chore_assignments(chore_id,member_id) VALUES(?,?)', chore.id, LOCAL_MEMBER_ID);
     await synchronizeAdaptiveRepositoryInside(database);
   });
@@ -1633,6 +1685,52 @@ async function completeChoreWithReceiptImpl(database: SQLiteDatabase, entry: Cho
   return receipt;
 }
 
+/** Record an actual private completion even when its recommended day has not arrived. */
+async function recordPersonalChoreImpl(database: SQLiteDatabase, choreId: EntityId, date: LocalDate, now = new Date()) {
+  parseLocalDate(date);
+  await assertPersonalPlannerDatabase(database);
+  let receipt: ChoreCompletion | undefined;
+  await withAdaptiveOwnerTransaction(database, async () => {
+    const { today, timeZone, owner } = await adaptiveOwnerClock(database, now, { today: localDateFromDate(now), timeZone: getDeviceTimeZone() });
+    if (date < choreHistoryCutoff(today) || date > today) throw new Error('今日から1か月以内の実施日を選んでください。');
+    const dayStart = localDayBoundary(date, timeZone);
+    const dayEnd = localDayBoundary(addDays(date, 1), timeZone);
+    if (dayStart >= dayEnd) throw new Error('実施日を選び直してください。');
+    const { definition: chore } = await readPersonalCalendarChoreImpl(database, choreId);
+    if (chore.archived || chore.personalSchedulingKind === 'seasonal') {
+      throw new Error('この家事はここから記録できません。');
+    }
+    const duplicates = await database.getFirstAsync<{ id: string }>(
+      `SELECT id FROM chore_completions WHERE household_id=? AND chore_id=? AND outcome='completed'
+       AND (completed_local_date=? OR (completed_local_date IS NULL AND julianday(completed_at)>=julianday(?) AND julianday(completed_at)<julianday(?))) LIMIT 1`,
+      LOCAL_HOUSEHOLD_ID, choreId, date, new Date(dayStart).toISOString(), new Date(dayEnd).toISOString(),
+    );
+    if (duplicates) return;
+    const adaptive = chore.enabled && usesPersonalAdaptivePlanner(chore) ? await readAdaptivePersonalInside(database, choreId) : null;
+    const context = owner?.common ? await readPersonalAdaptiveContextInside(database, { householdId: LOCAL_HOUSEHOLD_ID, memberId: LOCAL_MEMBER_ID, now, timeZone }) : null;
+    if (context?.suppressedChoreIds?.has(choreId)) throw new Error('この家事は共有家事の画面から記録してください。');
+    const plan = adaptive?.plan;
+    const fixedDate = plan?.manualDate ?? (chore.personalSchedule?.calendarTiming || chore.personalSchedule?.once || chore.personalSchedule?.monthlyDay
+      ? plan?.recommendedDate ?? chore.personalSchedule?.startDate : undefined);
+    const historical = Boolean(adaptive?.state.lastPlanCompletion?.date && date < adaptive.state.lastPlanCompletion.date);
+    const plannedRow = plan && !historical && (!fixedDate || fixedDate === date) ? await database.getFirstAsync<ScheduleEntryRow>(
+      'SELECT entry_json FROM chore_schedule_entries WHERE id=? AND household_id=? AND chore_id=?', plan.id, LOCAL_HOUSEHOLD_ID, choreId,
+    ) : null;
+    const historyOnly = !plannedRow && (!chore.enabled || usesPersonalAdaptivePlanner(chore) || Boolean(fixedDate));
+    const entry: CompletionTarget = plannedRow ? JSON.parse(plannedRow.entry_json)
+      : { id: createId(historyOnly ? 'chore-history' : 'chore-record'), householdId: LOCAL_HOUSEHOLD_ID, choreId };
+    const dateOnly = date !== today;
+    const completedAt = new Date(dateOnly ? dayStart : now.getTime()).toISOString();
+    if (!await persistChoreCompletion(database, entry, completedAt, 'inApp', undefined, { localDate: date, timeZone, dateOnly, useRecordedDay: true, historyOnly })) {
+      throw new Error('予定が変わりました。家事を選び直してください。');
+    }
+    const row = await database.getFirstAsync<CompletionRow>('SELECT * FROM chore_completions WHERE schedule_entry_id=?', entry.id);
+    if (!row) throw new Error('実施記録を確認できませんでした。');
+    receipt = completionFromRow(row);
+  });
+  return receipt;
+}
+
 /** A durable native input uses the same journal and Google intent transaction as an ordinary completion. */
 async function commitWidgetCompletionOperationImpl(database: SQLiteDatabase, raw: WidgetCompletionOperation,
   assertAccess: () => void | Promise<void>): Promise<'saved' | 'alreadyApplied' | 'targetChanged'> {
@@ -1973,7 +2071,7 @@ async function persistChoreCompletion(
   completedAt: string,
   source: NonNullable<ChoreCompletion['source']>,
   memberId?: EntityId,
-  recorded?: { localDate: LocalDate; timeZone: string },
+  recorded?: { localDate: LocalDate; timeZone: string; dateOnly?: boolean; useRecordedDay?: boolean; historyOnly?: boolean },
 ): Promise<boolean> {
   const instant = Date.parse(completedAt);
   if (!Number.isFinite(instant)) throw new Error('家事の実施日時を確認してください。');
@@ -1990,6 +2088,7 @@ async function persistChoreCompletion(
   }
   const completedDate = clock.localDate;
   const completedTimeZone = clock.timeZone;
+  const manualRecord = recorded?.useRecordedDay ? recorded.dateOnly ? 2 : 1 : 0;
   const previousStateRow = await database.getFirstAsync<StateRow>(
     `SELECT chore_id, last_completed_date, last_completed_estimated, initial_pending,
      initial_scheduled_date, unknown_reason FROM chore_state WHERE chore_id = ?`, entry.choreId,
@@ -2008,25 +2107,25 @@ async function persistChoreCompletion(
   );
   if (existing?.outcome === 'completed') return false;
   const completionId = existing?.id ?? createId('completion');
-  const adaptiveOperationId = await applyAdaptiveCompletionInside(database, entry, completionId, completedAt, completedDate, completedTimeZone);
+  const adaptiveOperationId = recorded?.historyOnly ? undefined : await applyAdaptiveCompletionInside(database, entry, completionId, completedAt, completedDate, completedTimeZone);
   if (adaptiveOperationId === false) return false;
-  if (!adaptiveOperationId) await seedCompletionJournalInside(database, entry.choreId, getDeviceTimeZone());
+  if (!adaptiveOperationId && !recorded?.historyOnly) await seedCompletionJournalInside(database, entry.choreId, getDeviceTimeZone());
   if (existing) {
     await database.runAsync(
       `UPDATE chore_completions SET outcome = 'completed', completed_at = ?, completed_local_date = ?, completed_time_zone = ?,
        completed_by_member_id = ?, source = ?, scheduled_date = ?,
-       scheduled_window_start = ?, scheduled_window_end = ?, previous_chore_state_json = ? WHERE id = ?`,
+       scheduled_window_start = ?, scheduled_window_end = ?, previous_chore_state_json = ?, manual_record = ? WHERE id = ?`,
       completedAt, completedDate, completedTimeZone, memberId ?? null, source, entry.suggestedDate ?? null, entry.windowStart ?? null, entry.windowEnd ?? null,
-      previousStateJson, completionId,
+      previousStateJson, manualRecord, completionId,
     );
   } else {
     await database.runAsync(
       `INSERT INTO chore_completions
        (id, household_id, chore_id, completed_at, completed_local_date, completed_time_zone, completed_by_member_id, source, schedule_entry_id,
-        scheduled_date, scheduled_window_start, scheduled_window_end, outcome, previous_chore_state_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)`,
+        scheduled_date, scheduled_window_start, scheduled_window_end, outcome, previous_chore_state_json, manual_record)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`,
       completionId, entry.householdId, entry.choreId, completedAt, completedDate, completedTimeZone, memberId ?? null, source,
-      entry.id, entry.suggestedDate ?? null, entry.windowStart ?? null, entry.windowEnd ?? null, previousStateJson,
+      entry.id, entry.suggestedDate ?? null, entry.windowStart ?? null, entry.windowEnd ?? null, previousStateJson, manualRecord,
     );
   }
   if (adaptiveOperationId) {
@@ -2035,14 +2134,15 @@ async function persistChoreCompletion(
     await database.runAsync('UPDATE chore_completions SET adaptive_operation_id=?,seasonal_work=? WHERE id=?', adaptiveOperationId,
       seasonal ? JSON.parse(seasonal.event_json).work : null, completionId);
   }
-  else await appendCompletionActionInside(database, { operationId: createId('completion-action'), completionId,
+  else if (!recorded?.historyOnly) await appendCompletionActionInside(database, { operationId: createId('completion-action'), completionId,
     choreId: entry.choreId, completedAt, localDate: completedDate, timeZone: completedTimeZone,
     scheduledDate: entry.suggestedDate, windowStart: entry.windowStart, previousState, source,
     origin: parseSharedMirrorEntryId(entry.id) ? 'shared' : 'personal' });
+  if (recorded?.historyOnly) return true;
   if (source !== 'googleTasks') await markPendingGoogleStatus(database, entry.id, 'completed');
   // Historical Google completions must not move a newer local completion backwards.
   // Future checkmarks retain their actual timestamp but take effect on their scheduled day.
-  const windowStart = entry.windowStart ?? entry.suggestedDate;
+  const windowStart = manualRecord ? undefined : entry.windowStart ?? entry.suggestedDate;
   if ((adaptiveOperationId || !windowStart || completedDate >= windowStart)
     && (!previousState?.lastCompletedDate || completedDate >= previousState.lastCompletedDate)) {
     await database.runAsync(
@@ -2180,6 +2280,10 @@ async function undoCompletionInTransaction(
      FROM chore_completions WHERE id = ?`, completionId,
   );
   if (!completion || completion.outcome !== 'completed') return false;
+  if (completion.schedule_entry_id?.startsWith('chore-history-')) {
+    await database.runAsync("UPDATE chore_completions SET outcome='incomplete' WHERE id=?", completionId);
+    return true;
+  }
   if (completion.adaptive_operation_id && completion.seasonal_work) {
     const context = await readPersonalAdaptiveContextInside(database, { householdId: LOCAL_HOUSEHOLD_ID, memberId: LOCAL_MEMBER_ID,
       now: new Date(), timeZone: getDeviceTimeZone(), today });
@@ -2515,17 +2619,19 @@ async function initializeWasteTrash(database: SQLiteDatabase) {
   if (sharedRepositoryAdapter(database)) throw new Error('個人のゴミ収集日は個人の保存先で操作してください。');
   await database.execAsync('CREATE TABLE IF NOT EXISTS deleted_waste_schedules(token TEXT PRIMARY KEY, household_id TEXT NOT NULL, schedule_id TEXT NOT NULL, label TEXT NOT NULL, value_json TEXT NOT NULL, hidden_json TEXT NOT NULL, deleted_at TEXT NOT NULL)');
 }
+async function moveWasteScheduleToTrash(database: SQLiteDatabase, row: WasteRow): Promise<WasteDeletionReceipt> {
+  await initializeWasteTrash(database);
+  const hidden = await database.getAllAsync<{ occurrence_date: LocalDate }>('SELECT occurrence_date FROM hidden_waste_occurrences WHERE schedule_id=?', row.id);
+  const token = createId('waste-delete');
+  await database.runAsync('INSERT INTO deleted_waste_schedules VALUES(?,?,?,?,?,?,?)', token, LOCAL_HOUSEHOLD_ID, row.id, row.label, JSON.stringify(row), JSON.stringify(hidden.map(item => item.occurrence_date)), new Date().toISOString());
+  await database.runAsync('DELETE FROM weekly_waste_schedules WHERE id=? AND household_id=?', row.id, LOCAL_HOUSEHOLD_ID);
+  return { token, label: row.label };
+}
 async function deleteWeeklyWasteScheduleImpl(database: SQLiteDatabase, scheduleId: EntityId): Promise<WasteDeletionReceipt | null> {
-  await initializeWasteTrash(database); let receipt: WasteDeletionReceipt | null = null;
-  await withAdaptiveOwnerTransaction(database, async () => {
-    const row = await database.getFirstAsync<{ id: string; household_id: string; label: string; weekdays_json: string; recurrence: string; anchor_date: string | null; monthly_day: number | null }>('SELECT * FROM weekly_waste_schedules WHERE id=? AND household_id=?', scheduleId, LOCAL_HOUSEHOLD_ID);
-    if (!row) return;
-    const hidden = await database.getAllAsync<{ occurrence_date: LocalDate }>('SELECT occurrence_date FROM hidden_waste_occurrences WHERE schedule_id=?', scheduleId);
-    const token = createId('waste-delete');
-    await database.runAsync('INSERT INTO deleted_waste_schedules VALUES(?,?,?,?,?,?,?)', token, LOCAL_HOUSEHOLD_ID, scheduleId, row.label, JSON.stringify(row), JSON.stringify(hidden.map(item => item.occurrence_date)), new Date().toISOString());
-    await database.runAsync('DELETE FROM weekly_waste_schedules WHERE id=? AND household_id=?', scheduleId, LOCAL_HOUSEHOLD_ID);
-    receipt = { token, label: row.label };
-  }); return receipt;
+  return withAdaptiveOwnerTransaction(database, async () => {
+    const row = await database.getFirstAsync<WasteRow>('SELECT * FROM weekly_waste_schedules WHERE id=? AND household_id=?', scheduleId, LOCAL_HOUSEHOLD_ID);
+    return row ? moveWasteScheduleToTrash(database, row) : null;
+  });
 }
 async function restoreDeletedWasteScheduleImpl(database: SQLiteDatabase, token: string): Promise<void> {
   await initializeWasteTrash(database);
@@ -2960,7 +3066,15 @@ export const commitCalendarAvailabilitySuccess = serializePlannerOperation(commi
 export const initializeLocalDatabase = serializePlannerOperation(initializeLocalDatabaseImpl);
 export const bindGoogleSyncAccount = serializeDatabaseOperation(bindGoogleSyncAccountImpl);
 export const ensureLocalHousehold = serializePlannerOperation(ensureLocalHouseholdImpl);
-export const loadApplianceCareReviewContext = serializeDatabaseOperation(loadApplianceCareReviewContextImpl);
+/** Native displays can read the last commit while an unrelated planner write is running. */
+function readCommittedPersonalView<T>(database: SQLiteDatabase, read: (connection: SQLiteDatabase) => Promise<T>) {
+  return supportsSeparateSqliteConnection(database) && !sharedRepositoryAdapter(database)
+    ? withReadOnlySqliteConnection(database, read)
+    : withPlannerDatabaseOperation(database, () => read(database));
+}
+export function loadApplianceCareReviewContext(database: SQLiteDatabase, applianceId: EntityId, viewer: string | null = null) {
+  return readCommittedPersonalView(database, connection => loadApplianceCareReviewContextImpl(connection, applianceId, viewer));
+}
 export const loadPlannerSnapshot = retryOwnerRead(serializePlannerOperation(loadPlannerSnapshotImpl));
 /** Cold recovery reads the previously committed plan without recalculating or publishing it. */
 export const readSavedPlannerSnapshot = serializeDatabaseOperation(async (database: SQLiteDatabase, now: Date = new Date()) => {
@@ -2991,6 +3105,7 @@ export const setChoreEnabled = serializePlannerOperation(setChoreEnabledImpl, 's
 export const setChoresEnabled = serializePlannerOperation(setChoresEnabledImpl, 'setChoresEnabled');
 export const completeChore = serializePlannerOperation(completeChoreImpl, 'completeChore');
 export const completeChoreWithReceipt = serializePlannerOperation(completeChoreWithReceiptImpl, 'completeChoreWithReceipt');
+export const recordPersonalChore = serializePlannerOperation(recordPersonalChoreImpl);
 export const commitWidgetCompletionOperation = serializePlannerOperation(commitWidgetCompletionOperationImpl);
 export const undoCompletionReceipt = serializePlannerOperation(undoCompletionReceiptImpl, 'undoCompletionReceipt');
 export const mirrorSharedChoreCompletions = serializeDatabaseOperation(mirrorSharedChoreCompletionsImpl);
@@ -3003,7 +3118,9 @@ export const setPersonalDateTaskCompletedIntent = serializePlannerOperation((dat
   intent: PersonalCompletionIntentIdentity, assertAccess: () => void | Promise<void>) => setPersonalDateTaskCompletedImpl(database, command, assertAccess, { ...intent }));
 export const importGoogleTaskCompletions = serializePlannerOperation(importGoogleTaskCompletionsImpl, 'importGoogleTaskCompletions');
 export const importGoogleTaskChanges = serializePlannerOperation(importGoogleTaskChangesImpl, 'importGoogleTaskChanges');
-export const loadPersonalPlacementPreferences = serializeDatabaseOperation(loadPersonalPlacementPreferencesImpl);
+export function loadPersonalPlacementPreferences(database: SQLiteDatabase) {
+  return readCommittedPersonalView(database, loadPersonalPlacementPreferencesImpl);
+}
 export const savePersonalPlacementPreferences = serializePlannerOperation(savePersonalPlacementPreferencesImpl);
 export const undoCompletedChore = serializePlannerOperation(undoCompletedChoreImpl, 'undoCompletedChore');
 export const recordIncompleteChore = serializePlannerOperation(recordIncompleteChoreImpl, 'recordIncompleteChore');

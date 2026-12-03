@@ -6,7 +6,7 @@ export type HomeWeatherMode = 'off' | 'today' | 'week';
 export const HOME_BACKGROUND_KEY = 'liflow.home.background.v1';
 export const HOME_BACKGROUND_OPTIONS = [
   { id: 'standard', label: '標準' }, { id: 'sky', label: '空色' },
-  { id: 'leaf', label: '若葉' }, { id: 'wisteria', label: '藤色' },
+  { id: 'leaf', label: '若葉' }, { id: 'sakura', label: '桜色' }, { id: 'wisteria', label: '藤色' },
   { id: 'weather', label: '天気に合わせる' },
 ] as const;
 export type HomeBackground = (typeof HOME_BACKGROUND_OPTIONS)[number]['id'];

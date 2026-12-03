@@ -8,6 +8,35 @@ import { calendarMonthTitleText } from '../src/features/calendar/month-title-tex
 import { calendarPreviewTitleLayout } from '../src/features/calendar/event-preview-title-layout.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
+import React from 'react';
+import { calendarMonthRows } from '../src/features/calendar/month-rows.ts';
+import { OWN_BIRTHDAY_EVENT_ID } from '../src/domain/calendar/own-birthday.ts';
+
+test('a tappable prepared date announces its public holiday and own birthday while detail cells are pending', t => {
+  const marked = '2027-01-01';
+  const opened = [];
+  const ui = screenHarness('src/features/calendar/month-scroll-surface.tsx', {
+    exportName: 'CalendarMonthScrollSurface',
+    props: {
+      rows: calendarMonthRows(['2026-12-27'], 130),
+      preview: {
+        today: '2026-12-03', selected: marked, dark: false, maxEvents: 2, appearances: new Map(),
+        eventsOn: day => day === marked ? [{ eventId: OWN_BIRTHDAY_EVENT_ID, birthday: true }] : [],
+        eventErrorOn: () => null, onOpen: date => opened.push(date),
+      },
+    },
+    mocks: { react: { ...React, memo: component => component } },
+  });
+  t.after(() => ui.unmount());
+  const dates = ui.nodes().filter(node => node.type === 'Pressable');
+  const target = dates.find(node => node.props.accessibilityLabel.startsWith('2027年1月1日'));
+  assert.match(target.props.accessibilityLabel, /元日/);
+  assert.match(target.props.accessibilityLabel, /自分の誕生日/);
+  assert.ok(dates.filter(node => node !== target).every(node => !/元日|自分の誕生日/.test(node.props.accessibilityLabel)));
+  target.props.onPress();
+  assert.deepEqual(opened, [marked]);
+});
+
 test('narrow calendar previews fit the opening seven Japanese characters without shrinking wider labels', () => {
   const title = '洗濯乾燥機のフィルター点検';
   for (const [width, height] of [[29, 18], [32, 20], [53, 24], [100, 20]]) {

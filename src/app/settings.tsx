@@ -97,21 +97,43 @@ export default function SettingsScreen() {
   const params = useLocalSearchParams<{ section?: string }>();
   if (params.section === 'personal-setup') return <SharedHomePersonalSetup />;
   if (params.section === 'account-deletion') return <AccountDeletionSettings />;
+  if (params.section === 'account-deletion-receipt') return <AccountDeletionSettings receiptOnly />;
   const section = settingsCategory(params.section);
   if (!section || section === 'chores' || section === 'appearance' || section === 'credits') return <SettingsNavigationScreen section={section} />;
   return <SettingsDataScreen key={section} section={section} />;
 }
 
-function AccountDeletionSettings() {
+function AccountDeletionSettings({ receiptOnly = false }: { receiptOnly?: boolean }) {
   const userId = useContext(WorkspaceContext)?.userId ?? null;
+  if (receiptOnly && userId) return <Redirect href={{ pathname: '/settings', params: { section: 'account' } }} />;
   return <AccountDeletionScreen key={userId ?? 'receipt'} userId={userId}
     onBack={() => router.canGoBack() ? router.back() : router.replace({ pathname: '/settings', params: { section: 'account' } })} />;
+}
+
+function AccountDeletionReceiptAction({ disabled, onOpen }: { disabled: boolean; onOpen(): void }) {
+  const [available, setAvailable] = useState(false);
+  useFocusEffect(useCallback(() => {
+    let focused = true;
+    void import('@/platform/sharing/account-deletion')
+      .then(runtime => runtime.readSavedAccountDeletionReceipt())
+      .then(
+        receipt => { if (focused) setAvailable(Boolean(receipt)); },
+        () => { if (focused) setAvailable(false); },
+      );
+    return () => { focused = false; };
+  }, []));
+
+  return available ? <SettingsAction title="削除の状態を確認" intent="auxiliary" disabled={disabled} onPress={onOpen} /> : null;
 }
 
 function SharedHomePersonalSetup() {
   const workspace = useContext(WorkspaceContext);
   const selected = workspace?.active?.protocol === 2 ? workspace.active : workspace?.startupDisplay?.record;
-  if (!workspace?.ready || !selected || selected.userId !== workspace.userId) return <Redirect href="/(tabs)" />;
+  if (!workspace?.ready || !selected && workspace.restoration === 'waiting') {
+    const back = () => returnFromSettings();
+    return <PlannerLoadState title="初回設定" message="所属グループを確認中…" error={null} onBack={back} onEdgeBack={back} />;
+  }
+  if (!selected || selected.userId !== workspace.userId) return <Redirect href="/(tabs)" />;
   return <PersonalSetup key={`${selected.userId}:${selected.groupId}`} />;
 }
 
@@ -122,7 +144,7 @@ function PersonalSetup() {
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const back = () => returnFromSettings();
   const { snapshot, error, database, refresh, readError, readSnapshot } = personal;
-  if (!snapshot) return <PlannerLoadState title="初回設定" message="個人の家事を読み込んでいます。" error={error} retry={refresh} onBack={back} />;
+  if (!snapshot) return <PlannerLoadState title="初回設定" message="個人の家事を読み込んでいます。" error={error} retry={refresh} onBack={back} onEdgeBack={back} />;
   if (snapshot.settings.setupCompleted && !startedSaving) return <Redirect href="/(tabs)" />;
   return <FirstRunSetupForm snapshot={snapshot} onExit={back} exitAccessibilityLabel="ホームに戻る" loadError={error}
     persist={async submission => {
@@ -137,7 +159,7 @@ function PersonalSetup() {
 }
 
 function SettingsDataScreen({ section }: { section: SettingsCategory }) {
-  const { snapshot, error: loadError, refresh, database, weatherOutcome } = usePersonalSettingsData();
+  const { snapshot, error: loadError, refresh, database, weatherOutcome } = usePersonalSettingsData({ includeChores: false });
   const workspace = useContext(WorkspaceContext);
   const back = () => returnFromSettings(section);
   if (!snapshot) return <PlannerLoadState title={settingsTitles[section]} message="設定を読み込んでいます。" error={loadError} retry={refresh} onBack={back} onEdgeBack={back} />;
@@ -261,7 +283,8 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
 
   const [googleMessage, setGoogleMessage] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
   const weatherSuggestions = useMunicipalitySuggestions(weatherRegion, weatherSearchEnabled);
-  const googleOAuthConfigured = getGoogleSyncOAuthConfig().configured;
+  const googleSection = section === 'tasks' || section === 'account';
+  const googleOAuthConfigured = googleSection && getGoogleSyncOAuthConfig().configured;
 
   const googleReadGeneration = useRef(0);
   const cancelGoogleReads = useCallback(() => { googleReadGeneration.current++; }, []);
@@ -556,7 +579,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     finally { endOperation('notifications'); setNotificationUpdating(false); }
   };
 
-  const calendarAvailabilityForm = !snapshot.sharing ? <View style={{ gap: 12 }}>
+  const calendarAvailabilityForm = googleSection && !snapshot.sharing ? <View style={{ gap: 12 }}>
             <SettingsCheckbox label={section === 'account' ? '空き時間を家事配分に使う' : 'Googleカレンダーの予定を家事日調整に使う'}
               description={!googleSyncState?.enabled ? 'Google Tasksの「家事の同期」をオンにすると使えます。' : section !== 'account' ? 'メインカレンダーの空き時間だけを使います。' : undefined}
               accessibilityLabel="Googleカレンダーの予定を家事日調整に使う"
@@ -572,7 +595,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
             {calendarAvailabilityMessage ? <Text style={styles.hint}>{calendarAvailabilityMessage}</Text> : null}
 
   </View> : null;
-  const googleTasksForm = section === 'account' ? <AccountPersonalGoogleTasks state={googleSyncState} shared={v2} loaded={googleLoadStatus === 'ready'} busy={googleBusy}
+  const googleTasksForm = !googleSection ? null : section === 'account' ? <AccountPersonalGoogleTasks state={googleSyncState} shared={v2} loaded={googleLoadStatus === 'ready'} busy={googleBusy}
     error={googleLoadStatus === 'error' ? '連携設定を読み込めませんでした。' : googleMessage?.kind === 'error' ? googleMessage.text : null}
     onToggle={(value, subject) => void toggleGoogleSync(value, subject)} onSync={() => void syncGoogleNow()} /> : <View style={{ gap: 12 }}>
         <FeatureStatus
@@ -652,11 +675,11 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
         {capacityForm}
       </View>}</PersonalCapacitySettings> : null}
 
-      <SettingsSection section={section} id="tasks">{googleTasksForm}</SettingsSection>
-      <SettingsSection section={section} id="calendar"><PersonalGoogleCalendarSettings database={database} /></SettingsSection>
+      <SettingsSection section={section} id="tasks">{() => googleTasksForm}</SettingsSection>
+      <SettingsSection section={section} id="calendar">{() => <PersonalGoogleCalendarSettings database={database} />}</SettingsSection>
 
-      <SettingsSection section={section} id="appearance"><AppearanceControls embedded /></SettingsSection>
-      <SettingsSection section={section} id="notifications">
+      <SettingsSection section={section} id="appearance">{() => <AppearanceControls embedded />}</SettingsSection>
+      <SettingsSection section={section} id="notifications">{() => <>
         <SettingsCheckbox label={v2 ? '個人家事の通知' : '家事の通知'}
           accessibilityLabel="家事の通知を受け取る" value={snapshot.settings.notificationsEnabled} disabled={notificationUpdating} onValueChange={value => void toggleNotifications(value)} />
         {snapshot.settings.notificationsEnabled ? <CalendarField label="家事の通知時刻" mode="time" date={snapshot.today ?? localDateFromDate(new Date())}
@@ -671,9 +694,9 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
         <SettingsRow title="カレンダー通知" onPress={() => router.push('/settings/calendar')} />
         {v2 ? <><View style={[styles.divider, { backgroundColor: colors.border }]} />
           <GeneralGroupNotifications devicePermissionNoticeShown={showsDeviceNotificationRecovery} /></> : null}
-      </SettingsSection>
+      </>}</SettingsSection>
 
-      {!snapshot.sharing ? <SettingsSection section={section} id="weather">
+      {!snapshot.sharing ? <SettingsSection section={section} id="weather">{() => <>
         <HomeWeatherSetting onEnabled={() => {
           if (snapshot.settings.weatherLocation) void refresh().catch(() => {});
         }} />
@@ -708,21 +731,21 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
           <SettingsAction title="天気予報を再取得" intent="auxiliary" onPress={() => void retryWeather()} disabled={weatherUpdating} />
         </View> : null}
         {section === 'weather' && snapshot.settings.weatherLocation ? <WeatherAttribution /> : null}
-      </SettingsSection> : null}
+      </>}</SettingsSection> : null}
 
-      <SettingsSection section={section} id="birthdays"><BirthdaySettings database={database} today={snapshot.today} timeZone={snapshot.timeZone} embedded={section === 'general'} /></SettingsSection>
-      <SettingsSection section={section} id="credits"><DataCredits inline /></SettingsSection>
-      <SettingsSection section={section} id="account">
-        <AccountOperationContext.Provider value={{ busy: googleBusy, acquire: accountActions.acquire, release: accountActions.release }}>
+      <SettingsSection section={section} id="birthdays">{() => <BirthdaySettings database={database} today={snapshot.today} timeZone={snapshot.timeZone} embedded={section === 'general'} />}</SettingsSection>
+      <SettingsSection section={section} id="credits">{() => <DataCredits inline />}</SettingsSection>
+      <SettingsSection section={section} id="account">{() => <AccountOperationContext.Provider value={{ busy: googleBusy, acquire: accountActions.acquire, release: accountActions.release }}>
           <AccountConnections database={database} settings={snapshot.settings} personalTasks={googleTasksForm} calendarOptions={calendarAvailabilityForm}
             onTasksOpen={openAccountTasks} />
           {subscriptionRequired ? <SettingsList><SettingsRow title="月額契約" onPress={() => void autosave.navigate(() => router.push('/subscription'))} /></SettingsList> : null}
           <View style={{ gap: 8, marginTop: 16 }}><GoogleAccountSwitch {...accountActions} /><AccountSignOut {...accountActions} />
             {accountDeletionEnabled && workspace?.userId ? <SettingsAction title="アカウントを削除" intent="destructive" disabled={googleBusy}
               onPress={() => void autosave.navigate(() => router.push({ pathname: '/settings', params: { section: 'account-deletion' } }))} /> : null}
+            {accountDeletionEnabled && !workspace?.userId && workspace?.ready !== false ? <AccountDeletionReceiptAction disabled={googleBusy}
+              onOpen={() => void autosave.navigate(() => router.push({ pathname: '/settings', params: { section: 'account-deletion-receipt' } }))} /> : null}
           </View>
-        </AccountOperationContext.Provider>
-      </SettingsSection>
+        </AccountOperationContext.Provider>}</SettingsSection>
       {section === 'diagnostics' && typeof __DEV__ !== 'undefined' && __DEV__ ? <BackgroundSyncDiagnostics /> : null}
       {section === 'general' && typeof __DEV__ !== 'undefined' && __DEV__ ? <SettingsList>
         <SettingsRow title="開発検査" onPress={() => router.push('/development')} />

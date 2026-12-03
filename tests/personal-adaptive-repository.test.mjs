@@ -5,7 +5,7 @@ import { createDatabase } from './helpers/sqlite.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
 const { readAdaptivePersonalInside } = await import('../src/platform/storage/adaptive-personal-chores.ts');
-const { addDays } = await import('../src/domain/scheduling/local-date.ts');
+const { addDays, localDateFromDate } = await import('../src/domain/scheduling/local-date.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
 const { createCalendarQueryRange, aggregateBusyMinutes, getDeviceTimeZone } = await import('../src/features/google-sync/calendar-availability.ts');
 const { selectDateTasks } = await import('../src/domain/scheduling/date-tasks.ts');
@@ -25,6 +25,71 @@ async function fixture(t, select = values => values.slice(0, 8), initialDay = '2
   const clock = day => t.mock.timers.setTime(Date.parse(`${day}T01:00:00Z`));
   return { ...h, definitions, snapshot, clock };
 }
+
+test('recording a personal chore before its recommendation anchors the next round on the actual day and Undo restores it', async t => {
+  const h = await fixture(t);
+  const before = await h.snapshot();
+  const today = localDateFromDate(new Date());
+  const entry = before.scheduleEntries.find(row => row.suggestedDate > today);
+  assert.ok(entry);
+  const receipt = await repository.recordPersonalChore(h.database, entry.choreId, today);
+  assert.ok(receipt?.adaptiveOperationId);
+  assert.equal(receipt.completedLocalDate, today);
+  assert.equal(receipt.scheduledDate, undefined);
+  const after = await h.snapshot();
+  assert.equal((await readAdaptivePersonalInside(h.database, entry.choreId)).state.lastPlanCompletion.date, today);
+  assert.ok(selectDateTasks(after.scheduleEntries, after.completions, today, 3, after.chores)
+    .some(task => task.choreId === entry.choreId && task.completed));
+  assert.equal(await repository.recordPersonalChore(h.database, entry.choreId, today), undefined);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.deepEqual((await h.snapshot()).scheduleEntries.find(row => row.choreId === entry.choreId), entry);
+});
+
+test('a dated private record works for an unscheduled catalog chore and Undo leaves it unregistered', async t => {
+  const h = await fixture(t, values => values.slice(0, 1));
+  const before = await h.snapshot();
+  const chore = before.chores.find(row => row.name === 'シンクの清掃');
+  assert.ok(chore && !chore.enabled);
+  const today = localDateFromDate(new Date());
+  const date = addDays(today, -1);
+  const results = await Promise.all([repository.recordPersonalChore(h.database, chore.id, date), repository.recordPersonalChore(h.database, chore.id, date)]);
+  const [receipt] = results.filter(Boolean);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(receipt.completedLocalDate, date);
+  assert.equal(receipt.timeUnknown, true);
+  assert.equal(receipt.manualRecord, true);
+  const after = await h.snapshot();
+  assert.equal(after.completions.find(row => row.id === receipt.id).timeUnknown, true);
+  assert.equal(after.completions.find(row => row.id === receipt.id).manualRecord, true);
+  assert.deepEqual(after.scheduleEntries, before.scheduleEntries);
+  assert.equal(after.chores.find(row => row.id === chore.id).enabled, false);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.equal((await h.snapshot()).completions.find(row => row.id === receipt.id).outcome, 'incomplete');
+  await assert.rejects(repository.recordPersonalChore(h.database, chore.id, addDays(today, 1)), /1か月以内/u);
+});
+
+test('existing private catalogs receive the new history-only chores and a custom chore may omit its cycle', async t => {
+  const h = await fixture(t, values => values.slice(0, 1));
+  const before = await h.snapshot();
+  h.connection.prepare("UPDATE household_settings SET built_in_chore_catalog_version=7 WHERE household_id=?").run(house);
+  h.connection.prepare("DELETE FROM chore_definitions WHERE id >= 'liflow-catalog-6.082' AND id LIKE 'liflow-catalog-6.%'").run();
+  const { installPersonalCatalogInside } = await import('../src/platform/storage/personal-catalog.ts');
+  await h.database.withTransactionAsync(() => installPersonalCatalogInside(h.database, house, 'local-member'));
+  const chore = await repository.addPersonalChore(h.database, { name: '書類の提出', instructions: ['提出期限を確認'] });
+  assert.equal(chore.enabled, false);
+  assert.deepEqual(chore.frequencyDaysByMode, {});
+  const after = await h.snapshot();
+  const catalog = after.chores.filter(item => Number(item.id.split('.').at(-1)) >= 82 && item.id.startsWith('liflow-catalog-6.'));
+  assert.equal(catalog.length, 22);
+  assert.ok(catalog.every(item => !item.enabled && !Object.keys(item.frequencyDaysByMode).length));
+  for (const id of [chore.id, catalog[0].id]) {
+    const receipt = await repository.recordPersonalChore(h.database, id, localDateFromDate(new Date()));
+    assert.equal(receipt.manualRecord, true);
+    assert.equal(receipt.scheduledDate, undefined);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  }
+  assert.deepEqual((await h.snapshot()).scheduleEntries, before.scheduleEntries);
+});
 
 test('actual personal repository generates new-catalog rounds through the adaptive adapter without the legacy repeated schedule or fake completion history', async t => {
   const h = await fixture(t); const snapshot = await h.snapshot();

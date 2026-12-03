@@ -3,7 +3,7 @@ import { sharedContentDigest } from './content-digest.ts';
 import { assertJsonRecord, assertSharedIdentifier, canonicalJson, compareOperationIds, SHARED_SCHEDULER_VERSION } from './operations.ts';
 import { signSharedDocument, validateDevicePublicIdentity, verifySharedDocument } from './crypto.ts';
 import type { DevicePublicIdentity, DeviceSecretIdentity } from './crypto.ts';
-import { V2_SCHEDULER_VERSION, WORKSPACE_COPY_SCHEDULER_VERSION, isSupportedV2Scheduler } from './v2/payload-schema.ts';
+import { V2_SCHEDULER_VERSION, WORKSPACE_COPY_SCHEDULER_VERSION, isSupportedV2Scheduler, isWorkspaceCopyScheduler, supportsHistoryOnlyCompletions } from './v2/payload-schema.ts';
 
 export interface SharedDeviceMembership { identity: DevicePublicIdentity; joinedKeyVersion: number }
 export interface SharedGroupMember { userId: string; joinedKeyVersion: number; devices: SharedDeviceMembership[] }
@@ -220,8 +220,10 @@ export function upgradeSharedRoster(previous: VerifiedSharedRoster, owner: Devic
 /** Only the owner can change this signed contract. Existing facts and keys stay in the archive. */
 export function upgradeSharedScheduler(previous: VerifiedSharedRoster, owner: DeviceSecretIdentity): VerifiedSharedRoster {
   if (previous.body.schemaVersion !== 2 || !isSupportedV2Scheduler(previous.body.schedulerVersion)) throw new Error('Unsupported scheduler upgrade');
-  if ([V2_SCHEDULER_VERSION, WORKSPACE_COPY_SCHEDULER_VERSION].includes(previous.body.schedulerVersion)) return previous;
-  return updateRoster(previous, owner, body => { body.schedulerVersion = V2_SCHEDULER_VERSION; });
+  if (supportsHistoryOnlyCompletions(previous.body.schedulerVersion)) return previous;
+  return updateRoster(previous, owner, body => {
+    body.schedulerVersion = isWorkspaceCopyScheduler(previous.body.schedulerVersion) ? WORKSPACE_COPY_SCHEDULER_VERSION : V2_SCHEDULER_VERSION;
+  });
 }
 
 /** A deletion checkpoint retires the encryption epoch that could still contain its original history. */

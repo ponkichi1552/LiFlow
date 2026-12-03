@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { NavigationSwipeExclusion, NavigationSwipeSurface } from '@/components/navigation-swipe-surface';
 import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from '@/components/screen-safe-area';
 import { usePlannerData } from '@/hooks/use-planner-data';
@@ -13,7 +14,7 @@ import { groupChores } from '@/domain/chores/chore-groups';
 import { registeredChoreCycleDays } from '@/domain/chores/cycle-policy';
 import { addDays, formatJapaneseDate, localDateFromDate } from '@/domain/scheduling/local-date';
 import type { Weekday, WeatherLocation } from '@/domain/shared/types';
-import { completeFirstSetup } from '@/platform/storage/repository';
+import { completeFirstSetup, FirstSetupWasteConflict } from '@/platform/storage/repository';
 import { municipalityWeatherLocation } from '@/features/weather/municipality-search';
 import { MunicipalityChoices } from '@/features/weather/municipality-choices';
 import type { WeatherRegionCandidate } from '@/features/weather/municipality-search';
@@ -131,6 +132,7 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
   }, [openingHome]);
   const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const originalWaste = useRef(snapshot.wasteSchedules);
   const [wasteSchedules, setWasteSchedules] = useState<WasteScheduleInput[]>(() => [...snapshot.wasteSchedules]);
   const [editingWaste, setEditingWaste] = useState<WasteScheduleInput | undefined>();
   const [wasteStatus, setWasteStatus] = useState<WasteSetupStatus>('idle');
@@ -222,13 +224,23 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
         notificationsEnabled,
         weatherLocation,
         wasteSchedules,
+        originalWasteSchedules: originalWaste.current,
         dayTypes: { workday: capacity('workday'), holiday: capacity('holiday') },
       });
       setCommitted(true);
       try { await onComplete(); }
       catch { setOpeningHome(true); }
-    } catch {
-      setError('初回設定を保存できませんでした。');
+    } catch (cause) {
+      if (cause instanceof FirstSetupWasteConflict) {
+        const { latest, scheduleId } = cause;
+        const originals = originalWaste.current.filter(rule => rule.id !== scheduleId);
+        originalWaste.current = latest ? [...originals, latest] : originals;
+        setWasteSchedules(rules => [...rules.filter(rule => rule.id !== scheduleId), ...(latest ? [latest] : [])]);
+        wasteEditor.drafts.delete(scheduleId);
+        setEditingWaste(undefined);
+        go(1, 'waste');
+        setError(cause.message);
+      } else setError('初回設定を保存できませんでした。');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -248,7 +260,16 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
     return { label, value: `${band}・${limit}` };
   });
 
-  if (committed) return <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']} onLayout={finishStartupDisplay}>
+  const backDisabled = saving || optional === 'waste' && wasteStatus === 'saving';
+  const atStart = !optional && step === 0;
+  const canGoBack = !atStart || Boolean(onExit);
+  const requestBack = () => {
+    if (savingRef.current || backDisabled) return;
+    if (atStart) onExit?.();
+    else backFromStep();
+  };
+  if (committed) return <NavigationSwipeExclusion style={styles.scroll}><NavigationSwipeSurface onPrevious={onExit}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']} onLayout={finishStartupDisplay}>
     {onExit ? <View style={styles.navigation}><SettingsHeader title="初回設定" onBack={onExit} backAccessibilityLabel={exitAccessibilityLabel} /></View> : null}
     <View style={styles.content}>
       {!openingHome && (homeUnavailable || loadError)
@@ -258,14 +279,14 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
         </>
         : <Text style={styles.body}>家事を読み込んでいます。</Text>}
     </View>
-  </SafeAreaView>;
+  </SafeAreaView></NavigationSwipeSurface></NavigationSwipeExclusion>;
 
-  return <KeyboardAvoidingView style={styles.scroll} enabled={optional === 'weather'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+  return <NavigationSwipeExclusion style={styles.scroll}><NavigationSwipeSurface onPrevious={canGoBack ? requestBack : undefined} enabled={!backDisabled}>
+    <KeyboardAvoidingView style={styles.scroll} enabled={optional === 'weather'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']} onLayout={finishStartupDisplay}>
       <View style={styles.navigation}>
         <SettingsHeader backAccessibilityLabel={!optional && step === 0 && onExit ? exitAccessibilityLabel : '戻る'} title={optional ? optionalTitles[optional] : '初回設定'}
-          onBack={!optional && step === 0 && onExit ? onExit : backFromStep}
-          backDisabled={saving || optional === 'waste' && wasteStatus === 'saving'} hideBack={!onExit && !optional && step === 0} />
+          onBack={requestBack} backDisabled={backDisabled} hideBack={!canGoBack} />
       </View>
       <ScrollView ref={scroll}
         style={styles.scroll}
@@ -423,7 +444,7 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
 
       <View style={styles.footer}>
         <View style={[styles.footerContent, !optional && styles.setupColumn]}>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           {optional === 'waste' ? <SettingsAction title={wasteStatus === 'saving' ? '保存中…' : wasteStatus === 'ready' ? editingWaste ? '変更を保存して戻る' : '収集日を追加して戻る' : '設定を続ける'}
             intent="primary" onPress={() => void finishWaste()} disabled={saving || wasteStatus === 'saving'} />
             : optional ? <SettingsAction title={optional === 'weather' ? leaveWeatherLabel : '設定を続ける'} intent="primary" onPress={() => go(1)} disabled={saving} />
@@ -432,7 +453,7 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
         </View>
       </View>
     </SafeAreaView>
-  </KeyboardAvoidingView>;
+  </KeyboardAvoidingView></NavigationSwipeSurface></NavigationSwipeExclusion>;
 }
 
 type SetupChoreListProps = {

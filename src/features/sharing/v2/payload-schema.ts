@@ -14,9 +14,11 @@ export const V2_ENTITY_TYPES = ['groupPolicy', 'chorePolicy', 'datePermission', 
   'claimResolution', 'assignmentRequest', 'assignmentDecision', 'assignmentCancel', 'designation', 'designationCancel', 'changeRequest', 'requestDecision', 'completionApproval', 'migration', 'calendarEvent', 'manualChunk', 'manualDocument', 'historyRetention', 'retainedCompletionUndo'] as const;
 export type V2EntityType = typeof V2_ENTITY_TYPES[number];
 export const V2_SCHEMA_VERSION = 2;
-export const V2_SCHEDULER_VERSION = 'liflow-shared-2-draft-58';
-export const WORKSPACE_COPY_SCHEDULER_VERSION = 'liflow-shared-2-draft-59';
-export const supportsCalendarMonthDates = (version: string): boolean => version === V2_SCHEDULER_VERSION || version === WORKSPACE_COPY_SCHEDULER_VERSION;
+export const V2_SCHEDULER_VERSION = 'liflow-shared-2-draft-60';
+export const WORKSPACE_COPY_SCHEDULER_VERSION = 'liflow-shared-2-draft-61';
+export const isWorkspaceCopyScheduler = (version: string): boolean => version === WORKSPACE_COPY_SCHEDULER_VERSION || version === 'liflow-shared-2-draft-59';
+export const supportsHistoryOnlyCompletions = (version: string): boolean => version === V2_SCHEDULER_VERSION || version === WORKSPACE_COPY_SCHEDULER_VERSION;
+export const supportsCalendarMonthDates = (version: string): boolean => supportsHistoryOnlyCompletions(version) || isWorkspaceCopyScheduler(version) || version === 'liflow-shared-2-draft-58';
 export const supportsOneOffChores = (version: string): boolean => supportsCalendarMonthDates(version) || version === 'liflow-shared-2-draft-57' || version === 'liflow-shared-2-draft-56';
 export const supportsHistoryRetention = supportsOneOffChores;
 export const supportsMonthlyChores = (version: string): boolean => supportsOneOffChores(version) || version === 'liflow-shared-2-draft-55';
@@ -209,6 +211,14 @@ export function validateV2EntityPayload(entityType: V2EntityType, payload: Recor
 export function validateV2CompletionPayload(payload: RecordValue, operationType: string, recordedAt: string): void {
   if (operationType === 'undo') { record(payload, ['targetOperationId']); assertSharedIdentifier(payload.targetOperationId); return; }
   if (operationType !== 'complete') throw new Error('V2 completion facts are immutable');
+  if (payload.historyOnly === true) {
+    record(payload, ['historyOnly', 'choreId', 'anchorDate', 'timeZone', 'completedAt', 'completedByMemberId', 'subjectUserId', 'originalAssigneeIds', 'outcome']);
+    assertSharedIdentifier(payload.choreId); day(payload.anchorDate); assertSharedIdentifier(payload.completedByMemberId);
+    assertSharedIdentifier(payload.subjectUserId); timestamp(payload.completedAt);
+    if (!isSharedTimeZone(payload.timeZone) || payload.outcome !== 'completed' || !Array.isArray(payload.originalAssigneeIds) || payload.originalAssigneeIds.length
+      || instantMilliseconds(payload.completedAt as string) > instantMilliseconds(recordedAt)) throw new Error('Invalid history-only completion');
+    return;
+  }
   const required = ['choreId', 'anchorDate', 'completedAt', 'completedByMemberId', 'subjectUserId', 'originalAssigneeIds', 'ruleVersion', 'outcome'];
   record(payload, [...required, 'scheduledDate', 'scheduledWindowStart', 'scheduledWindowEnd', 'completedLocalDate', 'completionNote', 'recordedInstruction', 'recordedCommonWindow'], required);
   assertSharedIdentifier(payload.choreId); day(payload.anchorDate); assertSharedIdentifier(payload.completedByMemberId); idOrNull(payload.subjectUserId);

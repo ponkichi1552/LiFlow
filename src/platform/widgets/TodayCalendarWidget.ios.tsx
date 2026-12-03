@@ -1,7 +1,7 @@
-import { HStack, Rectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui';
+import { HStack, Overlay, Rectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui';
 import {
   accessibilityHidden, accessibilityLabel, background, containerBackground, cornerRadius, font, foregroundStyle,
-  fixedSize, frame, lineLimit, offset, padding, privacySensitive, widgetURL,
+  fixedSize, frame, layoutPriority, lineLimit, offset, opacity, padding, privacySensitive, widgetURL,
 } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 import type { CalendarWidgetProps, CalendarWidgetRow } from '@/features/widgets/calendar-widget-snapshot';
@@ -13,70 +13,40 @@ function TodayCalendarWidget(props: CalendarWidgetProps, environment?: WidgetEnv
   const now = Date.now();
   const locked = props.accessUntil !== undefined && !(now < props.accessUntil);
   const stale = props.contentUntil !== undefined && !(now < props.contentUntil);
-  const date = locked || stale ? undefined : props.date;
+  const date = locked || stale ? undefined : props.date ?? props.agendaOnlyDate;
   const scheme = props.appearance === 'light' || props.appearance === 'dark' ? props.appearance : environment?.colorScheme ?? 'light';
   const dark = scheme === 'dark';
   const small = !environment?.widgetFamily || environment.widgetFamily === 'systemSmall';
   const large = environment?.widgetFamily === 'systemLarge';
-  const mode = small ? 'date' : large ? 'timeline' : 'list';
+  const medium = !small && !large;
   const surface = dark ? '#171C24' : '#FFFFFF';
+  const elevated = dark ? '#252D39' : '#F4F6F9';
   const ink = dark ? '#EDF2FA' : '#292C3B';
   const muted = dark ? '#A7B4C9' : '#68718B';
   const accent = dark ? '#57D4EE' : '#1176A3';
-  const divider = dark ? '#35414F' : '#DFE5ED';
-  const empty = locked ? 'アプリで契約を確認' : stale || !date ? 'アプリで更新' : props.hadEvents ? 'このあとの予定なし' : '今日の予定なし';
+  const accentSoft = dark ? '#193A47' : '#E4F7FC';
+  const divider = dark ? '#36404E' : '#DFE4EF';
+  const empty = locked ? 'アプリで契約を確認' : !date ? 'アプリで更新'
+    : !large && props.agendaOnlyDate ? '続きはアプリで確認' : !large && props.hadEvents ? 'このあとの予定なし' : '今日の予定なし';
   const url = date ? `houseworkplanner:///widget-calendar?date=${date}` : 'houseworkplanner:///widget-calendar';
 
-  const fit = frame({ maxWidth: 1000, alignment: 'leading' });
+  const fit = frame({ minWidth: 0, maxWidth: 1000, alignment: 'leading' });
   const oneLine = lineLimit(1);
   const caption = foregroundStyle(muted);
-  const emptyMessage = <Text modifiers={[font({ textStyle: 'caption', weight: 'medium' }), caption, oneLine]}>{empty}</Text>;
-  const heading = <Text modifiers={[font({ size: small ? 12 : 13, weight: 'semibold' }), foregroundStyle(accent), oneLine]}>
-    {date ? props.dateLabel ?? date : '今日の予定'}
-  </Text>;
-  const countLabel = (count: number) => <Text modifiers={[font({ textStyle: 'caption2' }), caption, oneLine]}>{`ほか${count}件`}</Text>;
-  const eventRow = (row: CalendarWidgetRow, compact: boolean, extra?: number) => {
-    const colors = row.colors?.[scheme];
-    const time = row.endTime ? row.time === '継続中' ? `${row.endTime}まで` : `${row.time}–${row.endTime}` : row.time;
-    if (compact) return <HStack alignment="center" spacing={3} modifiers={[fit, frame({ minHeight: 27, maxHeight: 39 })]}>
-      <Rectangle modifiers={[frame({ width: 2, height: 18 }), foregroundStyle(colors?.accent ?? divider), accessibilityHidden(true)]} />
-      <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(ink), lineLimit(2), privacySensitive(),
-        frame({ minWidth: 0, maxWidth: 1000, alignment: 'leading' })]}>{row.title}</Text>
-      <Text modifiers={[font({ size: 10, weight: 'medium' }), caption, fixedSize({ horizontal: true, vertical: false }),
-        frame({ width: 62, alignment: 'trailing' }), oneLine]}>{time}</Text>
-    </HStack>;
-    if (mode === 'list') {
-      return <HStack alignment="center" spacing={8} modifiers={[fit,
-        padding({ leading: 7, trailing: 7, top: 4, bottom: 4 }), background(colors?.backgroundColor ?? surface), cornerRadius(5)]}>
-        <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(colors?.foregroundColor ?? ink), oneLine, privacySensitive()]}>{row.title}</Text>
-        <Spacer minLength={0} />
-        <Text modifiers={[font({ size: 11, weight: 'medium' }), foregroundStyle(colors?.foregroundColor ?? muted),
-          frame({ minWidth: 64, alignment: 'trailing' }), oneLine]}>{time}</Text>
-      </HStack>;
-    }
-    return <HStack alignment="center" spacing={5} modifiers={[fit,
-      padding({ leading: 5, trailing: 5, top: 2, bottom: 2 }), background(colors?.backgroundColor ?? surface), cornerRadius(5)]}>
-      <Text modifiers={[font({ size: compact ? 10 : 11, weight: 'medium' }), foregroundStyle(colors?.foregroundColor ?? muted), frame({ minWidth: compact ? 28 : 39, alignment: 'leading' }), oneLine]}>{row.time}</Text>
-      <Text modifiers={[font({ size: compact ? 11 : 12, weight: 'semibold' }), foregroundStyle(colors?.foregroundColor ?? ink), lineLimit(compact ? 2 : 1), privacySensitive()]}>{row.title}</Text>
-      {extra ? <><Spacer minLength={0} />{countLabel(extra)}</> : null}
-    </HStack>;
-  };
-
   const compactRows = props.compactRows ?? (props.next ? [props.next] : []);
   const regularRows = props.rows ?? [];
+  const agendaRows = props.largeRows?.length ? props.largeRows : regularRows;
   const activeCount = props.count ?? regularRows.length + (props.remaining ?? 0);
-  const list = small ? compactRows : large ? props.largeRows ?? regularRows : regularRows;
-  const shownList = date ? list : [];
-  const more = Math.max(0, activeCount - shownList.length);
   const dateRows = compactRows.slice(0, 3);
-  const day = date && mode === 'timeline' ? props.day : undefined;
-  const earliest = day?.timed.reduce((value, row) => Math.min(value, row.start), 1440) ?? 0;
-  const latest = day?.timed.reduce((value, row) => Math.max(value, row.end), 0) ?? 0;
-  const start = Math.floor(earliest / 60) * 60;
-  const end = Math.max(start + 60, Math.ceil(latest / 60) * 60);
-  const hours = (end - start) / 60;
+  const day = date && large ? props.day : undefined;
+  const dayAgenda = day?.agenda;
+  const useGrid = !small && (!large || !day || !!dayAgenda);
+  const list = small ? dateRows : large ? (dayAgenda?.rows ?? agendaRows).slice(0, 12) : agendaRows.slice(0, 6);
+  const shownList = date ? list : [];
+  const more = Math.max(0, (dayAgenda?.count ?? activeCount) - shownList.length);
+  const clock = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`;
   let gap: { start: number; end: number } | undefined;
-  if (large && day?.hidden === 0) {
+  if (day?.hidden === 0 && (!useGrid || more === 0)) {
     let coveredUntil = day.timed[0]?.end ?? 0;
     let longestGap = 59;
     for (const row of day.timed.slice(1)) {
@@ -88,73 +58,200 @@ function TodayCalendarWidget(props: CalendarWidgetProps, environment?: WidgetEnv
       coveredUntil = Math.max(coveredUntil, row.end);
     }
   }
-  const height = large ? Math.min(gap ? 182 : 210, hours * 30) : Math.min(66, hours * 23);
+  const gapRange = gap ? `${clock(gap.start)}–${clock(gap.end)}` : undefined;
+  const gapInHeading = useGrid && large && shownList.length > 10;
+
+  const heading = <HStack alignment="center" spacing={6} modifiers={[fit, padding({ horizontal: 7, vertical: medium ? 1 : 4 }),
+    background(accentSoft), cornerRadius(8)]}>
+    <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(ink), oneLine]}>
+      {date ? props.dateLabel ?? date : '今日の予定'}
+    </Text>
+    <Spacer minLength={0} />
+    {date && (small || useGrid) && more > 0 ? <Text modifiers={[font({ size: 10, weight: 'semibold' }), foregroundStyle(accent),
+      oneLine, fixedSize({ horizontal: true, vertical: false })]}>
+      {small ? `${activeCount}件` : `ほか${more}件`}
+    </Text> : gapInHeading && gapRange ? <Text modifiers={[font({ size: 10 }), caption, oneLine]}>
+      {`予定の合間 ${gapRange}`}
+    </Text> : null}
+  </HStack>;
+  const emptyMessage = <Text modifiers={[font({ size: 12 }), caption, oneLine, padding({ leading: 7, top: 5 })]}>{empty}</Text>;
+  const countLabel = (count: number) => <Text modifiers={[font({ size: 10 }), caption, oneLine]}>{`ほか${count}件`}</Text>;
+  const categoryMarker = (color: string, height: number) => <Rectangle modifiers={[
+    frame({ width: 2, height }), foregroundStyle(color), accessibilityHidden(true),
+  ]} />;
+  const separator = <HStack spacing={0} modifiers={[fit, accessibilityHidden(true)]}>
+    <Spacer minLength={9} modifiers={[frame({ width: 9 })]} />
+    <Rectangle modifiers={[fit, frame({ height: 1 }), foregroundStyle(divider)]} />
+  </HStack>;
+  const displayedRange = (row: CalendarWidgetRow) => row.endTime
+    ? row.time === '継続中' ? `${row.endTime}まで` : `${row.time}–${row.endTime}`
+    : row.time;
+  const eventRow = (row: CalendarWidgetRow, stacked: boolean, extra = 0) => {
+    const marker = row.colors?.[scheme]?.accent ?? muted;
+    const range = displayedRange(row);
+    const time = extra > 0 ? `${range} ＋${extra}` : range;
+    const title = <Text modifiers={[font({ size: 12 }), foregroundStyle(ink), oneLine, privacySensitive()]}>{row.title}</Text>;
+    return <HStack alignment="center" spacing={7} modifiers={[fit, frame({ minHeight: stacked ? 31 : 24 })]}>
+      {categoryMarker(marker, stacked ? 22 : 15)}
+      {stacked ? <VStack alignment="leading" spacing={2} modifiers={[fit]}>
+        {title}
+        <Text modifiers={[font({ size: 10 }), caption, oneLine]}>{time}</Text>
+      </VStack> : <>
+        {title}
+        <Spacer minLength={0} />
+        <Text modifiers={[font({ size: 10 }), caption, oneLine, fixedSize({ horizontal: true, vertical: false }),
+          frame({ minWidth: 66, alignment: 'trailing' })]}>{time}</Text>
+      </>}
+    </HStack>;
+  };
+  const agenda = (items: readonly CalendarWidgetRow[], stacked: boolean) =>
+    <VStack alignment="leading" spacing={0} modifiers={[fit]}>
+      {items.map((row, index) => <VStack key={index} alignment="leading" spacing={0} modifiers={[fit]}>
+        {index > 0 ? separator : null}
+        {eventRow(row, stacked)}
+      </VStack>)}
+    </VStack>;
+
+  const grid = (items: readonly CalendarWidgetRow[]) => {
+    const pairCount = Math.ceil(items.length / 2);
+    const dense = !large || pairCount === 6;
+    const fillRowHeight = frame({ maxHeight: 1000, alignment: 'leading' });
+    const naturalRowHeight = fixedSize({ horizontal: false, vertical: true });
+    const cell = (row: CalendarWidgetRow, measure = false) => {
+      const marker = row.colors?.[scheme]?.accent ?? muted;
+      const labels = <VStack alignment="leading" spacing={0}
+        modifiers={[fit, ...(measure ? [] : [fillRowHeight]), padding({ leading: 6 })]}>
+        <Text modifiers={[font({ size: dense ? 11 : 12 }), foregroundStyle(ink), lineLimit(2),
+          privacySensitive()]}>{row.title}</Text>
+        {measure ? null : <Spacer minLength={0} />}
+        <Text modifiers={[font({ size: 10 }), caption, oneLine, naturalRowHeight, ...(large ? [padding({ top: 1 })] : [])]}>
+          {displayedRange(row)}
+        </Text>
+      </VStack>;
+      if (measure) return labels;
+      return <VStack alignment="leading" spacing={0} modifiers={large ?
+        [fit, fillRowHeight, padding({ horizontal: 6, vertical: dense ? 3 : 4 }), background(elevated), cornerRadius(6)] :
+        [fit, fillRowHeight]}>
+        <Overlay alignment="leading">
+          {labels}
+          <Overlay.Content>
+            <Rectangle modifiers={[frame({ width: 2 }), foregroundStyle(marker), accessibilityHidden(true)]} />
+          </Overlay.Content>
+        </Overlay>
+      </VStack>;
+    };
+    const rowSpace = (key: string, maxHeight: number) => <Spacer key={key} minLength={0}
+      modifiers={[frame({ maxHeight }), layoutPriority(-1), accessibilityHidden(true)]} />;
+    return <VStack alignment="leading" spacing={large ? dense ? 3 : 4 : 0} modifiers={[fit]}>
+      {medium ? rowSpace('header-space', 4) : null}
+      {Array.from({ length: pairCount }).flatMap((_, index) => {
+        const left = items[index * 2];
+        const right = items[index * 2 + 1];
+        const pair = (measure: boolean) => <HStack alignment="top" spacing={10} modifiers={measure ?
+          [fit, accessibilityHidden(true), opacity(0)] : [fit, large ? naturalRowHeight : fillRowHeight]}>
+          {cell(left, measure)}
+          {right ? cell(right, measure) : <Spacer minLength={0} modifiers={[fit]} />}
+        </HStack>;
+        if (large) return [<VStack key={index} alignment="leading" spacing={0} modifiers={[fit]}>
+          {pair(false)}
+        </VStack>];
+
+        const row = <Overlay key={index} alignment="topLeading" modifiers={[fit, layoutPriority(1)]}>
+          {pair(true)}
+          <Overlay.Content>{pair(false)}</Overlay.Content>
+        </Overlay>;
+        if (index === 0) return [row];
+        return [
+          rowSpace(`before-${index}`, 3),
+          <HStack key={`divider-${index}`} spacing={10} modifiers={[fit, accessibilityHidden(true)]}>
+            {separator}
+            {separator}
+          </HStack>,
+          rowSpace(`after-${index}`, 3),
+          row,
+        ];
+      })}
+    </VStack>;
+  };
+
+  const axisDay = useGrid ? undefined : day;
+  const earliest = axisDay?.timed.reduce((value, row) => Math.min(value, row.start), 1440) ?? 0;
+  const latest = axisDay?.timed.reduce((value, row) => Math.max(value, row.end), 0) ?? 0;
+  const start = Math.floor(earliest / 60) * 60;
+  const end = Math.max(start + 60, Math.ceil(latest / 60) * 60);
+  const hours = (end - start) / 60;
+  const height = Math.min(gap ? 182 : 210, hours * 34);
   const step = height / hours >= 16 ? 1 : height / hours >= 8 ? 2 : 4;
-  const ticks = Array.from({ length: hours + 1 }, (_, index) => start + index * 60)
-    .filter((_, index) => index === hours || index % step === 0 && (hours - index >= step));
-  const clock = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, '0')}`;
+  const ticks = Array.from({ length: axisDay ? hours + 1 : 0 }, (_, index) => start + index * 60)
+    .filter((_, index) => index === hours || index % step === 0 && hours - index >= step);
   const y = (minute: number) => (minute - start) * height / (end - start);
-  const plotted = day?.timed.map((row, index) => {
-    const next = day.timed.slice(index + 1).find(other => !row.split || !other.split || row.lane === other.lane);
+  const plotted = axisDay?.timed.map((row, index) => {
+    const next = axisDay.timed.slice(index + 1).find(other => !row.split || !other.split || row.lane === other.lane);
     const top = y(row.start);
-    const limit = next ? y(next.start) - 1 : height + 13;
-    const barHeight = Math.min(limit, Math.max(y(row.end), top + 16)) - top;
+    const limit = next ? y(next.start) - 3 : height + 10;
+    const minimum = row.split ? 30 : 20;
+    const barHeight = Math.min(limit, Math.max(y(row.end), top + minimum)) - top;
     return { ...row, top, barHeight, range: `${clock(row.start)}–${clock(row.end)}` };
   }) ?? [];
-  const needsAgenda = plotted.some(row => row.barHeight < 13);
-  const agenda = plotted.slice(0, large ? 8 : small ? 1 : 3);
-  const hiddenInAgenda = (day?.hidden ?? 0) + plotted.length - agenda.length;
-  const width = small ? 24 : 31;
+  const needsAgenda = plotted.some(row => row.barHeight < (row.split ? 30 : 19));
+  const agendaItems = plotted.slice(0, 8).map(row => ({ title: row.title, time: row.range, colors: row.colors }));
+  const hiddenInAgenda = (day?.hidden ?? 0) + plotted.length - agendaItems.length;
+  const axisWidth = 35;
+  const gapLabel = gapRange && !gapInHeading ? <HStack alignment="center" spacing={8} modifiers={[fit, padding({ top: 2 })]}>
+    <Text modifiers={[font({ size: 10 }), caption, oneLine]}>予定の合間</Text>
+    <Text modifiers={[font({ size: 11 }), foregroundStyle(ink), oneLine]}>
+      {gapRange}
+    </Text>
+  </HStack> : null;
 
-  return <VStack alignment="leading" spacing={small ? 4 : large ? 5 : 3} modifiers={[containerBackground(surface, 'widget'), widgetURL(url)]}>
-    {date && small ? <>
-      {heading}
-      {dateRows.length ? dateRows.map((row, index) => <VStack key={index} alignment="leading" spacing={0}>
-        {eventRow(row, true)}
-      </VStack>) : emptyMessage}
-      {dateRows.length < 3 ? <Spacer minLength={0} /> : null}
-    </> : day ? <>
-      {heading}
-      {day.allDay ? eventRow(day.allDay, small, day.allDayCount - 1) : null}
-      {needsAgenda ? <VStack alignment="leading" spacing={2}>
-        {agenda.map((row, index) => <VStack key={index} alignment="leading" spacing={0}>
-          {eventRow({ ...row, time: row.range }, small)}
-        </VStack>)}
+  return <VStack alignment="leading" spacing={medium ? 2 : 4} modifiers={[containerBackground(surface, 'widget'), widgetURL(url),
+    fit, frame({ maxHeight: 1000, alignment: 'topLeading' })]}>
+    {heading}
+    {useGrid ? <>
+      {shownList.length ? grid(shownList) : emptyMessage}
+      {gapLabel}
+    </> : axisDay ? <>
+      {axisDay.allDay ? eventRow(axisDay.allDay, false, axisDay.allDayCount - 1) : null}
+      {needsAgenda ? <>
+        {agenda(agendaItems, false)}
         {hiddenInAgenda > 0 ? countLabel(hiddenInAgenda) : null}
-      </VStack> : plotted.length ? <ZStack alignment="topLeading" modifiers={[fit, frame({ height: height + 21, alignment: 'topLeading' }), padding({ top: 1 })]}>
-        {ticks.map(minute => <HStack key={minute} alignment="center" spacing={2} modifiers={[fit, frame({ height: 11 }), offset({ y: y(minute) }), accessibilityHidden(true)]}>
-          <Text modifiers={[font({ size: small ? 8 : 9, weight: 'medium' }), caption, frame({ width, alignment: 'leading' }), oneLine]}>{`${minute / 60}:00`}</Text>
+      </> : plotted.length ? <ZStack alignment="topLeading" modifiers={[fit, frame({ height: height + 20, alignment: 'topLeading' })]}>
+        {ticks.map(minute => <HStack key={minute} alignment="center" spacing={2}
+          modifiers={[fit, frame({ height: 11 }), offset({ y: y(minute) }), accessibilityHidden(true)]}>
+          <Text modifiers={[font({ size: 9 }), caption, frame({ width: axisWidth, alignment: 'leading' }), oneLine]}>{clock(minute)}</Text>
           <Rectangle modifiers={[foregroundStyle(divider), fit, frame({ height: 1 })]} />
         </HStack>)}
         {plotted.map((row, index) => {
           const colors = row.colors?.[scheme];
           const { top, barHeight, range } = row;
-          return <HStack key={index} alignment="top" spacing={2} modifiers={[fit, offset({ y: top + 6 })]}>
-            <Spacer minLength={width + 2} modifiers={[frame({ width: width + 2 })]} />
-            {row.lane === 1 ? <Spacer minLength={0} modifiers={[fit]} /> : null}
-            <HStack alignment="center" spacing={4} modifiers={[padding({ leading: 4, trailing: 3 }), fit,
-              frame({ height: barHeight }), background(colors?.backgroundColor ?? surface), cornerRadius(3),
-              accessibilityLabel(`${range} ${row.title}`), privacySensitive()]}>
-              {large && !row.split ? <Text modifiers={[font({ size: 9, weight: 'medium' }), foregroundStyle(colors?.foregroundColor ?? muted), oneLine]}>{range}</Text> : null}
-              <Text modifiers={[font({ size: large ? 11 : 9, weight: 'semibold' }), foregroundStyle(colors?.foregroundColor ?? ink), oneLine]}>{row.title}</Text>
+          const title = <Text modifiers={[font({ size: 11 }), foregroundStyle(ink), oneLine]}>{row.title}</Text>;
+          const time = <Text modifiers={[font({ size: 9 }), caption, oneLine,
+            fixedSize({ horizontal: true, vertical: false })]}>{range}</Text>;
+          const stacked = barHeight >= 30;
+          return <HStack key={index} alignment="top" spacing={3} modifiers={[fit, offset({ y: top + 6 })]}>
+            <Spacer minLength={axisWidth} modifiers={[frame({ width: axisWidth })]} />
+            {row.split && row.lane === 1 ? <Spacer minLength={0} modifiers={[fit]} /> : null}
+            <HStack alignment="center" spacing={5} modifiers={[fit, frame({ height: barHeight }),
+              padding({ horizontal: 4 }), background(colors?.backgroundColor ?? elevated), cornerRadius(4),
+              accessibilityLabel(`${row.title}、${range}`), privacySensitive()]}>
+              {categoryMarker(colors?.accent ?? muted, Math.min(18, barHeight - 6))}
+              {stacked ? <VStack alignment="leading" spacing={1} modifiers={[fit]}>
+                {title}
+                {time}
+              </VStack> : <>
+                {title}
+                <Spacer minLength={0} />
+                {time}
+              </>}
             </HStack>
-            {row.lane === 0 && row.split ? <Spacer minLength={0} modifiers={[fit]} /> : null}
+            {row.split && row.lane === 0 ? <Spacer minLength={0} modifiers={[fit]} /> : null}
           </HStack>;
         })}
-      </ZStack> : !day.allDay ? emptyMessage : null}
-      {!needsAgenda && day.hidden > 0 ? countLabel(day.hidden) : null}
-      {!needsAgenda && gap ? <HStack alignment="center" spacing={8} modifiers={[fit, padding({ top: 3 })]}>
-        <Text modifiers={[font({ textStyle: 'caption2', weight: 'medium' }), caption, oneLine]}>予定の合間</Text>
-        <Text modifiers={[font({ textStyle: 'caption', weight: 'semibold' }), foregroundStyle(ink), oneLine]}>
-          {`${clock(gap.start)}–${clock(gap.end)}`}
-        </Text>
-      </HStack> : null}
-      <Spacer minLength={0} />
+      </ZStack> : !axisDay.allDay ? emptyMessage : null}
+      {!needsAgenda && axisDay.hidden > 0 ? countLabel(axisDay.hidden) : null}
+      {!needsAgenda ? gapLabel : null}
     </> : <>
-      {heading}
-      {shownList.length ? shownList.map((row, index) => <VStack key={index} alignment="leading" spacing={0}>{eventRow(row, small)}</VStack>) : emptyMessage}
-      {date && more > 0 ? countLabel(more) : null}
-      <Spacer minLength={0} />
+      {shownList.length ? agenda(shownList, true) : emptyMessage}
     </>}
   </VStack>;
 }

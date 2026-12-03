@@ -97,6 +97,10 @@ test('home background starts with the standard color and changes only after a lo
   assert.throws(() => background.set('wisteria'), /disk/u);
   assert.equal(background.getSnapshot(), 'leaf');
   assert.deepEqual(observed, ['leaf']);
+  fail = false;
+  background.set('sakura');
+  assert.equal(createHomeBackgroundStore(storage).getSnapshot(), 'sakura');
+  assert.deepEqual(observed, ['leaf', 'sakura']);
   unsubscribe();
   saved.set(HOME_BACKGROUND_KEY, 'invalid');
   assert.equal(createHomeBackgroundStore(storage).getSnapshot(), 'standard');
@@ -223,3 +227,19 @@ for (const platform of ['ios', 'android']) {
     } finally { h.connection.close(); }
   });
 }
+
+test('shared destinations without a forecast or home sorting perform zero synchronous home preference reads', () => {
+  const keys = [], props = { view: 'inactive' };
+  const screen = screenHarness('src/features/weather/home-forecast-row.tsx', { exportName: 'PreferenceProbe',
+    props, mocks: { 'expo-sqlite/kv-store': { __esModule: true, default: { getItemSync(key) { keys.push(key); return null; } } } },
+    transformSource: (path, source) => path.endsWith('/weather/home-forecast-row.tsx') ? source + `
+      import { useHomeDisplay } from '../../hooks/use-home-display';
+      export function PreferenceProbe({ view }) { useHomeDisplay(view === 'home'); useHomeForecast(undefined, undefined, view); return null; }
+    ` : source });
+  try {
+    assert.deepEqual(keys, []);
+    props.view = 'calendar'; screen.render(); assert.deepEqual(keys, []);
+    props.view = 'home'; screen.render();
+    assert.deepEqual([...keys].sort(), ['liflow.home.background.v1', 'liflow.home.load-order.v1', 'liflow.home.show-weather.v1'].sort());
+  } finally { screen.unmount(); }
+});

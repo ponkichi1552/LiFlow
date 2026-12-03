@@ -67,13 +67,15 @@ export async function resumeAnalysisWork(database: SQLiteDatabase, owner: string
       return;
     }
     if (!await store.markAttempt(owner, entry.id) || !await isCurrent()) return;
+    let connectionError = false;
     const result = await analyzeApplianceCareRequest({ ...entry.request, manual: { base64, rightsConfirmed: true } }, baseUrl,
       options.timeoutMs, undefined, options.signal, deviceAnalysisDeliveries(database),
-      { owner, id: entry.id, manualDigest: entry.manualDigest, resuming: entry.attempts > 0, ...(recoveryOnly ? { recoveryOnly } : {}) });
+      { owner, id: entry.id, manualDigest: entry.manualDigest, resuming: entry.attempts > 0, ...(recoveryOnly ? { recoveryOnly } : {}),
+        onConnectionError: () => { connectionError = true; } });
     if (options.signal?.aborted) return;
     const retryAt = analysisRetryAt(result, entry.attempts, Date.now());
     if (retryAt === null) await store.finish(owner, entry.id, result);
-    else await store.retry(owner, entry.id, retryAt);
+    else await store.retry(owner, entry.id, retryAt, connectionError);
   })();
   if (!existing) running.set(key, operation);
   try { await operation; }

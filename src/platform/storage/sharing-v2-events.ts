@@ -1,3 +1,4 @@
+import { recordCalendarReminderReceipt, type SharedCalendarReminderIntent } from './sharing-v2-calendar-reminder-receipts.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { canonicalJson } from '../../features/sharing/operations.ts';
 import type { SharedOperation } from '../../features/sharing/operations.ts';
@@ -28,7 +29,7 @@ import { traceStartup, traceStartupSync } from '../diagnostics/startup-timing.ts
 
 interface V2StoreScope { userId: string; groupId: string; householdId: string }
 export interface V2LocalCompletionIntent { id: string; digest: string }
-type V2LocalMutationIntent = V2LocalCompletionIntent & { kind: 'completion' | 'calendar' };
+type V2LocalMutationIntent = V2LocalCompletionIntent & { kind: 'completion' | 'calendar'; deviceReminder?: SharedCalendarReminderIntent };
 function digestPages(values: readonly unknown[]): string[] {
   const result: string[] = [];
   for (let offset = 0; offset < values.length; offset += 1000) result.push(sharedDocumentDigest(values.slice(offset, offset + 1000)));
@@ -292,11 +293,16 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
     }, async (transaction, replica) => {
       options.assertWritable(); await project(transaction, replica, localIds);
       if (intent?.kind === 'calendar' && localIds.size) {
-        const operation = replica.operations.find(operation => localIds.has(operation.operationId) && operation.entityType === 'calendarEvent');
+        const firstId = localIds.values().next().value;
+        const operation = replica.operations.find(operation => operation.operationId === firstId && operation.entityType === 'calendarEvent');
         const eventId = operation?.payload.eventId;
         if (typeof eventId !== 'string' || !eventId) throw new Error('予定の保存結果を確認できません。');
         acceptedCalendarEventId = eventId;
         await transaction.runAsync('INSERT INTO sharing_v2_calendar_intent_results VALUES(?,?)', intent.id, eventId);
+        if (intent.deviceReminder) {
+          const operations = replica.operations.filter(row => localIds.has(row.operationId)).sort((left, right) => left.deviceSequence - right.deviceSequence);
+          await recordCalendarReminderReceipt(transaction, intent.id, intent.deviceReminder, eventId, operations);
+        }
       }
     }, (op) => signSharedOperation(op, options.identity).authorSignature);
     if (created.length) try { void Promise.resolve(options.afterCommit?.()).catch(() => undefined); } catch { /* A notification cannot undo committed facts or require another business write. */ }
@@ -382,6 +388,6 @@ export function createV2EventRepository(database: SQLiteDatabase, options: V2Sto
     /** Build against this transaction's authenticated state, without a nested read or stale UI snapshot. */
     commitCurrent: (build: CurrentBuilder) => commit({ build }),
     commitCompletionIntent: (intent: V2LocalCompletionIntent, build: CurrentBuilder) => commit({ build, intent: { ...intent, kind: 'completion' } }),
-    commitCalendarIntent: (intent: V2LocalCompletionIntent, build: CurrentBuilder) => commit({ build, intent: { ...intent, kind: 'calendar' } }),
+    commitCalendarIntent: (intent: V2LocalCompletionIntent & { deviceReminder?: SharedCalendarReminderIntent }, build: CurrentBuilder) => commit({ build, intent: { ...intent, kind: 'calendar' } }),
   };
 }

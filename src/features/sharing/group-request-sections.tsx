@@ -45,14 +45,14 @@ export function GroupRequestSections({ workspace, busy, run, reviewOnly = false 
         try {
           do {
             again = false; await workspace.record(); if (!live()) return;
-            const session = display?.workspace?.groupId === workspace.groupId && display.workspace.userId === workspace.userId ? await display.loadSession() : fallback;
+            const session = display?.workspace === workspace ? await display.loadSession() : fallback;
             if (!live()) return;
             if (session.groupId !== workspace.groupId || session.userId !== workspace.userId) throw new Error('申請を表示するグループが変わりました。');
             // Requests use common authenticated state; personal scheduling and Google fetching are unnecessary here.
             const model = reviewOnly ? await session.controller.readModel(({ timeZone }) => {
               const today = sharedLocalDate(new Date(), timeZone);
               return { from: addDays(today, -35), through: addDays(today, 35), asOfDate: today };
-            }, { calendarLong: true, waste: true, assignmentReview: true }) : await session.readModel({ management: true });
+            }, { calendarLong: true, waste: true, assignmentReview: true }) : await session.readModel({ sharedOnly: true });
             if (!live()) return;
             if (model.viewerUserId !== workspace.userId || model.plan.groupId !== workspace.groupId) throw new Error('申請を表示するアカウントが変わりました。');
             setLoaded({ workspace, session, model }); setError(null);

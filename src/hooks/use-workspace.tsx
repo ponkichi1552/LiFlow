@@ -61,7 +61,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!user || user.isAnonymous) setRestoration(null);
     const check = async () => {
       if (!alive.current || current !== revision.current) return false;
-      if ((await sharingSessionUser())?.uid !== user?.uid) { void refresh(); return false; }
+      const latest = await sharingSessionUser();
+      if (!alive.current || current !== revision.current) return false;
+      if (latest?.uid !== user?.uid) { void refresh(); return false; }
       return true;
     };
     try {
@@ -207,19 +209,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!live()) return;
         if (record) {
           const workspace = await openSharedWorkspace(record); if (!live()) return;
-          let listenerFailed = false; let unsubscribe = () => {};
+          let retryWatchAt: number | undefined;
+          let unsubscribe = () => {};
           const attach = () => {
             unsubscribe();
-            unsubscribe = workspace.watch(incoming.request, () => {
-              listenerFailed = true; incoming.request(); sharedRecovery.request();
-            });
+            const failed = () => {
+              if (!live()) return;
+              retryWatchAt ??= Date.now() + 30_000;
+              incoming.request();
+              sharedRecovery.request();
+            };
+            try { unsubscribe = workspace.watch(incoming.request, failed); }
+            catch { failed(); }
           };
           const incoming = createDemandWorker({ active: live, run: async () => {
+            // A waiting invitation can only finish when its remote listener is live.
+            if (retryWatchAt !== undefined && Date.now() >= retryWatchAt) {
+              retryWatchAt = undefined;
+              attach();
+            }
             try {
               const result = await workspace.sync();
-              if (listenerFailed && live() && result.complete) { listenerFailed = false; attach(); }
+              if (retryWatchAt !== undefined) return { retryAt: retryWatchAt };
               return !result.complete && !result.waitingForApproval || result.pending > 0;
-            } catch { sharedRecovery.request(); return listenerFailed; }
+            } catch {
+              sharedRecovery.request();
+              return retryWatchAt === undefined ? false : { retryAt: retryWatchAt };
+            }
           } });
           subscriptions.push(incoming.stop, () => unsubscribe()); attach();
         }

@@ -3,7 +3,7 @@ import { useNavigation } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { NavigationHeader, SectionHeading, palette, typography } from '../../../components/planner-ui';
 import { HomeHeaderContent, HomeHeaderFrame, HomeLinks, HomeEmptyChores, HomeProgress, HomeWeekSwitcher, homeChoreListCorners, sharedHomeListRowStyle,
-  HomeUpcomingDate, HomeExpiredHeading, HomeWasteLabels, LoadSortButton, CompletionToast } from '../../../components/home-ui';
+  HomeUpcomingDate, HomeExpiredHeading, HomeMoreChores, HomeWasteLabels, LoadSortButton, CompletionToast } from '../../../components/home-ui';
 import { HomeMotionList } from '../../../components/home-row-motion';
 import { SettingsHeader } from '../../../components/settings-header';
 import { SettingsGroup } from '../../../components/settings-controls';
@@ -14,14 +14,13 @@ import type { ChoreDefinition } from '../../../domain/chores/types';
 import { groupChores } from '../../../domain/chores/chore-groups';
 import { planPersonalChoreSelection } from '../../planner/personal-catalog-selection';
 import { isTaskUrgent, type LoadOrder } from '../../../domain/scheduling/task-priority';
-import type { HomeWeekScope } from '../../planner/home-presentation';
+import { HOME_CHORE_PREVIEW_LIMIT, type HomeWeekScope } from '../../planner/home-presentation';
 import { ChoreGuide } from '../../chores/chore-guide';
 import { ChoreLibraryPane } from '../../chores/chore-library';
 import { PersonalHistoryRecord } from '../../planner/personal-history-record';
 import { HELP_SECTIONS } from '../../help/help-content';
 import { V2RoundCard } from '../../sharing/v2-ui/round-card';
 import { V2PrivateTaskCard } from '../../sharing/v2-ui/private-task-card';
-import { V2WasteOccurrence } from '../../sharing/v2-ui/waste-occurrence';
 import { buildHomeRows } from '../../sharing/v2-ui/home-rows';
 import { v2MemberLabels } from '../../sharing/v2-ui/member-labels';
 import { v2CanShowCompletion } from '../../sharing/v2-ui/round-visibility';
@@ -42,6 +41,10 @@ export { homeReviewScenarios } from './home-review-data';
 type Panel = '天気予報' | 'ヘルプ' | 'グループ' | '設定' | '実施履歴' | 'ゴミ収集日' | '家事一覧' | ChoreDefinition;
 const sampleForecastNow = Date.parse(`${homeReviewToday}T12:15:00+09:00`);
 const sampleGenerated = new Date(sampleForecastNow - 900_000).toISOString();
+const sampleHourlyTemperature = (start: number, length: number) => {
+  const temperatures = Array.from({ length }, (_, index) => Math.round(15 + 4 * Math.sin((start + index - 7) * Math.PI / 12)));
+  return { air_temperature: temperatures, apparent_air_temperature: temperatures.map(value => value - 2) };
+};
 const sampleForecast: RegionalWeatherCache = {
   schemaVersion: 1, regionId: 'review-region', revision: '0'.repeat(64), fetchedAt: sampleGenerated, checkedAt: sampleGenerated,
   lastModified: null, expiresAt: null,
@@ -53,6 +56,14 @@ const sampleForecast: RegionalWeatherCache = {
       weather: [{ date: homeReviewToday, code: '140010', name: '東部', icon: '200', text: 'くもり' }],
       rain: [{ code: '140010', name: '東部', probability: 30,
         start: Date.parse(`${homeReviewToday}T12:00:00+09:00`), end: Date.parse(`${homeReviewToday}T18:00:00+09:00`) }] },
+  },
+  openMeteo: {
+    regionId: 'review-region', issued: Date.parse(sampleGenerated), checked: sampleForecastNow,
+    from: Date.parse(sampleGenerated), values: [],
+    details: { issued: Date.parse(sampleGenerated), checked: sampleForecastNow,
+      from: Date.parse(`${homeReviewToday}T00:00:00+09:00`), length: 193,
+      series: { ...sampleHourlyTemperature(0, 193), precipitationMm: Array.from({ length: 193 }, (_, hour) => hour === 16 ? 1.8 : 0) },
+      later: { length: 192, series: sampleHourlyTemperature(193, 192) } },
   },
   forecast: {
     transformVersion: 1, generatedAt: sampleGenerated, from: sampleGenerated,
@@ -100,6 +111,8 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
   const [scope, setScope] = useState<HomeWeekScope>('current');
   const [order, setOrder] = useState<LoadOrder>('heavy');
   const [expanded, setExpanded] = useState(false);
+  const [todayExpanded, setTodayExpanded] = useState(false);
+  const [moreExpired, setMoreExpired] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   useLayoutEffect(() => {
     if (panel !== '天気予報') return;
@@ -122,8 +135,8 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
   useEffect(() => scenario === 'private-unavailable' ? retryPlannerDisplayRead(async () => true, setRecovered) : undefined, [scenario]);
   const fixture = useMemo(() => homeReviewData(scenario, edits, recovered), [scenario, edits, recovered]);
   const { model, personal, snapshot, overlay, shared } = fixture;
-  const home = useMemo(() => buildHomeRows(model, personal, overlay, scope, order, noPending, expanded),
-    [model, personal, overlay, scope, order, expanded]);
+  const home = useMemo(() => buildHomeRows(model, personal, overlay, scope, order, noPending, expanded, todayExpanded, moreExpired),
+    [model, personal, overlay, scope, order, expanded, todayExpanded, moreExpired]);
   const toggleOrder = () => setOrder(value => value === 'heavy' ? 'light' : 'heavy');
   const complete = (id: string, value: boolean) => {
     setEdits(current => ({ ...current, completed: new Map(current.completed).set(id, value) }));
@@ -136,7 +149,7 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     return () => clearTimeout(timer);
   }, [undo]);
 
-  const { recommendations, summary, total, done, expiredCount, onlyExpired, listRows, mixedSources } = home;
+  const { recommendations, summary, total, done, expiredCount, onlyExpired, listRows, mixedSources, waste } = home;
   const needsPersonalSetup = shared && overlay.status === 'ready' && !overlay.setupCompleted;
   const noPersonalChores = !shared && !snapshot.chores.some(chore => chore.enabled && !chore.archived);
   const personalSetup = needsPersonalSetup ? { title: '個人の家事を設定', onPress: () => setShowPersonalSetup(true) } : undefined;
@@ -148,6 +161,10 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
   const sortButton = total > 1 || expiredCount > 1 ? <LoadSortButton order={order} onPress={toggleOrder} /> : undefined;
   const renderRow = (item: typeof listRows[number], index: number) => {
     if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={scope} onChange={setScope} /></>;
+    if (item.kind === 'todayMore') return <HomeMoreChores count={total - HOME_CHORE_PREVIEW_LIMIT} expanded={todayExpanded}
+      section="今日の家事" onToggle={() => setTodayExpanded(value => !value)} />;
+    if (item.kind === 'expiredMore') return <HomeMoreChores count={expiredCount - HOME_CHORE_PREVIEW_LIMIT} expanded={moreExpired}
+      section="期限を過ぎた家事" onToggle={() => setMoreExpired(value => !value)} />;
     if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={homeReviewToday} />;
     if (item.kind === 'expiredHeading') return onlyExpired
       ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
@@ -159,11 +176,10 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     if (!('item' in item)) return null;
     const row = item.item;
     const showSource = item.kind === 'today' && item.showSource;
-    if (row.source === 'waste') return <V2WasteOccurrence entry={row.entry} inline />;
     if (row.source === 'personal') {
       const { chore, completed, entryId, windowStart, windowEnd, seasonalWork, suggestedDate } = row.row;
       const last = listRows[index + 1]?.kind !== item.kind;
-      if (!shared) return <View style={homeChoreListCorners(listRows[index - 1]?.kind !== item.kind, last, true)}>
+      if (!shared) return <View style={homeChoreListCorners(listRows[index - 1]?.kind !== item.kind, last)}>
         <TaskCheckboxRow chore={chore} source="personal" home completed={completed} seasonalWork={seasonalWork} overdue={item.kind === 'expired'}
           lastInList={last}
           urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: suggestedDate, windowStart, windowEnd }, homeReviewToday)}
@@ -213,7 +229,8 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
       initialNumToRender={8} contentContainerStyle={shared ? styles.groupList : styles.personalList}
       ListHeaderComponent={<View style={shared ? undefined : styles.personalHeader}>
         <HomeProgress total={total} done={done} summary={summary} />
-        <HomeWasteLabels entries={snapshot.upcomingWasteDates.map(occurrence => ({ key: occurrence.scheduleId, label: occurrence.label }))} />
+        <HomeWasteLabels entries={shared ? waste.map(entry => ({ key: entry.key, label: entry.occurrence.label }))
+          : snapshot.upcomingWasteDates.map(occurrence => ({ key: occurrence.scheduleId, label: occurrence.label }))} />
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
       </View>}
       ListFooterComponentStyle={shared ? styles.groupFooter : undefined}

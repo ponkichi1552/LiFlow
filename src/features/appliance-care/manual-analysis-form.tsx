@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import type { ApplianceCareUsage, UploadedManualInput } from './api-contracts';
 import { ManualUploadInput } from './manual-upload-input';
+import { ManualAnalysisConsent } from './manual-analysis-consent';
 import { ApplianceAiAccount, applianceAnalysisConfigured } from '@/features/appliance-care/ai-account';
 import { SettingsAction, SettingsGroup } from '../../components/settings-controls';
 import { palette, typography } from '../../components/planner-ui';
@@ -9,7 +10,8 @@ import { palette, typography } from '../../components/planner-ui';
 type ManualAnalysisControlsProps = {
   retained?: boolean; hasManual: boolean; disabled: boolean; inputDisabled?: boolean; phase?: 'preparing' | 'analyzing'; reviewing?: boolean;
   canAnalyze: boolean; reanalysis?: boolean; shared?: boolean;
-  filename?: string; picking?: boolean; onPickingChange?(picking: boolean): boolean | void;
+  filename?: string; documentKey?: object | string; getDocumentKey?(): object | string | undefined; reviewScope?: string;
+  picking?: boolean; onPickingChange?(picking: boolean): boolean | void;
   invalidManual?: string;
   onManual(manual: UploadedManualInput | undefined, filename?: string): void;
   onAnalyze(): void;
@@ -24,12 +26,30 @@ export function ManualAnalysisForm({ usage, onReady, ...props }: ManualAnalysisC
 }
 
 export function ManualAnalysisControls({ retained, hasManual, filename, disabled, inputDisabled = false, phase, reviewing = false, picking, canAnalyze,
-  reanalysis = false, shared = false, invalidManual, onManual, onPickingChange, onAnalyze, renderAccount, unavailable = false }: ManualAnalysisControlsProps & {
+  reanalysis = false, shared = false, invalidManual, documentKey, getDocumentKey, reviewScope,
+  onManual, onPickingChange, onAnalyze, renderAccount, unavailable = false }: ManualAnalysisControlsProps & {
   unavailable?: boolean;
   renderAccount?(visible: boolean): ReactNode;
 }) {
   const hasDocument = hasManual || retained;
   const showAnalysis = Boolean(hasDocument && !phase && !invalidManual && !reviewing && !unavailable);
+  const selectedName = filename ?? (retained ? '保存済みの取扱説明書' : '選択したPDF');
+  const approvalTarget = documentKey ?? selectedName;
+  const canConfirm = showAnalysis && canAnalyze && !disabled && !inputDisabled && !picking;
+  const [review, setReview] = useState<{
+    target: object | string; scope?: string; filename: string; shared: boolean; reanalysis: boolean;
+  } | null>(null);
+  const openApproval = useRef<typeof review>(null);
+  const currentReview = review && canConfirm && review.target === approvalTarget && review.scope === reviewScope
+    && review.filename === selectedName && review.shared === shared && review.reanalysis === reanalysis;
+  if (review && !currentReview) setReview(null);
+  useLayoutEffect(() => {
+    if (!currentReview) openApproval.current = null;
+  }, [currentReview, approvalTarget, canConfirm, reanalysis, reviewScope, selectedName, shared]);
+  const closeReview = () => {
+    openApproval.current = null;
+    setReview(null);
+  };
   const picker = phase ? <View style={{ gap: 8 }}>
     {filename ? <Text numberOfLines={2} style={[typography.body, { color: palette.ink }]}>{filename}</Text> : null}
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -46,10 +66,20 @@ export function ManualAnalysisControls({ retained, hasManual, filename, disabled
   return <View style={{ gap: 14 }}>
     {hasDocument || phase ? <SettingsGroup title="取扱説明書" compact>{picker}</SettingsGroup> : picker}
     {renderAccount?.(showAnalysis)}
-    {showAnalysis && canAnalyze && !disabled ? <View style={{ gap: 8 }}>
-      <Text style={[typography.caption, { color: palette.muted }]}>解析するPDFをOpenAIへ送信します。{shared ? '' : '結果は個人用に保存します。'}</Text>
-      <SettingsAction intent="primary" placement="page" compact={false} title={reanalysis ? '送信に同意して再解析' : '送信に同意して解析'}
-        disabled={inputDisabled || picking} onPress={onAnalyze} />
-    </View> : null}
+    {showAnalysis && canAnalyze && !disabled ? <SettingsAction intent="primary" placement="page" compact={false}
+      title={reanalysis ? '再解析の内容を確認' : '解析内容を確認'} disabled={inputDisabled || picking}
+      onPress={() => {
+        if (!canConfirm || openApproval.current || getDocumentKey && getDocumentKey() !== approvalTarget) return;
+        const next = { target: approvalTarget, scope: reviewScope, filename: selectedName, shared, reanalysis };
+        openApproval.current = next;
+        setReview(next);
+      }} /> : null}
+    {currentReview ? <ManualAnalysisConsent filename={selectedName} shared={shared} reanalysis={reanalysis}
+      onCancel={closeReview} onConfirm={() => {
+        if (openApproval.current !== review) return;
+        closeReview();
+        if (getDocumentKey && getDocumentKey() !== approvalTarget) return;
+        onAnalyze();
+      }} /> : null}
   </View>;
 }

@@ -7,12 +7,13 @@ import { daysBetween, formatJapaneseDate } from '../../domain/scheduling/local-d
 import type { V2GroupController, V2GroupScreenModel } from './v2/controller';
 import { V2CompletionHistoryCard } from './v2-ui/completion-history-card';
 
-function reviewItems(model: V2GroupScreenModel) {
+function reviewItems(model: V2GroupScreenModel, ordered = true) {
   const { plan } = model;
   const names = new Map(plan.chores.map(chore => [chore.id, chore.name]));
   const pending = plan.history.filter(record => record.active && record.outcome === 'completed' && record.acceptance === 'pending');
   const rounds = [...new Map([...plan.occurrences, ...model.calendarLong ?? []].map(round => [round.id, round])).values()]
-    .filter(round => round.activeInPeriod).sort((a, b) => Math.abs(daysBetween(plan.range.asOfDate, a.anchorDate)) - Math.abs(daysBetween(plan.range.asOfDate, b.anchorDate)));
+    .filter(round => round.activeInPeriod);
+  if (ordered) rounds.sort((a, b) => Math.abs(daysBetween(plan.range.asOfDate, a.anchorDate)) - Math.abs(daysBetween(plan.range.asOfDate, b.anchorDate)));
   const seenAssignments = new Set<string>();
   const assignments = rounds.filter(round => {
     if (round.claimState !== 'provisional' && !round.assignmentConflictIds.length) return false;
@@ -32,7 +33,7 @@ function reviewItems(model: V2GroupScreenModel) {
 
 export function groupReviewSummary(model: V2GroupScreenModel) {
   if (model.viewerUserId !== model.adminUserId) return undefined;
-  const { pending, assignments, orphaned, dateReviews, wasteReview } = reviewItems(model);
+  const { pending, assignments, orphaned, dateReviews, wasteReview } = reviewItems(model, false);
   return [pending.length && '代行', (assignments.length || orphaned.length) && '担当', dateReviews.length && '日時', wasteReview && 'ゴミ収集日']
     .filter(Boolean).join('・') || undefined;
 }
@@ -47,7 +48,7 @@ export function GroupAdminReview({ model, actions, busy, run }: {
   if (!pending.length && !assignments.length && !orphaned.length && !dateReviews.length && !wasteReview) {
     return <Text style={{ ...typography.caption, color: palette.muted }}>{formatJapaneseDate(plan.range.from)}〜{formatJapaneseDate(plan.range.through)}に確認が必要な項目はありません。</Text>;
   }
-  const assignmentRow = (round: typeof rounds[number]) => <SettingsRow key={round.id} disabled={busy} title={names.get(round.choreId) ?? '共有家事'}
+  const assignmentRow = (round: typeof rounds[number]) => <SettingsRow key={round.id} title={names.get(round.choreId) ?? '共有家事'}
     summary={formatJapaneseDate(round.anchorDate)} onPress={() => router.push({ pathname: '/group-v2/assignment',
       params: { groupId: plan.groupId, occurrenceId: round.id, subjectId: round.subjects[0]?.id, anchorDate: round.anchorDate } })} />;
   return <>
@@ -61,8 +62,8 @@ export function GroupAdminReview({ model, actions, busy, run }: {
       </Text>;
     })}</SettingsGroup> : null}
     {dateReviews.length ? <SettingsGroup title="日時の確認">{dateReviews.map(({ round, subject }) =>
-      <SettingsRow key={subject.id} title={names.get(round.choreId) ?? '共有家事'} summary={formatJapaneseDate(round.anchorDate)} disabled={busy}
+      <SettingsRow key={subject.id} title={names.get(round.choreId) ?? '共有家事'} summary={formatJapaneseDate(round.anchorDate)}
         onPress={() => router.push({ pathname: '/group-v2/date', params: { groupId: plan.groupId, occurrenceId: round.id, subjectId: subject.id, anchorDate: round.anchorDate } })} />)}</SettingsGroup> : null}
-    {wasteReview ? <SettingsRow title="ゴミ収集日の確認" disabled={busy} onPress={() => router.push({ pathname: '/group-v2/waste', params: { groupId: plan.groupId } })} /> : null}
+    {wasteReview ? <SettingsRow title="ゴミ収集日の確認" onPress={() => router.push({ pathname: '/group-v2/waste', params: { groupId: plan.groupId } })} /> : null}
   </>;
 }

@@ -85,3 +85,25 @@ test('v2 screen session refuses another account app calendar before applying its
   } });
   await assert.rejects(() => session.readModel(), /本人のCalendar/); assert.equal(used, false);
 });
+
+test('shared catalogs, history and dated forms render before personal planning and still verify the returned group', async () => {
+  const f = await base();
+  let privateReads = 0; let seen; let substitute = false;
+  const unnecessary = () => { privateReads++; throw new Error('private inputs are still loading'); };
+  const session = createV2ScreenSession({ ...f.input, readPreferences: unnecessary,
+    calendar: { readForPlan: unnecessary }, localCalendar: { readForPlan: unnecessary },
+    privateTasks: { read: unnecessary, mirrorShared: unnecessary },
+    controller: { readModel: async (resolve, options) => {
+      seen = { range: resolve({ timeZone: 'Asia/Tokyo' }), options };
+      return substitute ? { ...f.model, viewerUserId: 'another person' } : f.model;
+    } },
+  });
+  for (const options of [{ management: true, appliances: true }, { copiedHistory: true }, { focusDate: '2026-09-02', assignmentReview: true }]) {
+    const value = await session.readModel({ ...options, sharedOnly: true });
+    assert.equal(value, f.model); assert.equal(privateReads, 0);
+    if (options.focusDate) assert.deepEqual(seen.range, { from: '2026-08-19', through: '2026-09-16', asOfDate: '2026-10-27' });
+    if (options.management) assert.equal(seen.range.from, seen.range.through);
+    for (const key of ['copiedHistory', 'assignmentReview', 'appliances']) assert.equal(seen.options[key], options[key]);
+  }
+  substitute = true; await assert.rejects(session.readModel({ sharedOnly: true }), /アカウント・グループ/u);
+});

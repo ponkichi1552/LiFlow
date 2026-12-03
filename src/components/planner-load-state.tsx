@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { BackButton, Card, Page, ScreenHeading, palette, typography } from '@/components/planner-ui';
 import { SettingsAction } from '@/components/settings-controls';
 
-export function PlannerLoadState({ title, message, error, retry, retryTitle = 'もう一度読み込む', onBack, onEdgeBack, header, startupReady = Boolean(error) }: {
+export function PlannerLoadState({ title, message, error, retry, retryTitle = 'もう一度読み込む', onBack, onEdgeBack, header, startupReady = Boolean(error || onBack || onEdgeBack || header) }: {
   title?: string;
   message: string;
   error: string | null;

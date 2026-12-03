@@ -80,16 +80,22 @@ async function setup() {
     close() { mounts.forEach(cleanup => cleanup()); device.connection.close(); } };
 }
 async function analyze(screen) {
-  await screen.press('送信に同意して解析');
+  await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
   await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
 }
 for (const platform of ['ios', 'android']) {
   test(`${platform} shared appliance analysis waits for an explicit review and selected new tasks stay disabled with separate shared cadence`, async () => {
     const f = await setup();
     try {
-      const { screen, navigation } = await f.mount(platform); assert.match(screen.text(), /解析するPDFをOpenAIへ送信します/u);
+      const { screen, navigation } = await f.mount(platform);
       assert.deepEqual(f.requests(), [], 'selecting a PDF does not give permission to send it');
-      const before = await listSharingOutbox(f.device.database, groupId); await analyze(screen);
+      const before = await listSharingOutbox(f.device.database, groupId);
+      await screen.press('解析内容を確認');
+      assert.match(screen.text(), /LiFlowのサーバー経由でOpenAI/u);
+      assert.match(screen.text(), /内容を確認してから、共有グループに保存できます/u);
+      assert.deepEqual(f.requests(), [], 'opening the confirmation never sends the PDF');
+      await screen.press('送信に同意して解析');
+      await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
       assert.equal(f.requests().length, 1); assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before);
       assert.equal(screen.button('確認した解析結果を共有する').props.accessibilityState.disabled, true);
       await checkbox(screen, '「フィルター清掃」を共有家事に追加').props.onPress(); await screen.flush();
@@ -114,8 +120,13 @@ for (const platform of ['ios', 'android']) {
         selected = props.onChange;
         return { type: 'Pressable', props: { accessibilityRole: 'button', accessibilityLabel: '取扱説明書PDFを選ぶ', onPress: () => props.onChange(syntheticManual()), children: '取扱説明書PDFを選ぶ' } };
       } } }); const { screen } = mounted;
-      const button = screen.button('送信に同意して解析'); const latest = { ...syntheticManual(), base64: Buffer.from('synthetic latest PDF').toString('base64') };
-      selected(latest); button.props.onPress(); await screen.flush(); assert.deepEqual(f.requests()[0].manual, latest);
+      await screen.press('解析内容を確認');
+      const button = screen.button('送信に同意して解析');
+      const latest = { ...syntheticManual(), base64: Buffer.from('synthetic latest PDF').toString('base64') };
+      selected(latest); button.props.onPress(); await screen.flush();
+      assert.equal(f.requests().length, 0, 'confirmation for the previous selection must not submit a replacement');
+      await screen.press('解析内容を確認'); await screen.press('送信に同意して解析'); await screen.flush();
+      assert.deepEqual(f.requests()[0].manual, latest);
       assert.equal(f.requests()[0].identifyFromManual, true); assert.equal(f.requests()[0].manufacturer, undefined);
       const before = await listSharingOutbox(f.device.database, groupId); await screen.press('前の画面に戻る');
       assert.deepEqual(mounted.navigation.at(-1), ['back']); mounted.leave(); screen.unmount();
@@ -135,7 +146,7 @@ for (const platform of ['ios', 'android']) {
       const { screen } = await f.mount(platform); await analyze(screen); await checkbox(screen, reviewLabel).props.onPress(); await screen.flush();
       f.failAfterNextSave(); await screen.press('確認した解析結果を共有する'); await settle(screen, () => screen.text().includes('保存した共有家電を開く'));
       const before = await listSharingOutbox(f.device.database, groupId); assert.equal((await f.read()).appliances.rows.length, 1);
-      assert.equal(screen.nodes().some(node => node.children?.join('') === '送信に同意して解析'), false);
+      assert.equal(screen.nodes().some(node => node.children?.join('') === '解析内容を確認'), false);
       assert.doesNotMatch(screen.text(), /表示を更新/u);
       await new Promise(resolve => setTimeout(resolve, 450)); await screen.flush();
       assert.doesNotMatch(screen.text(), /表示を更新/u);
@@ -151,7 +162,7 @@ for (const platform of ['ios', 'android']) {
       f.failPersonalRetention(); await screen.press('確認した解析結果を共有する');
       await settle(screen, () => screen.text().includes('個人の家電への反映待ち'));
       assert.equal(f.requests().length, 1);
-      assert.equal(screen.nodes().some(node => node.children?.join('') === '送信に同意して解析'), false);
+      assert.equal(screen.nodes().some(node => node.children?.join('') === '解析内容を確認'), false);
       assert.equal(screen.nodes().some(node => node.children?.join('') === '確認した解析結果を共有する'), false);
       assert.ok(screen.button('保存した共有家電を開く'));
     } finally { f.close(); }
@@ -162,7 +173,7 @@ for (const platform of ['ios', 'android']) {
     try {
       const saved = await f.seed(); const mounted = await f.mount(platform, 'applianceReview', saved.applianceId); const { screen } = mounted;
       assert.equal(screen.nodes().some(node => node.type === 'TextInput'), false);
-      await screen.press('送信に同意して再解析'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
+      await screen.press('再解析の内容を確認'); await screen.press('送信に同意して再解析'); await settle(screen, () => Boolean(checkbox(screen, reviewLabel)));
       const row = (await f.read(saved.applianceId)).appliances.detail.row; const result = applianceResult(); result.product.productName = '別端末で変更';
       await f.c.actions.reviewAppliance({ reviewed: true, result, selection: row.selection, addTaskNames: [] }); await mounted.refresh();
       const before = await listSharingOutbox(f.device.database, groupId);
@@ -293,7 +304,7 @@ for (const platform of ['ios', 'android']) {
     try {
       let finish; f.analyzeWith(() => new Promise(resolve => { finish = resolve; }));
       const mounted = await f.mount(platform); const { screen } = mounted;
-      await screen.press('送信に同意して解析');
+      await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
       const before = await listSharingOutbox(f.device.database, groupId); mounted.leave(); screen.unmount();
       assert.equal(f.job.get('owner', groupId).state, 'pending');
       const result = applianceResult(); result.product.productName = '受信した解析結果'; finish(result);

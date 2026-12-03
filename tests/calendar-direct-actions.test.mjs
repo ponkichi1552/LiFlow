@@ -1,7 +1,7 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarDragTarget, calendarMonthDragTarget, calendarMovedDraft, calendarOccurrenceDraft, calendarSlotDraft, duplicateCalendarDraft } from '../src/features/calendar/direct-actions.ts';
+import { calendarAddDraft, calendarDragTarget, calendarMonthDragTarget, calendarMovedDraft, calendarOccurrenceDraft, calendarSlotDraft, duplicateCalendarDraft } from '../src/features/calendar/direct-actions.ts';
 import { newEventDraft } from '../src/features/calendar/events.ts';
 import { calendarMonthRows, MONTH_HEADING_HEIGHT } from '../src/features/calendar/month-rows.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
@@ -33,6 +33,17 @@ test('empty calendar slots use the selected civil day and five-minute time witho
   assert.equal(draft.value.startMinute, 610); assert.equal(draft.value.endMinute, 670);
   const late = calendarSlotDraft(day, 1439, 'Asia/Tokyo');
   assert.equal(late.value.startMinute, 1435); assert.equal(late.value.endDate, '2026-11-15'); assert.equal(late.value.endMinute, 55);
+});
+
+test('calendar Add defaults to the next half hour on today and keeps other selected dates', () => {
+  const late = Date.parse(`${day}T23:45:00+09:00`);
+  const today = calendarAddDraft(day, 'Asia/Tokyo', late).value;
+  assert.equal(today.startDate, '2026-11-15');
+  assert.equal(today.startMinute, 0);
+  assert.equal(today.endMinute, 60);
+  const future = calendarAddDraft('2026-11-16', 'Asia/Tokyo', late).value;
+  assert.equal(future.startDate, '2026-11-16');
+  assert.equal(future.startMinute, 540);
 });
 
 test('calendar drag targets snap to five minutes and stay in the displayed days and time range', () => {

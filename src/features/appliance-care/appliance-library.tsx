@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { useNavigation } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Chevron } from '../../components/chevron';
 import { GroupIcon, PersonIcon } from '../../components/group-icon';
@@ -11,14 +11,17 @@ export type ApplianceAudience = 'personal' | 'shared';
 export interface ApplianceLibraryItem {
   id: string; source: ApplianceAudience; displayName: string; manufacturer: string | null; modelNumber: string | null;
   category?: string; productName?: string | null; analysis?: { tasks?: readonly { name?: unknown }[] };
+  copyGroupId?: string;
 }
 
 /** One add flow. A joined group receives the same saved appliance, not another paid analysis. */
-export function ApplianceLibrary({ items, joined = false, personalReady = true, busy = false, hasAnalysis = false, analysisAvailable = true, header, footer, onOpen, onAdd }: {
-  items: ApplianceLibraryItem[]; joined?: boolean; personalReady?: boolean; busy?: boolean; hasAnalysis?: boolean; analysisAvailable?: boolean; header?: ReactNode; footer?: ReactNode;
+export function ApplianceLibrary({ items, joined = false, personalReady = true, showPersonalUnavailable = true, sharedReady = true, busy = false, hasAnalysis = false, analysisPending = false, analysisAvailable = true, header, footer, onOpen, onAdd }: {
+  items: ApplianceLibraryItem[]; joined?: boolean; personalReady?: boolean; showPersonalUnavailable?: boolean; sharedReady?: boolean; busy?: boolean;
+  hasAnalysis?: boolean; analysisPending?: boolean; analysisAvailable?: boolean; header?: ReactNode; footer?: ReactNode;
   onOpen: (source: ApplianceAudience, id: string) => void; onAdd: (source: ApplianceAudience) => void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
+  const empty = personalReady && sharedReady && !items.length && !hasAnalysis && !analysisPending;
   const hasBothSources = joined && items.some(item => item.source === 'shared') && items.some(item => item.source === 'personal');
   const continuing = useRef(false);
   const navigation = useNavigation();
@@ -26,12 +29,18 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
   return <View style={styles.root}>
     <FlatList data={items} keyExtractor={item => `${item.source}:${item.id}`} initialNumToRender={10}
       contentContainerStyle={styles.list}
-      ListHeaderComponent={<View style={styles.heading}><ScreenHeading title="家電一覧" />{header}
-        {!personalReady ? <Text accessibilityLiveRegion="polite" style={styles.caption}>個人の家電は未取得です。</Text> : null}
-        {!analysisAvailable ? <Text style={styles.caption}>この環境ではPDFを解析できません。</Text> : null}
+      ListHeaderComponent={<View style={styles.heading}>
+        <View style={styles.titleRow}><ScreenHeading title="家電一覧" />
+          {!analysisAvailable ? <AppButton title="家電の使い方" variant="quiet" compact
+            onPress={() => router.push({ pathname: '/help', params: { section: '家電の登録とお手入れ' } })} /> : null}
+        </View>
+        {header}
+        {!personalReady && showPersonalUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.caption}>個人の家電は未取得です。</Text> : null}
+        {!analysisAvailable && !empty && (items.length || hasAnalysis) ? <Text style={styles.caption}>{items.length ? 'PDFからの追加は利用できません。登録済みの家電は開けます。' : 'このアプリではPDFから家電を追加できません。'}</Text> : null}
       </View>}
-      ListEmptyComponent={personalReady && !hasAnalysis ? <View style={styles.empty}>
+      ListEmptyComponent={empty ? <View style={styles.empty}>
         <Text style={styles.body}>登録した家電はありません。</Text>
+        {!analysisAvailable ? <Text style={styles.caption}>このアプリではPDFから家電を追加できません。</Text> : null}
       </View> : undefined}
       renderItem={({ item }) => {
         const primary = appliancePrimaryName(item, item.displayName);
@@ -61,6 +70,7 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
 
 const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background }, list: { paddingHorizontal: 18, paddingBottom: 24 }, heading: { gap: 12, paddingTop: 18, paddingBottom: 12 },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
   copy: { flex: 1, minWidth: 0, gap: 4 }, name: { ...typography.control, fontWeight: '600', color: palette.ink },
   body: { ...typography.body, color: palette.ink }, caption: { ...typography.caption, color: palette.muted, flexShrink: 1 }, pressed: { opacity: 0.75 },

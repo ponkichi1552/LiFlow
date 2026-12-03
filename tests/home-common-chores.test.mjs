@@ -247,7 +247,7 @@ for (const platform of ['ios', 'android']) test(`${platform} home list has a lea
     props.source = 'shared'; screen.render();
     assert.ok(icons().some(node => node.props.name.ios === 'person.3.fill'));
     const stroke = allHosts(screen.render()).find(node => Array.isArray(node.props.style) && node.props.style.some(style => style?.borderRightWidth === 2));
-    assert.equal(stroke.props.style.find(style => style?.borderColor).borderColor, plannerLightColors.accent);
+    assert.equal(stroke.props.style.find(style => style?.borderColor).borderColor, plannerLightColors.accentControl);
     Object.assign(props, { urgent: true, executionWindow: { start: '2026-12-28', end: '2026-12-30' } });
     screen.render();
     assert.match(screen.text(), /12\/28–12\/30/u);

@@ -1,8 +1,13 @@
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { applianceAnalysisScreenWork } from './helpers/appliance-analysis-work.mjs';
+import { createDatabase } from './helpers/sqlite.mjs';
+import { readPersonalApplianceLibrary } from '../src/platform/storage/personal-appliance-library.ts';
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} appliance kinds are visible alongside retained model identity and open the original saved item`, async () => {
@@ -77,12 +82,28 @@ test('unavailable PDF analysis leaves saved appliances visible', async t => {
     onOpen: (...args) => calls.push(args), onAdd: () => assert.fail('unavailable upload'),
   } });
   t.after(() => screen.unmount());
-  assert.match(screen.text(), /この環境ではPDFを解析できません/u);
+  assert.match(screen.text(), /登録済みの家電は開けます/u);
   assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '家電を追加'), false);
   const saved = screen.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.includes('保存済みの掃除機'));
   assert.ok(saved);
   await screen.press(saved.props.accessibilityLabel);
   assert.deepEqual(calls, [['personal', 'saved']]);
+});
+
+test('unconfigured empty personal and shared libraries open appliance help without prompting a PDF or retry', async () => {
+  for (const joined of [false, true]) {
+    const routes = [];
+    const screen = screenHarness('src/features/appliance-care/appliance-library.tsx', {
+      exportName: 'ApplianceLibrary', navigate: (...args) => routes.push(args),
+      props: { items: [], joined, analysisAvailable: false, onOpen() {}, onAdd: () => assert.fail('unavailable upload') },
+    });
+    assert.match(screen.text(), /このアプリではPDFから家電を追加できません/u);
+    assert.throws(() => screen.button(joined ? '共有家電を追加' : '家電を追加'), /missing button/);
+    assert.throws(() => screen.button('解析状況を確認'), /missing button/);
+    await screen.press('家電の使い方');
+    assert.deepEqual(routes, [['push', { pathname: '/help', params: { section: '家電の登録とお手入れ' } }]]);
+    screen.unmount();
+  }
 });
 
 test('returning to the personal appliance tab can retry a failing analysis read and open the exact PDF work', async t => {
@@ -103,7 +124,7 @@ test('returning to the personal appliance tab can retry a failing analysis read 
   assert.doesNotMatch(screen.text(), /登録した家電はありません/u);
   await screen.press('解析状況を確認');
   failed = true; await screen.flush();
-  await screen.press('manual.pdf、解析結果を確認');
+  await screen.press('manual.pdf、結果を確認');
   assert.deepEqual(routes, [['push', { pathname: '/manual/appliance-care', params: {
     applianceId: 'saved-appliance', returnTo: '/manual', workId: 'pdf-work-id',
   } }]]);
@@ -116,7 +137,7 @@ test('the joined appliance library hides only the retained copy of a shown share
   const personal = { ...shared, id: 'personal-washer', displayName: '個人の洗濯機' };
   const opened = [];
   const screen = screenHarness('src/features/sharing/v2-ui/appliance-library.tsx', { exportName: 'V2ApplianceLibrary',
-    props: { model: { viewerUserId: 'owner', plan: { groupId: 'group' }, appliances: { rows: [shared] } },
+    props: { viewerUserId: 'owner', groupId: 'group', appliances: { rows: [shared] },
       personal: [copy, personal], onOpen: id => opened.push(['shared', id]), onPersonal: id => opened.push(['personal', id]) },
     mocks: { './use-analysis-work': { useAnalysisWorkList: () => ({ items: [] }) } },
   });
@@ -126,4 +147,101 @@ test('the joined appliance library hides only the retained copy of a shown share
   list.props.renderItem({ item: list.props.data[0] }).props.onPress();
   list.props.renderItem({ item: list.props.data[1] }).props.onPress();
   assert.deepEqual(opened, [['personal', personal.id], ['shared', shared.id]]);
+});
+
+test('a cold appliance tab opens the saved list immediately and waits for real empty data', async t => {
+  const routes = [];
+  const cached = { id: 'saved', source: 'personal', displayName: '寝室の家電', manufacturer: null, modelNumber: null };
+  let library = { items: [cached] }, pending = true;
+  const screen = screenHarness('src/app/(tabs)/manual/index.tsx', {
+    platform: 'android', navigate: (...args) => routes.push(args),
+    mocks: {
+      '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children },
+      '@/hooks/use-planner-data': { usePlannerData: () => assert.fail('the tab must not await the planner') },
+      '@/hooks/use-workspace': { useWorkspace: () => ({ userId: 'owner' }) },
+      '@/features/appliance-care/personal-appliance-library': { usePersonalApplianceLibrary: () => library },
+      '@/features/appliance-care/use-analysis-work': { useAnalysisWorkList: () => ({ items: [], pending }) },
+    },
+  });
+  t.after(() => screen.unmount());
+  assert.match(screen.text(), /家電一覧/u);
+  assert.doesNotMatch(screen.text(), /読み込んでいます|登録した家電はありません/u);
+  await screen.press('寝室の家電のお手入れを開く（個人）');
+  assert.equal(routes[0][1].params.id, 'saved');
+  library = { items: [cached], failed: true, refresh() {} }; screen.render();
+  assert.match(screen.text(), /家電一覧を更新できませんでした|寝室の家電/u);
+  await screen.press('寝室の家電のお手入れを開く（個人）');
+  library = { items: [] }; screen.render();
+  assert.doesNotMatch(screen.text(), /登録した家電はありません/u);
+  pending = false; screen.render();
+  assert.match(screen.text(), /登録した家電はありません/u);
+});
+
+test('a shared appliance list has usable personal rows during the first read and waits to declare it empty', async t => {
+  const props = { viewerUserId: 'owner', groupId: 'group', personal: [
+    { id: 'held', copyGroupId: 'group', displayName: '閲覧中グループのコピー' },
+    { id: 'other', copyGroupId: 'old', displayName: '退会後に残した家電' },
+  ] };
+  const screen = screenHarness('src/features/sharing/v2-ui/appliance-library.tsx', { exportName: 'V2ApplianceLibrary',
+    props, mocks: { './use-analysis-work': { useAnalysisWorkList: () => ({ items: [], pending: false }) } } });
+  t.after(() => screen.unmount());
+  const rows = () => screen.nodes().find(node => node.type === 'FlatList').props.data;
+  assert.deepEqual(rows().map(row => row.id), ['other']);
+  props.personal = []; screen.render();
+  assert.doesNotMatch(screen.text(), /登録した家電はありません/u);
+  props.appliances = { rows: [] }; screen.render();
+  assert.match(screen.text(), /登録した家電はありません/u);
+});
+
+test('personal appliance summary reads only the current owner, preserves legacy names and tracks retained copies', async t => {
+  const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
+  const { database, connection } = createDatabase();
+  t.after(() => connection.close());
+  await initializeLocalDatabase(database);
+  const insert = connection.prepare(`INSERT INTO appliances
+    (id, household_id, manufacturer, product_name, model_number, display_name, official_manual_url, analysis_json, local_owner_uid, created_at, updated_at)
+    VALUES (?, 'local-household', '', '', '', ?, '', ?, ?, 'now', 'now')`);
+  insert.run('legacy', '倉庫の家電', '{"tasks":[{"name":"クリアビンを洗う","instructions":"unneeded instructions"}]}', null);
+  insert.run('owner-row', '自分の家電', '{}', 'owner');
+  insert.run('another-row', '別アカウント', '{}', 'other');
+  connection.prepare('INSERT INTO appliance_shared_copies (owner_uid,group_id,shared_id,personal_id,source_digest) VALUES (?,?,?,?,?)')
+    .run('owner', 'old-group', 'previous', 'owner-row', 'digest');
+  const ownerRows = await readPersonalApplianceLibrary(database, 'owner');
+  const legacy = ownerRows.find(row => row.id === 'legacy');
+  assert.deepEqual(legacy.analysis.tasks, [{ name: 'クリアビンを洗う' }]);
+  assert.equal(ownerRows.find(row => row.id === 'owner-row').copyGroupId, 'old-group');
+  assert.equal(ownerRows.some(row => row.id === 'another-row'), false);
+  assert.deepEqual((await readPersonalApplianceLibrary(database, null)).map(row => row.id), ['legacy']);
+});
+
+test('the appliance analysis list reads the committed WAL view during a planner write', async t => {
+  const { withPlannerDatabaseOperation } = await import('../src/platform/storage/repository.ts');
+  const { deviceAnalysisWork } = await import('../src/platform/storage/analysis-work.ts');
+  const directory = mkdtempSync(join(tmpdir(), 'liflow-appliance-list-'));
+  const path = join(directory, 'personal.db');
+  const { database, connection } = createDatabase(path);
+  t.after(() => { connection.close(); rmSync(directory, { recursive: true }); });
+  connection.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE appliance_analysis_work (id, owner, group_id, appliance_id, filename, state, created_at, retry_at);
+    INSERT INTO appliance_analysis_work VALUES ('saved', 'owner', '', '', 'manual.pdf', 'pending', 1, 0);`);
+  database.withExclusiveTransactionAsync = async work => {
+    const peer = createDatabase(path);
+    try { await peer.database.withTransactionAsync(() => work(peer.database)); }
+    finally { peer.connection.close(); }
+  };
+  let started, finish;
+  const queued = new Promise(resolve => { started = resolve; });
+  const write = withPlannerDatabaseOperation(database, async () => {
+    connection.exec("BEGIN; UPDATE appliance_analysis_work SET state='ready';");
+    await new Promise(resolve => { finish = resolve; started(); });
+    connection.exec('COMMIT;');
+  });
+  await queued;
+  let deadline;
+  try {
+    const timeout = new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('analysis list waited for the planner')), 2000); });
+    const rows = await Promise.race([deviceAnalysisWork(database).list('owner'), timeout]);
+    assert.equal(rows[0].state, 'pending');
+  } finally { clearTimeout(deadline); finish(); await write; }
+  assert.equal((await deviceAnalysisWork(database).list('owner'))[0].state, 'ready');
 });

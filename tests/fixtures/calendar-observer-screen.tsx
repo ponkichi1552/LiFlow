@@ -2,7 +2,7 @@ import { LocalCalendarProvider, useLocalCalendar } from '../../src/features/cale
 import { useSQLiteContext } from 'expo-sqlite';
 import { Pressable, Text } from 'react-native';
 function Readout({ observeOnly }: { observeOnly: boolean }) {
-  const local = useLocalCalendar(useSQLiteContext(), true, observeOnly);
+  const local = useLocalCalendar(useSQLiteContext(), observeOnly);
   return <><Text>{local.snapshot.events.map(row => row.title).join(',')}{local.error ?? ''}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel="refresh" onPress={local.refresh} /></>;
 }

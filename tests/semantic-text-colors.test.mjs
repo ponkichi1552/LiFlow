@@ -11,6 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { contrastRatio } from './helpers/color-contrast.mjs';
 
+function tabOptions(screen) {
+  const { screenOptions } = screen.nodes().find(node => node.props.screenOptions).props;
+  return screenOptions({ navigation: { getState: () => ({ routes: [{ name: 'index' }], index: 0 }) } });
+}
+
 const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
 
 test('Metro resolves native semantic typography on both mobile platforms while sharing one text scale', () => {
@@ -44,6 +49,37 @@ test('shared text roles include native semantic foregrounds so uncolored notices
   }
 });
 
+test('home arrows and checkboxes keep a lighter control color with contrast on tinted cards', () => {
+  const light = plannerLightColors;
+  assert.notEqual(light.accentControl, light.accent);
+  for (const background of [light.surface, light.accentSoft, '#D2EBF8', '#D8EBC9', '#F7D9EA', '#E7DDF5', '#E6EBF3', '#D8E5EF', '#D9DFF1']) {
+    assert.ok(contrastRatio(light.accentControl, background) >= 3, background);
+  }
+  assert.ok(contrastRatio(light.accentInk, light.accentControl) >= 3);
+  for (const value of [false, true]) {
+    const checkbox = screenHarness('src/components/settings-checkbox.tsx', {
+      exportName: 'SettingsCheckboxMark', props: { value },
+    });
+    const mark = flatten(checkbox.nodes().find(node => node.props.pointerEvents === 'none').props.style);
+    assert.equal(mark.borderColor, light.accentControl);
+    assert.equal(mark.backgroundColor, value ? light.accentControl : light.surface);
+  }
+});
+
+test('home footer uses its card border and a visible divider without intercepting either link', async () => {
+  const opened = [];
+  const screen = screenHarness('src/components/home-ui.tsx', { exportName: 'HomeLinks', props: {
+    onHistory: () => opened.push('history'), onWaste: () => opened.push('waste'),
+  } });
+  const divider = screen.nodes().find(node => node.props.testID === 'home-links-divider');
+  assert.equal(divider.props.pointerEvents, 'none');
+  assert.equal(flatten(divider.props.style).backgroundColor, plannerLightColors.inputBorder);
+  assert.equal(flatten(divider.props.style).width, 1);
+  await screen.press('実施履歴を見る');
+  await screen.press('ゴミ収集日を管理');
+  assert.deepEqual(opened, ['history', 'waste']);
+});
+
 test('ThemedText keeps explicit theme and caller color precedence when text roles supply default foregrounds', () => {
   for (const [type, themeColor, style, expected] of [
     ['default', undefined, undefined, '#EEEEEE'], ['small', 'secondary', undefined, '#AACCFF'],
@@ -70,16 +106,29 @@ test('compact button typography preserves primary secondary quiet and destructiv
 
 test('native tab labels keep navigator controlled active and inactive tint rather than a typography foreground override', () => {
   const screen = screenHarness('src/components/app-tabs.tsx');
-  const options = screen.nodes().find(node => node.props.screenOptions)?.props.screenOptions;
+  const options = tabOptions(screen);
   assert.ok(options); assert.equal(flatten(options.tabBarLabelStyle).color, undefined);
   assert.equal(options.tabBarActiveTintColor, plannerLightColors.accent);
   assert.equal(options.tabBarInactiveTintColor, plannerLightColors.muted);
 });
 
+test('the compact tab bar keeps the system bottom inset and room for larger Android labels', () => {
+  for (const [platform, fontScale, extra] of [['android', 1, 0], ['android', 1.5, 10], ['ios', 1.5, 0]]) {
+    const screen = screenHarness('src/components/app-tabs.tsx', { platform, fontScale, mocks: {
+      'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 24 }) },
+    } });
+    const options = tabOptions(screen);
+    assert.equal(options.tabBarStyle.height, 56 + extra + 24);
+    assert.equal(options.tabBarStyle.paddingBottom, 24);
+    assert.equal(options.tabBarLabelStyle.lineHeight, 20);
+    assert.equal(options.tabBarIconStyle.height, 24);
+  }
+});
+
 test('native tab tints resolve to concrete colors in both themes so inactive destinations remain drawable during search input', () => {
   for (const platform of ['ios', 'android']) for (const colorScheme of ['light', 'dark']) {
     const screen = screenHarness('src/components/app-tabs.tsx', { platform, colorScheme });
-    const options = screen.nodes().find(node => node.props.screenOptions)?.props.screenOptions;
+    const options = tabOptions(screen);
     assert.match(options.tabBarActiveTintColor, /^#[0-9A-F]{6}$/i);
     assert.match(options.tabBarInactiveTintColor, /^#[0-9A-F]{6}$/i);
     assert.notEqual(options.tabBarInactiveTintColor, options.tabBarStyle.backgroundColor);

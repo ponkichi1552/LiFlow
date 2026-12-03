@@ -9,6 +9,7 @@ import { SettingsSegments } from '@/components/settings-controls';
 import { SettingsList, SettingsRow } from '@/features/settings/settings-navigation';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 import { finishStartupDisplay } from '@/platform/diagnostics/startup-splash';
+import { SubscriptionReviewScreen, subscriptionReviewScenarios } from '../../subscription/subscription-review';
 import { HomeReview, homeReviewScenarios } from './home-review';
 import { CalendarReview, calendarReviewScenarios } from './calendar-review';
 import { ApplianceReview, applianceReviewScenarios } from './appliance-review';
@@ -29,6 +30,7 @@ const areas = [
   { id: 'chores', label: '家事', groups: [{ Review: ChoreReview, cases: choreReviewScenarios }] },
   { id: 'appliances', label: '家電', groups: [{ Review: ApplianceReview, cases: applianceReviewScenarios }] },
   { id: 'settings', label: '設定・共有', groups: [
+    { title: '契約と支払い', Review: SubscriptionReviewScreen, cases: subscriptionReviewScenarios },
     { title: '初回設定', Review: SetupReview, cases: setupReviewScenarios },
     { title: '生活リズム', Review: RhythmReview, cases: rhythmReviewScenarios },
     { title: '共有グループ', Review: GroupReview, cases: groupReviewScenarios },

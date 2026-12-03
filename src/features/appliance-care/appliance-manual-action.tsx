@@ -5,7 +5,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { SettingsAction } from '../../components/settings-controls';
 import { AppButton, typography } from '../../components/planner-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
-import { hasScopedApplianceManual, readScopedApplianceManual } from '../../platform/storage/appliance-manuals';
+import { hasScopedApplianceManual } from '../../platform/storage/appliance-manuals';
 import type { ManualReadScope } from '../../platform/storage/appliance-access';
 import { isCurrentManualViewer } from '../../platform/appliance-care/manual-viewer-access';
 import { prepareManualPage, showManualPdf, type ManualPagePreviewFile } from '../../platform/appliance-care/manual-viewer';
@@ -90,7 +90,7 @@ export function ApplianceManualAction({ database, digest, label, accessKey, read
       && current.current.digest === capture.digest && current.current.accessKey === capture.accessKey && current.current.readScope === capture.readScope && current.current.page === capture.page
       && allowed.current && focused.current && isCurrentManualViewer(scope.owner);
     try {
-      await openSavedManual({ digest: capture.digest, read: key => readScopedApplianceManual(capture.database, key, scope, isCurrent), isCurrent,
+      await openSavedManual({ database: capture.database, digest: capture.digest, scope, isCurrent,
         present: async (bytes, key, guard) => {
           if (wholePdf || capture.page === undefined) {
             await showManualPdf(bytes, key, `${label}の説明書`, guard);

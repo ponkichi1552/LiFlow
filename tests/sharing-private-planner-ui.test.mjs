@@ -112,3 +112,27 @@ test('closing private preference settings before its loader resolves prevents a 
   const cleanup = effect(); cleanup(); resolve({ defaults, store: { read: async () => { reads++; return null; } } }); await screen.flush();
   assert.equal(reads, 0);
 });
+
+test('a cold private preferences route reads just the saved settings and fences a changed owner before opening protected storage', async () => {
+  let load, release, opens = 0, settingsReads = 0;
+  const db = {};
+  const context = { ready: true, userId: 'owner' };
+  const screen = screenHarness('src/app/sharing/personal-preferences.tsx', { layoutEffect: callback => callback(), mocks: {
+    '../../hooks/use-workspace': { useWorkspace: () => context },
+    '../../hooks/use-planner-data': { usePlannerData: () => ({ database: db, snapshot: null }) },
+    '../../features/sharing/private-planner/preference-screen': { PrivatePreferenceScreen: props => { load = props.load; return null; } },
+    '../../platform/storage/personal-schedule-settings': { readPersonalScheduleSettings: async database => {
+      assert.equal(database, db); settingsReads++; await new Promise(resolve => { release = resolve; });
+      return { restDays: [3], heavyDailyLimit: 2, normalDailyLimit: 5 };
+    } },
+    '../../platform/sharing/private-calendar-secrets': { nativePrivatePlannerPreferences: owner => { opens++; return { owner }; } },
+    '../../platform/sharing/private-calendar-runtime': { openPrivateCalendarRuntime: () => ({}) },
+    '../../features/google-sync/calendar-availability': { getDeviceTimeZone: () => 'Asia/Tokyo' },
+  } });
+  try {
+    const pending = load(); release(); const saved = await pending;
+    assert.equal(saved.store.owner, 'owner'); assert.deepEqual(Array.from(saved.defaults.restDays), [3]);
+    const outdated = load(); context.userId = 'other'; screen.render(); release();
+    await assert.rejects(outdated, /アカウント/u); assert.equal(settingsReads, 2); assert.equal(opens, 1);
+  } finally { screen.unmount(); }
+});

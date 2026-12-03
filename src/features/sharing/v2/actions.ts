@@ -44,6 +44,8 @@ import type { FrequencyMode } from '../../../domain/chores/types';
 import { sharedDocumentDigest } from '../crypto.ts';
 import { v2RetainedCompletions } from './retained-completions.ts';
 import { customChoreInput, customChoreOptions, type CustomChoreOptions } from '../../../domain/chores/custom-chore.ts';
+import { supportsHistoryOnlyCompletions } from './payload-schema.ts';
+import { v2AllowsHistoryOnlyCompletion, v2HistoryOnlyCompletionId, v2HistoryOnlyDateMatches, type V2HistoryOnlyReference } from './history-only-completion.ts';
 
 export interface V2RoundReference { choreId: string; anchorDate: LocalDate; ruleVersion: number; subjectUserId: string | null;
   /** The displayed configuration frontier is an optimistic edit guard, never part of a signed business payload. */
@@ -300,8 +302,10 @@ export function createV2PlannerActions(repository: ReturnType<typeof createV2Eve
     ...createV2CalendarActions(repository, options.makeId),
     ...createV2ApplianceActions(repository, options),
     readPlan: async (range: Parameters<typeof buildV2CommonPlan>[1]) => buildV2CommonPlan(await repository.readState(), range),
-    addChore: (name: string, instructions: string[] = []) => {
-      const id = options.makeId(); return repository.commit([draft('chore', id, { name: name.trim(), category: '追加した家事', instructions, enabled: false })]);
+    addChore: (name: string, instructions: string[] = [], selected?: CustomChoreOptions) => {
+      const id = options.makeId(); const settings = selected ? customChoreOptions({ ...selected, instructions }) : undefined;
+      return repository.commit([draft('chore', id, { name: name.trim(), category: '追加した家事', instructions: settings?.instructions ?? instructions, enabled: false,
+        ...(settings ? { load: settings.load, estimatedMinutes: settings.estimatedMinutes, requiresCycleSelection: true } : {}) })]);
     },
     addConfiguredChore: (name: string, intervalDays: number, policy: SharedChoreConfiguration['policy'], selected: CustomChoreOptions & { startDate?: LocalDate; monthly?: boolean; once?: boolean; calendarTiming?: ChoreCalendarTiming } = {}) => {
       const value = customChoreInput(name, intervalDays); const settings = customChoreOptions(selected); const id = options.makeId();
@@ -423,11 +427,37 @@ export function createV2PlannerActions(repository: ReturnType<typeof createV2Eve
       const performedAt = input.performedAt ?? options.now().toISOString();
       return repository.commitCurrent(async state => completionDrafts(state, ref, input, performedAt));
     },
-    setCompletedIntent: (intent: V2LocalCompletionIntent, ref: V2RoundReference, completed: boolean, input: { createdAt: string; expectedAssigneeIds?: readonly string[];
-      observedCompletionIds?: readonly string[]; precedingCompletionIntentIds?: readonly string[]; retainedUndo?: V2RetainedUndoReference }) => {
-      if (typeof completed !== 'boolean' || !Number.isFinite(Date.parse(input.createdAt))) throw new Error('保存待ちの完了操作を確認できません。');
+    setHistoryOnlyCompletedIntent: (intent: V2LocalCompletionIntent, ref: V2HistoryOnlyReference, completed: boolean,
+      input: { createdAt: string; observedCompletionIds?: readonly string[]; precedingCompletionIntentIds?: readonly string[]; performedAt?: string }) => {
+      const performedAt = input.performedAt ?? input.createdAt;
       return repository.commitCompletionIntent(intent, async state => {
-        if (completed) return completionDrafts(state, ref, { expectedAssigneeIds: input.expectedAssigneeIds }, input.createdAt)
+        const epoch = state.archive.at(-1)!;
+        const at = point(state); const view = state.assessment.view;
+        if (!supportsHistoryOnlyCompletions(epoch.body.schedulerVersion) || ref.subjectUserId !== scope.userId) throw new V2StaleSettingsError();
+        const id = v2HistoryOnlyCompletionId(scope.groupId, ref.choreId, ref.anchorDate, scope.userId);
+        const facts = view.observed(view.topic('completion', id), at);
+        const undone = new Set(facts.filter(op => op.operationType === 'undo').map(op => op.payload.targetOperationId));
+        const live = facts.filter(op => op.operationType === 'complete' && op.payload.historyOnly === true && !undone.has(op.operationId));
+        if (!completed) {
+          const observed = new Set([...(input.observedCompletionIds ?? []), ...(input.precedingCompletionIntentIds ?? []).map(queuedCompletionId)]);
+          return undoDrafts(state, live.filter(op => observed.has(op.operationId)).map(op => op.operationId));
+        }
+        if (live.length) return [];
+        const zone = view.field('settings', 'settings', 'timeZone', at)?.value;
+        if (typeof zone !== 'string' || zone !== ref.expectedTimeZone || !v2HistoryOnlyDateMatches(ref.anchorDate, performedAt, input.createdAt, zone)
+          || !v2AllowsHistoryOnlyCompletion(view, at, ref.choreId, ref.anchorDate)) throw new V2StaleSettingsError();
+        const operation = draft('completion', id, { historyOnly: true, choreId: ref.choreId, anchorDate: ref.anchorDate, timeZone: zone,
+          subjectUserId: scope.userId, completedByMemberId: scope.userId, completedAt: performedAt, originalAssigneeIds: [], outcome: 'completed' }, 'complete');
+        return [{ ...operation, operationId: queuedCompletionId(intent.id) }];
+      });
+    },
+    setCompletedIntent: (intent: V2LocalCompletionIntent, ref: V2RoundReference, completed: boolean, input: { createdAt: string; expectedAssigneeIds?: readonly string[];
+      observedCompletionIds?: readonly string[]; precedingCompletionIntentIds?: readonly string[]; retainedUndo?: V2RetainedUndoReference; performedAt?: string }) => {
+      const performedAt = input.performedAt ?? input.createdAt;
+      if (typeof completed !== 'boolean' || !Number.isFinite(Date.parse(input.createdAt))
+        || !Number.isFinite(Date.parse(performedAt)) || Date.parse(performedAt) > Date.parse(input.createdAt)) throw new Error('保存待ちの完了操作を確認できません。');
+      return repository.commitCompletionIntent(intent, async state => {
+        if (completed) return completionDrafts(state, ref, { expectedAssigneeIds: input.expectedAssigneeIds, performedAt: input.performedAt }, performedAt)
           .map(operation => ({ ...operation, operationId: queuedCompletionId(intent.id) }));
         const at = point(state); const view = state.assessment.view;
         const canUndo = (recorder: string) => recorder === scope.userId || state.archive.at(-1)!.body.ownerUserId === scope.userId;

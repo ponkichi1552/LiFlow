@@ -69,7 +69,7 @@ export function V2InitialConfiguration({ model, choreId, controller, onSaved, on
     } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : '設定を保存できませんでした。'); }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   };
-  return <View style={styles.group}>{onBack ? <BackButton onPress={onBack} disabled={busy} /> : null}
+  return <View style={styles.group}>{onBack ? <BackButton onPress={onBack} /> : null}
     <SettingsPanel>
     <View style={rowStyle}><Text style={styles.label}>予定に追加</Text><SettingsCheckbox accessibilityLabel="この条件で家事を有効にする" value={busy}
       disabled={busy} onValueChange={checked => { if (checked) void enable(); }} /></View>

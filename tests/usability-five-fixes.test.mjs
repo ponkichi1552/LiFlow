@@ -1,5 +1,6 @@
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
+import { Buffer } from 'node:buffer';
 import assert from 'node:assert/strict';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
@@ -54,18 +55,29 @@ test('saved manual preview verifies original local bytes and refuses missing tam
   const h = createDatabase(); t.after(() => h.connection.close()); await repo.initializeLocalDatabase(h.database);
   const content = syntheticPdf().toString('base64'); const verified = verifyManualContent(content);
   await storeApplianceManualInside(h.database, content, verified.sha256);
-  const before = h.connection.prepare('SELECT total_changes() AS n').get().n; const shown = [];
-  const input = { digest: verified.sha256, read: digest => readApplianceManual(h.database, digest), isCurrent: () => true,
+  const scope = { kind: 'shared', owner: 'test-viewer', groupId: 'group', id: 'appliance' };
+  await h.database.runAsync(`INSERT INTO appliance_shared_copies(owner_uid,group_id,shared_id,personal_id,source_digest,manual_digest)
+    VALUES(?,?,?,?,?,?)`, scope.owner, scope.groupId, scope.id, 'personal', 'source', verified.sha256);
+  const changes = () => h.connection.prepare('SELECT total_changes() AS n').get().n;
+  const before = changes(); const shown = [];
+  const input = { database: h.database, scope, digest: verified.sha256, isCurrent: () => true,
     present: async (bytes, digest) => shown.push({ bytes, digest }) };
   await openSavedManual(input);
   assert.equal(shown.length, 1);
   assert.deepEqual(shown[0].bytes, verified.bytes);
   assert.equal(shown[0].digest, verified.sha256);
-  await assert.rejects(openSavedManual({ ...input, read: async () => null }), /保存されていません/);
-  await assert.rejects(openSavedManual({ ...input, read: async () => Buffer.from('%PDF-wrong original content more than thirty two bytes').toString('base64') }), /一致しません/);
+  await assert.rejects(openSavedManual({ ...input, scope: { ...scope, owner: 'someone-else' } }), /保存されていません/);
   await openSavedManual({ ...input, isCurrent: () => false }); assert.equal(shown.length, 1);
-  assert.equal(h.connection.prepare('SELECT total_changes() AS n').get().n, before);
+  assert.equal(changes(), before);
   assert.equal(await readApplianceManual(h.database, verified.sha256), content);
+  const corrupt = Buffer.from('%PDF-wrong original content more than thirty two bytes').toString('base64');
+  await h.database.runAsync('UPDATE appliance_manual_documents SET content_base64=? WHERE sha256=?', corrupt, verified.sha256);
+  const changed = changes();
+  await assert.rejects(openSavedManual(input), /一致しません/);
+  assert.equal(shown.length, 1); assert.equal(changes(), changed);
+  await h.database.runAsync('DELETE FROM appliance_manual_documents WHERE sha256=?', verified.sha256);
+  await assert.rejects(openSavedManual(input), /保存されていません/);
+  assert.equal(shown.length, 1);
 });
 
 test('chore time labels preserve the display zone overnight dates and the absence of unspecified clocks', () => {
@@ -259,13 +271,14 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} manual action opens the retained original once and cancels an opening after the displayed account changes`, async () => {
     const content = syntheticPdf().toString('base64'); const { sha256 } = verifyManualContent(content); let read; let reads = 0; const shown = [];
     let activeOwner = 'account-a';
-    const props = { database: {}, digest: sha256, label: '掃除機', accessKey: 'account-a:appliance', readScope: { kind: 'appliance', id: 'appliance', owner: 'account-a' } };
+    const database = { getFirstAsync: async sql => {
+      if (!sql.includes('SELECT content_base64')) return {};
+      reads++;
+      return { content_base64: await new Promise(resolve => { read = resolve; }) };
+    } };
+    const props = { database, digest: sha256, label: '掃除機', accessKey: 'account-a:appliance', readScope: { kind: 'appliance', id: 'appliance', owner: 'account-a' } };
     const ui = screenHarness('src/features/appliance-care/appliance-manual-action.tsx', { platform, exportName: 'ApplianceManualAction', props, effectDependencies: true,
       focusDependencies: true, isCurrentManualViewer: owner => owner === activeOwner, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
-      '../../platform/storage/appliance-manuals': { readScopedApplianceManual: async () => {
-        reads++;
-        return new Promise(resolve => { read = resolve; });
-      } },
       '../../platform/appliance-care/manual-viewer': { showManualPdf: async (bytes, digest, title, guard) => {
         assert.ok(guard());
         shown.push({ bytes, digest, title });
@@ -287,12 +300,12 @@ for (const platform of ['ios', 'android']) {
     const props = {
       task: { name: '給水カバーのお手入れ', steps: ['給水カバーを外す'], tools: [], safetyCautions: [],
         evidence: [{ url: 'liflow-manual://sha256/' + sha256, pageOrSection: '17ページ「給水カバー」' }] },
-      manual: { database: {}, digest: sha256, label: '加湿器', accessKey: 'account-a:appliance', readScope: { kind: 'appliance', id: 'appliance', owner: 'account-a' } },
+      manual: { database: { getFirstAsync: async sql => sql.includes('SELECT content_base64') ? { content_base64: content } : {} },
+        digest: sha256, label: '加湿器', accessKey: 'account-a:appliance', readScope: { kind: 'appliance', id: 'appliance', owner: 'account-a' } },
     };
     const ui = screenHarness('src/features/appliance-care/appliance-detail-content.tsx', {
       platform, exportName: 'MaintenanceTaskCard', props, effectDependencies: true, focusDependencies: true,
       effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
-        '../../platform/storage/appliance-manuals': { readScopedApplianceManual: async () => content },
         '../../platform/appliance-care/manual-viewer': { prepareManualPage: async (bytes, digest, page, guard) => {
           assert.ok(guard()); assert.equal(digest, sha256);
           assert.deepEqual(bytes, verifyManualContent(content).bytes);
@@ -410,16 +423,31 @@ for (const platform of ['ios', 'android']) {
   });
 }
 
-test('chevrons use the active theme accent when the appearance changes', async () => {
+test('icon-only chevrons use the active theme control accent when the appearance changes', async () => {
   const { plannerLightColors, plannerDarkColors } = await import('../src/components/planner-theme.ts');
   const props = {};
   const settings = { exportName: 'Chevron', colorScheme: 'light', props };
   const ui = screenHarness('src/components/chevron.tsx', settings);
   const strokeColor = () => ui.nodes().flatMap(node => Array.isArray(node.props.style) ? node.props.style : []).find(style => style?.transform)?.borderColor;
   try {
-    assert.equal(strokeColor(), plannerLightColors.accent);
+    assert.equal(strokeColor(), plannerLightColors.accentControl);
     settings.colorScheme = 'dark';
     ui.render();
-    assert.equal(strokeColor(), plannerDarkColors.accent);
+    assert.equal(strokeColor(), plannerDarkColors.accentControl);
   } finally { ui.unmount(); }
+});
+
+test('date picker month arrows share the icon-only control color and expose disabled state', async t => {
+  const { plannerLightColors } = await import('../src/components/planner-theme.ts');
+  const today = '1900-01-01';
+  const ui = screenHarness('src/components/calendar-day-picker.tsx', {
+    exportName: 'CalendarDayPicker', colorScheme: 'light',
+    props: { today, selected: () => false, onSelect() {} },
+  });
+  const arrowColor = () => ui.nodes().flatMap(node => Array.isArray(node.props.style) ? node.props.style : [])
+    .filter(style => style?.transform && style.borderColor).map(style => style.borderColor);
+  t.after(() => ui.unmount());
+  assert.equal(ui.button('日付カレンダーの前の月').props.disabled, true);
+  assert.equal(ui.button('日付カレンダーの次の月').props.disabled, false);
+  assert.deepEqual(arrowColor(), [plannerLightColors.disabled, plannerLightColors.accentControl]);
 });

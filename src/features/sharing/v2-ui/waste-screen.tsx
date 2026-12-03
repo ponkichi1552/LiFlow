@@ -147,7 +147,7 @@ export function V2WasteScreen({ model, actions, busy, perform, refreshDisplay, o
   if (embedded) return <View>{headerContent}{rows.slice(0, visibleCount).map(row => renderItem({ item: row }))}
     {rows.length > visibleCount ? <WasteSettingsAction title="収集日をさらに表示" onPress={() => setVisibleCount(count => count + 8)} /> : null}{footer}</View>;
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-    <NavigationHeader><SettingsHeader title="ゴミ収集日" onBack={onBack} backDisabled={busy} /></NavigationHeader>
+    <NavigationHeader><SettingsHeader title="ゴミ収集日" onBack={onBack} /></NavigationHeader>
     <FlatList data={rows} keyExtractor={row => row.id} initialNumToRender={8} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.page}
       ListHeaderComponent={headerContent} renderItem={renderItem} ListFooterComponent={footer} />
   </KeyboardAvoidingView>;

@@ -4,7 +4,7 @@ import { pinnedClockAt } from '../../domain/scheduling/zoned-clock.ts';
 import type { LocalDate } from '../../domain/shared/types.ts';
 import { jmaBulletins, jmaCondition, type JmaThreeHourPeriod } from '../../../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import type { MetMeasurements, MetWeatherInterval } from '../../../server/appliance-care-api/src/weather/forecast.mjs';
-import { openMeteoPointAndPreviousRain } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
+import { forecastDetailDays, openMeteoConditionAt, openMeteoDayTemperatures, openMeteoPointAndPreviousRain } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
 import { openMeteoRainPeriod } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
 
 const HOUR = 3_600_000;
@@ -69,7 +69,7 @@ export function homeForecastAt(cache: RegionalWeatherCache, now: number) {
     backdrop, next: Math.min(next, current?.end ?? next) };
 }
 
-export type HomeForecastDay = { date: LocalDate; condition: string | null; probability?: number };
+export type HomeForecastDay = { date: LocalDate; condition: string | null; probability?: number; noonTemperature?: number };
 
 export type ForecastPeriod = { start: number; end: number; condition: string | null; probability: number | null; amount: number | null; night: boolean };
 
@@ -127,18 +127,16 @@ export function dailyWeatherAt(cache: RegionalWeatherCache, date: LocalDate, now
   const through = startOfForecastDay(addDays(date, 1));
   const officialCondition = official ? jmaCondition(official.icon) : null;
   const localCondition = met ? metWeatherAtNoon(met.intervals, from + 12 * HOUR) : null;
-  const condition = preferOfficial ? officialCondition ?? localCondition : localCondition ?? officialCondition;
+  const primaryCondition = preferOfficial ? officialCondition ?? localCondition : localCondition ?? officialCondition;
+  const condition = primaryCondition ?? (openMeteoDetails ? openMeteoConditionAt(openMeteoDetails, from + 12 * HOUR) : null);
   const temperature = (kind: 'max' | 'min') => {
     const officialValue = short?.temperature.find(row => row.date === date && row.kind === kind)?.value
       ?? weekly?.temperature.find(row => row.date === date && row.kind === kind)?.value;
     if (preferOfficial && officialValue !== undefined) return officialValue;
     const primary = (met ? metDailyExtreme(met.intervals, from, through, kind) : undefined) ?? officialValue;
     if (primary !== undefined || !openMeteoDetails) return primary;
-    const index = (from - openMeteoDetails.from) / HOUR;
-    if (index < 0) return undefined;
-    // As in the Open-Meteo daily product, use all 24 hourly forecasts.
-    const hours = openMeteoDetails.series.air_temperature?.slice(index, index + 24);
-    if (hours?.length !== 24 || !hours.every((value): value is number => value !== null)) return undefined;
+    const hours = openMeteoDayTemperatures(openMeteoDetails, from);
+    if (!hours) return undefined;
     return (kind === 'max' ? Math.max : Math.min)(...hours);
   };
   const high = temperature('max');
@@ -154,11 +152,13 @@ type DisplayInterval = MetWeatherInterval & {
   condition: string | null; night: boolean; officialFallback?: true; windRange?: JmaThreeHourPeriod['windRange']; openMeteoProbability?: number;
 };
 
-export function weatherDetailsAt(cache: RegionalWeatherCache, date: LocalDate, now: number, { includeClosingPoint = false } = {}) {
+export function weatherDetailsAt(cache: RegionalWeatherCache, date: LocalDate, now: number,
+  { includeClosingPoint = false, preferHourlyTemperature = false, hourlyPresentation = false } = {}) {
   if (date < homeWeatherDate(now)) return [];
   const { met, short, openMeteo, openMeteoDetails } = weatherDisplaySources(cache, now);
   const dayStart = startOfForecastDay(date);
   const end = startOfForecastDay(addDays(date, 1));
+  const hourlyTemperature = preferHourlyTemperature && openMeteoDetails && Boolean(openMeteoDayTemperatures(openMeteoDetails, dayStart));
   const includesPoint = (time: number) => time >= dayStart && (time < end || includeClosingPoint && time === end);
   const readings = new Map<number, { time: number; details?: MetMeasurements; supplementalMetrics?: string[]; intervals: DisplayInterval[] }>();
   const dayHasOpeningForecast = met?.intervals.some(interval => interval.start === dayStart && hasWeather(interval));
@@ -166,17 +166,25 @@ export function weatherDetailsAt(cache: RegionalWeatherCache, date: LocalDate, n
     if (dayHasOpeningForecast && interval.start < dayStart) continue;
     if (interval.start >= end || interval.end <= dayStart || (!hasWeather(interval) && !interval.details)) continue;
     const reading = readings.get(interval.start) ?? { time: interval.start, intervals: [] };
-    reading.intervals.push({ ...interval, precipitationProbability: null, condition: conditionLabel(interval.symbol), night: interval.symbol?.endsWith('_night') === true });
+    reading.intervals.push({ ...interval,
+      precipitationProbability: hourlyPresentation && interval.end - interval.start === HOUR ? interval.precipitationProbability : null,
+      condition: conditionLabel(interval.symbol), night: interval.symbol?.endsWith('_night') === true });
     readings.set(interval.start, reading);
   }
   for (const point of met?.points ?? []) {
     if (!includesPoint(point.time)) continue;
+    let details = point.details;
+    if (hourlyTemperature && details.air_temperature !== undefined) {
+      details = { ...details };
+      delete details.air_temperature;
+      if (!Object.keys(details).length) continue;
+    }
     const reading = readings.get(point.time);
-    if (reading) reading.details = point.details;
-    else readings.set(point.time, { ...point, intervals: [] });
+    if (reading) reading.details = details;
+    else readings.set(point.time, { time: point.time, details, intervals: [] });
   }
   for (const point of short?.points ?? []) {
-    if (!includesPoint(point.time)) continue;
+    if (hourlyTemperature || !includesPoint(point.time)) continue;
     const reading = readings.get(point.time) ?? { time: point.time, intervals: [] };
     if (reading.details?.air_temperature !== undefined) continue;
     reading.details = { ...reading.details, air_temperature: point.value };
@@ -197,7 +205,8 @@ export function weatherDetailsAt(cache: RegionalWeatherCache, date: LocalDate, n
   }
   if (openMeteoDetails) {
     const primaryRain = (met?.intervals ?? []).filter(interval =>
-      interval.precipitationMm !== null && interval.end > dayStart && interval.start < end);
+      interval.precipitationMm !== null && interval.end > dayStart && interval.start < end
+      && (!hourlyPresentation || interval.end - interval.start === HOUR));
     const officialWind = (short?.periods ?? []).filter(period =>
       (period.direction !== undefined || period.windRange !== undefined) && period.end > dayStart && period.start < end);
     for (let time = dayStart; time <= end; time += HOUR) {
@@ -207,8 +216,8 @@ export function weatherDetailsAt(cache: RegionalWeatherCache, date: LocalDate, n
         const reading = readings.get(time) ?? { time, intervals: [] };
         const { details } = supplemental;
         const wind = officialWind.find(period => period.start <= time && time < period.end);
-        if (wind?.direction !== undefined) delete details.wind_from_direction;
-        if (wind?.windRange !== undefined) delete details.wind_speed;
+        if (!hourlyPresentation && wind?.direction !== undefined) delete details.wind_from_direction;
+        if (!hourlyPresentation && wind?.windRange !== undefined) delete details.wind_speed;
         const supplementalMetrics = Object.keys(details).filter(metric => reading.details?.[metric] === undefined);
         if (supplementalMetrics.length) {
           reading.details = { ...details, ...reading.details };
@@ -271,18 +280,48 @@ export function homeForecastDetailsAt(cache: RegionalWeatherCache, date: LocalDa
 
 /** The API exposes time windows. Represent each Japanese civil day by its noon forecast. */
 export function homeWeeklyForecastAt(cache: RegionalWeatherCache, now: number) {
-  const { met, weekly, expires } = weatherDisplaySources(cache, now);
+  return forecastDaysAt(cache, now, false);
+}
+
+export function detailedForecastDaysAt(cache: RegionalWeatherCache, now: number) {
+  return forecastDaysAt(cache, now, true);
+}
+
+function forecastDaysAt(cache: RegionalWeatherCache, now: number, detail: boolean) {
+  const { met, weekly, expires, openMeteoDetails } = weatherDisplaySources(cache, now);
   if (!Number.isFinite(expires)) return null;
   const today = homeWeatherDate(now);
-  const days = Array.from({ length: 7 }, (_, index): HomeForecastDay => {
+  let length = 7;
+  if (detail) {
+    let latest = startOfForecastDay(today);
+    for (const row of met?.intervals ?? []) if (hasWeather(row) || row.details) latest = Math.max(latest, row.end - 1);
+    for (const point of met?.points ?? []) latest = Math.max(latest, point.time);
+    if (openMeteoDetails) {
+      let from = openMeteoDetails.from;
+      for (const block of [openMeteoDetails, openMeteoDetails.later, openMeteoDetails.lastDay]) {
+        if (!block) break;
+        for (const [metric, values] of Object.entries(block.series)) {
+          const last = values.findLastIndex(value => value !== null);
+          if (last >= 0) latest = Math.max(latest, from + last * HOUR - (metric === 'precipitationMm' ? 1 : 0));
+        }
+        from += block.length * HOUR;
+      }
+    }
+    const possibleDays = forecastDetailDays + (openMeteoDetails?.lastDay ? 1 : 0);
+    length = Math.min(possibleDays, Math.max(length, 1 + Math.floor((latest - startOfForecastDay(today)) / (24 * HOUR))));
+  }
+  const days = Array.from({ length }, (_, index): HomeForecastDay => {
     const date = addDays(today, index);
     const noon = startOfForecastDay(date) + 12 * HOUR;
     const local = met ? metWeatherAtNoon(met.intervals, noon) : null;
     const row = officialWeatherAt(cache, date, now);
     const official = row ? jmaCondition(row.icon) : null;
     const dailyProbability = weekly?.rain.find(period => period.start === startOfForecastDay(date) && period.end > now)?.probability;
-    const condition = index < 2 ? official ?? local : local ?? official;
-    return { date, condition, ...(dailyProbability === undefined ? {} : { probability: dailyProbability }) };
+    const primaryCondition = index < 2 ? official ?? local : local ?? official;
+    const condition = primaryCondition ?? (detail && openMeteoDetails ? openMeteoConditionAt(openMeteoDetails, noon) : null);
+    const noonTemperature = detail && condition === null ? met?.points?.find(point => point.time === noon)?.details.air_temperature
+      ?? (openMeteoDetails && openMeteoPointAndPreviousRain(openMeteoDetails, noon)?.details.air_temperature) : undefined;
+    return { date, condition, ...(typeof noonTemperature === 'number' ? { noonTemperature } : {}), ...(dailyProbability === undefined ? {} : { probability: dailyProbability }) };
   });
   return { days, next: Math.min(expires, startOfForecastDay(addDays(today, 1))) };
 }

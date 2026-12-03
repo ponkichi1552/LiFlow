@@ -38,7 +38,6 @@ export const calendarReviewScenarios = [
   { id: 'partial', label: '共有家事だけ取得した日' },
   { id: 'empty', label: '予定も家事もない日' },
   { id: 'edit', label: '予定の追加・繰り返し編集・ドラッグ' },
-  { id: 'draft', label: '予定の下書きを開き直す' },
   { id: 'google-conflict', label: '保留したGoogle予定の変更を確認' },
 ] as const;
 
@@ -214,7 +213,7 @@ function ReviewDetails({ selection, close, move }: { selection: Selection; close
   </Modal>;
 }
 
-type ScenarioId = Exclude<typeof calendarReviewScenarios[number]['id'], 'edit' | 'draft'>;
+type ScenarioId = Exclude<typeof calendarReviewScenarios[number]['id'], 'edit'>;
 
 const boundaryEvents = [
   { ...newEventDraft('2026-12-30', zone, true), id: 'review-birthday', revision: 1, title: '友だちの誕生日' },
@@ -235,7 +234,7 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
   const [selection, setSelection] = useState<Selection | null>(null);
   const local = useMemo<LocalCalendarBinding>(() => ({
     loading: false, error: null, refresh: async () => {},
-    snapshot: { categories, events: empty ? [] : boundary ? boundaryEvents : [...personalEvents, ...sharedEvents, ...(overlapping ? shortOverlapEvents : [])], draft: null, exceptions: empty || boundary ? [] : [
+    snapshot: { categories, events: empty ? [] : boundary ? boundaryEvents : [...personalEvents, ...sharedEvents, ...(overlapping ? shortOverlapEvents : [])], exceptions: empty || boundary ? [] : [
       { eventId: reading.id, anchorDate: today, revision: 1, override: { ...reading, startDate: today, endDate: today,
         title: '読書会・会場変更', location: '図書館 分館の閲覧室', startMinute: 15 * 60, endMinute: 16 * 60 } },
     ] },
@@ -290,7 +289,7 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
 
 export function CalendarReview({ scenario, onExit }: { scenario: string; onExit?(): void }) {
   const id = calendarReviewScenarios.find(entry => entry.id === scenario)?.id ?? 'three';
-  if (id === 'edit' || id === 'draft') return <CalendarEditReview key={id} seedDraft={id === 'draft'} onExit={onExit} />;
+  if (id === 'edit') return <CalendarEditReview onExit={onExit} />;
   return <CalendarReviewSession key={id} scenario={id} onExit={onExit} />;
 }
 

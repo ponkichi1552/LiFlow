@@ -1,7 +1,5 @@
 import { checkedReminderMinutes, saveCalendarReminderInside, notifyCalendarRemindersChanged, rebaseCalendarReminderRulesInside } from './calendar-reminders.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import { INITIAL_CATEGORIES, UNCATEGORIZED_CALENDAR_CATEGORY, isCalendarAnchor, newEventDraft, validateEventDraft } from '../../features/calendar/events.ts';
 import type { CalendarEvent, CalendarCategory, CalendarException, EventDraft } from '../../features/calendar/events.ts';
 import { OWN_BIRTHDAY_EVENT_ID } from '../../domain/calendar/own-birthday.ts';
@@ -26,16 +24,9 @@ export function calendarDraftKey(draft: Pick<CalendarEditorDraft, 'draftId' | 'a
   return prefix + (draft.eventId ? `event:${draft.eventId}:${draft.scope}:${draft.scope !== 'series' ? draft.anchorDate : ''}` : draft.value.birthday ? 'birthday:new' : draft.draftId ? `new:${draft.draftId}` : 'new');
 }
 export type CalendarDraftAccess = (draft: CalendarEditorDraft) => void;
-export interface CalendarDraftCleanup { snapshots: readonly CalendarEditorDraft[]; assertAccess?: CalendarDraftAccess }
-function assertDraftWriter(draft: CalendarEditorDraft, assertAccess?: CalendarDraftAccess) {
-  if (draft.audience === 'group' && (!draft.ownerScope || !assertAccess)) throw new Error('下書きを保存したアカウントを確認してください。');
-  assertAccess?.(draft);
-}
-/** A return route carries this digest, never the private input text. */
-export function calendarDraftVersion(draft: CalendarEditorDraft) { return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(parseEditorDraft(draft))))); }
-export interface LocalCalendarSnapshot { events: CalendarEvent[]; categories: CalendarCategory[]; exceptions: CalendarException[]; draft: CalendarEditorDraft | null; drafts?: CalendarEditorDraft[]; draftError?: string }
-export const EMPTY_LOCAL_CALENDAR: LocalCalendarSnapshot = { events: [], categories: [...INITIAL_CATEGORIES], exceptions: [], draft: null };
-export type LocalCalendarChange = 'events' | 'categories' | 'drafts' | 'sync' | 'syncStatus';
+export interface LocalCalendarSnapshot { events: CalendarEvent[]; categories: CalendarCategory[]; exceptions: CalendarException[] }
+export const EMPTY_LOCAL_CALENDAR: LocalCalendarSnapshot = { events: [], categories: [...INITIAL_CATEGORIES], exceptions: [] };
+export type LocalCalendarChange = 'events' | 'categories' | 'sync' | 'syncStatus';
 const listeners = new Map<string | SQLiteDatabase, Map<SQLiteDatabase, Set<(change: LocalCalendarChange) => void>>>();
 function storageKey(database: SQLiteDatabase): string | SQLiteDatabase {
   // Expo's absolute databasePath is shared by foreground and exclusive/worker
@@ -77,7 +68,7 @@ async function assertEditableGoogleEvent(database: SQLiteDatabase, id: string, a
 
 function changed(database: SQLiteDatabase, change: LocalCalendarChange = 'events') {
   for (const [connection, callbacks] of listeners.get(storageKey(database)) ?? []) {
-    if (connection !== database && change !== 'drafts' && change !== 'syncStatus') invalidateLocalCalendarPlan(connection);
+    if (connection !== database && change !== 'syncStatus') invalidateLocalCalendarPlan(connection);
     for (const fn of callbacks) try { fn(change); } catch { /* A view failure cannot change a committed SQLite result. */ }
   }
 }
@@ -98,32 +89,6 @@ export function subscribeLocalCalendar(database: SQLiteDatabase, callback: (chan
     if (!set!.size) connections!.delete(database);
     if (!connections!.size) listeners.delete(key);
   };
-}
-export type LocalCalendarDrafts = Pick<LocalCalendarSnapshot, 'draft' | 'drafts' | 'draftError'>;
-type DraftReadOwner = string | null | (() => string | null | undefined);
-// The original single-slot editor may contain either audience. Unknown group authors stay archived.
-const personalDraftSlots = `(slot IN ('new','birthday:new') OR slot GLOB 'new:*' OR slot GLOB 'event:*'
-  OR (slot='editor' AND CASE WHEN json_valid(draft_json) THEN coalesce(json_extract(draft_json,'$.audience'),'personal')<>'group' ELSE 1 END))`;
-async function readDrafts(database: SQLiteDatabase, owner?: DraftReadOwner): Promise<LocalCalendarDrafts> {
-  const scope = typeof owner === 'function' ? owner() : owner;
-  if (scope && !/^group:[a-f0-9]{64}$/u.test(scope)) throw new Error('下書きのアカウントを確認してください。');
-  const rows = await database.getAllAsync<{ draft_json: string }>(
-    `SELECT draft_json FROM calendar_drafts WHERE ${personalDraftSlots}${scope ? ' OR slot GLOB ?' : ''} ORDER BY rowid DESC LIMIT 100`,
-    ...(scope ? [`owned:${scope}:*`] : []));
-  const drafts: CalendarEditorDraft[] = []; let draftError: string | undefined;
-  for (const raw of rows) try {
-    const draft = parseEditorDraft(JSON.parse(raw.draft_json));
-    if (draft.audience !== 'group' || scope && draft.ownerScope === scope) drafts.push(draft);
-  } catch { draftError = '入力途中の予定を読み込めません。保存済みの予定は表示しています。'; }
-  return { draft: drafts[0] ?? null, drafts, draftError };
-}
-/** A keystroke only changes drafts, never the saved recurrence, category or availability inputs. */
-export function readLocalCalendarDrafts(database: SQLiteDatabase, owner?: DraftReadOwner): Promise<LocalCalendarDrafts> {
-  return withPlannerDatabaseOperation(database, async () => {
-    await personal(database);
-    await migrateLocalDatabase(database);
-    return readDrafts(database, owner);
-  });
 }
 async function readStableCalendar<T>(database: SQLiteDatabase, read: () => Promise<T>): Promise<T> {
   const revision = async () => (await database.getFirstAsync<{ data_version: number }>('PRAGMA data_version'))?.data_version;
@@ -164,20 +129,20 @@ export function readPersonalCalendarCategories(database: SQLiteDatabase) {
     return readCalendarCategories(database, true);
   });
 }
-export async function readLocalCalendar(database: SQLiteDatabase, owner?: DraftReadOwner, range?: CalendarEventReadRange): Promise<LocalCalendarSnapshot> {
+export async function readLocalCalendar(database: SQLiteDatabase, range?: CalendarEventReadRange): Promise<LocalCalendarSnapshot> {
   return withPlannerDatabaseOperation(database, async () => {
     await personal(database); await migrateLocalDatabase(database);
-    return readStableCalendar(database, () => readCalendarProjection(database, owner, range));
+    return readStableCalendar(database, () => readCalendarProjection(database, range));
   });
 }
 /** The widget and calendar use the same account-scoped category colors. */
 export function readLocalCalendarDisplaySource(database: SQLiteDatabase, range: CalendarEventReadRange) {
   return withPlannerDatabaseOperation(database, async () => {
     await personal(database); await migrateLocalDatabase(database);
-    return readStableCalendar(database, () => readCalendarProjection(database, undefined, range, false));
+    return readStableCalendar(database, () => readCalendarProjection(database, range));
   });
 }
-async function readCalendarProjection(database: SQLiteDatabase, owner?: DraftReadOwner, range?: CalendarEventReadRange, includeDrafts = true): Promise<LocalCalendarSnapshot> {
+async function readCalendarProjection(database: SQLiteDatabase, range?: CalendarEventReadRange): Promise<LocalCalendarSnapshot> {
     const { events, exceptions } = await readCalendarEventRows(database, range);
     const googleOwner = readGoogleCalendarOwnerScope();
     let categories = await readCalendarCategories(database);
@@ -197,9 +162,8 @@ async function readCalendarProjection(database: SQLiteDatabase, owner?: DraftRea
         } else categories = categories.filter(category => !category.id.startsWith('google.'));
       } catch { categories = categories.filter(category => !category.id.startsWith('google.')); }
     }
-    const drafts = includeDrafts ? await readDrafts(database, owner) : { draft: null };
     if (googleOwner !== readGoogleCalendarOwnerScope()) throw new Error('Googleカレンダーのアカウントが変わりました。');
-    return { events, exceptions, categories, ...drafts };
+    return { events, exceptions, categories };
 }
 function insertInitialCalendarCategory(database: SQLiteDatabase, category: CalendarCategory) {
   return database.runAsync('INSERT OR IGNORE INTO calendar_categories(id,name,color,revision) VALUES (?,?,?,1)', category.id, category.name, category.color);
@@ -222,7 +186,7 @@ function parseEditorDraft(draft: CalendarEditorDraft): CalendarEditorDraft {
   const value = validateEventDraft({ ...draft.value, title: draft.value.title.trim() ? draft.value.title : '入力中', allDay: true, birthday: false, endDate: draft.value.startDate, untilDate: null });
   if (draft.audience !== undefined && !['personal', 'group'].includes(draft.audience)) throw new Error('予定の保存先を確認してください。');
   if (draft.audience === 'group' && (typeof draft.groupId !== 'string' || !/^[A-Za-z0-9._-]{1,192}$/.test(draft.groupId))) throw new Error('共有予定のグループを確認してください。');
-  if (draft.audience === 'group' && draft.ownerScope !== undefined && !/^group:[a-f0-9]{64}$/u.test(draft.ownerScope)) throw new Error('下書きのアカウントを確認してください。');
+  if (draft.audience === 'group' && draft.ownerScope !== undefined && !/^group:[a-f0-9]{64}$/u.test(draft.ownerScope)) throw new Error('共有予定のアカウントを確認してください。');
   if (draft.basisRevision !== undefined && (typeof draft.basisRevision !== 'string' || draft.basisRevision.length > 50000)) throw new Error('共有予定の編集元を確認してください。');
   if (draft.submission && (!/^calendar-intent\.[A-Za-z0-9._-]{1,100}$/u.test(draft.submission.id) || !/^[a-f0-9]{64}$/u.test(draft.submission.digest))) throw new Error('予定の保存待ちを確認してください。');
   if (draft.reminderMinutes !== undefined) checkedReminderMinutes(draft.reminderMinutes);
@@ -233,40 +197,6 @@ function parseEditorDraft(draft: CalendarEditorDraft): CalendarEditorDraft {
     ...(draft.basisRevision ? { basisRevision: draft.basisRevision } : {}), ...(draft.audience === 'group' && draft.submission ? { submission: { ...draft.submission } } : {}), ...(category ? { editorCategory: { id: category.id, name: category.name, color: category.color, revision: category.revision } } : {}), eventId: draft.eventId, anchorDate: draft.anchorDate, revision: draft.revision, exceptionRevision: draft.exceptionRevision, scope: draft.scope,
     value: { ...value, title: draft.value.title, allDay: draft.value.allDay, birthday: draft.value.birthday, endDate: draft.value.endDate, untilDate: draft.value.untilDate } };
 }
-async function clearRelatedDrafts(database: SQLiteDatabase, id: string | null, scope?: 'one' | 'future' | 'series', anchorDate?: LocalDate | null, birthday = false, audience: Pick<CalendarEditorDraft, 'draftId' | 'audience' | 'groupId' | 'ownerScope'> = {}, submitted?: CalendarEditorDraft) {
-  let removed = false;
-  const exactSlot = scope || id === null ? calendarDraftKey({ ...audience, eventId: id, scope: scope ?? 'series', anchorDate: anchorDate ?? null, value: { birthday } }) : null;
-  const where = exactSlot === null ? personalDraftSlots : audience.audience === 'group' || audience.draftId ? 'slot=?' : `(slot=? OR (slot='editor' AND ${personalDraftSlots}))`;
-  const rows = await database.getAllAsync<{ slot: string; draft_json: string }>(
-    `SELECT slot,draft_json FROM calendar_drafts WHERE ${where} LIMIT 51`, ...(exactSlot === null ? [] : [exactSlot]));
-  for (const row of rows) {
-    let draft: CalendarEditorDraft;
-    try { draft = parseEditorDraft(JSON.parse(row.draft_json)); } catch { continue; }
-    if (submitted && (draft.revision !== submitted.revision || scope === 'one' && draft.exceptionRevision !== submitted.exceptionRevision
-      || draft.reminderMinutes !== submitted.reminderMinutes || JSON.stringify(draft.value) !== JSON.stringify(submitted.value))) continue;
-    if ((draft.audience ?? 'personal') === (audience.audience ?? 'personal') && draft.groupId === audience.groupId && draft.ownerScope === audience.ownerScope && draft.eventId === id && (id !== null || draft.value.birthday === birthday && draft.draftId === audience.draftId) && (!scope || draft.scope === scope && (scope === 'series' || draft.anchorDate === anchorDate))) {
-      const result = await database.runAsync('DELETE FROM calendar_drafts WHERE slot=?', row.slot);
-      removed ||= Boolean(result.changes);
-    }
-  }
-  return removed;
-}
-export async function saveCalendarDraft(database: SQLiteDatabase, input: CalendarEditorDraft | null, birthday = false, assertAccess?: CalendarDraftAccess) {
-  const draft = input ? parseEditorDraft(input) : null;
-  await withPlannerDatabaseOperation(database, async () => { await personal(database);
-    await withIsolatedSqliteTransaction(database, async tx => {
-      if (draft) assertDraftWriter(draft, assertAccess);
-      await clearRelatedDrafts(tx, draft?.eventId ?? null, draft?.scope, draft?.anchorDate, draft?.value.birthday ?? birthday, draft ?? {});
-      if (!draft) return;
-      const groupSlots = draft.audience === 'group' ? `owned:${draft.ownerScope}:*` : null;
-      const count = await tx.getFirstAsync<{ count: number }>(`SELECT COUNT(*) AS count FROM calendar_drafts WHERE ${groupSlots ? 'slot GLOB ?' : personalDraftSlots}`, ...(groupSlots ? [groupSlots] : []));
-      if ((count?.count ?? 0) >= 50) throw new Error('入力途中の予定が多くなっています。下書きを保存・整理してから閉じてください。');
-      const slot = calendarDraftKey(draft);
-      await tx.runAsync('INSERT INTO calendar_drafts(slot,draft_json) VALUES(?,?)', slot, JSON.stringify(draft));
-      assertDraftWriter(draft, assertAccess);
-    });
-  }); changed(database, 'drafts');
-}
 export { OWN_BIRTHDAY_EVENT_ID } from '../../domain/calendar/own-birthday.ts';
 /** The settings date is one personal event; other people's birthdays keep their own identities. */
 export function saveOwnBirthday(database: SQLiteDatabase, input: { date: LocalDate; timeZone: string; expectedRevision: number }) {
@@ -275,15 +205,14 @@ export function saveOwnBirthday(database: SQLiteDatabase, input: { date: LocalDa
 }
 type CalendarEventInput = {
   reminderMinutes?: number | null; id?: string; expectedRevision: number; value: EventDraft; anchorDate?: LocalDate; expectedExceptionRevision?: number; scope?: 'one' | 'series'; resetExceptions?: boolean;
-  draftId?: string; draftCleanup?: CalendarDraftCleanup;
 };
 export function saveCalendarEvent(database: SQLiteDatabase, input: CalendarEventInput) { return writeCalendarEvent(database, input); }
 export interface CalendarFutureSave { undoFuture(): Promise<void> }
 /** Split one civil series atomically. The short-lived undo receipt contains no server state. */
-export async function saveCalendarFutureEvent(database: SQLiteDatabase, draft: CalendarEditorDraft, draftCleanup?: CalendarDraftCleanup): Promise<CalendarFutureSave> {
+export async function saveCalendarFutureEvent(database: SQLiteDatabase, draft: CalendarEditorDraft): Promise<CalendarFutureSave> {
   if (draft.scope !== 'future' || !draft.eventId || !draft.anchorDate || draft.audience === 'group') throw conflict();
   draft = parseEditorDraft(draft);
-  const submitted = draft, sourceId = draft.eventId!, nextId = newId('event');
+  const sourceId = draft.eventId!, nextId = newId('event');
   const readExceptions = (tx: SQLiteDatabase, id: string) => tx.getAllAsync<{ anchor_date: LocalDate; override_json: string | null; revision: number }>('SELECT anchor_date,override_json,revision FROM calendar_event_exceptions WHERE event_id=? ORDER BY anchor_date', id);
   const readRules = (tx: SQLiteDatabase) => tx.getAllAsync<{ event_id: string; anchor_date: string; minutes: number | null }>("SELECT event_id,anchor_date,minutes FROM calendar_notification_rules WHERE scope='personal' AND event_id IN (?,?) ORDER BY event_id,anchor_date", sourceId, nextId);
   const stamp = async (tx: SQLiteDatabase) => JSON.stringify([
@@ -317,8 +246,6 @@ export async function saveCalendarFutureEvent(database: SQLiteDatabase, draft: C
         await tx.runAsync("DELETE FROM calendar_notification_rules WHERE scope='personal' AND event_id=? AND anchor_date=?", sourceId, rule.anchor_date);
       }
       if (draft.reminderMinutes !== undefined) await saveCalendarReminderInside(tx, { scope: 'personal', eventId: nextId, anchorDate: null, minutes: draft.reminderMinutes });
-      await clearRelatedDrafts(tx, sourceId, 'future', draft.anchorDate, false, {}, submitted);
-      if (draftCleanup) await deleteSubmittedDrafts(tx, draftCleanup);
       return { prior, exceptions, rules, cutoff: split.past ? draft.anchorDate! : '0001-01-01', expected: await stamp(tx) };
     });
   });
@@ -364,10 +291,9 @@ async function writeCalendarEvent(database: SQLiteDatabase, input: CalendarEvent
   const body = validateEventDraft(input.value); const id = input.id ?? newId('event'); identifier(id);
   const bodyJson = JSON.stringify(body);
   let eventChanged = false;
-  let draftsChanged = false;
   let remindersChanged = false;
   if (input.anchorDate !== undefined) parseLocalDate(input.anchorDate);
-  const submitted = parseEditorDraft({ draftId: input.draftId, reminderMinutes: input.reminderMinutes, eventId: input.id ?? null, revision: input.expectedRevision, scope: input.scope ?? 'series',
+  parseEditorDraft({ reminderMinutes: input.reminderMinutes, eventId: input.id ?? null, revision: input.expectedRevision, scope: input.scope ?? 'series',
     anchorDate: input.anchorDate ?? null, exceptionRevision: input.expectedExceptionRevision ?? 0, value: input.value });
   await withPlannerDatabaseOperation(database, async () => { await personal(database);
     await withIsolatedSqliteTransaction(database, async tx => {
@@ -431,12 +357,9 @@ async function writeCalendarEvent(database: SQLiteDatabase, input: CalendarEvent
           remindersChanged = true;
         }
       }
-      draftsChanged = await clearRelatedDrafts(tx, input.id ?? null, input.scope ?? 'series', input.anchorDate, body.birthday, { draftId: input.draftId }, submitted);
-      if (input.draftCleanup) draftsChanged = await deleteSubmittedDrafts(tx, input.draftCleanup) || draftsChanged;
     });
   });
   if (eventChanged) { invalidateLocalCalendarPlan(database); changed(database); }
-  else if (draftsChanged) changed(database, 'drafts');
   if (remindersChanged) notifyCalendarRemindersChanged(database);
   return id;
 }
@@ -453,7 +376,6 @@ export async function deleteCalendarEvent(database: SQLiteDatabase, input: { id:
         if ((prior?.revision ?? 0) !== (input.expectedExceptionRevision ?? 0)) throw conflict();
         await tx.runAsync('INSERT INTO calendar_event_exceptions(event_id,anchor_date,override_json,revision) VALUES(?,?,NULL,?) ON CONFLICT(event_id,anchor_date) DO UPDATE SET override_json=NULL,revision=excluded.revision', input.id, input.anchorDate, (prior?.revision ?? 0) + 1);
       } else await tx.runAsync('UPDATE calendar_events SET deleted=1,revision=revision+1 WHERE id=?', input.id);
-      await clearRelatedDrafts(tx, input.id, input.anchorDate ? 'one' : undefined, input.anchorDate);
     });
   }); invalidateLocalCalendarPlan(database); changed(database);
 }
@@ -469,51 +391,4 @@ export async function saveCalendarCategory(database: SQLiteDatabase, value: { id
     if (await tx.getFirstAsync('SELECT id FROM calendar_categories WHERE name=? COLLATE NOCASE AND id<>?', value.name.trim(), id)) throw new Error('同じ名前の分類があります。既存の分類を選んでください。');
     await tx.runAsync('INSERT INTO calendar_categories(id,name,color,revision) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,revision=excluded.revision', id, value.name.trim(), value.color.toUpperCase(), value.expectedRevision + 1);
   }); }); changed(database, 'categories'); return id;
-}
-
-/** Clear only the submitted scope; a group draft can never clear a private one. */
-export async function clearCalendarEditorDraft(database: SQLiteDatabase, draft: CalendarEditorDraft, assertAccess?: CalendarDraftAccess) {
-  await discardCalendarDraftIfUnchanged(database, draft, assertAccess);
-}
-
-async function deleteSubmittedDrafts(database: SQLiteDatabase, { snapshots, assertAccess }: CalendarDraftCleanup) {
-  let removed = false;
-  for (const input of snapshots) {
-    const draft = parseEditorDraft(input);
-    assertDraftWriter(draft, assertAccess);
-    const result = await database.runAsync('DELETE FROM calendar_drafts WHERE slot=? AND draft_json=?', calendarDraftKey(draft), JSON.stringify(draft));
-    removed ||= Boolean(result.changes);
-    assertDraftWriter(draft, assertAccess);
-  }
-  return removed;
-}
-
-/** Post-commit group cleanup preserves input saved by another editor in the meantime. */
-export async function clearSubmittedCalendarDrafts(database: SQLiteDatabase, cleanup: CalendarDraftCleanup) {
-  if (!cleanup.snapshots.length) return;
-  const removed = await withPlannerDatabaseOperation(database, async () => {
-    await personal(database);
-    return withIsolatedSqliteTransaction(database, tx => deleteSubmittedDrafts(tx, cleanup));
-  });
-  if (removed) changed(database, 'drafts');
-}
-export function clearSubmittedCalendarDraft(database: SQLiteDatabase, input: CalendarEditorDraft, assertAccess?: CalendarDraftAccess) {
-  return clearSubmittedCalendarDrafts(database, { snapshots: [input], assertAccess });
-}
-
-/** Explicit recovery discards only the exact draft opened by this editor. */
-export async function discardCalendarDraftIfUnchanged(database: SQLiteDatabase, input: CalendarEditorDraft, assertAccess?: CalendarDraftAccess) {
-  const draft = parseEditorDraft(input); let removed = false;
-  await withPlannerDatabaseOperation(database, async () => {
-    await personal(database); await withIsolatedSqliteTransaction(database, async tx => {
-      assertDraftWriter(draft, assertAccess);
-      const row = await tx.getFirstAsync<{ draft_json: string }>('SELECT draft_json FROM calendar_drafts WHERE slot=?', calendarDraftKey(draft));
-      if (!row) return;
-      if (row.draft_json !== JSON.stringify(draft)) throw new Error('別の画面で入力が更新されています。閉じてから最新の下書きを開いてください。');
-      const result = await tx.runAsync('DELETE FROM calendar_drafts WHERE slot=? AND draft_json=?', calendarDraftKey(draft), row.draft_json);
-      removed = Boolean(result.changes);
-      assertDraftWriter(draft, assertAccess);
-    });
-  });
-  if (removed) changed(database, 'drafts');
 }

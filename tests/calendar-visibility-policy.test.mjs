@@ -2,7 +2,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { jumpCalendarMonth, selectCalendarView } from './helpers/calendar-ui.mjs';
+import { jumpCalendarMonth, scrollCalendarToDate, selectCalendarView } from './helpers/calendar-ui.mjs';
 import { CalendarProjectionLimitError, calendarEventsInTimeZone, calendarMonth, indexCalendarOccurrences, newEventDraft } from '../src/features/calendar/events.ts';
 import { projectPrivateCalendarDisplayEvents, projectPrivateCalendarEvents } from '../src/features/calendar/private-event-projection.ts';
 import { v2WallTimeCandidates } from '../src/features/sharing/v2/local-time.ts';
@@ -204,6 +204,7 @@ for (const platform of ['ios', 'android']) {
         refresh: async () => {}, saveEvent: async draft => { savedMoves.push(draft); } },
     } });
     try {
+      await scrollCalendarToDate(screen, '2027-11-29');
       const initialList = screen.nodes().find(node => node.props.testID === 'calendar-weeks');
       const targetRow = initialList.props.data.find(row => row.days.includes('2027-11-06'));
       assert.ok(targetRow);
@@ -232,6 +233,7 @@ for (const platform of ['ios', 'android']) {
       local: { database: {}, snapshot: { events, exceptions, categories: [], draft: null, drafts: [] }, loading: false, error: null, refresh: async () => {} },
     } });
     try {
+      await scrollCalendarToDate(unknownScreen, '2027-11-29');
       const list = unknownScreen.nodes().find(node => node.props.testID === 'calendar-weeks');
       const row = list.props.data.find(item => item.days.includes('2027-11-06'));
       list.props.onScrollBeginDrag(); list.props.onScroll({ nativeEvent: { contentOffset: { y: row.offset } } }); unknownScreen.render();

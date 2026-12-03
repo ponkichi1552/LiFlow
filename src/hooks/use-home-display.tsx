@@ -5,17 +5,28 @@ let store: ReturnType<typeof createHomeDisplayStore> | undefined;
 let backgroundStore: ReturnType<typeof createHomeBackgroundStore> | undefined;
 export const HomeBackgroundStoreContext = createContext<ReturnType<typeof createHomeBackgroundStore> | null>(null);
 const homeDisplayStore = () => store ??= createHomeDisplayStore(Storage);
-export function useHomeDisplay() {
-  const binding = homeDisplayStore();
-  return { ...useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot), toggle: binding.toggle };
+const ignore = () => {};
+const noChanges = () => ignore;
+const defaultOrder = { order: 'heavy' as const, error: null };
+const defaultWeather = { mode: 'off' as const, error: null };
+const readDefaultOrder = () => defaultOrder;
+const readDefaultWeather = () => defaultWeather;
+const readDefaultBackground = () => 'standard' as const;
+export function useHomeDisplay(enabled = true) {
+  const binding = enabled ? homeDisplayStore() : undefined;
+  const read = binding?.getSnapshot ?? readDefaultOrder;
+  return { ...useSyncExternalStore(binding?.subscribe ?? noChanges, read, read), toggle: binding?.toggle ?? ignore };
 }
-export function useHomeWeatherDisplay() {
-  const binding = homeDisplayStore();
-  return { ...useSyncExternalStore(binding.subscribeWeather, binding.weatherSnapshot, binding.weatherSnapshot), setMode: binding.setWeather };
+export function useHomeWeatherDisplay(enabled = true) {
+  const binding = enabled ? homeDisplayStore() : undefined;
+  const read = binding?.weatherSnapshot ?? readDefaultWeather;
+  return { ...useSyncExternalStore(binding?.subscribeWeather ?? noChanges, read, read), setMode: binding?.setWeather ?? (() => false) };
 }
 export const homeWeatherDisplayEnabled = () => homeDisplayStore().weatherSnapshot().mode !== 'off';
 
-export function useHomeBackground() {
-  const binding = useContext(HomeBackgroundStoreContext) ?? (backgroundStore ??= createHomeBackgroundStore(Storage));
-  return { value: useSyncExternalStore(binding.subscribe, binding.getSnapshot, binding.getSnapshot), set: binding.set };
+export function useHomeBackground(enabled = true) {
+  const context = useContext(HomeBackgroundStoreContext);
+  const binding = enabled ? context ?? (backgroundStore ??= createHomeBackgroundStore(Storage)) : undefined;
+  const read = binding?.getSnapshot ?? readDefaultBackground;
+  return { value: useSyncExternalStore(binding?.subscribe ?? noChanges, read, read), set: binding?.set ?? ignore };
 }

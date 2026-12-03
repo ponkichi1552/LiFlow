@@ -213,3 +213,16 @@ test('v2 reminder QA service rejects release calls before Native device identity
     await assert.rejects(api.createV2ReminderPreview(), /開発ビルド専用/u);
   } finally { if (previous === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = previous; }
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} Back during a pending shared permission request never enables notifications from a departed editor`, async t => {
+  const h = fixture(), gate = Promise.withResolvers(); let requests = 0;
+  h.runtime.requestPermission = async () => { requests++; return gate.promise; };
+  const ui = await open(h, platform);
+  t.after(() => { gate.resolve(false); ui.close?.(); ui.screen.unmount(); });
+  const toggle = () => ui.screen.nodes().find(node => node.props.accessibilityLabel === 'このグループの通知を受け取る');
+  toggle().props.onPress(); await flush(ui.screen);
+  assert.equal(requests, 1); assert.equal(toggle().props.accessibilityState.disabled, true);
+  await ui.screen.press('前の画面に戻る'); assert.equal(ui.backs(), 1);
+  gate.resolve(true); await flush(ui.screen);
+  assert.deepEqual(h.writes, []); assert.equal(h.state.preferences.enabled, false);
+});

@@ -1,3 +1,4 @@
+import { useGroupChoreBack } from '../../settings/group-chore-back';
 import { Redirect, router, useFocusEffect, usePreventRemove } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -35,6 +36,8 @@ export function V2ChoreSettingsBook({ model, session, choreId, selection, groupN
     for (const draft of drafts.values()) draft.resumeNavigation();
     return () => { for (const draft of drafts.values()) void draft.navigateAfterSave(() => {}); };
   }, [drafts]));
+  const requestBack = () => { void leave(onBack); };
+  useGroupChoreBack(requestBack);
   const configured = new Set(model.configurations.filter(row => row.configuration || row.candidates.length).map(row => row.choreId));
   const all = model.plan.chores.filter(row => !row.archived).map(row => ({ ...row, householdId: model.plan.groupId }));
   const chores = all.filter(row => configured.has(row.id) || hasChoreScheduleSettings(row));
@@ -46,7 +49,7 @@ export function V2ChoreSettingsBook({ model, session, choreId, selection, groupN
       setError(null); return true;
     }}
     banner={development ? <Text style={[typography.caption, { color: palette.warning }]}>開発用・端末内プレビュー</Text> : undefined}
-    selectedId={selectedId} titleAccessory={visible => <SettingsAudience groupName={groupName} chore={visible} navigate={leave} />} onBack={() => void leave(onBack)}
+    selectedId={selectedId} titleAccessory={visible => <SettingsAudience groupName={groupName} chore={visible} navigate={leave} />} onBack={requestBack}
     header={error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{error}</Text> : undefined}
     renderChore={(chore, presentation) => <SettingsChapter key={chore.id} choreId={chore.id} model={model} controller={session.controller} onSaved={onSaved} hideHeading={presentation?.hideHeading}
       onAdvanced={() => void leave(() => router.push({ pathname: development ? '/development/sharing-v2-preview/chore-options' : '/group-v2/chore-options', params: { choreId: chore.id } }))} />} />

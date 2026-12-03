@@ -15,18 +15,23 @@ function controlledFrames() {
 }
 for (const platform of ['ios', 'android']) {
   test(`${platform} chore library searches only matching guides and retains expansion after clearing a kana query`, async t => {
-    const rows = [chore('kitchen', 'キッチンの清掃'), chore('bath', '浴室の清掃')], before = structuredClone(rows), opened = [];
+    const rows = [{ ...chore('kitchen', 'キッチンの清掃'), instructions: ['ステンレスの水あかを拭く。'], sourceNotes: ['内部資料の分類'] },
+      { ...chore('bath', '浴室の清掃'), description: 'キッチンでも使う布で拭く。' }];
+    const before = structuredClone(rows), opened = [];
     const screen = screenHarness('src/features/chores/chore-library.tsx', { exportName: 'ChoreLibrary', platform,
       props: { chores: rows, onOpen: id => opened.push(id) } });
     t.after(() => screen.unmount());
     await screen.press('追加した家事、2件');
-    await screen.change('家事名を検索', 'きっちん');
-    assert.deepEqual(screen.nodes().filter(row => row.props.accessibilityLabel?.endsWith('の説明を開く')).map(row => row.props.accessibilityLabel), ['キッチンの清掃の説明を開く']);
+    await screen.change('家事、素材、困りごとを検索', 'きっちん');
+    const results = () => screen.nodes().filter(row => row.props.accessibilityLabel?.endsWith('の説明を開く')).map(row => row.props.accessibilityLabel);
+    assert.deepEqual(results(), ['キッチンの清掃の説明を開く', '浴室の清掃の説明を開く']);
+    await screen.change('家事、素材、困りごとを検索', 'ステンレス　水垢');
+    assert.deepEqual(results(), ['キッチンの清掃の説明を開く']);
     await screen.press('キッチンの清掃の説明を開く'); assert.deepEqual(opened, ['kitchen']);
-    await screen.change('家事名を検索', '見つからない検索');
+    await screen.change('家事、素材、困りごとを検索', '内部資料の分類');
     assert.ok(screen.text().includes('一致する家事はありません。'));
     assert.equal(screen.nodes().some(row => row.props.accessibilityLabel?.endsWith('の説明を開く')), false);
-    await screen.change('家事名を検索', '');
+    await screen.change('家事、素材、困りごとを検索', '');
     assert.equal(screen.button('追加した家事、2件').props.accessibilityState.expanded, true);
     screen.button('浴室の清掃の説明を開く');
     assert.deepEqual(rows, before);
@@ -54,12 +59,17 @@ for (const platform of ['ios', 'android']) {
     assert.equal(list(), undefined);
     assert.deepEqual(visibleRows(), [], 'background catalog rows are hidden from accessibility while reading');
     if (platform === 'ios') {
-      const gesture = ui.nodes().find(row => row.props.onMoveShouldSetPanResponderCapture)?.props;
-      const swipe = { moveX: 88, dx: 80, dy: 5, numberActiveTouches: 1 };
-      assert.ok(gesture?.onMoveShouldSetPanResponderCapture(null, swipe));
-      assert.equal(gesture.onMoveShouldSetPanResponderCapture(null, { ...swipe, moveX: 160 }), false);
-      assert.equal(gesture.onMoveShouldSetPanResponderCapture(null, { ...swipe, dy: 120 }), false);
-      gesture.onPanResponderRelease(null, swipe);
+      const surface = ui.nodes().find(node => node.props.horizontal && node.props.onScrollEndDrag)?.props;
+      assert.ok(surface?.directionalLockEnabled);
+      const finish = (x, y) => {
+        surface.onScrollBeginDrag();
+        surface.onScrollEndDrag({ nativeEvent: { contentOffset: { x, y } } });
+      };
+      finish(surface.contentOffset.x, 120);
+      finish(surface.contentOffset.x + 48, 0);
+      await ui.flush();
+      assert.equal(list(), undefined, 'vertical scrolling and a left swipe stay in the guide');
+      finish(surface.contentOffset.x - 48, 0);
     } else assert.equal(androidBack(), true);
     await ui.flush();
     assert.deepEqual(visibleRows(), before);
@@ -72,7 +82,7 @@ for (const platform of ['ios', 'android']) {
     await ui.press(`${bottom.chore.name}の説明を開く`);
     await ui.press('戻る');
     assert.deepEqual(visibleRows(), end);
-    await ui.change('家事名を検索', '家事 3');
+    await ui.change('家事、素材、困りごとを検索', '家事 3');
     assert.equal(visibleRows()[0], `${list().props.data[0].chore.name}の説明を開く`);
 
     const fresh = screenHarness('src/app/(tabs)/guide.tsx', { ...options, params: {} });

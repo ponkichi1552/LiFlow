@@ -201,7 +201,7 @@ test('group editor targets the current membership while keeping personal setting
   const f = await legacyFixture(); const effects = []; let selected = 0, props;
   try {
     const chore = f.source.getSnapshot().snapshot.model.plan.chores[0], before = definitions(f.personal);
-    const context = { userId: f.scope.userId, active: f.workspace, group: f.record, switchTo: () => { selected++; } };
+    const context = { ready: true, userId: f.scope.userId, active: f.workspace, group: f.record, switchTo: () => { selected++; } };
     const screen = screenHarness('src/app/sharing/chore-settings/[id].tsx', { params: { id: chore.id, groupId: f.scope.groupId }, effect: callback => effects.push(callback), mocks: {
       '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: context } },
       '@/platform/sharing/workspaces': { openSharedWorkspace: async selection => {
@@ -233,18 +233,47 @@ test('settings omit history navigation while history remains scoped to the selec
     f.personalData.snapshot = { ...f.personalData.snapshot, chores: [{ ...personal, id: shared.id, name: '別領域にある同じIDの個人家事' }] };
     const history = screenHarness('src/app/sharing/history.tsx', { params: { groupId: f.scope.groupId, choreId: shared.id }, personalData: () => f.personalData,
       snapshot: () => f.personalData.snapshot, mocks: {
-        '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { userId: f.scope.userId, active: f.workspace, group: f.record } } },
+        '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: { ready: true, userId: f.scope.userId, active: f.workspace, group: f.record } } },
         './group-chore-settings-screen': { SelectedGroupChoreSettings: props => { historyProps = props; return 'named-v2-history'; } },
       } });
     assert.equal(historyProps.groupId, f.scope.groupId);
     assert.equal(historyProps.choreId, shared.id);
     assert.equal(historyProps.initialView, 'history');
+    assert.equal(historyProps.initialWorkspace, f.workspace);
     assert.equal(history.text().includes('別領域にある同じIDの個人家事'), false);
   } finally { await f.close(); }
 });
 
+for (const [path, title] of [['src/app/sharing/history.tsx', '実施履歴'], ['src/app/sharing/chore-settings/[id].tsx', 'グループの家事設定']]) {
+  test(`${title} distinguishes restoring membership from denial and allows immediate navigation`, async () => {
+    const record = { userId: 'owner', groupId: 'family', status: 'active' };
+    for (const [context, waiting] of [
+      [{ ready: false, userId: 'owner', group: record }, true],
+      [{ ready: true, userId: 'owner', group: null, restoration: 'waiting' }, true],
+      [{ ready: true, userId: 'other', group: record }, false],
+      [{ ready: true, userId: 'owner', group: { ...record, status: 'removed' } }, false],
+    ]) {
+      let reads = 0;
+      const navigation = [];
+      const screen = screenHarness(path, { params: { groupId: 'family', id: 'chore' }, canGoBack: () => false,
+        navigate: (...args) => navigation.push(args), mocks: {
+          '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: context } },
+          '@/platform/sharing/workspaces': { openSharedWorkspace: async () => { reads++; throw new Error('unexpected workspace read'); } },
+        } });
+      try {
+        assert.ok(screen.text().includes(title));
+        assert.equal(screen.text().includes('所属グループを確認中…'), waiting);
+        assert.equal(screen.text().includes(path.includes('history') ? 'このグループの参加状態を確認してください。' : 'このグループは現在編集できません。'), !waiting);
+        await screen.press('戻る');
+        assert.deepEqual(navigation, [['replace', '/sharing']]);
+        assert.equal(reads, 0);
+      } finally { screen.unmount(); }
+    }
+  });
+}
+
 test('removed memberships never mount a group editor and v2 members cannot use administrator activation controls', async () => {
-  const context = { userId: 'member', group: { userId: 'member', groupId: 'family', displayName: '家族', status: 'removed' } };
+  const context = { ready: true, userId: 'member', group: { userId: 'member', groupId: 'family', displayName: '家族', status: 'removed' } };
   let reads = 0;
   const removed = screenHarness('src/app/sharing/chore-settings/[id].tsx', { params: { id: 'chore', groupId: 'family' }, mocks: {
     '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: context } },

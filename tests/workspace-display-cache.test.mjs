@@ -222,3 +222,26 @@ test('history, assignment review and explicit waste policy reach their scoped re
   assert.equal(await store.read(), home);
   assert.equal(requests.length, 4);
 });
+
+test('a focused shared form reuses covered rows, while partial catalogs never satisfy a personal home read', async () => {
+  const reads = [];
+  let permitted = true;
+  const source = { groupId: 'group', userId: 'owner', readModel: async options => {
+    reads.push(options);
+    return { ...model(), appliances: {}, waste: { range: { from: '2026-10-01', through: '2026-11-30' } },
+      plan: { ...model().plan, range: { from: '2026-10-01', through: '2026-11-30', asOfDate: '2026-10-31' } },
+      ...(options?.sharedOnly ? {} : { personal: { recommendations: [] } }) };
+  } };
+  const store = createWorkspaceDisplayStore(async () => { if (!permitted) throw new Error('revoked'); return source; }, now);
+  const catalog = await store.read({ sharedOnly: true, management: true, appliances: true });
+  assert.equal(store.peek(), undefined);
+  const home = await store.read(); assert.ok(home.model.personal);
+  assert.equal(await store.read({ sharedOnly: true, focusDate: '2026-11-01' }), home);
+  assert.equal(await store.read({ sharedOnly: true, waste: true }), home);
+  assert.equal(await store.read({ sharedOnly: true, management: true, appliances: true }), catalog);
+  assert.equal(reads.length, 2);
+  await store.read({ sharedOnly: true, focusDate: '2026-02-01' }); assert.equal(reads.length, 3);
+  assert.equal(store.peek({ sharedOnly: true, copiedHistory: true }), undefined);
+  permitted = false; await assert.rejects(store.read({ sharedOnly: true, focusDate: '2026-11-01' }), /revoked/);
+  store.dispose();
+});

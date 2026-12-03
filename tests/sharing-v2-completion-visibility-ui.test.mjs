@@ -42,3 +42,19 @@ for (const platform of ['ios', 'android']) test(`${platform} disabling completio
     assert.match(visible.text(), /床を掃除/u);
   } finally { owner.connection.close(); member.connection.close(); }
 });
+
+test('combined history reports empty only after personal records have finished loading', async () => {
+  let retries = 0;
+  const props = { model: { viewerUserId: 'owner', adminUserId: 'owner',
+    plan: { range: { asOfDate: '2026-12-03' }, timeZone: 'Asia/Tokyo', history: [], members: [], chores: [] } },
+    actions: {}, busy: false, run: async work => work(), onBack() {}, personalPending: true,
+    onRetryPersonal: async () => { retries++; } };
+  const screen = screenHarness('src/features/sharing/v2-ui/history-content.tsx', { exportName: 'V2HistoryContent', props });
+  try {
+    assert.match(screen.text(), /個人の実施履歴を読み込み中/u); assert.doesNotMatch(screen.text(), /表示する実施記録はありません/u);
+    props.personalError = 'offline'; screen.render(); await screen.press('個人の履歴を再読込');
+    assert.equal(retries, 1); assert.doesNotMatch(screen.text(), /表示する実施記録はありません/u);
+    props.personalPending = false; props.personalError = null; screen.render();
+    assert.match(screen.text(), /表示する実施記録はありません/u);
+  } finally { screen.unmount(); }
+});

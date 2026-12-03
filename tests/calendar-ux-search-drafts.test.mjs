@@ -140,13 +140,16 @@ for (const platform of ['ios', 'android']) test(`${platform} bounded-history sea
   assert.deepEqual(selected, [{ date: '2026-11-18', minute: 600, anchorDate: date }]);
 });
 
-test('calendar search bounds automatic retries to the unread page and cancels them with the search', async t => {
+test('calendar search retries the unread page automatically while preserving partial results', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const first = event('first-appointment', { title: '設備の点検' });
   const reads = [];
+  const second = event('second-appointment', { title: '水回りの点検' });
+  let recover = false;
   const local = { snapshot: { events: [], exceptions: [], categories: [] }, loading: false, error: null, historyLimited: true, historyGeneration: 7,
     async readHistoryPage(afterId, generation) {
       reads.push([afterId, generation]);
+      if (afterId && recover) return { events: [second], exceptions: [], nextAfterId: undefined };
       if (afterId) throw new Error('local page unavailable');
       return { events: [first], exceptions: [], nextAfterId: first.id };
     } };
@@ -164,10 +167,17 @@ test('calendar search bounds automatic retries to the unread page and cancels th
   await advance(750);
   assert.match(ui.text(), /一部の予定を検索できませんでした/);
   ui.button('設備の点検の検索結果を開く');
-  await advance(10_000);
-  assert.deepEqual(reads, [...initialReads, [first.id, 7], [first.id, 7]]);
-  assert.doesNotMatch(ui.text(), /一致する予定はありません|検索を再試行/);
+  assert.match(ui.text(), /自動で再試行します/);
+  await advance(3_000);
+  ui.button('設備の点検の検索結果を開く');
+  recover = true;
+  await advance(8_000);
+  assert.deepEqual(reads, [...initialReads, [first.id, 7], [first.id, 7], [first.id, 7], [first.id, 7]]);
+  ui.button('設備の点検の検索結果を開く');
+  ui.button('水回りの点検の検索結果を開く');
+  assert.doesNotMatch(ui.text(), /一部の予定を検索できませんでした/);
 
+  recover = false;
   reads.length = 0;
   await ui.change('予定を検索', '棚卸し');
   await advance(160);
@@ -236,22 +246,6 @@ for (const platform of ['ios', 'android']) {
     assert.equal(result.revision, 3); assert.equal(result.location, '分館'); assert.equal(result.notes, '手元のメモ'); assert.equal(saved, 1);
   });
 
-  test(`${platform} saving a new appointment consumes its own draft and retains other personal drafts`, async t => {
-    const h = await fixture(t);
-    const older = draft({ value: { ...newEventDraft(date, 'Asia/Tokyo'), title: '以前の下書き' } });
-    const newer = draft({ draftId: store.newCalendarDraftId(), value: { ...older.value, title: '今回の下書き' } });
-    const third = { ...newer, draftId: store.newCalendarDraftId() };
-    for (const input of [older, newer, third]) await store.saveCalendarDraft(h.database, input);
-    await h.local.refresh();
-    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: {
-      initial: h.local.snapshot.drafts.find(input => input.draftId === newer.draftId), local: h.local, onClose() {}, onSaved() {},
-    } });
-    t.after(() => ui.unmount());
-    await ui.press('予定を保存'); await flush(ui);
-    const saved = await store.readLocalCalendar(h.database);
-    assert.deepEqual(saved.events.map(event => event.title), ['今回の下書き']);
-    assert.deepEqual(saved.drafts.map(store.calendarDraftKey), [store.calendarDraftKey(third), store.calendarDraftKey(older)]);
-  });
 
   test(`${platform} calendar editor keeps a different event time zone explicit and saves its original clock`, async t => {
     const h = await fixture(t); const value = { ...newEventDraft(date, 'America/New_York'), title: '海外との面談', startMinute: 9 * 60, endMinute: 10 * 60 };
@@ -325,7 +319,7 @@ for (const platform of ['ios', 'android']) {
     await ui.press('予定を保存'); await flush(ui);
     assert.equal(saved, 1); assert.equal((await store.readLocalCalendar(h.database)).events[0].notes, '1行目\n2行目\n最後の入力');
   });
-  test(`${platform} closing an appointment offers explicit draft or discard without saving a fake event`, async t => {
+  test(`${platform} closing an appointment immediately discards unsaved input`, async t => {
     const h = await fixture(t); let closed = 0;
     const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: draft(), local: h.local, onClose: () => closed++, onSaved() {} } });
     t.after(() => ui.unmount()); const close = ui.button('予定の編集を閉じる');
@@ -334,38 +328,11 @@ for (const platform of ['ios', 'android']) {
       assert.ok(!transparent || animationType !== 'slide', 'closing a transparent native window must not slide its dimming layer across the calendar');
     }
     ui.nodes().find(node => node.props.accessibilityLabel === '予定名').props.onChangeText('入力途中'); close.props.onPress(); await flush(ui);
-    assert.equal(closed, 0); assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
-    assert.ok(ui.button('入力を破棄')); assert.ok(ui.button('下書き保存'));
-    await ui.press('編集に戻る');
-    assert.equal(closed, 0);
-    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '閉じるときの入力の扱い'), false);
-    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '予定名'), true);
-    await ui.press('予定の編集を閉じる');
-    ui.nodes().find(node => node.type === 'Modal').props.onRequestClose(); await ui.flush(); assert.ok(ui.button('下書き保存'));
-    const save = ui.button('下書き保存'); save.props.onPress(); save.props.onPress(); await flush(ui);
-    const saved = await store.readLocalCalendar(h.database);
+    assert.doesNotMatch(ui.text(), /入力を破棄|下書き保存/u);
     assert.equal(closed, 1);
-    assert.equal(saved.drafts.length, 1);
-    assert.equal(saved.draft.value.title, '入力途中');
-    assert.equal(saved.events.length, 0);
-    const resumed = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: saved.draft, local: { ...h.local, snapshot: saved }, onClose: () => closed++, onSaved() {} } });
-    t.after(() => resumed.unmount()); await resumed.press('予定の編集を閉じる'); await resumed.press('入力を破棄'); await flush(resumed);
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0); assert.equal(closed, 2);
+    assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
   });
-  test(`${platform} blank appointment exits leave no draft and concurrent newer input cannot be discarded`, async t => {
-    const h = await fixture(t); let closed = 0; const empty = draft(); await store.saveCalendarDraft(h.database, empty); await h.local.refresh();
-    const blank = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial: empty, local: h.local, onClose: () => closed++, onSaved() {} } });
-    t.after(() => blank.unmount()); await blank.press('予定の編集を閉じる'); await flush(blank);
-    assert.equal(closed, 1); assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
-    const initial = draft({ value: { ...empty.value, title: '元の入力' } }); await store.saveCalendarDraft(h.database, initial); await h.local.refresh();
-    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform, props: { initial, local: h.local, onClose: () => closed++, onSaved() {} } });
-    t.after(() => ui.unmount()); await store.saveCalendarDraft(h.database, { ...initial, value: { ...initial.value, title: '別画面の新しい入力' } });
-    await ui.press('予定の編集を閉じる'); await ui.press('入力を破棄'); await flush(ui);
-    assert.equal(closed, 1);
-    assert.equal((await store.readLocalCalendar(h.database)).draft.value.title, '別画面の新しい入力');
-    assert.ok(ui.text().includes('別の画面'));
-  });
-  test(`${platform} calendar search displays the saved event date without editing and draft list exposes nonlatest edits`, async t => {
+  test(`${platform} calendar search displays the saved event date without editing`, async t => {
     const targetDate = '2027-03-04'; const selected = [];
     const h = await fixture(t);
     await store.saveCalendarEvent(h.database, { expectedRevision: 0, value: { ...newEventDraft(targetDate, 'Asia/Tokyo'), title: '歯科', location: 'QA room' } });
@@ -381,22 +348,10 @@ for (const platform of ['ios', 'android']) {
     assert.ok(ui.nodes().some(node => node.props.accessibilityState?.selected && node.props.accessibilityLabel?.includes('3月4日')));
     assert.ok(ui.text().includes('歯科'));
     assert.equal(ui.button('歯科を編集').props.accessibilityState.selected, true, 'the matching result remains identified after the search sheet closes');
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
     await ui.press('歯科を編集');
     assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '予定名').props.defaultValue, '歯科');
     await ui.press('予定の編集を閉じる'); await flush(ui);
-    const saved = h.local.snapshot.events[0];
-    await store.saveCalendarDraft(h.database, draft({ eventId: saved.id, revision: 1, value: { ...saved, title: '歯科の変更途中' } }));
-    await store.saveCalendarDraft(h.database, draft({ value: { ...newEventDraft(date, 'Asia/Tokyo'), title: '新しい予定の途中' } })); await h.local.refresh();
-    let picked; let actions;
-    const drafts = screenHarness('src/features/calendar/calendar-draft-list.tsx', { exportName: 'CalendarDraftList', platform,
-      alert: (_title, _body, buttons) => { actions = buttons; },
-      props: { local: h.local, drafts: h.local.snapshot.drafts, onClose() {}, onSelect: value => { picked = value; } } });
-    t.after(() => drafts.unmount()); await drafts.press('歯科の変更途中の下書きを再開'); assert.equal(picked.eventId, saved.id);
-    await drafts.press('新しい予定の途中の下書きを破棄'); await flush(drafts);
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 2, 'opening the confirmation cannot discard the draft');
-    actions.find(button => button.style === 'destructive').onPress(); await flush(drafts);
-    assert.deepEqual((await store.readLocalCalendar(h.database)).drafts.map(row => row.value.title), ['歯科の変更途中']);
+
   });
   test(`${platform} recurring search highlight identifies only the selected occurrence anchor`, async t => {
     const h = await fixture(t); const start = '2026-11-11';
@@ -437,7 +392,7 @@ for (const platform of ['ios', 'android']) {
       } finally { ui.unmount(); }
     }
     assert.equal(prepareCalls, 0); const saved = await store.readLocalCalendar(h.database);
-    assert.equal(saved.events.length, 1); assert.equal(saved.events[0].revision, 1); assert.equal(saved.drafts.length, 0);
+    assert.equal(saved.events.length, 1); assert.equal(saved.events[0].revision, 1);
   });
   test(`${platform} leaving calendar search restores its overview on return without altering events or drafts`, async t => {
     const h = await fixture(t); const blurs = new Map();
@@ -452,7 +407,6 @@ for (const platform of ['ios', 'android']) {
     assert.ok(blurs.size > 0); for (const blur of blurs.values()) blur(); await flush(ui);
     assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-search-results'), false);
     assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-weeks'), true);
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
     assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
     await ui.press('予定を検索する'); await ui.change('予定を検索', '保存しない検索語'); await ui.press('予定の検索を閉じる');
     if (platform === 'ios') {
@@ -464,7 +418,6 @@ for (const platform of ['ios', 'android']) {
     await ui.press('予定を検索する'); const sheet = ui.nodes().find(node => node.type === 'Modal'); sheet.props.onRequestClose();
     if (platform === 'ios') sheet.props.onDismiss();
     await ui.flush(); assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-search-results'), false);
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
     assert.equal((await store.readLocalCalendar(h.database)).events.length, 0);
   });
   test(`${platform} searching the displayed day recenters the chosen event without requiring a new layout`, async t => {
@@ -487,7 +440,6 @@ for (const platform of ['ios', 'android']) {
     await selectCalendarView(ui, 'リスト表示'); const resets = [];
     ui.nodes().find(node => node.props.testID === 'calendar-agenda').props.ref.current = { scrollToOffset: value => resets.push(value.offset) };
     await findNight(); assert.deepEqual(resets, [0], 'same-date search returns the agenda to that date');
-    assert.equal((await store.readLocalCalendar(h.database)).drafts.length, 0);
   });
   test(`${platform} all-day search reveals the day summary instead of retaining a later timeline position`, async t => {
     const h = await fixture(t); const targetDate = '2026-11-14';

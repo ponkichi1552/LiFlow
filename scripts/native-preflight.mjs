@@ -74,8 +74,60 @@ function sdkRootFor(root) {
   return fallback ? { path: fallback } : { error: 'set android/local.properties sdk.dir or install the Android SDK' };
 }
 
+function checkIOSWidgets(appPath, appInfo) {
+  const extension = path.join(appPath, 'PlugIns', 'ExpoWidgetsTarget.appex');
+  const info = run('plutil', ['-convert', 'json', '-o', '-', path.join(extension, 'Info.plist')]);
+  if (!info) throw new Error('The iOS app is missing its WidgetKit extension');
+  const widgetInfo = JSON.parse(info);
+  if (widgetInfo.NSExtension?.NSExtensionPointIdentifier !== 'com.apple.widgetkit-extension'
+    || !appInfo.ExpoWidgetsAppGroupIdentifier
+    || widgetInfo.ExpoWidgetsAppGroupIdentifier !== appInfo.ExpoWidgetsAppGroupIdentifier) {
+    throw new Error('The iOS app and its WidgetKit extension must use the same widget App Group');
+  }
+  const registry = readJson(path.join(extension, 'ExpoWidgets.bundle', 'ExpoWidgetsLayoutRegistry.json')).widgets;
+  const executable = path.join(extension, widgetInfo.CFBundleExecutable);
+  const debugLibrary = `${executable}.debug.dylib`;
+  const binary = readFileSync(existsSync(debugLibrary) ? debugLibrary : executable);
+  for (const widget of ['NextChoreWidget', 'TodayCalendarWidget']) {
+    if (!registry?.[widget]?.layout || !binary.includes(widget)) {
+      throw new Error(`The iOS WidgetKit extension is missing ${widget}. Regenerate the native project and rebuild it.`);
+    }
+  }
+  const embeddedLibraries = [debugLibrary, path.join(extension, '__preview.dylib')].filter(existsSync);
+  if (embeddedLibraries.length) {
+    const signingTeam = file => run('codesign', ['-d', '--verbose=4', file]).match(/^TeamIdentifier=(\S+)$/mu)?.[1];
+    const appTeam = signingTeam(appPath);
+    for (const library of embeddedLibraries) {
+      if (!appTeam || signingTeam(library) !== appTeam || !run('codesign', ['--verify', '--strict', '--verbose', library])) {
+        throw new Error(`The WidgetKit library ${path.basename(library)} needs a valid signature from the app's team. Sign the nested library before signing the extension and app.`);
+      }
+    }
+  }
+}
+
+function checkAndroidWidgetProviders(apkPath) {
+  const sdk = sdkRootFor(process.cwd());
+  if (sdk.error) throw new Error(sdk.error);
+  const androidBuildTools = path.join(sdk.path, 'build-tools');
+  const builds = readdirSync(androidBuildTools).sort((first, second) => second.localeCompare(first, undefined, { numeric: true }));
+  const aapt = builds.map(version => path.join(androidBuildTools, version, 'aapt2')).find(file => existsSync(file));
+  if (!aapt) throw new Error('The selected Android SDK is missing aapt2');
+  const manifest = run(aapt, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', apkPath]);
+  if (!manifest) throw new Error('The Android APK manifest could not be read');
+  for (const provider of ['NextChoreWidgetProvider', 'expo.modules.liflowcalendarwidget.CalendarWidgetProvider']) {
+    if (!manifest.includes(provider)) {
+      throw new Error(`The Android APK is missing ${provider}. Regenerate the native project and rebuild it.`);
+    }
+  }
+}
+
 function main() {
   const args = process.argv.slice(2);
+  if (args.length === 2 && args[0] === '--android-apk') {
+    checkAndroidWidgetProviders(path.resolve(args[1]));
+    process.stdout.write('PASS Android APK registers both the chore and calendar widgets\n');
+    return;
+  }
   if (args.length === 2 && args[0] === '--ios-app') {
     const appPath = path.resolve(args[1]);
     const manifestPath = path.join(appPath, 'EXConstants.bundle', 'app.config');
@@ -96,11 +148,13 @@ function main() {
     if (!plist.CFBundleIdentifier || plist.CFBundleIdentifier !== manifest.ios?.bundleIdentifier) {
       throw new Error('The iOS app and its embedded Expo configuration have different bundle identifiers');
     }
+    checkIOSWidgets(appPath, plist);
     process.stdout.write('PASS iOS app contains both Google OAuth client IDs and the matching native callback URL scheme\n');
+    process.stdout.write('PASS iOS app and WidgetKit extension include both widget layouts in the same App Group\n');
     return;
   }
   const rootArg = args.length === 2 && args[0] === '--root' ? args[1] : args.length === 0 ? process.cwd() : undefined;
-  if (!rootArg) throw new Error('Usage: node native-preflight.mjs [--root <repository-root> | --ios-app <built-app>]');
+  if (!rootArg) throw new Error('Usage: node native-preflight.mjs [--root <repository-root> | --ios-app <built-app> | --android-apk <built-apk>]');
   const root = realpathSync(path.resolve(rootArg));
   const manifest = readJson(path.join(root, 'package.json'));
   const lock = readJson(path.join(root, 'package-lock.json'));

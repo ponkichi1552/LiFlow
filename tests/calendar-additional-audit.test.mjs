@@ -9,7 +9,7 @@ import { googleImportedEvent } from '../src/features/calendar/google-event-impor
 import { googleCalendarEventLink } from '../src/platform/google-calendar/event-link.ts';
 import { createDatabase } from './helpers/sqlite.mjs';
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
-const { readLocalCalendar, saveCalendarEvent, saveCalendarDraft, clearCalendarEditorDraft } = await import('../src/platform/storage/calendar-events.ts');
+const { readLocalCalendar, saveCalendarEvent } = await import('../src/platform/storage/calendar-events.ts');
 const event = patch => ({ ...newEventDraft('2026-03-01', 'America/Havana'), title: '予定', id: 'qa', revision: 1, ...patch });
 
 test('Google event links accept Calendar destinations and reject unrelated URLs', () => {
@@ -80,13 +80,4 @@ test('calendar display metadata does not transfer complete Google event bodies i
   assert.equal(updated.externalUrl, undefined);
   assert.equal(updated.readOnly, true);
   assert.equal(updated.title, row.title);
-});
-
-test('explicit calendar draft discard cannot delete newer input saved by another editor', async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database);
-  const draft = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: event({ title: '古い入力' }) };
-  await saveCalendarDraft(h.database, draft);
-  await saveCalendarDraft(h.database, { ...draft, value: { ...draft.value, title: '新しい入力' } });
-  await assert.rejects(clearCalendarEditorDraft(h.database, draft), /別の画面/);
-  assert.equal((await readLocalCalendar(h.database)).draft.value.title, '新しい入力');
 });

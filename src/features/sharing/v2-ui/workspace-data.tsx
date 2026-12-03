@@ -11,7 +11,7 @@ import { readPersonalPlannerOverlaySnapshotOnce, setPersonalDateTaskCompleted, m
 import { syncGoogleTasksAfterLocalCompletion } from '@/features/google-sync/coordinator';
 import { readLocalCalendar, subscribeLocalCalendar } from '../../../platform/storage/calendar-events';
 import { createLocalCalendarPlanSource } from '../../calendar/private-availability';
-import { commonWorkspaceDisplay, createWorkspaceDisplayStore } from './workspace-display-store';
+import { commonWorkspaceDisplay, createWorkspaceDisplayStore, sharedCatalogDisplay } from './workspace-display-store';
 import type { WorkspaceDisplayValue } from './workspace-display-store';
 import type { V2GroupUiSession } from './screen-session';
 import { millisecondsUntilNextSharedDay } from '../group-clock';
@@ -40,20 +40,26 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
   const { database: personalDatabase, snapshot: personalSnapshot, refresh: refreshPersonal } = usePlannerData({ personal: true });
   const active = context.active?.protocol === 2 ? context.active : null;
   const groupId = active?.groupId ?? context.startupDisplay?.record.groupId;
-  const restoring = useMemo(() => ({ ...createRestoringSessionGate(), scope: { userId: context.userId, groupId } }), [context.userId, groupId]);
+  const membershipGeneration = context.group?.localGeneration ?? context.startupDisplay?.record.localGeneration;
+  const restoring = useMemo(() => ({ ...createRestoringSessionGate(), scope: { userId: context.userId, groupId, generation: membershipGeneration } }),
+    [context.userId, groupId, membershipGeneration]);
   const onInitialDisplay = context.completeInitialDisplay;
   const completeInitialDisplay = useCallback(() => { if (active) onInitialDisplay?.(active); }, [active, onInitialDisplay]);
-  const current = useRef<{ active: typeof active; userId: string | null; database: typeof personalDatabase } | null>({ active, userId: context.userId, database: personalDatabase });
+  const scope = useMemo(() => ({ active, userId: context.userId, database: personalDatabase, generation: membershipGeneration }),
+    [active, context.userId, personalDatabase, membershipGeneration]);
+  const current = useRef<typeof scope | null>(scope);
   useLayoutEffect(() => {
-    current.current = { active, userId: context.userId, database: personalDatabase };
+    current.current = scope;
     return () => { current.current = null; };
-  }, [active, context.userId, personalDatabase]);
+  }, [scope]);
   const assertWorkspaceAccess = useCallback(async () => {
-    const matches = () => active && current.current?.active === active && current.current.userId === active.userId && current.current.database === personalDatabase;
+    const matches = () => active && current.current === scope && scope.userId === active.userId;
     if (!matches()) throw new Error('個人家事を操作するアカウント・グループが変わりました。');
-    await active!.record();
-    if (!matches()) throw new Error('個人家事を操作するアカウント・グループが変わりました。');
-  }, [active, personalDatabase]);
+    const record = await active!.record();
+    if (!matches() || record.localGeneration !== scope.generation || !['active', 'creating'].includes(record.status)) {
+      throw new Error('個人家事を操作するアカウント・グループが変わりました。');
+    }
+  }, [active, scope]);
   const openCalendar = useCallback(async () => {
     await assertWorkspaceAccess();
     const { openPrivateCalendarRuntime } = await import('../../../platform/sharing/private-calendar-runtime');
@@ -66,16 +72,16 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
       if (matches() && !scope?.statusOnly && scope?.userId === active!.userId && scope.groupId === active!.groupId) changed();
     });
     const stopLocalCalendar = personalDatabase ? subscribeLocalCalendar(personalDatabase, change => {
-      if (matches() && change !== 'drafts' && change !== 'categories' && change !== 'syncStatus') changed();
+      if (matches() && change !== 'categories' && change !== 'syncStatus') changed();
     }) : undefined;
     void openCalendar().then(calendar => { if (matches()) stopCalendar = calendar.subscribe(() => { if (matches()) changed(); }); }).catch(() => {});
     return () => { stopped = true; stopSharing(); stopCalendar?.(); stopLocalCalendar?.(); };
   }, [active, openCalendar, personalDatabase]);
-  const retainedSession = useRef<{ active: typeof active; database: typeof personalDatabase; session: V2GroupUiSession } | null>(null);
+  const retainedSession = useRef<{ scope: typeof scope; session: V2GroupUiSession } | null>(null);
   const loadSource = useCallback(async () => {
     if (!active || context.userId !== active.userId) throw new Error('所属グループを確認してください。');
     await assertWorkspaceAccess();
-    if (retainedSession.current?.active === active && retainedSession.current.database === personalDatabase) return retainedSession.current.session;
+    if (retainedSession.current?.scope === scope) return retainedSession.current.session;
     const assertPersonalAccess = assertWorkspaceAccess;
     const privateTasks = createV2PrivateTaskSource({ ownerUserId: active.userId, assertAccess: assertPersonalAccess,
       mirrorShared: (source, guard) => mirrorSharedChoreCompletions(personalDatabase, source, guard),
@@ -107,7 +113,7 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
         },
       },
       localCalendar: createLocalCalendarPlanSource({ ownerUserId: active.userId, assertAccess: assertWorkspaceAccess,
-        read: range => readLocalCalendar(personalDatabase, undefined, range) }),
+        read: range => readLocalCalendar(personalDatabase, range) }),
       controller: { ...active.session.controller, sync: () => active.sync({ force: true }) },
       readPreferences: async () => {
         await active.record();
@@ -118,8 +124,8 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
         await assertWorkspaceAccess();
         return v2OwnerScheduleSettings(active.userId, settings, own);
       } });
-    retainedSession.current = { active, database: personalDatabase, session }; return session;
-  }, [active, context.userId, personalDatabase, refreshPersonal, assertWorkspaceAccess, openCalendar]);
+    retainedSession.current = { scope, session }; return session;
+  }, [active, context.userId, personalDatabase, refreshPersonal, assertWorkspaceAccess, openCalendar, scope]);
   const prepared = useMemo(() => ({ load: loadSource, store: createWorkspaceDisplayStore() }), [loadSource]);
   const store = prepared.store;
   useLayoutEffect(() => { store.bind(prepared.load); }, [store, prepared]);
@@ -137,10 +143,14 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
     else if (context.error) restoring.fail(new Error(context.error));
   }, [active, context.error, restoring, loadVerifiedSession]);
   useEffect(() => () => restoring.close(), [restoring]);
-  const savedDisplay = useMemo<WorkspaceDisplayValue | undefined>(() => context.startupDisplay ? {
-    model: context.startupDisplay.model, session: restoringDisplaySession(context.startupDisplay.model, restoring.get),
-  } : undefined, [context.startupDisplay, restoring]);
-  const completionGeneration = context.group?.localGeneration ?? context.startupDisplay?.record.localGeneration;
+  const savedDisplay = useMemo<WorkspaceDisplayValue | undefined>(() => {
+    const saved = context.startupDisplay;
+    if (!saved || saved.record.userId !== context.userId || saved.record.groupId !== groupId
+      || saved.model.viewerUserId !== context.userId || saved.model.plan.groupId !== groupId
+      || context.group && (context.group.groupId !== groupId || context.group.localGeneration !== saved.record.localGeneration)) return;
+    return { model: saved.model, session: restoringDisplaySession(saved.model, restoring.get) };
+  }, [context.startupDisplay, context.userId, context.group, groupId, restoring]);
+  const completionGeneration = membershipGeneration;
   const completionScope = useRef({ userId: context.userId, groupId, generation: completionGeneration });
   useLayoutEffect(() => { completionScope.current = { userId: context.userId, groupId, generation: completionGeneration }; }, [context.userId, groupId, completionGeneration]);
   const sharedCompletion = useMemo(() => context.userId && groupId ? sharedCompletionIntents({ userId: context.userId, groupId,
@@ -158,7 +168,8 @@ export function WorkspaceDisplayProvider({ children }: { children: ReactNode }) 
     sharedCompletion, personalCompletion,
     // The calendar already marks dates outside its verified range as unloaded.
     // A cold calendar entry can show the saved range while wider data restores.
-    peek: options => store.peek(options) ?? (commonWorkspaceDisplay(options) && !options?.management
+    peek: options => store.peek(options) ?? ((commonWorkspaceDisplay(options) && !options?.management || sharedCatalogDisplay(options))
+      && (!options?.appliances || savedDisplay?.model.appliances)
       && (!options?.calendarMonth || options.calendarMonth === 'current') ? savedDisplay : undefined),
     subscribe: store.subscribe,
     loadSession: async () => {

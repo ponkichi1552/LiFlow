@@ -7,11 +7,13 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadNativeModule } from './helpers/native-module.mjs';
+import { ON_DEMAND_HOUSEHOLD_CATALOG } from '../src/domain/chores/on-demand-household-catalog.ts';
 const { personalOnboardingAdditionalChores } = await import('../src/features/onboarding/additional-chores.ts');
 const { PERSONAL_CHORE_CATALOG: recipes, PERSONAL_CHORE_CATALOG_SOURCE_SHA256: digest, personalRecipeInitialDays,
   initialPersonalChoreSelection, togglePersonalCatalogSelection, createPersonalChoreDefinitions, personalChoreHistoryPolicy,
   personalChoreCadenceLabel, personalOnboardingChores, planPersonalCatalogToggles } = loadNativeModule('src/domain/chores/personal-catalog.ts', {
   './personal-catalog-data.json': JSON.parse(readFileSync(new URL('../src/domain/chores/personal-catalog-data.json', import.meta.url), 'utf8')),
+  './on-demand-household-catalog.ts': { ON_DEMAND_HOUSEHOLD_CATALOG },
   '../scheduling/adaptive/models.ts': await import('../src/domain/scheduling/adaptive/models.ts'),
   './cycle-policy.ts': await import('../src/domain/chores/cycle-policy.ts'),
 });
@@ -42,11 +44,12 @@ test('new catalog definitions preserve non-periodic modes through JSON and reset
 
 test('personal catalog contains all 81 adopted recipes with source work time load tools steps and cautions and no app reference links', () => {
   execFileSync(process.execPath, ['scripts/build-personal-chore-catalog.mjs', '--check']);
-  assert.equal(recipes.length, 81); assert.equal(new Set(recipes.map(row => row.id)).size, 81);
+  const originalRecipes = recipes.filter(row => !ON_DEMAND_HOUSEHOLD_CATALOG.some(entry => entry.id === row.id));
+  assert.equal(originalRecipes.length, 81); assert.equal(new Set(recipes.map(row => row.id)).size, 103);
   assert.equal(digest, createHash('sha256').update(source).digest('hex'));
   const guides = [...source.matchAll(/^### ([^\n]+)\n([\s\S]*?)(?=^#{1,3} |$(?![\s\S]))/gmu)];
-  assert.deepEqual(recipes.map(row => row.name), guides.map(row => row[1]));
-  for (const row of recipes) {
+  assert.deepEqual(originalRecipes.map(row => row.name), guides.map(row => row[1]));
+  for (const row of originalRecipes) {
     const guide = guides.find(value => value[1] === row.name)[2];
     const load = /負荷の目安：(軽い|普通|重い)/u.exec(guide)[1];
     assert.equal(row.load, { 軽い: 'light', 普通: 'normal', 重い: 'heavy' }[load]);

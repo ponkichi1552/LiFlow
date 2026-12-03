@@ -4,6 +4,39 @@ import type { RegionalWeatherCache } from '../../features/weather/met-server-pro
 
 const cacheListeners = new WeakMap<SQLiteDatabase, Set<(value: RegionalWeatherCache) => void>>();
 
+// A single home region per connection is enough to carry its committed forecast across screens.
+// Keep transaction reads separate: they must always observe the transaction's own database state.
+interface DisplayEntry {
+  regionId: string;
+  value: RegionalWeatherCache | null;
+  reading?: Promise<RegionalWeatherCache | null>;
+}
+const displayed = new WeakMap<SQLiteDatabase, DisplayEntry>();
+function displayEntry(database: SQLiteDatabase, regionId: string) {
+  const current = displayed.get(database);
+  if (current?.regionId === regionId) return current;
+  const next: DisplayEntry = { regionId, value: null };
+  displayed.set(database, next);
+  return next;
+}
+export function peekRegionalWeather(database?: SQLiteDatabase, regionId?: string) {
+  const entry = database && displayed.get(database);
+  return entry && entry.regionId === regionId ? entry.value : null;
+}
+export function readRegionalWeatherForDisplay(database: SQLiteDatabase, regionId: string) {
+  const entry = displayEntry(database, regionId);
+  if (entry.reading) return entry.reading;
+  const previous = entry.value;
+  entry.reading = readRegionalWeatherInside(database, regionId).then(value => {
+    // A commit received during the read owns the newer display.
+    if (entry.value === previous && (previous?.revision !== value?.revision || previous?.checkedAt !== value?.checkedAt)) {
+      entry.value = value;
+    }
+    return entry.value;
+  }).finally(() => { entry.reading = undefined; });
+  return entry.reading;
+}
+
 export function subscribeRegionalWeatherCache(database: SQLiteDatabase, listener: (value: RegionalWeatherCache) => void) {
   let listeners = cacheListeners.get(database);
   if (!listeners) cacheListeners.set(database, listeners = new Set());
@@ -12,6 +45,7 @@ export function subscribeRegionalWeatherCache(database: SQLiteDatabase, listener
 }
 
 export function publishRegionalWeatherCache(database: SQLiteDatabase, value: RegionalWeatherCache) {
+  displayEntry(database, value.regionId).value = value;
   for (const listener of cacheListeners.get(database) ?? []) {
     try { listener(value); } catch { /* Display failures cannot invalidate a cache write. */ }
   }

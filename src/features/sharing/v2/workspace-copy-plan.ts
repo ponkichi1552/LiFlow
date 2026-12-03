@@ -2,7 +2,7 @@ import type { SharedOperationDraft } from '../../../platform/storage/sharing-led
 import { sharedDocumentDigest } from '../crypto.ts';
 import type { JsonValue, SharedOperation } from '../operations.ts';
 import { readSharedCalendar, sharedCalendarPayload } from './calendar-state.ts';
-import { v2CompletionHistory } from './completion-history.ts';
+import { deduplicateHistoryOnlyCompletions, v2CompletionHistory } from './completion-history.ts';
 import { observedDateRules } from './formal-rule-view.ts';
 import type { GroupPolicy, SharedChoreConfiguration } from './model.ts';
 import { v2DatePermissionId, v2OccurrenceId } from './occurrence-id.ts';
@@ -113,7 +113,7 @@ export function planWorkspaceCopy(copy: SignedWorkspaceCopy, source: WorkspaceCo
     || assessment.requestStates.some(request => !['approved', 'rejected', 'tooLate', 'expired', 'blocked'].includes(request.kind))) {
     throw new Error('未解決の共有変更または追加の確認が必要なデータがあります。');
   }
-  const sourceHistory = v2CompletionHistory(view, at, receipts);
+  const sourceHistory = deduplicateHistoryOnlyCompletions(v2CompletionHistory(view, at, receipts));
   const history = sourceHistory.filter(record => record.active).map(record => ({ ...record,
     copiedChoreId: choreId(record.choreId), choreName: String(view.field('chore', record.choreId, 'name', at)?.value ?? '以前の家事') }));
   return { initial, whenApproved, policy, settings, history, originalAdmin: roster.body.ownerUserId };

@@ -4,6 +4,7 @@ import type { SignedSubscriptionEntitlement } from '../../features/subscription/
 export const subscriptionRequired = process.env.EXPO_PUBLIC_LIFLOW_SUBSCRIPTIONS === 'required';
 export interface SubscriptionSnapshot {
   phase: 'checking' | 'signedOut' | 'locked' | 'active'; userId: string | null;
+  accountLabel?: string;
   entitlement: SignedSubscriptionEntitlement | null; error: string | null;
   account: { appAccountToken: string; obfuscatedAccountId: string } | null;
   purchaseStores?: { apple: boolean; google: boolean };
@@ -79,10 +80,9 @@ export async function startSubscriptions(): Promise<void> {
       import('../sharing/firebase-services'), import('../sharing/secure-store'), import('firebase/auth'),
     ]);
     auth = services.getSharingServices().auth; vault = secure.sharingSecureVault;
-    unsubscribe = onIdTokenChanged(auth, user => { if (attempt === initializationGeneration) void selectAccount(user && !user.isAnonymous ? user.uid : null); });
+    unsubscribe = onIdTokenChanged(auth, user => { if (attempt === initializationGeneration) void selectAccount(user); });
     await auth.authStateReady();
-    const user = auth.currentUser;
-    await selectAccount(user && !user.isAnonymous ? user.uid : null);
+    await selectAccount(auth.currentUser);
   })().catch(() => {
     unsubscribe?.();
     if (attempt !== initializationGeneration) return;
@@ -91,16 +91,28 @@ export async function startSubscriptions(): Promise<void> {
   });
   started = work; return work;
 }
-function selectAccount(userId: string | null): Promise<void> {
+function subscriptionAccountLabel(user: import('firebase/auth').User): string | undefined {
+  const email = user.email?.trim() || user.providerData?.find(provider => provider.email)?.email?.trim();
+  const at = email?.lastIndexOf('@') ?? -1;
+  if (email && at > 0 && at < email.length - 1) {
+    const name = Array.from(email.slice(0, at));
+    return `${name[0]}•••${name.length > 2 ? name.at(-1) : ''}${email.slice(at)}`;
+  }
+  return user.displayName?.trim() || undefined;
+}
+function selectAccount(user: import('firebase/auth').User | null): Promise<void> {
+  const userId = user && !user.isAnonymous ? user.uid : null;
+  const accountLabel = user && userId ? subscriptionAccountLabel(user) : undefined;
+  if (snapshot.userId === userId && snapshot.accountLabel !== accountLabel) publish({ ...snapshot, accountLabel });
   if (selecting?.userId === userId) return selecting.promise;
   if (snapshot.userId === userId && (userId !== null || snapshot.phase !== 'checking')) return Promise.resolve();
-  const promise = selectAccountImpl(userId); selecting = { userId, promise };
+  const promise = selectAccountImpl(userId, accountLabel); selecting = { userId, promise };
   void promise.finally(() => { if (selecting?.promise === promise) selecting = undefined; }).catch(() => undefined);
   return promise;
 }
-async function selectAccountImpl(userId: string | null) {
+async function selectAccountImpl(userId: string | null, accountLabel?: string) {
   const current = ++generation; refreshPending = undefined; forcedRefresh = false; cachedRead = undefined; clearTimeout(timer);
-  publish({ phase: userId ? 'checking' : 'signedOut', userId, entitlement: null, error: null, account: null });
+  publish({ phase: userId ? 'checking' : 'signedOut', userId, accountLabel, entitlement: null, error: null, account: null });
   if (!userId) return;
   const cache = restoreCachedEntitlement(userId, current);
   void refreshSubscription();

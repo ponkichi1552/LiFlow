@@ -177,10 +177,10 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const intro = <View style={{ gap: 14 }}>{header}
     {error || analysisError ? <Text accessibilityRole="alert" style={warning}>{error ?? analysisError}</Text> : null}{pending}
     {saved ? <Card>
-      {onOpen ? <AppButton title="保存した共有家電を開く" disabled={busy} onPress={() => onOpen(saved.applianceId)} /> : null}
+      {onOpen ? <AppButton title="保存した共有家電を開く" onPress={() => onOpen(saved.applianceId)} /> : null}
       {saved.createdChoreIds.length ? <Text style={body}>共有家事{saved.createdChoreIds.length}件を無効の状態で追加しました。</Text> : null}
       {saved.personalRetentionPending ? <Text style={caption}>個人の家電への反映待ち</Text> : null}
-      {saved.createdChoreIds.map(id => <AppButton key={id} title={`「${model.plan.chores.find(chore => chore.id === id)?.name ?? '追加した家事'}」の共通設定`} disabled={locked} variant="quiet" onPress={() => onConfiguration(id)} />)}</Card> : null}
+      {saved.createdChoreIds.map(id => <AppButton key={id} title={`「${model.plan.chores.find(chore => chore.id === id)?.name ?? '追加した家事'}」の共通設定`} variant="quiet" onPress={() => onConfiguration(id)} />)}</Card> : null}
   </View>;
   const currentCandidate = detail?.candidates.find(candidate => candidate.operationId === candidateId);
   const appliance = mode === 'applianceReview' ? null : detail?.appliance ?? currentCandidate?.appliance;
@@ -215,6 +215,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
         {applianceId && !detail ? <Text style={warning}>対象の共有家電を読み込めません。家電一覧から開き直してください。</Text> : null}
         {identity}
         {!saved ? <ManualAnalysisForm retained={Boolean(retainedDigest)} hasManual={Boolean(manual)} filename={analysisWork?.state === 'pending' ? analysisWork.filename : manual?.filename ?? currentWork?.filename}
+          documentKey={manual ?? retainedDigest} getDocumentKey={() => manualRef.current ?? retainedDigest} reviewScope={`${viewer}:${groupId}`}
           shared reanalysis={Boolean(applianceId)} reviewing={Boolean(response)} phase={currentWork?.state === 'pending' ? 'analyzing' : startingWork ? 'preparing' : undefined}
           picking={picking} invalidManual={invalidManual ? failure.message : undefined}
           canAnalyze={canAnalyze} onReady={setCanAnalyze} usage={response?.usage} onPickingChange={value => {
@@ -259,7 +260,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const bookFooter = analysis ? <View style={{ gap: 14 }}>
       {mode === 'appliance' && detail ? <>
         {onReview ? <AppButton title="この共有家電を再解析" variant="quiet" disabled={locked} onPress={() => onReview(applianceId)} /> : null}
-        {detail.chores.length ? <Card><SectionHeading title="登録した共有家事" />{detail.chores.map(chore => <AppButton key={chore.id} title={`「${chore.name}」の手順・設定`} variant="quiet" disabled={locked} onPress={() => (onDetails ?? onConfiguration)(chore.id)} />)}</Card> : null}
+        {detail.chores.length ? <Card><SectionHeading title="登録した共有家事" />{detail.chores.map(chore => <AppButton key={chore.id} title={`「${chore.name}」の手順・設定`} variant="quiet" onPress={() => (onDetails ?? onConfiguration)(chore.id)} />)}</Card> : null}
         <SharedApplianceDelete confirming={deleting} disabled={locked} onAsk={() => setDeleting(true)} onCancel={() => setDeleting(false)}
           onDelete={() => void execute(() => actions.deleteAppliance(detail.row.selection))} />
       </> : null}
@@ -275,7 +276,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
     </View> : undefined;
   const title = mode === 'applianceReview' ? response || saved ? '解析結果' : applianceId ? 'PDFを再解析' : '共有家電を追加' : 'お手入れ方法';
   const leave = onBack;
-  const navigationHeader = <NavigationHeader><SettingsHeader title={title} backDisabled={busy} onBack={leave} /></NavigationHeader>;
+  const navigationHeader = <NavigationHeader><SettingsHeader title={title} onBack={leave} /></NavigationHeader>;
   if (mode === 'applianceReview' && selectedWorkId && !analysisWork && !saved && !startingWork) return <>
     {navigationHeader}
     <View style={pageStyle}>
@@ -287,7 +288,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   </>;
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
     {analysis ? <ApplianceTaskBook tasks={analysis.tasks} label={primaryName}
-      title={title} embedded header={bookHeader} footer={bookFooter} renderTask={renderTask} onBack={leave} backDisabled={busy} bottomPadding={pageStyle.paddingBottom} />
+      title={title} embedded header={bookHeader} footer={bookFooter} renderTask={renderTask} onBack={leave} bottomPadding={pageStyle.paddingBottom} />
       : <>{navigationHeader}<FlatList
         contentContainerStyle={pageStyle} data={[]} renderItem={() => null} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         ListHeaderComponent={bookHeader} /></>}

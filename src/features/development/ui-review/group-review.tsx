@@ -143,7 +143,7 @@ function GroupSession({ scenario, onExit, groupName = homeReviewGroup }: { scena
     </> : null}
     {!section ? <SettingsList>
       {!waiting ? <SettingsRow title={groupSettingsTitles.members} summary={`${model.plan.members.length}人`} onPress={() => setSection('members')} /> : null}
-      <GroupSettingsStatusRows active={!waiting} admin={admin} busy={false} pending={pending} held={held} syncFailed={syncFailed} reviewSummary={groupReviewSummary(model)} onOpen={setSection} />
+      <GroupSettingsStatusRows active={!waiting} admin={admin} pending={pending} held={held} syncFailed={syncFailed} reviewSummary={groupReviewSummary(model)} onOpen={setSection} />
     </SettingsList> : null}
     {section === 'members' ? <><SettingsGroup title="メンバー">{model.plan.members.map(member => <View key={member.userId} style={{ gap: 3 }}>
       <Text style={{ ...typography.body, color: palette.ink }}>{memberLabelWithSelf(v2MemberLabels(model.plan.members)(member.userId), member.userId === model.viewerUserId)}</Text>

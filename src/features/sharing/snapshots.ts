@@ -7,7 +7,7 @@ import { MAX_SHARED_SNAPSHOT_CHUNK_BYTES, openSharedSnapshotChunk, sealSharedSna
 import type { AuthenticatedSharedOperation, DevicePublicIdentity, DeviceSecretIdentity, EncryptedSharedSnapshotChunk, SharingCryptoGateway } from './crypto.ts';
 import { sharedRosterDigest } from './roster.ts';
 import type { VerifiedSharedRoster } from './roster.ts';
-import { isSupportedV2Scheduler, WORKSPACE_COPY_SCHEDULER_VERSION } from './v2/payload-schema.ts';
+import { isSupportedV2Scheduler, isWorkspaceCopyScheduler } from './v2/payload-schema.ts';
 import type { SignedLegacyMigrationWitness } from './v2/legacy-migration-witness.ts';
 import { validateLegacyMigrationWitness } from './v2/legacy-migration-witness.ts';
 import { validateV2RecoveryWitness } from './v2/recovery-witness.ts';
@@ -47,7 +47,7 @@ const workspaceCopyPartLength = 32_000;
 const maxWorkspaceCopyParts = 256;
 
 function checkedWorkspaceCopy(copy: SignedWorkspaceCopy, roster: VerifiedSharedRoster) {
-  if (roster.body.schedulerVersion !== WORKSPACE_COPY_SCHEDULER_VERSION || copy.body.destination.groupId !== roster.body.groupId
+  if (!isWorkspaceCopyScheduler(roster.body.schedulerVersion) || copy.body.destination.groupId !== roster.body.groupId
     || !Array.isArray(copy.body.destination.userIds) || roster.body.members.some(member => !copy.body.destination.userIds.includes(member.userId))) {
     throw new Error('引き継ぎデータの共有範囲を確認してください。');
   }

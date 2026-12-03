@@ -38,7 +38,7 @@ function minimumHeap<T>(compare: (left: T, right: T) => number) {
 export const timelineDayMinutes = 24 * 60;
 const overnightPreviewMinutes = 30;
 
-export function timelineGroups(events: readonly CalendarOccurrence[], date: LocalDate, minimumVisibleMinutes = 0, showOvernight = false) {
+export function timelineGroups(events: readonly CalendarOccurrence[], date: LocalDate, minimumVisibleMinutes: number | ((event: CalendarOccurrence) => number) = 0, showOvernight = false) {
   const tomorrow = showOvernight ? addDays(date, 1) : null;
   const rows = events.filter(row => !row.allDay && row.startDate <= date && row.endDate >= date).map(row => ({ row,
     start: row.startDate < date ? 0 : row.startMinute,
@@ -62,8 +62,9 @@ export function timelineGroups(events: readonly CalendarOccurrence[], date: Loca
     // The rail ends at the actual time. The label may need extra space below it, up to 00:30.
     const continues = showOvernight && row.end > timelineDayMinutes && row.row.endDate > date;
     const limit = timelineDayMinutes + (continues ? overnightPreviewMinutes : 0);
-    const bottom = Math.max(row.end, Math.min(limit, row.start + minimumVisibleMinutes));
-    const top = continues ? row.start : Math.max(0, Math.min(row.start, bottom - minimumVisibleMinutes));
+    const minimum = typeof minimumVisibleMinutes === 'number' ? minimumVisibleMinutes : minimumVisibleMinutes(row.row);
+    const bottom = Math.max(row.end, Math.min(limit, row.start + minimum));
+    const top = continues ? row.start : Math.max(0, Math.min(row.start, bottom - minimum));
     return { ...row, top, bottom };
   }).sort((a, b) => a.top - b.top || b.bottom - a.bottom || a.start - b.start || b.end - a.end || a.row.id.localeCompare(b.row.id));
   return assignTimelineLanes(rows);

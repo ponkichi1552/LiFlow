@@ -122,7 +122,8 @@ test('the shared home setup route saves in the personal database and returns to 
   await repository.initializeLocalDatabase(db.database);
   const today = '2026-11-14';
   let snapshot = await repository.loadPlannerSnapshot(db.database, today);
-  const workspace = { ready: true, userId: 'qa-user', startupDisplay: { record: { userId: 'qa-user', groupId: 'qa-group' } } };
+  const workspace = { ready: false, userId: 'qa-user', startupDisplay: null, restoration: 'waiting' };
+  let reads = 0;
   const navigation = [];
   const ui = screenHarness('src/app/settings.tsx', { layoutEffect: effect => effect(), effectDependencies: true, mocks: {
     '@/contexts/workspace-context': { WorkspaceContext: { _currentValue: workspace } },
@@ -130,6 +131,7 @@ test('the shared home setup route saves in the personal database and returns to 
     '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: false }) },
     '@/platform/google-tasks/google-sign-in-gateway': { hasGoogleTasksSession: async () => false },
     '@/hooks/use-planner-data': { usePlannerData: options => {
+      reads++;
       assert.deepEqual(options, { personal: true });
       return { database: db.database, snapshot, error: null, readError: () => null, readSnapshot: () => snapshot,
         refresh: async () => { snapshot = await repository.loadPlannerSnapshot(db.database, today); } };
@@ -138,6 +140,15 @@ test('the shared home setup route saves in the personal database and returns to 
       router: { canGoBack: () => true, back: () => navigation.push('back') }, Redirect: 'Redirect' },
   } });
   t.after(() => ui.unmount());
+  assert.match(ui.text(), /所属グループを確認中/u);
+  await ui.press('戻る');
+  assert.deepEqual(navigation.splice(0), ['back']);
+  workspace.ready = true;
+  ui.render();
+  assert.match(ui.text(), /所属グループを確認中/u);
+  assert.equal(reads, 0);
+  workspace.startupDisplay = { record: { userId: 'qa-user', groupId: 'qa-group' } };
+  ui.render();
   assert.equal(snapshot.settings.setupCompleted, false);
   await ui.press('ホームに戻る');
   assert.deepEqual(navigation.splice(0), ['back']);
@@ -298,7 +309,7 @@ test('first run scrolls once to reveal additional categories on opening and resp
     const ui = screenHarness('src/features/onboarding/first-run-setup.tsx', { platform, reduceMotion, exportName: 'FirstRunSetupForm',
       props: { snapshot, persist: async () => {}, onComplete: async () => {} } });
     t.after(() => ui.unmount());
-    const scrollView = ui.nodes().find(node => node.type === 'ScrollView');
+    const scrollView = ui.nodes().find(node => node.type === 'ScrollView' && !node.props.horizontal);
     scrollView.props.ref.current = { scrollTo: options => calls.push(options) };
     scrollView.props.onLayout(layout(0, viewport));
     const sectionLayout = height => ui.nodes().find(node => node.type === 'View' && node.props.onLayout

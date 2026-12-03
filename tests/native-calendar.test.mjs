@@ -164,7 +164,7 @@ for (const platform of ['ios', 'android']) {
     assert.equal((await store.readLocalCalendar(h.database)).events[0].title, '授業');
     assert.equal(h.connection.prepare('SELECT COUNT(*) AS n FROM chore_schedule_entries').get().n, 0);
   });
-  test(`${platform} native editor retains a closed draft and reuses preset and custom RGB classification colors`, async t => {
+  test(`${platform} native editor saves recurrence and custom RGB classification with the appointment`, async t => {
     const h = await fixture(t); let closed = 0;
     const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform,
       props: { initial: { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: newEventDraft(today, 'Asia/Tokyo') }, local: h.local, onClose: () => closed++, onSaved() {} } });
@@ -179,12 +179,12 @@ for (const platform of ['ios', 'android']) {
     await screen.press('分類を選択'); await screen.press('分類を追加'); await screen.change('分類名', '病院'); await screen.press('カスタムカラー');
     await screen.change('カラーR', '32'); await screen.change('カラーG', '64'); await screen.change('カラーB', '128'); await screen.press('分類を保存');
     const category = (await store.readLocalCalendar(h.database)).categories.find(row => row.name === '病院'); assert.equal(category.color, '#204080');
-    await screen.press('予定の編集を閉じる'); await screen.press('下書き保存'); for (let n = 0; n < 15 && !closed; n++) await screen.flush();
-    const draft = (await store.readLocalCalendar(h.database)).draft;
-    assert.equal(draft.value.title, '通院');
-    assert.equal(draft.value.recurrence, 'biweekly');
-    assert.equal(draft.value.categoryId, category.id);
-    assert.equal((await store.readLocalCalendar(h.database)).events.length, 0, 'closing a draft never creates an event');
+    await screen.press('予定を保存');
+    for (let n = 0; n < 15; n++) await screen.flush();
+    const [appointment] = (await store.readLocalCalendar(h.database)).events;
+    assert.equal(appointment.title, '通院');
+    assert.equal(appointment.recurrence, 'biweekly');
+    assert.equal(appointment.categoryId, category.id);
   });
   test(`${platform} dates use OS pickers and detail calendar gestures move by day at the edges too`, async t => {
     let params;
@@ -249,34 +249,6 @@ for (const platform of ['ios', 'android']) {
     assert.equal((await store.readLocalCalendar(h.database)).events[0].startDate, '2026-11-01');
   });
 }
-test('iOS interactive editor dismissal keeps the latest draft visible when SQLite fails and allows a safe retry', async t => {
-  const h = await fixture(t); let closed = 0;
-  const run = h.database.runAsync.bind(h.database);
-  h.database.runAsync = async (sql, ...args) => {
-    if (sql.includes('calendar_drafts')) throw new Error('下書きを保存できませんでした');
-    return run(sql, ...args);
-  };
-  const screen = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform: 'ios',
-    props: { initial: { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: newEventDraft(today, 'Asia/Tokyo') }, local: h.local, onClose: () => closed++, onSaved() {} } });
-  await screen.change('予定名', '保存前の予定');
-  const modalKey = screen.nodes().find(node => node.type === 'Modal').key;
-  screen.nodes().find(node => node.type === 'Modal').props.onRequestClose();
-  await screen.flush();
-  assert.equal(screen.nodes().find(node => node.type === 'Modal').key, modalKey, 'an attempted native dismissal does not remount a blocked sheet');
-  await screen.press('下書き保存');
-  for (let n = 0; n < 15; n++) await screen.flush();
-  assert.equal(closed, 0);
-  assert.ok(screen.text().includes('下書きを保存できませんでした'));
-  assert.equal(screen.nodes().find(node => node.type === 'Modal').props.visible, true);
-  // This blocked native dismissal keeps the same uncontrolled native field.
-  // Its defaultValue is not the typed text; the retry below verifies the latest input reaches SQLite.
-  assert.ok(screen.nodes().find(node => node.props.accessibilityLabel === '予定名'));
-  h.database.runAsync = run;
-  await screen.press('下書き保存');
-  for (let n = 0; n < 15 && !closed; n++) await screen.flush();
-  assert.equal(closed, 1);
-  assert.equal((await store.readLocalCalendar(h.database)).draft.value.title, '保存前の予定');
-});
 test('local calendar availability unions overlaps keeps birthdays informational and does not double count Google daily aggregates', async t => {
   const h = await fixture(t);
   const make = (id, patch) => ({ ...newEventDraft(today, 'Asia/Tokyo'), title: id, id, revision: 1, ...patch });

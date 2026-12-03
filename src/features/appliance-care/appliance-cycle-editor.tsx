@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from '@/components/screen-safe-area';
 import { NumberInputField } from '@/components/number-input-field';
+import { NavigationSwipeSurface } from '@/components/navigation-swipe-surface';
 import { palette, typography } from '@/components/planner-ui';
 import { SettingsAction, SettingsPanel } from '@/components/settings-controls';
 import { parseSettingInteger } from '@/domain/chores/settings-patch';
@@ -36,6 +37,7 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
   };
   const validation = text.trim() && days === undefined ? '1〜3650日で入力してください。' : null;
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
+    <NavigationSwipeSurface onPrevious={close} enabled={!busy}>
     <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <SafeAreaView edges={['bottom']} style={styles.sheet} accessibilityViewIsModal>
         <CalendarSheetHeader title={initialDays === undefined ? '周期を設定' : '周期を変更'} onClose={close}
@@ -55,6 +57,7 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
         </ScrollView>
       </SafeAreaView>
     </KeyboardAvoidingView>
+    </NavigationSwipeSurface>
   </Modal>;
 }
 

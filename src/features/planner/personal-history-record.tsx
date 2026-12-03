@@ -10,5 +10,5 @@ export function PersonalHistoryRecord({ completion, name, timeZone }: {
   const minute = zone ? pinnedClockAt(at, zone).minute : at.getHours() * 60 + at.getMinutes();
   const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
   // Raw schedule/learning facts remain stored; the personal history only needs the actual clock.
-  return <HistoryRecordRow name={name} time={time} />;
+  return <HistoryRecordRow name={name} time={completion.timeUnknown ? undefined : time} />;
 }

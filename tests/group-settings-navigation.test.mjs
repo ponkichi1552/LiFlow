@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
-async function openGroup(platform, { owner = true, recordFailures = 0, requestFailures = 0, lastErrorCode = null, heldChanges = 0, overview, section, singleDevice = false } = {}) {
+async function openGroup(platform, { owner = true, recordFailures = 0, requestFailures = 0, lastErrorCode = null, heldChanges = 0, overview, checkpoint, copyWorkspace, section, singleDevice = false } = {}) {
   let changed;
   let syncs = 0;
   let refreshes = 0;
@@ -20,7 +20,7 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
     identity: { deviceId: owner ? 'owner-device' : 'member-device' }, roster: () => roster,
     record: async () => { if (recordReads++ < recordFailures) throw new Error('端末の設定を読み込めません。');
       return { status: 'active', displayName: '検査用グループ', lastErrorCode, lastSuccessfulSyncAt: null }; },
-    checkpoint: async () => ({ pendingCount: 2 }), readOverview: overview ?? (async () => ({ timeZone: 'Asia/Tokyo', members: [
+    checkpoint: checkpoint ?? (async () => ({ pendingCount: 2 })), readOverview: overview ?? (async () => ({ timeZone: 'Asia/Tokyo', members: [
       { id: 'owner', displayName: '所有者' }, { id: 'member', displayName: '参加者' },
     ], recoverySummary: { heldChanges } })),
     cloud: { listInvitations: async () => {
@@ -28,7 +28,7 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
       return [];
     }, listJoinRequests: async () => ({ requests: [] }) },
     session: { recovery: { enabled: true }, controller: { actions: {}, readModel: async () => ({ viewerUserId: owner ? 'owner' : 'member', adminUserId: 'owner',
-      plan: { groupId: 'synthetic-group', initialized: true, occurrences: [], members: [], chores: [] }, requests: [], requestReviews: [], assignmentRequests: [], assignmentReviews: [] }) } }, sync: async options => {
+      plan: { groupId: 'synthetic-group', initialized: true, occurrences: [], members: [], chores: [], history: [], range: { from: '2026-12-01', through: '2026-12-31', asOfDate: '2026-12-03' } }, requests: [], requestReviews: [], assignmentRequests: [], assignmentReviews: [] }) } }, sync: async options => {
         assert.equal(options.force, true);
         syncs++;
       },
@@ -45,7 +45,7 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
       'expo-image': { Image: 'Image' },
       '@/hooks/use-workspace': { useWorkspace: () => ({ userId: workspace.userId, refreshSharing: async () => { refreshes++; } }) },
       '@/features/sharing/v2-ui/workspace-data': { useOptionalWorkspaceDisplay: () => null },
-      '@/platform/sharing/workspaces': { subscribeSharingChanges: callback => {
+      '@/platform/sharing/workspaces': { copyV2SharingWorkspace: copyWorkspace, subscribeSharingChanges: callback => {
         changed = callback;
         return () => { changed = undefined; };
       }, sharingFailureMessage: () => '共有の同期に失敗しました。' },
@@ -58,7 +58,7 @@ async function openGroup(platform, { owner = true, recordFailures = 0, requestFa
     },
   });
   for (let n = 0; n < 10 && !screen.text().trim(); n++) await screen.flush();
-  return { screen, workspace, routes, alerts, commands, showSection: async section => {
+  return { screen, workspace, routes, alerts, commands, setBusy: busy => { props.busy = busy; screen.render(); }, showSection: async section => {
     props.section = section;
     screen.render();
     for (let n = 0; n < 4; n++) await screen.flush();
@@ -183,4 +183,39 @@ for (const platform of ['ios', 'android']) test(`${platform} group detail coales
     await ui.showSection('members');
     assert.match(ui.screen.text(), /確認済み2/);
   } finally { gates.forEach(resolve => resolve()); ui.screen.unmount(); }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} browsing group settings while a confirmed copy waits keeps the chosen destination`, async t => {
+  let finish, copies = 0;
+  const ui = await openGroup(platform, { copyWorkspace: async () => {
+    copies++;
+    return new Promise(resolve => { finish = () => resolve({ groupId: 'new-group' }); });
+  } });
+  t.after(() => ui.screen.unmount());
+  await ui.screen.press('新しいグループへ引き継ぐ');
+  ui.alerts.at(-1)[2].find(choice => choice.text === '引き継ぐ').onPress();
+  ui.setBusy(true);
+  assert.equal(copies, 1);
+  assert.equal(ui.screen.button('新しいグループへ引き継ぐ').props.accessibilityState.disabled, true);
+  for (const title of ['家事ごとの設定', 'メンバー・招待', 'グループ名・ルール', '日時・担当変更の申請', '要確認', '同期・復旧']) {
+    assert.ok(!ui.screen.button(title).props.accessibilityState?.disabled, title);
+  }
+  await ui.screen.press('メンバー・招待');
+  finish(); await ui.screen.flush();
+  assert.equal(ui.refreshes(), 1);
+  assert.deepEqual(ui.routes, [['push', { pathname: '/sharing/group/[groupId]', params: { groupId: 'synthetic-group', section: 'members' } }]]);
+});
+
+test('group subsections start their own verified reads without a settings overview or checkpoint', async () => {
+  for (const section of ['chores', 'requests', 'review']) {
+    let unrelated = 0;
+    const unrelatedRead = async () => { unrelated++; throw new Error('unrelated read unavailable'); };
+    const ui = await openGroup('ios', { section, overview: unrelatedRead, checkpoint: unrelatedRead });
+    try {
+      for (let i = 0; i < 4; i++) await ui.screen.flush();
+      assert.equal(unrelated, 0);
+      assert.match(ui.screen.text(), section === 'chores' ? /settings-scope:group/u
+        : section === 'requests' ? /申請はありません/u : /確認が必要な項目はありません/u);
+    } finally { ui.screen.unmount(); }
+  }
 });

@@ -115,6 +115,16 @@ export function calendarSlotDraft(day: LocalDate, minute: number, timeZone: stri
     value: moveCalendarStart(newAppointmentValue(day, timeZone), { startMinute }) };
 }
 
+export function calendarAddDraft(day: LocalDate, timeZone: string, timestamp = Date.now()): CalendarEditorDraft {
+  const now = pinnedClockAt(timestamp, timeZone);
+  if (day === now.date) {
+    const next = pinnedClockAt(timestamp + (30 - now.minute % 30) * 60_000, timeZone);
+    return calendarSlotDraft(next.date, next.minute, timeZone);
+  }
+  return { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series',
+    value: newAppointmentValue(day, timeZone) };
+}
+
 export type CalendarDragColumn = { inset: number; minimum: number };
 
 export function calendarDragTarget(start: { day: LocalDate; minute: number }, days: readonly LocalDate[], columnWidth: number,

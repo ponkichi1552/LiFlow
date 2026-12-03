@@ -6,8 +6,9 @@ import type { StorePurchase } from '../../features/subscription/purchase-flow';
 import { acceptSubscription, subscriptionCurrentTime, subscriptionRequest, subscriptionSnapshot } from './runtime';
 
 export interface SubscriptionProduct { price: string; productId: string; offerToken?: string }
-export interface PurchaseState { product: SubscriptionProduct | null; busy: boolean; pending: boolean; message: string | null }
-let state: PurchaseState = { product: null, busy: false, pending: false, message: null };
+export type PriceStatus = 'loading' | 'ready' | 'failed' | 'unavailable';
+export interface PurchaseState { product: SubscriptionProduct | null; priceStatus: PriceStatus; busy: boolean; pending: boolean; message: string | null }
+let state: PurchaseState = { product: null, priceStatus: 'unavailable', busy: false, pending: false, message: null };
 const listeners = new Set<() => void>();
 export const subscriptionPurchaseSnapshot = () => state;
 export function observeSubscriptionPurchases(listener: () => void) {
@@ -20,18 +21,17 @@ function publish(next: Partial<PurchaseState>) {
 }
 const productId = () => Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID : process.env.EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID;
 const CHECKOUT_HANDOFF_MS = 30_000;
-let current: { userId: string; ready: Promise<void>; flow: ReturnType<typeof createSubscriptionPurchaseFlow>;
+const priceError = '新しい購入の価格を確認できません。購入済みの場合は復元できます。';
+let current: { userId: string; connected: Promise<void>; recoverInitial: () => Promise<void>;
   identity: object; catalogue: () => Promise<void>;
   receive: (purchase: IAP.Purchase) => Promise<void>; stop: () => void } | undefined;
 
-export function startSubscriptionPurchases(userId: string): Promise<void> {
-  if (current?.userId === userId) {
-    const session = current;
-    return session.ready.then(() => { if (current === session && !state.product) return session.catalogue(); });
-  }
+function connectSubscriptionPurchases(userId: string) {
+  if (current?.userId === userId) return current;
   const previous = current; current = undefined; previous?.stop();
-  publish({ product: null, busy: false, pending: false, message: null });
-  const sku = productId(); if (!sku) return Promise.reject(new Error('このストアの月額契約は準備中です。'));
+  const sku = productId();
+  publish({ product: null, priceStatus: sku ? 'loading' : 'unavailable', busy: false, pending: false, message: null });
+  if (!sku) throw new Error('このストアの月額契約は準備中です。');
   const identity = {};
   const isCurrent = () => current?.identity === identity && subscriptionSnapshot().userId === userId;
   const originals = new Map<string, IAP.Purchase>();
@@ -61,6 +61,7 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
     if (cataloguePending) return cataloguePending;
     const work = (async () => {
       if (!isCurrent()) return;
+      if (state.priceStatus !== 'loading') publish({ priceStatus: 'loading', ...(state.message === priceError ? { message: null } : {}) });
       const products = await IAP.fetchProducts({ skus: [sku], type: 'subs' });
       if (!isCurrent()) return;
       const product = products?.find(item => item.id === sku && item.type === 'subs') as IAP.ProductSubscription | undefined;
@@ -68,7 +69,7 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
       if (product.platform === 'ios') {
         if (product.subscriptionPeriodUnitIOS !== 'month' || product.subscriptionPeriodNumberIOS !== '1'
           || product.typeIOS !== 'auto-renewable-subscription') throw new Error('月額商品の設定を確認できません。');
-        publish({ product: { price: product.displayPrice, productId: sku } });
+        publish({ product: { price: product.displayPrice, productId: sku }, priceStatus: 'ready' });
       } else {
         const basePlan = process.env.EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_BASE_PLAN_ID;
         const offer = basePlan && product.subscriptionOffers.find(item => item.basePlanIdAndroid === basePlan && item.offerTokenAndroid
@@ -76,39 +77,44 @@ export function startSubscriptionPurchases(userId: string): Promise<void> {
           && item.pricingPhasesAndroid.pricingPhaseList[0].billingPeriod === 'P1M'
           && item.pricingPhasesAndroid.pricingPhaseList[0].recurrenceMode === 1);
         if (!offer) throw new Error('月額プランの設定を確認できません。');
-        publish({ product: { price: offer.pricingPhasesAndroid!.pricingPhaseList[0].formattedPrice, productId: sku, offerToken: offer.offerTokenAndroid! } });
+        publish({ product: { price: offer.pricingPhasesAndroid!.pricingPhaseList[0].formattedPrice, productId: sku, offerToken: offer.offerTokenAndroid! }, priceStatus: 'ready' });
       }
-      if (state.message?.startsWith('新しい購入の価格')) publish({ message: null });
-    })().catch(() => { if (isCurrent() && subscriptionSnapshot().phase !== 'active') publish({ message: '新しい購入の価格を確認できません。購入済みの場合は復元できます。' }); });
+    })().catch(() => { if (isCurrent()) publish({ priceStatus: 'failed',
+      ...(subscriptionSnapshot().phase === 'active' ? {} : { message: priceError }) }); });
     cataloguePending = work;
     void work.finally(() => { if (cataloguePending === work) cataloguePending = undefined; });
     return work;
   };
-  const session = { userId, identity, catalogue, flow, receive, ready: Promise.resolve(), stop: () => {
+  let initialRecovery: Promise<void> | undefined;
+  const recoverInitial = () => initialRecovery ??= (async () => {
+    const pending = await IAP.getAvailablePurchases({ alsoPublishToEventListenerIOS: false });
+    for (const purchase of pending.filter(item => item.productId === sku).slice(0, 32)) try { await receive(purchase); } catch {
+      if (isCurrent() && subscriptionSnapshot().phase !== 'active') publish({ message: '未確認の購入があります。購入時のアカウントで復元してください。' });
+    }
+  })().catch(() => { if (isCurrent()) publish({ message: '購入情報を確認できませんでした。' }); });
+  const session = { userId, identity, catalogue, recoverInitial, receive, connected: Promise.resolve(), stop: () => {
     updated.remove();
     errors.remove();
   } };
   current = session;
-  session.ready = (async () => {
+  session.connected = (async () => {
     if (!await IAP.initConnection()) throw new Error('ストアに接続できませんでした。');
-    if (!isCurrent()) return;
-    // Restoring an already paid transaction must not depend on fetching the current product catalogue.
-    await Promise.allSettled([catalogue(),
-    (async () => {
-      const pending = await IAP.getAvailablePurchases({ alsoPublishToEventListenerIOS: false });
-      for (const purchase of pending.filter(item => item.productId === sku).slice(0, 32)) try { await receive(purchase); } catch {
-        if (current === session && subscriptionSnapshot().phase !== 'active') publish({ message: '未確認の購入があります。購入時のアカウントで復元してください。' });
-      }
-    })().catch(() => { if (current === session) publish({ message: '購入情報を確認できませんでした。' }); })]);
   })().catch(error => {
     if (current === session) {
       session.stop();
       current = undefined;
-      publish({ busy: false, message: 'ストアでの購入・復元はまだ確認できません。' });
+      publish({ priceStatus: 'failed', busy: false, message: 'ストアでの購入・復元はまだ確認できません。' });
     }
     throw error;
   });
-  return session.ready;
+  return session;
+}
+
+export async function startSubscriptionPurchases(userId: string): Promise<void> {
+  const session = connectSubscriptionPurchases(userId);
+  await session.connected;
+  if (current !== session || subscriptionSnapshot().userId !== userId) return;
+  await Promise.all([state.product ? undefined : session.catalogue(), session.recoverInitial()]);
 }
 
 /** Non-interactive recovery on foreground; never calls App Store sync or opens a purchase sheet automatically. */
@@ -168,11 +174,13 @@ export async function purchaseSubscription() {
 export async function restoreSubscription() {
   if (state.busy) return;
   const userId = subscriptionSnapshot().userId; if (!userId) throw new Error('購入時のアカウントでログインしてください。');
-  const ready = startSubscriptionPurchases(userId); const session = current;
+  // Restore relies on the store connection and ownership records, even while product pricing is unavailable.
+  let session: typeof current;
   const isCurrent = () => current === session && subscriptionSnapshot().userId === userId;
-  publish({ busy: true, message: null });
   try {
-    await ready; if (!isCurrent()) return;
+    session = connectSubscriptionPurchases(userId);
+    publish({ busy: true, message: null });
+    await session.connected; if (!isCurrent()) return;
     await IAP.restorePurchases(); if (!isCurrent()) return;
     const purchases = (await IAP.getAvailablePurchases({ alsoPublishToEventListenerIOS: false }))
       .filter(item => item.productId === productId()).slice(0, 32);
@@ -180,7 +188,7 @@ export async function restoreSubscription() {
     let unresolved = false;
     for (const purchase of purchases) {
       if (!isCurrent()) return;
-      try { await session!.receive(purchase); }
+      try { await session.receive(purchase); }
       catch (error) {
         if (!(error instanceof Error && 'code' in error && error.code === 'PURCHASE_ALREADY_BOUND')) unresolved = true;
       }

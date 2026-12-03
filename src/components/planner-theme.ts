@@ -15,6 +15,10 @@ export function plannerColorsForScheme(scheme?: string | null): PlannerColors {
   return scheme === 'dark' ? plannerDarkColors : plannerLightColors;
 }
 
+export function homePanelBackgroundColor(surface: string) {
+  return `${surface}66`;
+}
+
 const lightPressColors = { primary: '#0D638B', tinted: '#EDF3FC', warning: '#F8EBE9' } as const;
 const darkPressColors = { primary: '#44B7D1', tinted: '#254B59', warning: '#4C3038' } as const;
 

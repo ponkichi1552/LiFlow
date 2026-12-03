@@ -13,7 +13,7 @@ import { palette } from './planner-colors';
 import { Chevron } from './chevron';
 import { finishStartupDisplay } from '../platform/diagnostics/startup-splash';
 import { plannerColorsForScheme, plannerPressColorsForScheme } from './planner-theme';
-import { useEdgeBackGesture } from './use-edge-back-gesture';
+import { NavigationSwipeExclusion, NavigationSwipeSurface } from './navigation-swipe-surface';
 
 export { typography } from './planner-typography';
 export { palette } from './planner-colors';
@@ -24,29 +24,37 @@ export function NavigationHeader({ children, style }: PropsWithChildren<{ style?
   return <View style={[styles.navigationHeader, style]}>{children}</View>;
 }
 
-export function Page({ children, contentStyle, keyboardAware = false, footer, header, headerStyle, footerHasTabBar = false, floatingFooter = false, startupReady = true, onEdgeBack, scrollProps }: PropsWithChildren<{ contentStyle?: object; keyboardAware?: boolean; footer?: ReactNode; header?: ReactNode; headerStyle?: StyleProp<ViewStyle>; footerHasTabBar?: boolean; floatingFooter?: boolean; startupReady?: boolean; onEdgeBack?: () => void; scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onScroll' | 'onScrollBeginDrag' | 'scrollEventThrottle'> }>) {
-  const insets = useSafeAreaInsets();
+export function PageNotices() {
   const workspace = useContext(WorkspaceContext);
   const issues = useContext(PlannerIssuesContext);
-  const edgeBack = useEdgeBackGesture(onEdgeBack);
-  useLayoutEffect(() => { if (startupReady) finishStartupDisplay(); }, [startupReady]);
   const issueCount = workspace?.active?.groupId === issues?.groupId ? issues?.issueCount ?? 0 : 0;
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top']} onLayout={startupReady ? finishStartupDisplay : undefined} {...edgeBack}>
+  return <>
+    {workspace?.error ? <Text accessibilityRole="alert" style={styles.workspaceError}>{workspace.error}</Text> : null}
+    {issueCount > 0 ? <Pressable accessibilityRole="button" accessibilityLabel="共有データを確認する"
+      onPress={() => router.push('/sharing')} style={styles.planningNotice}>
+      <Text style={styles.planningNoticeText}>共有データに確認が必要な項目があります（{issueCount}件）。</Text>
+      <ActionLabel label="内容を確認" style={styles.planningNoticeLink} color={palette.gold} />
+    </Pressable> : null}
+  </>;
+}
+
+export function Page({ children, contentStyle, keyboardAware = false, footer, header, headerStyle, footerHasTabBar = false, floatingFooter = false, startupReady = true, onEdgeBack, scrollProps }: PropsWithChildren<{ contentStyle?: object; keyboardAware?: boolean; footer?: ReactNode; header?: ReactNode; headerStyle?: StyleProp<ViewStyle>; footerHasTabBar?: boolean; floatingFooter?: boolean; startupReady?: boolean; onEdgeBack?: () => void; scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onScroll' | 'onScrollBeginDrag' | 'scrollEventThrottle'> }>) {
+  const insets = useSafeAreaInsets();
+  useLayoutEffect(() => { if (startupReady) finishStartupDisplay(); }, [startupReady]);
+  const page = (
+    <SafeAreaView style={styles.safeArea} edges={['top']} onLayout={startupReady ? finishStartupDisplay : undefined}>
       {header ? <NavigationHeader style={headerStyle}>{header}</NavigationHeader> : null}
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={keyboardAware}
         keyboardDismissMode={keyboardAware ? 'on-drag' : 'none'} contentContainerStyle={[styles.page, contentStyle]} {...scrollProps}>
-        {workspace?.error ? <Text accessibilityRole="alert" style={styles.workspaceError}>{workspace.error}</Text> : null}
-        {issueCount > 0 ? <Pressable accessibilityRole="button" accessibilityLabel="共有データを確認する"
-          onPress={() => router.push('/sharing')} style={styles.planningNotice}>
-          <Text style={styles.planningNoticeText}>共有データに確認が必要な項目があります（{issueCount}件）。</Text>
-          <ActionLabel label="内容を確認" style={styles.planningNoticeLink} color={palette.gold} />
-        </Pressable> : null}
+        <PageNotices />
         {children}
       </ScrollView>
       {footer ? <View pointerEvents="box-none" style={floatingFooter ? { position: 'absolute', left: 0, right: 0, bottom: footerHasTabBar ? 0 : insets.bottom } : [styles.footer, { paddingBottom: footerHasTabBar ? 8 : Math.max(insets.bottom, 8) }]}>{footer}</View> : null}
     </SafeAreaView>
   );
+  return onEdgeBack ? <NavigationSwipeExclusion style={styles.safeArea}>
+    <NavigationSwipeSurface onPrevious={onEdgeBack}>{page}</NavigationSwipeSurface>
+  </NavigationSwipeExclusion> : page;
 }
 
 export function ScreenHeading({ eyebrow, title, description }: { eyebrow?: string; title: string; description?: string }) {
@@ -91,15 +99,15 @@ export function BackButton({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.backButton, pressed && !disabled && { backgroundColor: colors.accentSoft }]}>
-      <Chevron direction="left" color={disabled ? colors.disabled : colors.accent} />
+      <Chevron direction="left" color={disabled ? colors.disabled : undefined} />
       <Text style={[styles.backText, { color: disabled ? colors.disabled : colors.accent }]}>戻る</Text>
     </Pressable>
   );
 }
 
 /** Link text uses the same arrow geometry as Back, disclosures and calendar navigation. */
-export function ActionLabel({ label, style, color = palette.accent }: { label: string; style?: StyleProp<TextStyle>; color?: string }) {
-  return <View style={styles.actionLabel}><Text style={[style, styles.actionLabelText, { color }]}>{label}</Text><Chevron color={color} /></View>;
+export function ActionLabel({ label, style, color }: { label: string; style?: StyleProp<TextStyle>; color?: string }) {
+  return <View style={styles.actionLabel}><Text style={[style, styles.actionLabelText, { color: color ?? palette.accent }]}>{label}</Text><Chevron color={color} /></View>;
 }
 
 export function AppButton({

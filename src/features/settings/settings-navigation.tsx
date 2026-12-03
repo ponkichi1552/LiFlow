@@ -112,11 +112,11 @@ export function AppearanceControls({ embedded = false }: { embedded?: boolean })
     {backgroundError ? <Text accessibilityRole="alert" style={styles.error}>背景色を保存できませんでした。</Text> : null}
   </View>;
 }
-export function SettingsSection({ section, id, children }: { section: SettingsCategory; id: SettingsCategory; children: ReactNode }) {
+export function SettingsSection({ section, id, children }: { section: SettingsCategory; id: SettingsCategory; children: () => ReactNode }) {
   if (section === 'general' && ['appearance', 'notifications', 'weather', 'birthdays', 'credits'].includes(id)) {
-    return <SettingsGroup title={settingsTitles[id]} plain={id === 'appearance'}>{children}</SettingsGroup>;
+    return <SettingsGroup title={settingsTitles[id]} plain={id === 'appearance'}>{children()}</SettingsGroup>;
   }
-  return section === id ? <View style={styles.section}>{children}</View> : null;
+  return section === id ? <View style={styles.section}>{children()}</View> : null;
 }
 const styles = StyleSheet.create({
   backgroundChoices: { gap: 6 },

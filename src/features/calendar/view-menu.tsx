@@ -3,32 +3,38 @@ import { MONTH_DETAILS, type CalendarMonthDetail } from './month-detail-store';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, typography } from '../../components/planner-ui';
-import type { CalendarDetailView } from './display-store';
+import type { CalendarDetailView, CalendarView } from './display-store';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 export const CALENDAR_DETAIL_LABELS = { day: '1日', two: '2日', three: '3日', week: '7日', list: 'リスト' } as const;
 
-export function CalendarViewMenu({ value, onSelect, onClose, overview = false, monthDetail, onMonthDetail }: {
-  value: CalendarDetailView; onSelect: (value: CalendarDetailView) => void; onClose: () => void;
-  overview?: boolean;
+export function CalendarViewMenu({ value, onSelect, onClose, view, monthDetail, onMonthDetail }: {
+  value: CalendarDetailView; onSelect: (value: CalendarDetailView | 'month') => void; onClose: () => void;
+  view: CalendarView;
   monthDetail?: CalendarMonthDetail; onMonthDetail?(value: CalendarMonthDetail): void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const [error, setError] = useState<string | null>(null);
+  const overview = view === 'month' || view === 'year';
+  const selectedDetail = overview ? value : view;
   const menuWidth = Math.min(monthDetail ? 216 : 148, width - insets.left - insets.right - 24);
   return <Modal transparent animationType="fade" onRequestClose={onClose}><View style={styles.overlay}>
     <Pressable accessibilityRole="button" accessibilityLabel="表示の選択を閉じる" style={StyleSheet.absoluteFill} onPress={onClose} />
     <View accessibilityViewIsModal style={[styles.menu, { width: menuWidth, right: Math.min(66 + insets.right, width - insets.left - menuWidth - 12),
       top: insets.top + 54, maxHeight: Math.max(100, height - insets.top - insets.bottom - 70) }]}>
       <ScrollView>
+      <Pressable accessibilityRole="button" accessibilityLabel="月表示" accessibilityState={{ selected: view === 'month' }}
+        onPress={() => { onSelect('month'); onClose(); }} style={({ pressed }) => [styles.option, view === 'month' && styles.pressed, pressed && { opacity: .7 }]}>
+        <Text style={styles.label}>月</Text>{view === 'month' ? <Text aria-hidden style={styles.check}>✓</Text> : null}
+      </Pressable>
       {overview ? <Text accessibilityRole="header" style={[styles.caption, { paddingTop: 8 }]}>日付を開くときの表示</Text> : null}
-      {(Object.keys(CALENDAR_DETAIL_LABELS) as CalendarDetailView[]).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${CALENDAR_DETAIL_LABELS[mode]}表示`} accessibilityState={{ selected: value === mode }}
+      {(Object.keys(CALENDAR_DETAIL_LABELS) as CalendarDetailView[]).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${CALENDAR_DETAIL_LABELS[mode]}表示`} accessibilityState={{ selected: selectedDetail === mode }}
         onPress={() => {
           onSelect(mode);
           onClose();
-        }} style={({ pressed }) => [styles.option, value === mode && styles.pressed, pressed && { opacity: .7 }]}>
-        <Text style={styles.label}>{CALENDAR_DETAIL_LABELS[mode]}</Text>{value === mode ? <Text aria-hidden style={styles.check}>✓</Text> : null}
+        }} style={({ pressed }) => [styles.option, selectedDetail === mode && styles.pressed, pressed && { opacity: .7 }]}>
+        <Text style={styles.label}>{CALENDAR_DETAIL_LABELS[mode]}</Text>{selectedDetail === mode ? <Text aria-hidden style={styles.check}>✓</Text> : null}
       </Pressable>)}
       {monthDetail && onMonthDetail ? <View style={styles.detailGroup}><Text style={styles.caption}>月表示の詳しさ</Text>
         {MONTH_DETAILS.map(row => <Pressable key={row.value} accessibilityRole="button" accessibilityLabel={`月表示を${row.label}にする`} accessibilityState={{ selected: monthDetail === row.value }}

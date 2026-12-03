@@ -10,6 +10,7 @@ import type { LoadOrder } from '../../domain/scheduling/task-priority';
 export interface HomeTaskRow {
   key: string; source: 'personal' | 'shared'; task: DateTask; chore: ChoreDefinition; today: LocalDate;
 }
+export const HOME_CHORE_PREVIEW_LIMIT = 7;
 export type HomeWeekScope = 'current' | 'next';
 /** Today includes the final execution day. Undo uses the original window even before the refreshed plan arrives. */
 export function isHomeTaskExpired(windowEnd: LocalDate | undefined, today: LocalDate): boolean {

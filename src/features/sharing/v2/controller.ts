@@ -1,4 +1,5 @@
-import { supportsRetainedManuals, supportsSharedCalendar } from './payload-schema.ts';
+import { supportsHistoryOnlyCompletions, supportsRetainedManuals, supportsSharedCalendar } from './payload-schema.ts';
+import { v2AllowsHistoryOnlyCompletion } from './history-only-completion.ts';
 import { readSharedCalendar } from './calendar-state.ts';
 import type { LocalDate } from '../../../domain/shared/types.ts';
 import type { createV2EventRepository } from '../../../platform/storage/sharing-v2-events.ts';
@@ -45,7 +46,7 @@ export function createV2GroupController(repository: ReturnType<typeof createV2Ev
       if (typeof timeZone !== 'string') throw new Error('グループの地域を確認してください。');
       return { groupId: repository.scope.groupId, viewerUserId: repository.scope.userId, timeZone, records: readSharedCalendar(state.assessment.view, at) };
     }),
-    async readModel(inputRange: V2ModelRange | ((context: { timeZone: string }) => V2ModelRange), readOptions: { detailChoreId?: string; choreSettings?: boolean; groupPolicy?: boolean; permissionsChoreId?: string; waste?: boolean; wasteCalendarPolicy?: boolean; appliances?: boolean; applianceId?: string; calendarLong?: boolean; assignmentReview?: boolean; copiedHistory?: boolean } = {}) {
+    async readModel(inputRange: V2ModelRange | ((context: { timeZone: string }) => V2ModelRange), readOptions: { detailChoreId?: string; choreSettings?: boolean; groupPolicy?: boolean; permissionsChoreId?: string; waste?: boolean; wasteCalendarPolicy?: boolean; appliances?: boolean; applianceId?: string; calendarLong?: boolean; assignmentReview?: boolean; copiedHistory?: boolean; historyOnlyDate?: LocalDate | true } = {}) {
       const state = await traceStartup('display.repository', () => repository.readState());
       const at = v2ReadPoint(state.assessment.view, state.archive.at(-1)!);
       let range: V2ModelRange;
@@ -131,7 +132,12 @@ export function createV2GroupController(repository: ReturnType<typeof createV2Ev
         return Boolean(slice && (!slice.configuration || slice.configuration.active === false
           || !commonFrames(plan.groupId, payload.choreId, slice.configuration, date, date).some(frame => frame.id === payload.fromOccurrenceId)));
       }) : undefined;
-      return { manualStorageSupported, calendar: readSharedCalendar(state.assessment.view, at), calendarSupported: supportsSharedCalendar(state.archive.at(-1)!.body.schedulerVersion), plan, configurations, choreDetails, ...(calendarLong ? { calendarLong } : {}), ...(readOptions.choreSettings ? { choreDateRights } : {}), ...(groupPolicy ? { groupPolicy } : {}), ...(groupSettings ? { groupSettings } : {}), ...(dateRights ? { dateRights } : {}), ...(waste ? { waste } : {}), ...(appliances ? { appliances } : {}), viewerUserId: repository.scope.userId, adminUserId,
+      const recordDate = readOptions.historyOnlyDate === true ? range.asOfDate : readOptions.historyOnlyDate;
+      const historyOnly = recordDate && supportsHistoryOnlyCompletions(plan.algorithm) ? { date: recordDate, choreIds: plan.chores.filter(chore => {
+        try { return !chore.archived && v2AllowsHistoryOnlyCompletion(state.assessment.view, at, chore.id, recordDate); }
+        catch { return false; }
+      }).map(chore => chore.id) } : undefined;
+      return { manualStorageSupported, calendar: readSharedCalendar(state.assessment.view, at), calendarSupported: supportsSharedCalendar(state.archive.at(-1)!.body.schedulerVersion), plan, configurations, choreDetails, ...(historyOnly ? { historyOnly } : {}), ...(calendarLong ? { calendarLong } : {}), ...(readOptions.choreSettings ? { choreDateRights } : {}), ...(groupPolicy ? { groupPolicy } : {}), ...(groupSettings ? { groupSettings } : {}), ...(dateRights ? { dateRights } : {}), ...(waste ? { waste } : {}), ...(appliances ? { appliances } : {}), viewerUserId: repository.scope.userId, adminUserId,
         ...(recoveryHistory.length ? { recoverySummary: { heldChanges: recoveryHistory.reduce((sum, witness) => sum
           + witness.body.entries.filter(entry => entry.classification === 'blockedCausality').length, 0), recoveries: recoveryHistory.length } } : {}),
         requests: state.assessment.requestStates, requestReviews: reviews.date, assignmentReviews: reviews.assignment,

@@ -45,5 +45,5 @@ export function useTargetAnalysisWork(database?: SQLiteDatabase, owner: string |
 export function useAnalysisWorkList(database: SQLiteDatabase | undefined, owner: string | null, groupId?: string) {
   const read = useCallback((store: WorkStore, uid: string) => store.list(uid, groupId), [groupId]);
   const { value, failed, retry } = useAnalysisQuery(database, owner, groupId ?? '', read);
-  return { items: value ?? [], failed, retry };
+  return { items: value ?? [], failed, retry, pending: Boolean(database && owner && value === undefined && !failed) };
 }

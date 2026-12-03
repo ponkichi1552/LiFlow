@@ -5,14 +5,18 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 const file = 'src/features/development/ui-review/appliance-review.tsx';
 const goodPdf = '見本_QA-MIST-02_取扱説明書.pdf';
 
-function openPreview(t, platform, scenario) {
+function openPreview(t, platform, scenario, display = {}) {
   const props = { scenario };
   const externalCalls = [];
   const unexpected = action => () => { externalCalls.push(action); throw new Error(action); };
   const screen = screenHarness(file, {
-    platform, props, exportName: 'ApplianceReview', effectDependencies: true,
+    platform, props, ...display, exportName: 'ApplianceReview', effectDependencies: true,
     effect: callback => callback(), layoutEffect: callback => callback(), navigate: unexpected('router'),
     mocks: {
+      'react-native-safe-area-context': {
+        SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView',
+        useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+      },
       'expo-document-picker': { getDocumentAsync: unexpected('system picker') },
       '@/features/appliance-care/api-client': { analyzeApplianceCareRequest: unexpected('analysis service') },
       '@/features/appliance-care/ai-account': { ApplianceAiAccount: unexpected('account') },
@@ -31,13 +35,38 @@ async function check(screen, label) {
   await screen.flush();
 }
 
+test('Android PDF consent protects both actions using the dialog window and Back retains the selected PDF', async t => {
+  const { screen } = openPreview(t, 'android', 'empty', { width: 320, fontScale: 2 });
+  await screen.press('家電を追加');
+  await screen.press('取扱説明書PDFを選ぶ');
+  await screen.press(goodPdf);
+  await screen.press('解析内容を確認');
+
+  const dialog = screen.nodes().find(node => node.type === 'Modal');
+  assert.ok(dialog);
+  const provider = screen.nodes(dialog.children).find(node => node.type === 'SafeAreaProvider');
+  assert.ok(provider, 'a native dialog has its own window insets');
+  const footer = screen.nodes(provider.children).find(node => node.type === 'SafeAreaView' && node.props.edges?.bottom === 'additive');
+  assert.ok(footer, 'keep the action area above the Android navigation bar');
+  assert.ok(screen.nodes(footer.children).includes(screen.button('キャンセル')));
+  assert.ok(screen.nodes(footer.children).includes(screen.button('送信に同意して解析')));
+
+  dialog.props.onRequestClose();
+  await screen.flush();
+  assert.ok(screen.text().includes(goodPdf));
+  assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
+  await screen.press('解析内容を確認');
+  await screen.press('キャンセル');
+  assert.ok(screen.text().includes(goodPdf));
+});
+
 test('the same appliance work row opens the result after a pending fixture completes', async t => {
   const { screen } = openPreview(t, 'ios', 'manual-pending');
   const filename = 'サーキュレーターの取扱説明書.pdf';
-  await screen.press(`${filename}、結果待ち · 個人`);
+  await screen.press(`${filename}、解析中 · 個人`);
   assert.match(screen.text(), /解析中/u);
   await screen.press('確認用データの解析を完了');
-  await screen.press(`${filename}、解析結果を確認 · 個人`);
+  await screen.press(`${filename}、結果を確認 · 個人`);
   assert.match(screen.text(), /解析結果/u);
   assert.doesNotMatch(screen.text(), /型番の記載|周期の変更を保存/u);
   await screen.press('保存した家電のお手入れ詳細を開く');
@@ -69,7 +98,7 @@ for (const platform of ['ios', 'android']) {
     await screen.press('この家電を再解析');
     await screen.press('取扱説明書PDFを選ぶ');
     await screen.press('見本_QA-KETTLE-0_取扱説明書.pdf');
-    await screen.press('送信に同意して再解析');
+    await screen.press('再解析の内容を確認'); await screen.press('送信に同意して再解析');
     assert.match(screen.text(), /お手入れ 1項目/u);
     assert.match(screen.text(), /水位窓を確認する/u);
     await screen.press('戻る');
@@ -80,11 +109,11 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} unreadable appliance sample retries locally and retains only the chosen shared task`, async t => {
     const { screen, switchTo } = openPreview(t, platform, 'manual-error');
     assert.match(screen.text(), /文字を読み取れませんでした/u);
-    assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
+    assert.doesNotMatch(screen.text(), /解析内容を確認/u);
     await screen.press('PDFを変更');
     await screen.press(goodPdf);
     assert.doesNotMatch(screen.text(), /文字を読み取れませんでした/u);
-    await screen.press('送信に同意して解析');
+    await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
     assert.equal(screen.button('確認した解析結果を共有する').props.disabled, true);
     await screen.press('水量表示を確認するへ移動');
     await check(screen, '「水量表示を確認する」を無効の共有家事として追加');
@@ -101,7 +130,7 @@ for (const platform of ['ios', 'android']) {
     await screen.press('この共有家電を再解析');
     await screen.press('取扱説明書PDFを選ぶ');
     await screen.press(goodPdf);
-    await screen.press('送信に同意して再解析');
+    await screen.press('再解析の内容を確認'); await screen.press('送信に同意して再解析');
     await check(screen, 'メーカー・型番・手順・注意事項を確認した');
     await screen.press('確認した解析結果を共有する');
     assert.match(screen.text(), /登録した共有家事水量表示を確認する/u);
@@ -114,10 +143,10 @@ for (const platform of ['ios', 'android']) {
     const { screen, switchTo } = openPreview(t, platform, 'empty');
     assert.match(screen.text(), /登録した家電はありません/u);
     await screen.press('家電を追加');
-    assert.doesNotMatch(screen.text(), /送信に同意して解析/u);
+    assert.doesNotMatch(screen.text(), /解析内容を確認/u);
     await screen.press('取扱説明書PDFを選ぶ');
     await screen.press(goodPdf);
-    await screen.press('送信に同意して解析');
+    await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
     await screen.change('タンクの外側を拭くの周期', '0');
     await screen.press('周期の変更を保存');
     assert.match(screen.text(), /1〜3650日の整数/u);

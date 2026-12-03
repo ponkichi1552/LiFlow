@@ -3,18 +3,18 @@ import { WorkspaceContext } from '../../contexts/workspace-context';
 import { useCalendarReminders } from './use-calendar-reminders';
 import { CalendarReminderField } from './calendar-reminder-field';
 import { calendarReminderMinutes, calendarReminderScope, readCalendarReminders, saveCalendarReminder } from '../../platform/storage/calendar-reminders';
-import { router } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import type { TextInputProps } from 'react-native';
 import { Alert, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { AppButton, palette, typography } from '../../components/planner-ui';
+import { NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { FormTextInput } from '../../components/form-text-input';
 import { SettingsCheckbox } from '../../components/settings-checkbox';
 import { SettingsAction, SettingsSegments } from '../../components/settings-controls';
 import { Chevron } from '../../components/chevron';
 import { addDays, formatJapaneseDate } from '../../domain/scheduling/local-date';
-import { CATEGORY_PRESETS, RECURRENCE_LABELS, UNCATEGORIZED_CALENDAR_CATEGORY, isCalendarAnchor, minuteLabel, recurrenceLabel, newAppointmentValue, newEventDraft, validateEventDraft } from './events';
+import { CATEGORY_PRESETS, RECURRENCE_LABELS, UNCATEGORIZED_CALENDAR_CATEGORY, isCalendarAnchor, minuteLabel, recurrenceLabel, newAppointmentValue, validateEventDraft } from './events';
 import { CalendarCategoryForm, type CalendarCategoryInput } from './calendar-category-form';
 import type { CalendarEvent, CalendarException, CalendarRecurrence, EventDraft } from './events';
 import { createCalendarGesture } from './gesture-control';
@@ -22,7 +22,7 @@ import { CalendarField } from './calendar-field';
 import { googleCalendarEventLink, googleCalendarHome } from '../../platform/google-calendar/event-link';
 import type { LocalCalendarBinding } from './use-local-calendar';
 import type { CalendarEditorDraft } from '../../platform/storage/calendar-events';
-import { calendarDraftKey, clearCalendarEditorDraft, saveCalendarFutureEvent, deleteCalendarEvent, discardCalendarDraftIfUnchanged, readLocalCalendarEventSource, saveCalendarCategory, saveCalendarDraft, saveCalendarEvent } from '../../platform/storage/calendar-events';
+import { saveCalendarFutureEvent, deleteCalendarEvent, readLocalCalendarEventSource, saveCalendarCategory, saveCalendarEvent } from '../../platform/storage/calendar-events';
 import { CALENDAR_EDIT_SCOPES, CalendarRecurrenceScopePicker, type CalendarEditScope } from './calendar-recurrence-scope';
 import { CalendarOptionPicker } from './calendar-option-picker';
 import { moveCalendarStart } from './event-editing';
@@ -31,7 +31,7 @@ import { usePlannerBorderStyles } from '../../components/use-planner-border-styl
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { CalendarSheetContent, CalendarSheetHeader, type CalendarSheetForm } from './calendar-sheet-header';
 import type { CalendarChoreInput } from './chore-registration-input';
-import { createEditorDraftSession } from './editor-draft-session';
+import { CustomRecurrenceScreen } from './custom-recurrence-screen';
 import { calendarDraftScopeValue, changeCalendarDraftScope, duplicateCalendarDraft, rebaseCalendarEventInput } from './direct-actions';
 import { createTitleDateTimeInput } from './title-datetime';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock';
@@ -42,9 +42,8 @@ export interface ExistingCalendarChore { id: string; name: string; minutes?: num
 export type CalendarChoreRegistrationProps = { date: EventDraft['startDate']; initialValue?: EventDraft; initialInput?: CalendarChoreInput; audience?: 'personal' | 'group';
   onAudienceChange?(audience: 'personal' | 'group', input: CalendarChoreInput): void; onBack(audience?: 'personal' | 'group'): void; onCancel?(): void; onClose(): void;
   onSaved(date: EventDraft['startDate'], notice?: string): void; onBusyChange(busy: boolean): void; onInputChange?(hasInput: boolean): void };
-export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, onDuplicate, repeatReturnTo = 'personal', renderChoreRegistration, displayTimeZone, choreForm, onChooseChore, onChoreAudience, onClearChore, onChoreInputChange, hiddenForChore = false, onPreviewChore }: {
+export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, onDuplicate, renderChoreRegistration, displayTimeZone, choreForm, onChooseChore, onChoreAudience, onClearChore, onChoreInputChange, hiddenForChore = false, onPreviewChore }: {
   initial: CalendarEditorDraft; local: LocalCalendarBinding; chores?: readonly ExistingCalendarChore[]; onClose: () => void; onSaved: (date: EventDraft['startDate'], notice?: string, keepDateRange?: boolean) => void;
-  repeatReturnTo?: 'personal' | 'group';
   onDuplicate?(draft: CalendarEditorDraft): void;
   renderChoreRegistration?(props: CalendarChoreRegistrationProps): ReactNode;
   displayTimeZone?: string;
@@ -60,10 +59,6 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const [draft, setDraft] = useState(initial); const latest = useRef(draft);
   const editedScopeFields = useRef(new Set<keyof EventDraft>());
   const [titleDateTime] = useState(() => createTitleDateTimeInput(initial.value, timeZone => pinnedClockAt(new Date(), timeZone).date));
-  const [openedStoredDraft] = useState(() => (local.snapshot.drafts ?? (local.snapshot.draft ? [local.snapshot.draft] : []))
-    .some(row => calendarDraftKey(row) === calendarDraftKey(initial)));
-  const [draftSession] = useState(() => createEditorDraftSession(openedStoredDraft ? initial : undefined, local.assertDraftAccess));
-  const [storedDrafts, setStoredDrafts] = useState(() => new Set(openedStoredDraft ? [calendarDraftKey(initial)] : []));
   useLayoutEffect(() => { latest.current = draft; }, [draft]);
   const [ownBusy, setBusy] = useState(false);
   const busy = ownBusy || Boolean(choreForm?.busy);
@@ -75,13 +70,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     const next = { ...latest.current, value: externalEntry }; latest.current = next; setDraft(next);
   }, [externalEntry]);
   const [inputRevision, setInputRevision] = useState(0);
-  const [modalRevision, setModalRevision] = useState(0);
-  const [exitActions, setExitActions] = useState(false);
   const [registeringChore, setRegisteringChore] = useState(false);
   const [choreInput, setChoreInput] = useState<CalendarChoreInput>();
   const [choreHasInput, setChoreHasInput] = useState(false);
   const carriedChoreInput = useRef(false);
-  const appointmentBeforeChore = useRef<CalendarEditorDraft | null>(null);
   const choreDiscardOpen = useRef(false);
   const updateChoreInput = useCallback((hasInput: boolean) => setChoreHasInput(hasInput || carriedChoreInput.current), []);
   const embeddedHasInput = Boolean(choreForm?.hasInput);
@@ -91,9 +83,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     setChoreInput(undefined);
     setChoreHasInput(false);
     carriedChoreInput.current = false;
-    appointmentBeforeChore.current = null;
   };
-  const [exitBaseline, setExitBaseline] = useState(initial.value);
   const [choreBusy, setChoreBusy] = useState(false); const choreLock = useRef(false);
   const onChoreBusyChange = useCallback((value: boolean) => {
     choreLock.current = value;
@@ -103,6 +93,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const detailsOpen = choreForm?.entry?.detailsExpanded ?? ownDetailsOpen;
   const [error, setError] = useState<string | null>(null);
   const [repeatOpen, setRepeatOpen] = useState(false);
+  const [customRepeatOpen, setCustomRepeatOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   type EventBasis = { series?: CalendarEvent; exception?: CalendarException };
@@ -131,7 +122,6 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     const next = fn(latest.current);
     latest.current = next;
     setDraft(next);
-    setExitActions(false);
     choreForm?.entry?.onChange(next.value);
   };
   const patch = (patch: Partial<EventDraft>) => change(before => ({ ...before, value: { ...before.value, ...patch } }));
@@ -140,61 +130,21 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     try { await task(); return true; } catch (cause) {
       const conflict = cause instanceof Error && cause.name === 'CalendarEventConflictError';
       if (conflict && latest.current.eventId && latest.current.audience !== 'group') setCanReloadEvent(true);
-      const changedDraft = cause instanceof Error && cause.message.startsWith('別の画面で入力が更新されています。');
-      setError(conflict ? '予定が更新されています。' : changedDraft ? '別の画面で下書きが更新されています。' : failure);
+      setError(conflict ? '予定が更新されています。' : failure);
       return false;
     }
     finally { lock.current = false; setBusy(false); }
   };
-  const hasInput = (current: CalendarEditorDraft) => Boolean(current.value.title.trim() || current.value.location.trim() || current.value.notes.trim());
-  const hasChanges = (current: CalendarEditorDraft, checkAudience = true) => JSON.stringify(current.value) !== JSON.stringify(exitBaseline)
-    || checkAudience && (current.audience ?? 'personal') !== (initial.audience ?? 'personal')
-    || current.scope !== initial.scope || current.reminderMinutes !== initial.reminderMinutes;
-  const emptyLegacyDraft = !initial.draftId && !initial.eventId && initial.audience !== 'group' && initial.reminderMinutes === undefined
-    && JSON.stringify(initial.value) === JSON.stringify(newEventDraft(initial.value.startDate, initial.value.timeZone, initial.value.birthday));
-  const shouldChooseExit = (current: CalendarEditorDraft, checkAudience = true) => !readOnly
-    && (hasChanges(current, checkAudience) || (!emptyLegacyDraft && storedDrafts.has(calendarDraftKey(current))));
-  const needsExitChoice = shouldChooseExit(draft);
-  const persistDraft = async (current: CalendarEditorDraft) => {
-    if (!local.database) throw new Error('入力内容の保存先を確認してください。');
-    if (current.audience === 'group' && !local.persistDraft) throw new Error('共有予定の保存先を確認してください。');
-    const stored = local.persistDraft ? await local.persistDraft(current) : await saveCalendarDraft(local.database, current, false, local.assertDraftAccess);
-    local.assertDraftAccess?.(current);
-    draftSession.remember(stored ?? current);
-    setStoredDrafts(previous => new Set(previous).add(calendarDraftKey(stored ?? current)));
-  };
-  const discardAndClose = () => void work(async () => {
-    if (local.database) {
-    await clearCalendarEditorDraft(local.database, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess);
-    await draftSession.clear(local.database);
-  }
-    onClose();
-  }, '下書きを削除できませんでした。');
-  const saveDraftAndClose = () => void work(async () => {
-    if (!local.database) throw new Error('入力内容の保存先を確認してください。');
-    await persistDraft(latest.current);
-    await draftSession.clear(local.database, latest.current);
-    onClose();
-  }, '下書きを保存できませんでした。');
-  const close = (nativeDismissed = false, checkAudience = true) => {
-    if (lock.current || choreLock.current) return;
-    if (choreForm) { if (!choreForm.busy) onClose(); return; }
-    if (shouldChooseExit(latest.current, checkAudience)) {
-      setExitActions(true);
-      if (nativeDismissed) setModalRevision(v => v + 1);
-      return;
-    }
-    if (emptyLegacyDraft && draftSession.snapshot(latest.current)) { discardAndClose(); return; }
+  const close = () => {
+    if (lock.current || choreLock.current || choreForm?.busy) return;
     onClose();
   };
-  const requestCloseChore = (nativeDismissed = false) => {
+  const requestCloseChore = () => {
     if (lock.current || choreLock.current || choreDiscardOpen.current) return;
     const leave = () => {
       if (lock.current || choreLock.current) return;
-      const before = appointmentBeforeChore.current;
-      if (before) { latest.current = before; setDraft(before); }
       clearChoreEntry();
-      close(nativeDismissed, false);
+      close();
     };
     if (!choreHasInput) { leave(); return; }
     choreDiscardOpen.current = true;
@@ -241,16 +191,15 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
         latest.current = d; setDraft(d);
       }
     }
-    const draftCleanup = draftSession.cleanup();
     if (local.saveEvent) {
-      await local.saveEvent(d, resetExceptions, draftCleanup);
+      await local.saveEvent(d, resetExceptions);
       notifyAppointmentSaved(d);
       return;
     }
     if (d.audience === 'group') throw new Error('共有予定の保存先を確認してください。');
-    if (d.scope === 'future') await saveCalendarFutureEvent(local.database, d, draftCleanup);
-    else await saveCalendarEvent(local.database, { id: d.eventId ?? undefined, draftId: d.draftId, expectedRevision: d.revision, value: d.value,
-      scope: d.scope, anchorDate: d.anchorDate ?? undefined, expectedExceptionRevision: d.exceptionRevision, resetExceptions, reminderMinutes: d.reminderMinutes, draftCleanup });
+    if (d.scope === 'future') await saveCalendarFutureEvent(local.database, d);
+    else await saveCalendarEvent(local.database, { id: d.eventId ?? undefined, expectedRevision: d.revision, value: d.value,
+      scope: d.scope, anchorDate: d.anchorDate ?? undefined, expectedExceptionRevision: d.exceptionRevision, resetExceptions, reminderMinutes: d.reminderMinutes });
     notifyAppointmentSaved(d); void local.refresh();
   });
   const saveReminderOnly = () => void work(async () => {
@@ -277,7 +226,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     const exception = saved.exceptions.find(row => row.eventId === submitted.eventId && row.anchorDate === submitted.anchorDate);
     if (!series || series.readOnly || submitted.scope !== 'series' && (exception?.override === null || !exception && !isCalendarAnchor(series, submitted.anchorDate!))) {
       setCanReloadEvent(false);
-      throw new Error('編集していた予定を開けません。入力内容は下書きに保存できます。');
+      throw new Error('編集していた予定を開けません。');
     }
     const anchor = submitted.anchorDate ?? series.startDate;
     const base = basis.series && (submitted.scope === 'series' || (basis.exception?.revision ?? 0) === submitted.exceptionRevision)
@@ -300,7 +249,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     }, '予定を削除できませんでした。') },
   ]);
   const pull = useMemo(() => createCalendarGesture(), []);
-  useLayoutEffect(() => { pull.update({ canStart: gesture => !registeringChore && !lock.current && scrollTop.current <= 0 && gesture.dy > 18 && gesture.dy > Math.abs(gesture.dx) * 1.5,
+  useLayoutEffect(() => { pull.update({ canStart: gesture => !registeringChore && !customRepeatOpen && !lock.current && scrollTop.current <= 0 && gesture.dy > 18 && gesture.dy > Math.abs(gesture.dx) * 1.5,
     release: gesture => { if (gesture.dy > 85) close(); } }); });
   const categoriesFor = (audience: 'personal' | 'group') => local.categoriesFor?.(audience) ?? local.snapshot.categories;
   const uncategorized = UNCATEGORIZED_CALENDAR_CATEGORY;
@@ -310,22 +259,15 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     categoriesFor(audience).some(category => category.id === categoryId) ? categoryId : uncategorized.id;
   const matches = value.title.trim() ? chores.filter(chore => chore.name.includes(value.title.trim()) || value.title.trim().includes(chore.name)).slice(0, 4) : [];
   const textKey = `${draft.scope}:${initial.eventId ?? 'new'}:${initial.anchorDate ?? ''}:${inputRevision}`;
-  const openCustomRecurrence = () => void work(async () => {
-    if (!local.database) throw new Error('入力内容の保存先を確認してください。');
-    await persistDraft(latest.current);
-    const key = calendarDraftKey(latest.current); onClose();
-    router.push({ pathname: '/calendar-repeat', params: { draft: key, returnTo: repeatReturnTo } });
-  });
+  const openCustomRecurrence = () => {
+    Keyboard.dismiss();
+    setRepeatOpen(false);
+    setCustomRepeatOpen(true);
+  };
   const canAddChore = Boolean(renderChoreRegistration && !initial.eventId && !value.birthday);
   const openChoreRegistration = () => {
     if (lock.current) return;
-    appointmentBeforeChore.current = latest.current;
-    if (!hasInput(latest.current)) { setRegisteringChore(true); return; }
-    void work(async () => {
-      if (!local.database) throw new Error('入力内容の保存先を確認してください。');
-      await persistDraft(latest.current);
-      setRegisteringChore(true);
-    });
+    setRegisteringChore(true);
   };
   const clocks = choreForm?.entry?.clocks;
   const timeError = readOnly || choreForm ? null : calendarInputTimeError(value);
@@ -337,18 +279,21 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     }} />
   </View> : <CalendarReminderField minutes={reminderMinutes} enabled={reminderSettings.settings.enabled} disabled={busy || reminderUnavailable} onChange={reminderMinutes => change(before => ({ ...before, reminderMinutes }))} />;
   if (draft.audience === 'group' && local.draftOwnerScope !== undefined && local.draftOwnerScope !== draft.ownerScope) return null;
-  const canSwipeDismiss = !busy && !choreBusy && !needsExitChoice && !(registeringChore && choreHasInput);
+  const canSwipeDismiss = !busy && !choreBusy && !customRepeatOpen && !(registeringChore && choreHasInput);
+  const requestClose = () => {
+    if (lock.current || choreLock.current) return;
+    if (customRepeatOpen) setCustomRepeatOpen(false);
+    else if (registeringChore) requestCloseChore();
+    else close();
+  };
   // Android animates the whole transparent window. Fading keeps the dimming
   // layer aligned with the calendar while the window closes.
-  return <CalendarEditorSurface key={modalRevision} embedded={Boolean(choreForm)} visible={!hiddenForChore} animationType={Platform.OS === 'android' ? 'fade' : 'slide'} presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} transparent={Platform.OS === 'android'}
-    allowSwipeDismissal={canSwipeDismiss} onRequestClose={() => {
-      if (lock.current || choreLock.current) return;
-      const nativeDismissed = Platform.OS === 'ios' && canSwipeDismiss;
-      if (registeringChore) requestCloseChore(nativeDismissed);
-      else close(nativeDismissed);
-    }}>
+  return <CalendarEditorSurface embedded={Boolean(choreForm)} visible={!hiddenForChore} animationType={Platform.OS === 'android' ? 'fade' : 'slide'} presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'overFullScreen'} transparent={Platform.OS === 'android'}
+    allowSwipeDismissal={canSwipeDismiss} swipeBack={requestClose} onRequestClose={requestClose}>
     <KeyboardAvoidingView style={styles.overlay} behavior={!choreForm && Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.sheet, Platform.OS === 'android' && styles.androidSheet]} {...pull.panHandlers}>
+      <View pointerEvents={customRepeatOpen ? 'none' : 'auto'} accessibilityElementsHidden={customRepeatOpen}
+        importantForAccessibility={customRepeatOpen ? 'no-hide-descendants' : 'auto'}
+        style={[styles.sheet, Platform.OS === 'android' && styles.androidSheet]} {...pull.panHandlers}>
         {!choreForm ? <View style={styles.grabber} /> : null}
         {registeringChore && renderChoreRegistration ? <CalendarSheetContent render={renderChoreRegistration} form={{ date: value.startDate, initialValue: value, initialInput: choreInput, audience: draft.audience ?? 'personal',
           onAudienceChange: (audience, input) => { if (choreLock.current) return; carriedChoreInput.current = choreHasInput; setChoreInput(input);
@@ -359,21 +304,12 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           } },
           onCancel: () => { if (choreLock.current) return; clearChoreEntry(); setError(null); setInputRevision(before => before + 1);
             const value = newAppointmentValue(initial.value.startDate, initial.value.timeZone);
-            setExitBaseline(value); change(before => ({ ...before, value }));
-            if (local.database) void draftSession.clear(local.database).then(() => setStoredDrafts(new Set())).catch(cause => setError(cause instanceof Error ? cause.message : '入力内容を破棄できませんでした。')); },
+            change(before => ({ ...before, value })); },
           onClose: () => requestCloseChore(), onInputChange: updateChoreInput,
-          onSaved: (date, notice) => { onChoreBusyChange(false); void work(async () => {
-            if (local.database) await draftSession.clear(local.database);
-            onSaved(date, notice);
-          }); }, onBusyChange: onChoreBusyChange }} /> : <>
+          onSaved: (date, notice) => { onChoreBusyChange(false); onSaved(date, notice); }, onBusyChange: onChoreBusyChange }} /> : <>
         <CalendarSheetHeader title={readOnly ? '予定の詳細' : initial.eventId ? '予定を編集' : value.birthday ? '誕生日を追加' : '予定を追加'} busy={busy || choreForm?.busy}
           saveLabel={readOnly ? '予定の通知を保存' : undefined}
-          closeTitle={exitActions ? '戻る' : '閉じる'} closeLabel={exitActions ? '編集に戻る' : undefined} closeExpanded={exitActions} onClose={() => { if (exitActions) setExitActions(false); else close(); }} onSave={choreForm ? choreForm.onSave : readOnly ? value.birthday ? undefined : saveReminderOnly : saveReviewed} saveDisabled={Boolean(categoryEdit || timeError || review) || (readOnly && reminderUnavailable) || (choreForm ? choreForm.disabled : !value.title.trim())} />
-        {exitActions ? <View style={styles.exitActions} accessibilityLabel="閉じるときの入力の扱い">
-          <View style={{ flex: 1 }}><SettingsAction title="入力を破棄" intent="destructive" disabled={busy} onPress={discardAndClose} /></View>
-          <View style={{ flex: 1 }}><SettingsAction title="下書き保存" placement="page" disabled={busy} onPress={saveDraftAndClose} /></View>
-        </View> : null}
-        {exitActions && error ? <Text accessibilityRole="alert" style={[styles.error, { paddingHorizontal: 16, paddingVertical: 8 }]}>{error}</Text> : null}
+          onClose={close} onSave={choreForm ? choreForm.onSave : readOnly ? value.birthday ? undefined : saveReminderOnly : saveReviewed} saveDisabled={Boolean(categoryEdit || timeError || review) || (readOnly && reminderUnavailable) || (choreForm ? choreForm.disabled : !value.title.trim())} />
         <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag" scrollEventThrottle={16}
           onScroll={event => { scrollTop.current = event.nativeEvent.contentOffset.y; }} contentContainerStyle={styles.body}>
           {local.shared && !initial.eventId && !value.birthday ? <View style={styles.field}><View style={styles.audienceRow}><Text style={styles.value}>保存先</Text>
@@ -391,13 +327,9 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
             {externalLinkFailed ? <Text accessibilityRole="alert" style={styles.error}>Googleカレンダーを開けませんでした。</Text> : null}
           </View>
             : <Text style={styles.caption}>共有予定は作成者または管理者が変更できます。</Text> : null}
-          {error && !exitActions ? <View><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+          {error ? <View><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
             {canReloadEvent ? <AppButton title="最新の予定を確認" variant="quiet" compact disabled={busy} onPress={reloadEvent} /> : null}
-            {initial.eventId && local.database && storedDrafts.has(calendarDraftKey(initial)) ? <AppButton title="下書きを破棄して閉じる" variant="quiet" compact disabled={busy} onPress={() => void work(async () => {
-              await discardCalendarDraftIfUnchanged(local.database!, draftSession.snapshot(initial) ?? initial, local.assertDraftAccess);
-              onClose();
-              void local.refresh();
-            })} /> : null}</View> : null}
+          </View> : null}
           {mergeNotice && !error ? <Text style={styles.caption} accessibilityLiveRegion="polite">最新の予定に入力を反映しました。保存すると確定します。</Text> : null}
           {review ? <View style={styles.optionsGroup}>
             <Text accessibilityRole="header" style={styles.label}>変更が重なっています</Text>
@@ -517,6 +449,14 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
         </>}
       </View>
     </KeyboardAvoidingView>
+    {customRepeatOpen ? <View style={StyleSheet.absoluteFill}>
+      <CustomRecurrenceScreen date={value.startDate} initial={value.customRecurrence} onBack={() => setCustomRepeatOpen(false)}
+        onSave={async rule => {
+          titleDateTime.manual('recurrence');
+          patch({ recurrence: 'custom', customRecurrence: rule });
+          setCustomRepeatOpen(false);
+        }} />
+    </View> : null}
     {scopeOpen && original && initial.anchorDate ? <CalendarRecurrenceScopePicker value={draft.scope} futureDisabled={!isCalendarAnchor(original, initial.anchorDate)} onClose={() => setScopeOpen(false)} onSelect={(scope: CalendarEditScope) => {
       setScopeOpen(false);
       const exception = basis.exception ?? local.snapshot.exceptions.find(row => row.eventId === original.id && row.anchorDate === initial.anchorDate);
@@ -557,8 +497,8 @@ function calendarReviewText(label: ReturnType<typeof rebaseCalendarEventInput>['
   }
 }
 
-function CalendarEditorSurface({ embedded, children, ...props }: React.ComponentProps<typeof Modal> & { embedded: boolean }) {
-  return embedded ? children : <Modal {...props}>{children}</Modal>;
+function CalendarEditorSurface({ embedded, children, swipeBack, ...props }: React.ComponentProps<typeof Modal> & { embedded: boolean; swipeBack(): void }) {
+  return embedded ? children : <Modal {...props}><NavigationSwipeSurface onPrevious={swipeBack}>{children}</NavigationSwipeSurface></Modal>;
 }
 function ClearChoreButton({ disabled, onPress }: { disabled: boolean; onPress(): void }) {
   return <SettingsAction intent="auxiliary" title="選択を解除" accessibilityLabel="家事の選択を解除" disabled={disabled} onPress={onPress} />;
@@ -590,7 +530,6 @@ const baseStyles = StyleSheet.create({
   notesMeasure: { position: 'absolute', left: 42, right: 12, top: 10, fontSize: typography.body.fontSize, includeFontPadding: false, opacity: 0 },
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: palette.overlay }, sheet: { flex: 1, backgroundColor: palette.background }, androidSheet: { flex: 0, height: '92%', borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' },
   grabber: { width: 34, height: 4, borderRadius: 2, backgroundColor: palette.inputBorder, alignSelf: 'center', marginTop: 8, marginBottom: 3 },
-  exitActions: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: palette.border },
   heading: { ...typography.body, color: palette.ink, fontWeight: '700', flex: 1, textAlign: 'center' },
   body: { padding: 16, paddingBottom: 32, gap: 20 }, editorSections: { gap: 24 }, choreSections: { gap: 16 }, field: { gap: 6 }, row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   audienceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },

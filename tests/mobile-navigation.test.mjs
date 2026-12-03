@@ -1,3 +1,4 @@
+import { navigationSurface, swipeNavigation } from './helpers/navigation-swipe.mjs';
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -68,11 +69,35 @@ for (const platform of ['ios', 'android']) {
         '@/hooks/use-workspace': { useWorkspace: () => ({ userId: null }) },
       } });
       try {
-        assert.match(screen.text(), /読み込んでいます/u, route);
+        if (route.includes('/manual/')) {
+          assert.match(screen.text(), /家電一覧/u, route);
+          assert.doesNotMatch(screen.text(), /読み込んでいます|登録した家電はありません/u, route);
+        } else assert.match(screen.text(), /読み込んでいます/u, route);
         const surface = screen.nodes().find(node => node.props.onLayout === finishStartupDisplay);
         assert.ok(surface, route);
         surface.props.onLayout();
         assert.equal(releases, 1, route);
+      } finally { screen.unmount(); }
+    }
+  });
+
+  test(`${platform} a directly opened shared detail releases the splash and accepts Back before its first read`, async () => {
+    for (const view of ['details', 'configuration', 'round', 'waste', 'appliance']) {
+      let releases = 0;
+      let backs = 0;
+      const finishStartupDisplay = () => { releases++; };
+      const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', {
+        exportName: 'V2GroupScreen', platform, props: {
+          purpose: 'workspace', view, loadSession: () => new Promise(() => {}),
+          onBack: () => { backs++; }, onConfiguration() {}, onHistory() {},
+        },
+        layoutEffect: callback => callback(),
+        mocks: { '../../../platform/diagnostics/startup-splash': { finishStartupDisplay } },
+      });
+      try {
+        assert.ok(releases > 0, view);
+        await screen.press('前の画面に戻る');
+        assert.equal(backs, 1, view);
       } finally { screen.unmount(); }
     }
   });
@@ -103,6 +128,77 @@ test('mobile back controls return to the previous route across screens', async (
   } finally { h.connection.close(); }
 });
 
+test('the outgoing chore guide keeps its detail until the destination tab finishes animating', () => {
+  const screen = screenHarness('src/components/app-tabs.tsx');
+  const navigator = screen.nodes().find(node => node.props.screenListeners);
+  const routes = [{ name: 'index', key: 'home' }, { name: 'guide', key: 'guide', params: { choreId: 'laundry', returnTo: 'home' } }];
+  const calls = [];
+  const state = { key: 'tabs', routes, index: 1 };
+  const navigation = { getState: () => state, dispatch: action => calls.push(action) };
+  const options = () => navigator.props.screenOptions({ navigation });
+  const { transitionEnd } = navigator.props.screenListeners({ navigation });
+  assert.equal(options().animation, 'none');
+  assert.equal(options().transitionSpec.config.duration, 0);
+  transitionEnd({ target: 'guide' });
+  assert.deepEqual(calls, []);
+  state.index = 0;
+  transitionEnd({ target: 'guide' });
+  assert.deepEqual(calls, []);
+  transitionEnd({ target: 'home' });
+  assert.deepEqual(calls, [{ type: 'SET_PARAMS', target: 'tabs', source: 'guide',
+    payload: { params: { choreId: undefined, source: undefined, returnTo: undefined } } }]);
+  Object.assign(routes[1].params, calls[0].payload.params);
+  assert.equal(options().animation, 'shift');
+  assert.ok(options().transitionSpec.config.duration > 0);
+  const control = options().sceneStyleInterpolator({
+    current: { progress: { interpolate: spec => spec.outputRange } },
+  });
+  assert.deepEqual(control.sceneStyle, { transform: [{ translateX: [-24, 0, 24] }] });
+});
+
+test('swiping right on the inline chore guide invokes the same back action once', () => {
+  for (const platform of ['ios', 'android']) {
+    let returned = 0;
+    const guide = screenHarness('src/features/chores/chore-library.tsx', {
+      platform, exportName: 'ChoreLibraryPane',
+      props: { library: '家事一覧', detail: '家事の説明', onDetailBack: () => { returned++; } },
+    });
+    try {
+      swipeNavigation(navigationSurface(guide), 56);
+      assert.equal(returned, 1, platform);
+    } finally { guide.unmount(); }
+  }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} nested stacks only swipe back from a focused ordinary page with history`, () => {
+  let backs = 0;
+  let focused = true;
+  let canGoBack = false;
+  const navigation = { isFocused: () => focused, canGoBack: () => canGoBack, goBack: () => { backs++; } };
+  const props = { children: '詳細', navigation, options: {} };
+  const page = screenHarness('src/components/stack-swipe-layout.tsx', { platform, exportName: 'stackSwipeLayout', props });
+  const horizontal = () => navigationSurface(page);
+  try {
+    props.options = { gestureEnabled: false }; page.render();
+    assert.equal(horizontal(), undefined, 'a screen with its own gesture owns the interaction');
+    props.options = { presentation: 'formSheet' }; page.render();
+    assert.equal(horizontal(), undefined, 'a sheet keeps its own dismiss behavior');
+    props.options = {}; page.render();
+    const swipe = () => swipeNavigation(horizontal(), 56);
+    swipe();
+    assert.equal(backs, 0);
+    canGoBack = true;
+    swipe();
+    assert.equal(backs, 1);
+    focused = false;
+    swipe();
+    focused = true;
+    canGoBack = false;
+    swipe();
+    assert.equal(backs, 1);
+  } finally { page.unmount(); }
+});
+
 test('mobile onboarding back control retains selections when moving backward and forward', async () => {
   const h = createDatabase();
   try {
@@ -113,7 +209,7 @@ test('mobile onboarding back control retains selections when moving backward and
       exportName: 'FirstRunSetup', database: h.database, props: { snapshot, onComplete: async () => {} },
       mocks: { '@/platform/diagnostics/startup-splash': { finishStartupDisplay: () => { splashRevealed++; } } },
     });
-    const initialSurface = screen.nodes().find(node => node.props.onLayout);
+    const initialSurface = screen.nodes().find(node => node.props.onLayout && !node.props.horizontal);
     assert.ok(initialSurface, 'first-run screen exposes its ready surface');
     initialSurface.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 700 } } });
     assert.equal(splashRevealed, 1, 'first-run screen reveals itself from the native splash');
@@ -125,4 +221,33 @@ test('mobile onboarding back control retains selections when moving backward and
     await screen.press('次へ');
     assert.ok(screen.text().includes('休日'));
   } finally { h.connection.close(); }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} a loading detail route shows its Back action before data while an explicitly gated route holds the splash`, async () => {
+  let reveals = 0, backs = 0;
+  const props = { title: '履歴', message: '読み込み中', error: null, onBack: () => { backs++; }, startupReady: false };
+  const finishStartupDisplay = () => { reveals++; };
+  const screen = screenHarness('src/components/planner-load-state.tsx', { platform, exportName: 'PlannerLoadState', props,
+    effectDependencies: true, layoutEffect: fn => fn(), mocks: {
+      '@/platform/diagnostics/startup-splash': { finishStartupDisplay }, '../platform/diagnostics/startup-splash': { finishStartupDisplay },
+    } });
+  try {
+    assert.equal(reveals, 0); delete props.startupReady; screen.render(); assert.ok(reveals > 0);
+    await screen.press('前の画面に戻る'); assert.equal(backs, 1);
+  } finally { screen.unmount(); }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} changing the review scenario keeps the stack gesture wrapper mounted`, () => {
+  const navigation = { isFocused: () => true, canGoBack: () => true, goBack: () => {} };
+  const props = { route: { name: 'development/ui-review' }, children: '確認用の画面', navigation, options: {} };
+  const page = screenHarness('src/components/stack-swipe-layout.tsx', { platform, exportName: 'stackSwipeLayout', props });
+  try {
+    const before = navigationSurface(page);
+    props.options = { gestureEnabled: false };
+    page.render();
+    const after = navigationSurface(page);
+    assert.equal(after.type, before.type);
+    assert.equal(after.props.gesture?.enabled ?? after.props.scrollEnabled, false);
+    assert.equal(page.text(), '確認用の画面');
+  } finally { page.unmount(); }
 });

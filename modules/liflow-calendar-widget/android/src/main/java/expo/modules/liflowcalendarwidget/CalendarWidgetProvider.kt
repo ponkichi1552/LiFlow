@@ -161,12 +161,12 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                     setViewVisibility(R.id.liflow_calendar_widget_preview, View.GONE)
                     setViewVisibility(R.id.liflow_calendar_widget_content, View.VISIBLE)
                     setImageViewBitmap(R.id.liflow_calendar_widget_content, content.draw())
-                    setContentDescription(R.id.liflow_calendar_widget_content, content.description())
+                    setContentDescription(android.R.id.background, content.description())
                     val uri = Uri.parse("houseworkplanner:///widget-calendar").buildUpon()
                     content.date?.let { uri.appendQueryParameter("date", it) }
                     val launch = Intent(Intent.ACTION_VIEW, uri.build(), context, CalendarWidgetLaunchActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    setOnClickPendingIntent(R.id.liflow_calendar_widget_content, PendingIntent.getActivity(context, id, launch, FLAGS))
+                    setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, id, launch, FLAGS))
                 }
             }
             // The actual host can be slightly smaller than the reported sizes after its padding.

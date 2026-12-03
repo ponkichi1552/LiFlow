@@ -31,7 +31,7 @@ function completionProgress(view: V2HistoryView, at: SharedOperation): V2Rotatio
   };
   const receipts = view.completionReceipts();
   for (const record of v2CompletionHistory(view, at, receipts)) {
-    if (!record.active || record.outcome !== 'completed' || record.acceptance !== 'accepted' || receipts.has(record.operationId) && !record.performedTimeConfirmed) continue;
+    if (record.historyOnly || !record.active || record.outcome !== 'completed' || record.acceptance !== 'accepted' || receipts.has(record.operationId) && !record.performedTimeConfirmed) continue;
     const op = view.byId(record.operationId)!; const cfg = source(record.choreId, Number(op.payload.ruleVersion));
     if (cfg?.policy.assignment.rotation) markRotationCompletion(progress, record.choreId, cfg.rotationSourceVersion!, record.anchorDate);
   }

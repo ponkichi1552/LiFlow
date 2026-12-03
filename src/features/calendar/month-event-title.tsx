@@ -13,19 +13,19 @@ export const CalendarMonthEventTitle = memo(function CalendarMonthEventTitle({ t
 });
 
 export const CalendarEventPreviewTitle = memo(function CalendarEventPreviewTitle({ title, color, backgroundColor, lines, fontSize, lineHeight,
-  centerSingleLine = false, centerVertically = false, fontScale, crossedOut = false, onOverflow }: {
-  title: string; color: string; backgroundColor: string; lines: 1 | 2 | 3; fontSize: number; lineHeight: number;
-  centerSingleLine?: boolean; centerVertically?: boolean; fontScale?: number; crossedOut?: boolean; onOverflow?: (overflow: boolean) => void;
+  centerSingleLine = false, centerVertically = false, fontScale, preScaled = false, crossedOut = false, onOverflow }: {
+  title: string; color: string; backgroundColor: string; lines: number; fontSize: number; lineHeight: number;
+  centerSingleLine?: boolean; centerVertically?: boolean; fontScale?: number; preScaled?: boolean; crossedOut?: boolean; onOverflow?: (overflow: boolean) => void;
 }) {
   const gradient = `event-title-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [measuredLines, setMeasuredLines] = useState(0);
-  const scale = fontScale ?? 1;
+  const scale = preScaled ? 1 : fontScale ?? 1;
   const textLayout = { fontSize: fontSize / scale, lineHeight: lineHeight / scale, includeFontPadding: fontScale === undefined };
   const wrappingText = calendarMonthTitleText(title, true);
   const fadeWidth = fontScale === undefined ? 12 : Math.min(12, fontSize);
   return <View style={[styles.clip, { height: lines * lineHeight }]}>
     {/* Measure overflow separately so ascenders from the extra line are never painted. */}
-    <Text numberOfLines={lines + 1} ellipsizeMode="clip" textBreakStrategy="simple"
+    <Text allowFontScaling={preScaled ? false : undefined} numberOfLines={lines + 1} ellipsizeMode="clip" textBreakStrategy="simple"
       aria-hidden importantForAccessibility="no-hide-descendants"
       onTextLayout={event => {
         setMeasuredLines(event.nativeEvent.lines.length);
@@ -33,7 +33,7 @@ export const CalendarEventPreviewTitle = memo(function CalendarEventPreviewTitle
       }} style={[styles.text, textLayout, styles.visible, styles.measurement]}>
       {wrappingText}
     </Text>
-    <Text numberOfLines={lines} ellipsizeMode="clip" textBreakStrategy="simple"
+    <Text allowFontScaling={preScaled ? false : undefined} numberOfLines={lines} ellipsizeMode="clip" textBreakStrategy="simple"
       accessibilityLabel={fontScale === undefined ? title : undefined} aria-hidden={fontScale !== undefined}
       style={[styles.text, textLayout, styles.visible, centerSingleLine && lines === 1 && measuredLines <= 1 && styles.center,
         centerVertically && measuredLines === 1 && { marginTop: (lines - 1) * lineHeight / 2 },

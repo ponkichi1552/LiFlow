@@ -11,14 +11,33 @@ type Model = Awaited<ReturnType<V2GroupUiSession['readModel']>>;
 export interface WorkspaceDisplayValue { session: V2GroupUiSession; model: Model }
 
 export function commonWorkspaceDisplay(options: Options) {
-  return !options || (!options.focusDate && !options.detailChoreId && !options.choreSettings && !options.groupPolicy
+  return !options || (!options.sharedOnly && !options.focusDate && !options.detailChoreId && !options.choreSettings && !options.groupPolicy
     && !options.permissionsChoreId && !options.applianceId && !options.reminders
     && !options.copiedHistory && !options.assignmentReview && !(options.management && options.calendarMonth)
     && (!options.wasteCalendarPolicy || Boolean(options.calendarMonth)));
 }
 
+export function sharedCatalogDisplay(options: Options) {
+  return Boolean(options?.management && options.sharedOnly
+    && Object.keys(options).every(key => key === 'sharedOnly' || key === 'management' || key === 'appliances'));
+}
+
 /** Reuse only a fully covered presentation; editing still takes its own authority read. */
 function coversDisplay(value: WorkspaceDisplayValue, options: Options) {
+  if (sharedCatalogDisplay(options)) return !options?.appliances || Boolean(value.model.appliances);
+  if (options?.sharedOnly
+    && Object.keys(options).every(key => key === 'sharedOnly' || key === 'focusDate' || key === 'waste')) {
+    // These forms use the shared rounds and requests only. A prepared calendar can
+    // cover the entire requested range, including a round opened on another date.
+    const range = value.model.plan.range;
+    const day = (options.focusDate ?? range.asOfDate) as typeof range.asOfDate;
+    try {
+      const from = addDays(day, -14); const through = addDays(day, 14);
+      const waste = value.model.waste?.range;
+      return range.from <= from && range.through >= through
+        && (!options.waste || Boolean(waste && waste.from <= from && waste.through >= through));
+    } catch { return false; }
+  }
   if (!commonWorkspaceDisplay(options) || !value.model.waste || !value.model.appliances) return false;
   const { model } = value; const date = model.plan.range.asOfDate;
   try {
@@ -47,7 +66,7 @@ export function createWorkspaceDisplayStore(initialLoad?: () => Promise<V2GroupU
   let load = initialLoad;
   let generation = 0; let disposed = false;
   let identity: { userId: string; groupId: string } | undefined;
-  const values = new Map<string, WorkspaceDisplayValue & { generation: number }>();
+  const values = new Map<string, WorkspaceDisplayValue & { generation: number; sharedOnly: boolean }>();
   const pending = new Map<string, Promise<WorkspaceDisplayValue>>();
   const listeners = new Set<() => void>();
   const key = (options: Options) => JSON.stringify(workspaceDisplayOptions(options) ?? {});
@@ -56,7 +75,7 @@ export function createWorkspaceDisplayStore(initialLoad?: () => Promise<V2GroupU
     && sharedLocalDate(now(), value.model.plan.timeZone) === value.model.plan.range.asOfDate
     && !(value.model.privateOverlay?.status === 'unavailable' && value.model.privateOverlay.retryable !== false)
     && (value.model.privateOverlay?.status !== 'ready' || sharedLocalDate(now(), value.model.privateOverlay.timeZone) === value.model.privateOverlay.today);
-  const covering = (options: Options) => [...values.values()].reverse().find(value => fresh(value) && coversDisplay(value, options));
+  const covering = (options: Options) => [...values.values()].reverse().find(value => fresh(value) && (!value.sharedOnly || options?.sharedOnly) && coversDisplay(value, options));
   const assertSource = (source: V2GroupUiSession) => {
     if (disposed || identity && (identity.userId !== source.userId || identity.groupId !== source.groupId)) {
       throw new Error('表示するアカウント・グループが変わりました。');
@@ -110,7 +129,7 @@ export function createWorkspaceDisplayStore(initialLoad?: () => Promise<V2GroupU
         }
         const session: V2GroupUiSession = { ...currentSource, invalidate: store.invalidate,
           readModel: async next => (await store.read(next)).model };
-        const value = { session, model, generation: revision };
+        const value = { session, model, generation: revision, sharedOnly: normalized?.sharedOnly === true };
         values.delete(cacheKey); values.set(cacheKey, value);
         while (values.size > 6) values.delete(values.keys().next().value!);
         notify(); return value;

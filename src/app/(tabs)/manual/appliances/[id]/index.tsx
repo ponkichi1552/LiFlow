@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react';
 
 import { Text } from 'react-native';
 import { AppButton, Page, palette, typography } from '@/components/planner-ui';
+import { NavigationSwipeSurface } from '@/components/navigation-swipe-surface';
 import { SettingsHeader } from '@/components/settings-header';
 import { ApplianceDetailContent } from '@/features/appliance-care/appliance-detail-content';
 import type { ApplianceCareReviewContext } from '@/platform/storage/repository';
@@ -34,15 +35,15 @@ export default function ApplianceDetailScreen() {
 
   const goBack = () => returnTo ? router.dismissTo(returnTo) : router.back();
   const header = <SettingsHeader title="お手入れ方法" backAccessibilityLabel="一覧へ戻る" onBack={goBack} />;
-  if (!saved || saved.id !== applianceId || saved.owner !== owner) return <Page header={header}><Text style={[typography.body, { color: palette.muted }]}>家電を読み込んでいます。</Text></Page>;
-  if (!saved.context) return <Page header={header}><Text style={[typography.body, { color: palette.muted }]}>{saved.error ?? '家電が見つかりません。'}</Text>{saved.error ? <AppButton title="再読み込み" onPress={() => setRetry((value) => value + 1)} /> : null}</Page>;
+  if (!saved || saved.id !== applianceId || saved.owner !== owner) return <Page header={header} onEdgeBack={goBack}><Text style={[typography.body, { color: palette.muted }]}>家電を読み込んでいます。</Text></Page>;
+  if (!saved.context) return <Page header={header} onEdgeBack={goBack}><Text style={[typography.body, { color: palette.muted }]}>{saved.error ?? '家電が見つかりません。'}</Text>{saved.error ? <AppButton title="再読み込み" onPress={() => setRetry((value) => value + 1)} /> : null}</Page>;
 
-  return <ApplianceDetailContent key={JSON.stringify([owner, applianceId])} context={saved.context} returnTo={returnTo} error={saved.error} database={database} owner={owner}
+  return <NavigationSwipeSurface onPrevious={goBack}><ApplianceDetailContent key={JSON.stringify([owner, applianceId])} context={saved.context} returnTo={returnTo} error={saved.error} database={database} owner={owner}
     onReload={() => setRetry(value => value + 1)} onSaveCycle={async change => {
       const chore = await setApplianceTaskCycle(database, applianceId, change, owner);
       setSaved(previous => previous?.owner === owner && previous.id === applianceId && previous.context ? { ...previous, context: {
         ...previous.context, chores: [...previous.context.chores.filter(current => current.id !== chore.id), chore],
       } } : previous);
       void refresh();
-    }} />;
+    }} /></NavigationSwipeSurface>;
 }

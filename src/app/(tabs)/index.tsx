@@ -1,12 +1,12 @@
 import { Redirect, Tabs, router } from 'expo-router';
 import { WorkspaceTab } from '@/components/workspace-tab';
+import { TabNavigationSwipe } from '@/components/tab-navigation-swipe';
 import { useCallback, useContext, useState, type ReactNode } from 'react';
 import { Platform, Settings, StyleSheet, Text, View } from 'react-native';
 import { HomeMotionRow, HomeRowMotionScope } from '@/components/home-row-motion';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppButton, Card, Page, SectionHeading, palette, typography } from '@/components/planner-ui';
-import { plannerTabBarLayout } from '@/components/planner-tab-bar';
+import { AppButton, Card, Page, palette, SectionHeading, typography } from '@/components/planner-ui';
+import { usePlannerTabBarLayout } from '@/components/planner-tab-bar';
 import { TaskCheckboxRow } from '@/components/task-checkbox-row';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { FirstRunSetup } from '@/features/onboarding/first-run-setup';
@@ -18,10 +18,10 @@ import type { ChoreCompletion } from '@/domain/chores/types';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { useTaskCompletion } from '@/hooks/use-task-completion';
 import { homeSummary } from '@/features/planner/home-summary';
-import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, LoadSortButton, CompletionToast } from '@/components/home-ui';
+import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeRecordChore, HomeMoreChores, LoadSortButton, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, CompletionToast } from '@/components/home-ui';
 import { useHomeDisplay } from '@/hooks/use-home-display';
 import { WorkspaceContext } from '@/contexts/workspace-context';
-import { homeUpcomingTasks, homeUpcomingRange, homeTaskRows, orderHomeTaskRows, isHomeTaskExpired, type HomeTaskRow, type HomeWeekScope } from '@/features/planner/home-presentation';
+import { HOME_CHORE_PREVIEW_LIMIT, homeUpcomingTasks, homeUpcomingRange, homeTaskRows, orderHomeTaskRows, isHomeTaskExpired, type HomeTaskRow, type HomeWeekScope } from '@/features/planner/home-presentation';
 import { isTaskUrgent } from '@/domain/scheduling/task-priority';
 import { commonChoreLinks } from '@/features/planner/common-chore-links';
 import { useCommonChoreHistory } from '@/hooks/use-common-chore-history';
@@ -55,19 +55,19 @@ function PersonalHomeFrame({ children, today, workspaceName, forecast, backdrop,
   children: ReactNode; today?: LocalDate; workspaceName?: string; forecast?: ReactNode;
   backdrop?: HomeForecastBackdrop | null; footer?: ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
+  const barLayout = usePlannerTabBarLayout();
   return <HomeRowMotionScope>
-    <Tabs.Screen options={{ tabBarStyle: { ...plannerTabBarLayout(insets.bottom), backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: 1 } }} />
-    <Page header={<HomeHeaderFrame workspaceName={workspaceName} atScreenTop forecastBackdrop={backdrop}>
+    <Tabs.Screen options={{ tabBarStyle: { ...barLayout, backgroundColor: palette.surface, borderTopColor: palette.border } }} />
+    <TabNavigationSwipe view="home"><Page header={<HomeHeaderFrame workspaceName={workspaceName} atScreenTop forecastBackdrop={backdrop}>
       <HomeHeader today={today} workspaceName={workspaceName} forecast={forecast} />
     </HomeHeaderFrame>} headerStyle={styles.homeHeaderSlot} contentStyle={styles.homePage} floatingFooter footerHasTabBar footer={footer}>
       {children}
-    </Page>
+    </Page></TabNavigationSwipe>
   </HomeRowMotionScope>;
 }
 
 function PersonalHomeScreen() {
-  const taskListStyle = homeChoreListCorners(true, true, true);
+  const taskListStyle = homeChoreListCorners();
   const workspace = useContext(WorkspaceContext);
   const display = useHomeDisplay();
   const scoped = usePlannerData();
@@ -99,6 +99,8 @@ function PersonalHomeScreen() {
   const actionError = completion.error;
   const [weekScope, setWeekScope] = useState<HomeWeekScope>('current');
   const [expiredExpanded, setExpiredExpanded] = useState(false);
+  const [todayExpanded, setTodayExpanded] = useState(false);
+  const [moreExpired, setMoreExpired] = useState(false);
   const [retryRequested, setRetryRequested] = useState(false);
   if (!snapshot) {
     const personalWorkspace = workspace?.ready && !workspace.active && !workspace.startupDisplay && !workspace.error && !workspace.restoration
@@ -114,7 +116,7 @@ function PersonalHomeScreen() {
       </PersonalHomeFrame>;
     }
     return <><Tabs.Screen options={{ tabBarStyle: { display: 'none' } }} /><PlannerLoadState title="今日の家事" message="家事を読み込んでいます。"
-      error={error && !retrying ? '家事を読み込めませんでした。' : null} startupReady={Boolean(error)} /></>;
+      error={error && !retrying ? '家事を読み込めませんでした。' : null} retry={() => refresh({ force: true })} startupReady={Boolean(error)} /></>;
   }
 
   if (!snapshot.settings.setupCompleted) {
@@ -163,6 +165,8 @@ function PersonalHomeScreen() {
   const todayTotal = orderedDueToday.length;
   const onlyExpired = todayTotal === 0 && expiredRows.length > 0;
   const showExpired = onlyExpired || expiredExpanded;
+  const expiredRemainder = expiredRows.length - HOME_CHORE_PREVIEW_LIMIT;
+  const todayRemainder = todayTotal - HOME_CHORE_PREVIEW_LIMIT;
   const todayDone = orderedDueToday.filter(row => row.task.completed).length;
   const summary = homeSummary(todayTotal, todayDone);
   const todayWaste = sources.flatMap(scope => scope.snapshot.upcomingWasteDates.filter(occurrence => occurrence.date === scope.today)
@@ -173,6 +177,7 @@ function PersonalHomeScreen() {
   const mixedSources = visibleSources.size > 1;
   const needsChoreSetup = !sources.some(scope => scope.snapshot.chores.some(chore => chore.enabled && !chore.archived));
   const groupName = workspace?.active ? workspace.group?.displayName ?? snapshot.household.name : snapshot.household.name;
+  const onRecord = () => router.push('/record-chore');
   const renderTask = (row: HomeTaskRow, index: number, last: boolean, overdue = false, sectionDate = today) => {
     const { task, chore, source } = row;
     const differentDay = !overdue && sectionDate === today && row.today !== today;
@@ -187,6 +192,14 @@ function PersonalHomeScreen() {
         onToggle={completion.canToggle(task) ? () => void completion.toggle(task) : undefined} />
     </HomeMotionRow>;
   };
+
+  const renderSection = (rows: readonly HomeTaskRow[], remaining: number, expanded: boolean, onToggle: () => void, overdue = false) => <>
+    <View style={taskListStyle}>{rows.slice(0, HOME_CHORE_PREVIEW_LIMIT).map((row, index, visible) =>
+      renderTask(row, index, index === visible.length - 1, overdue))}</View>
+    {remaining > 0 ? <HomeMoreChores count={remaining} expanded={expanded} section={overdue ? '期限を過ぎた家事' : '今日の家事'} onToggle={onToggle} /> : null}
+    {remaining > 0 && expanded ? <View style={taskListStyle}>{rows.slice(HOME_CHORE_PREVIEW_LIMIT).map((row, index) =>
+      renderTask(row, index + HOME_CHORE_PREVIEW_LIMIT, index === remaining - 1, overdue))}</View> : null}
+  </>;
 
   return (
     <PersonalHomeFrame today={today} workspaceName={snapshot.sharing ? groupName : undefined} backdrop={forecast.backdrop}
@@ -204,9 +217,9 @@ function PersonalHomeScreen() {
 
       <HomeWasteLabels entries={todayWaste.map(({ occurrence, key, source }) => ({ key, label: occurrence.label, source }))} />
 
-      {todayTotal || expiredRows.length ? <SectionHeading title={onlyExpired ? '期限を過ぎた家事' : '今日の家事'} trailing={todayTotal > 1 || expiredRows.length > 1
-        ? <LoadSortButton order={display.order} onPress={display.toggle} /> : undefined} /> : null}
-      {todayTotal > 0 ? <View style={taskListStyle}>{orderedDueToday.map((row, index) => renderTask(row, index, index === orderedDueToday.length - 1))}</View> : null}
+      {todayTotal || expiredRows.length ? <SectionHeading title={onlyExpired ? '期限を過ぎた家事' : '今日の家事'}
+        trailing={todayTotal > 1 || expiredRows.length > 1 ? <LoadSortButton order={display.order} onPress={display.toggle} /> : undefined} /> : null}
+      {todayTotal > 0 ? renderSection(orderedDueToday, todayRemainder, todayExpanded, () => setTodayExpanded(value => !value)) : null}
       {todayTotal === 0 && expiredRows.length === 0 && upcomingKnown ? (
         <HomeEmptyChores message={needsChoreSetup ? '家事が未設定' : '今日の家事はありません。'}
           action={needsChoreSetup && upcomingKnown ? { title: '家事を選ぶ', onPress: () => router.push('/chores') } : undefined} />
@@ -214,10 +227,11 @@ function PersonalHomeScreen() {
 
       {expiredRows.length ? <View>
         {!onlyExpired ? <HomeExpiredHeading count={expiredRows.length} expanded={expiredExpanded} onToggle={() => setExpiredExpanded(value => !value)} /> : null}
-        {showExpired ? <View style={taskListStyle}>{expiredRows.map((row, index) => renderTask(row, index, index === expiredRows.length - 1, true))}</View> : null}
+        {showExpired ? renderSection(expiredRows, expiredRemainder, moreExpired, () => setMoreExpired(value => !value), true) : null}
       </View> : null}
 
-      {forecast.week ? <HomeWeeklyForecast {...forecast.week} onOpen={() => router.push('/weather-forecast')} /> : null}
+      <HomeRecordChore onPress={onRecord} />
+      {forecast.week ? <HomeWeeklyForecast {...forecast.week} showUnavailable onOpen={() => router.push('/weather-forecast')} /> : null}
       {showUpcoming ? <HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /> : null}
 
       {upcomingByDate.length ? upcomingByDate.map(([date, entries]) => (

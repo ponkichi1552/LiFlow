@@ -3,13 +3,15 @@ import type { PersonalDateTaskCommand } from '../../domain/scheduling/date-task-
 import { parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { assertSharedIdentifier } from '../sharing/identifier.ts';
 import type { V2RoundReference, V2RetainedUndoReference } from '../sharing/v2/actions';
+import type { V2HistoryOnlyReference } from '../sharing/v2/history-only-completion';
 import type { CompletionIntent } from './completion-intents';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
 export type PersonalCompletionTarget = { kind: 'personal'; command: Omit<PersonalDateTaskCommand, 'completed'> };
-export type SharedCompletionTarget = { kind: 'shared'; ref: V2RoundReference; expectedAssigneeIds: string[];
-  observedCompletionIds?: string[]; precedingCompletionIntentIds?: string[]; retainedUndo?: V2RetainedUndoReference };
+export type SharedCompletionTarget = { kind: 'shared'; observedCompletionIds?: string[]; precedingCompletionIntentIds?: string[]; performedAt?: string }
+  & ({ ref: V2RoundReference; expectedAssigneeIds: string[]; retainedUndo?: V2RetainedUndoReference }
+    | { ref: V2HistoryOnlyReference; expectedAssigneeIds?: never; retainedUndo?: never });
 export type CompletionTarget = PersonalCompletionTarget | SharedCompletionTarget;
 
 function record(value: unknown): Record<string, unknown> {
@@ -35,10 +37,23 @@ export function captureCompletionTarget(value: CompletionTarget): CompletionTarg
   }
   if (target.kind !== 'shared') throw new Error('完了操作の保存先を確認できません。');
   const ref = record(target.ref); assertSharedIdentifier(ref.choreId);
-  if (typeof ref.anchorDate !== 'string' || !Number.isSafeInteger(ref.ruleVersion) || Number(ref.ruleVersion) < 1) throw new Error('共有家事を選び直してください。');
+  if (typeof ref.anchorDate !== 'string') throw new Error('共有家事を選び直してください。');
   parseLocalDate(ref.anchorDate as V2RoundReference['anchorDate']);
   if (ref.subjectUserId !== null) assertSharedIdentifier(ref.subjectUserId);
   if (ref.expectedTimeZone !== undefined && (typeof ref.expectedTimeZone !== 'string' || ref.expectedTimeZone.length > 100)) throw new Error('共有家事の地域を確認できません。');
+  const performedAt = target.performedAt;
+  if (performedAt !== undefined && (typeof performedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(performedAt)
+    || !Number.isFinite(Date.parse(performedAt)))) throw new Error('実施日時を確認してください。');
+  if (ref.historyOnly === true) {
+    assertSharedIdentifier(ref.subjectUserId);
+    if (typeof ref.expectedTimeZone !== 'string' || !ref.expectedTimeZone || target.retainedUndo !== undefined) throw new Error('共有家事を選び直してください。');
+    return { kind: 'shared', ref: { historyOnly: true, choreId: ref.choreId, anchorDate: ref.anchorDate as V2RoundReference['anchorDate'],
+      subjectUserId: ref.subjectUserId, expectedTimeZone: ref.expectedTimeZone },
+      ...(target.observedCompletionIds !== undefined ? { observedCompletionIds: identifiers(target.observedCompletionIds) } : {}),
+      ...(target.precedingCompletionIntentIds !== undefined ? { precedingCompletionIntentIds: identifiers(target.precedingCompletionIntentIds) } : {}),
+      ...(performedAt !== undefined ? { performedAt } : {}) };
+  }
+  if (!Number.isSafeInteger(ref.ruleVersion) || Number(ref.ruleVersion) < 1) throw new Error('共有家事を選び直してください。');
   return { kind: 'shared', ref: { choreId: ref.choreId, anchorDate: ref.anchorDate as V2RoundReference['anchorDate'],
     ruleVersion: Number(ref.ruleVersion), subjectUserId: ref.subjectUserId,
     ...(ref.expectedConfigurationIds !== undefined ? { expectedConfigurationIds: identifiers(ref.expectedConfigurationIds) } : {}),
@@ -46,7 +61,8 @@ export function captureCompletionTarget(value: CompletionTarget): CompletionTarg
     expectedAssigneeIds: identifiers(target.expectedAssigneeIds),
     ...(target.observedCompletionIds !== undefined ? { observedCompletionIds: identifiers(target.observedCompletionIds) } : {}),
     ...(target.precedingCompletionIntentIds !== undefined ? { precedingCompletionIntentIds: identifiers(target.precedingCompletionIntentIds) } : {}),
-    ...(target.retainedUndo !== undefined ? { retainedUndo: captureRetainedUndo(target.retainedUndo, ref) } : {}) };
+    ...(target.retainedUndo !== undefined ? { retainedUndo: captureRetainedUndo(target.retainedUndo, ref) } : {}),
+    ...(performedAt !== undefined ? { performedAt } : {}) };
 }
 function captureRetainedUndo(value: unknown, ref: Record<string, unknown>): V2RetainedUndoReference {
   const retained = record(value);

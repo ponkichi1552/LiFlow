@@ -4,7 +4,7 @@ import { PlannerLoadState } from '@/components/planner-load-state';
 import { SettingsHeader } from '@/components/settings-header';
 import { newEventDraft } from '@/domain/calendar/events';
 import { PlannerCalendar } from '@/features/calendar/planner-calendar';
-import { EMPTY_LOCAL_CALENDAR, readLocalCalendar, saveCalendarDraft, saveCalendarEvent } from '@/platform/storage/calendar-events';
+import { EMPTY_LOCAL_CALENDAR, readLocalCalendar, saveCalendarEvent } from '@/platform/storage/calendar-events';
 import { migrateLocalDatabase } from '@/platform/storage/migrations';
 import { createCalendarReviewPreferences } from './calendar-preferences';
 
@@ -12,18 +12,16 @@ const today = '2026-11-23';
 const timeZone = 'Asia/Tokyo';
 let nameSequence = 0;
 
-async function seedCalendar(database: SQLiteDatabase, seedDraft: boolean) {
+async function seedCalendar(database: SQLiteDatabase) {
   await migrateLocalDatabase(database);
   await database.runAsync('INSERT INTO households (id, name, created_at) VALUES (?, ?, ?)', 'local-household', 'UI確認用のカレンダー', `${today}T00:00:00Z`);
   const value = { ...newEventDraft(today, timeZone), title: '図書館で読書会', location: '中央図書館', startMinute: 540, endMinute: 600 };
   await saveCalendarEvent(database, { expectedRevision: 0, value: { ...value, recurrence: 'weekly' } });
   await saveCalendarEvent(database, { expectedRevision: 0, value: { ...value, title: '返却する本をまとめる', location: '', startMinute: 555, endMinute: 570 } });
-  if (seedDraft) await saveCalendarDraft(database, { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series',
-    value: { ...value, title: '来週の打ち合わせ', notes: '参加者に確認してから保存する。' } });
   return readLocalCalendar(database);
 }
 
-export function CalendarEditReview({ seedDraft, onExit }: { seedDraft: boolean; onExit?(): void }) {
+export function CalendarEditReview({ onExit }: { onExit?(): void }) {
   const [preferences] = useState(() => createCalendarReviewPreferences('day'));
   useEffect(() => () => preferences.display.dispose(), [preferences]);
   const [database, setDatabase] = useState<SQLiteDatabase>();
@@ -37,7 +35,7 @@ export function CalendarEditReview({ seedDraft, onExit }: { seedDraft: boolean; 
     const pending = (async () => {
       const db = await openDatabaseAsync(name, { useNewConnection: true });
       try {
-        const initial = await seedCalendar(db, seedDraft);
+        const initial = await seedCalendar(db);
         if (!disposed) { setSnapshot(initial); setDatabase(db); }
       } catch (cause) {
         if (!disposed) setLoadError('確認用の予定を開けませんでした。');
@@ -51,7 +49,7 @@ export function CalendarEditReview({ seedDraft, onExit }: { seedDraft: boolean; 
       disposed = true;
       void pending.then(db => db.closeAsync()).catch(() => {}).then(() => deleteDatabaseAsync(name)).catch(() => {});
     };
-  }, [seedDraft, attempt]);
+  }, [attempt]);
   const refresh = useCallback(async () => {
     if (database) setSnapshot(await readLocalCalendar(database));
   }, [database]);

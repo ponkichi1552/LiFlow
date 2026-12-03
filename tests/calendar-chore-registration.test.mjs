@@ -249,10 +249,8 @@ for (const platform of ['ios', 'android']) {
     await ui.press('家事を追加'); await flush(ui);
     assert.deepEqual(calls, []); assert.equal(registration.date, '2026-11-05'); assert.deepEqual(navigations, []);
     assert.equal(ui.nodes().filter(node => node.type === 'Modal').length, 1, 'chore selection stays inside the original sheet');
-    const snapshot = await readLocalCalendar(h.database, initial.ownerScope);
+    const snapshot = await readLocalCalendar(h.database);
     assert.equal(snapshot.events.length, 0);
-    assert.equal(snapshot.draft.value.title, '入力を保持');
-    assert.equal(snapshot.draft.ownerScope, initial.ownerScope);
     registration.onBusyChange(true); await ui.flush();
     ui.nodes().find(node => node.type === 'Modal').props.onRequestClose(); registration.onBack(); await ui.flush();
     assert.deepEqual(calls, []); assert.ok(ui.nodes().some(node => node.props.accessibilityLabel === '家事選択を閉じる'));
@@ -463,8 +461,8 @@ for (const platform of ['ios', 'android']) {
       for (const label of ['予定名', '予定の場所', '予定のメモ']) assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === label).props.defaultValue, '');
       assert.equal(ui.button('開始日を選択').props.accessibilityValue.text, '2026/11/05');
       assert.equal(ui.button('終了日を選択').props.accessibilityValue.text, '2026/11/05');
-      const snapshot = await readLocalCalendar(h.database, local.shared.notificationScope);
-      assert.equal(snapshot.draft, null); assert.equal(snapshot.events.length, 0); assert.deepEqual(calls, []);
+      const snapshot = await readLocalCalendar(h.database);
+      assert.equal(snapshot.events.length, 0); assert.deepEqual(calls, []);
       ui.unmount();
     }
   });

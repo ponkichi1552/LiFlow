@@ -27,7 +27,7 @@ function controller(device) {
 }
 async function setup() {
   const base = await fixture(); const owner = await base.device(); await owner.repository.commit(seeds()); const c = controller(owner);
-  let failAfterAdd = false; let failRead = false; let preferences = 0; const mounted = [];
+  let failAfterAdd = false; let failRead = false; let heldRead; let preferences = 0; const mounted = [];
   const decorated = { ...c, actions: { ...c.actions, addWasteSchedule: async value => {
     const result = await c.actions.addWasteSchedule(value);
     if (failAfterAdd) {
@@ -42,21 +42,24 @@ async function setup() {
       return { ownerUserId: 'owner', settings: { frequencyMode: 'balanced', restDays: [], loadLimits: { heavyDailyLimit: 2, normalDailyLimit: 3 } } };
     } });
   const session = { ...source, readModel: async options => {
+    if (heldRead) { const gate = heldRead; heldRead = undefined; gate.entered.resolve(); await gate.release.promise; }
     if (failRead) {
     failRead = false;
     throw new Error('injected view failure');
   }
     return source.readModel(options);
   } };
-  async function mount(platform, view = 'waste') {
+  async function mount(platform, view = 'waste', onBack = () => {}) {
     let focus; const screen = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform,
-      props: { purpose: 'workspace', view, lifecycleManaged: true, loadSession: async () => session, onBack() {}, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; },
+      props: { purpose: 'workspace', view, lifecycleManaged: true, loadSession: async () => session, onBack, onConfiguration() {}, onHistory() {} }, focusEffect: callback => { focus = callback; },
       effectDependencies: true, effect: callback => callback() });
     const leave = focus(); mounted.push(() => { leave(); screen.unmount(); });
     await settle(screen, () => view === 'calendar' ? screen.nodes().some(node => node.props.testID === 'calendar-weeks') : screen.text().includes(view === 'waste' ? '収集日を追加' : '今日の家事'));
     return screen;
   }
-  return { base, owner, c, mount, failAfterNextAdd: () => { failAfterAdd = true; }, preferences: () => preferences,
+  return { base, owner, c, mount, holdNextRead() {
+    const gate = { entered: Promise.withResolvers(), release: Promise.withResolvers() }; heldRead = gate; return gate;
+  }, failAfterNextAdd: () => { failAfterAdd = true; }, preferences: () => preferences,
     read: () => c.readModel(range, { waste: true }), close: () => { mounted.forEach(leave => leave()); owner.connection.close(); } };
 }
 async function selectType(screen, query, label) { await screen.change('ゴミの種類', query); await screen.press(`${label}を選択`); }
@@ -132,7 +135,10 @@ for (const platform of ['ios', 'android']) {
       await f.c.actions.addWasteSchedule(weekly); const before = await f.read(); const home = await f.mount(platform, 'home');
       const list = home.nodes().find(node => node.type === 'FlatList');
       const todayRows = list.props.data.filter(row => row.kind === 'today').map(row => row.item);
-      assert.equal(todayRows[0].source, 'waste'); assert.equal(todayRows[1].source, 'shared');
+      assert.equal(todayRows[0].source, 'shared');
+      assert.equal(todayRows.some(row => row.source === 'waste'), false);
+      assert.match(home.text(), /今日のゴミ出し\s*可燃ごみ/u);
+      assert.equal((home.text().match(/今日のゴミ出し/gu) ?? []).length, 1);
       assert.equal(checkbox(home), undefined);
       const management = await f.mount(platform);
       assert.ok(checkbox(management)); await checkbox(management).props.onPress(); await settle(management, () => Boolean(checkbox(management, true)));
@@ -197,18 +203,39 @@ for (const platform of ['ios', 'android']) {
     } finally { f.close(); }
   });
 
+  test(`${platform} a committed shared collection keeps Back active during refresh and only registers once`, async t => {
+    const f = await setup(); t.after(() => f.close()); let backs = 0;
+    const screen = await f.mount(platform, 'waste', () => { backs++; });
+    await selectType(screen, 'かねん', '可燃ごみ'); await screen.press('火曜');
+    const gate = f.holdNextRead(); t.after(() => gate.release.resolve());
+    const save = screen.button('収集日を追加'); save.props.onPress(); save.props.onPress();
+    await gate.entered.promise; await screen.flush();
+    assert.equal(screen.button('保存中…').props.disabled, true);
+    await screen.press('戻る'); assert.equal(backs, 1);
+    assert.equal((await f.read()).waste.schedules.length, 1);
+    gate.release.resolve(); await settle(screen, () => typeInput(screen).props.editable);
+  });
+
   test(`${platform} a durable shared waste addition survives a failed refresh and retries only its read without creating another schedule`, async t => {
     const f = await setup();
     try {
       const screen = await f.mount(platform); const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await selectType(screen, 'かねん', '可燃ごみ'); await screen.press('火曜');
-      t.mock.timers.enable({ apis: ['setTimeout'] });
+      // Hold only this display retry. Signed-event verification yields to real
+      // zero-delay timers under CPU load and must finish before asserting the save.
+      const timeout = globalThis.setTimeout;
+      let retry;
+      t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+        if (delay === 400) { retry = () => callback(...args); return undefined; }
+        return timeout(callback, delay, ...args);
+      });
       f.failAfterNextAdd(); const save = screen.button('収集日を追加'); save.props.onPress(); save.props.onPress();
       await settle(screen, () => typeInput(screen).props.editable === false && !screen.text().includes('保存中') && !screen.text().includes('未登録'));
       assert.equal((await f.read()).waste.schedules.length, 1); assert.equal(screen.button('収集日を追加').props.disabled, true);
       assert.equal(typeInput(screen).props.editable, false);
       assert.doesNotMatch(screen.text(), /収集日は保存済みです|表示を更新/u);
-      t.mock.timers.tick(400);
+      assert.equal(typeof retry, 'function');
+      retry();
       await settle(screen, () => screen.text().includes('登録済み1種類'));
       assert.equal((await f.read()).waste.schedules.length, 1); assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before + 1);
     } finally { f.close(); }

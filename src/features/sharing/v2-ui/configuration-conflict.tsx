@@ -37,7 +37,7 @@ export function V2ConfigurationConflict({ model, row, controller, onSaved, onBac
       : cause instanceof Error ? cause.message : '候補を保存できませんでした。'); }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   };
-  return <View style={styles.group}>{onBack ? <BackButton disabled={busy} onPress={() => { if (!pending.current) onBack(); }} /> : null}
+  return <View style={styles.group}>{onBack ? <BackButton onPress={onBack} /> : null}
     <Text accessibilityRole="alert" style={styles.error}>共通設定が競合しています。候補を開いて確認してください。</Text>
     {saved ? <AppButton title="保存済みの設定を再読込" variant="secondary" disabled={busy} onPress={() => void onSaved().catch(() => setError('端末に保存済みです。画面を開き直してください。'))} /> : <>
       {row.candidates.some(candidate => expanded[candidate.operationId]) ? <V2TextField label="競合解決の適用開始日" value={from} editable={!busy}

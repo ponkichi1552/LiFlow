@@ -113,7 +113,7 @@ const storedEvents: CalendarEvent[] = [
 function createSearchBinding(scenario: SearchScenario): LocalCalendarBinding {
   let failures = scenario === 'search-exhausted' ? 3 : 1;
   return {
-    snapshot: { events: scenario === 'search-empty' ? storedEvents : [], categories: [...INITIAL_CATEGORIES], exceptions: [], draft: null },
+    snapshot: { events: scenario === 'search-empty' ? storedEvents : [], categories: [...INITIAL_CATEGORIES], exceptions: [] },
     loading: false, error: null, refresh: async () => {},
     historyLimited: scenario !== 'search-empty',
     async readHistoryPage(cursor) {

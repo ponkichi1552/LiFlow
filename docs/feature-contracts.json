@@ -584,7 +584,7 @@
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} a resumed shared occurrence draft keeps its edits and saves the latest exact location once on the future branch"
+        "name": "${platform} a shared occurrence keeps edits within the open form and saves the latest exact location once on the future branch"
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
@@ -592,7 +592,7 @@
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} a resumed shared future draft refuses a newly received exception but a one occurrence edit may keep the unrelated change"
+        "name": "${platform} an open shared future edit refuses a newly received exception but a one occurrence edit may keep the unrelated change"
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
@@ -608,23 +608,15 @@
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} switching accounts inside the same group isolates unsent calendar drafts and restores each owners own draft"
+        "name": "${platform} shared appointment entry and temporary categories stay in the open editor and are scoped to its owner"
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} an account switch while editing a shared event stops queued draft writes and deferred signed submissions"
-      },
-      {
-        "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "${platform} the custom repeat route verifies the draft owner while reading and again when a delayed SQLite save runs"
-      },
-      {
-        "file": "tests/calendar-noop-save.test.mjs",
-        "name": "calendar draft reads and the fifty draft limit isolate each owner while retaining unassigned rows"
+        "name": "${platform} an account switch while editing a shared event stops deferred signed submissions without saving the input"
       },
       {
         "file": "tests/calendar-source-switch.test.mjs",
-        "name": "${platform} deselecting a chore clears the same editor's saved shared draft before closing an empty personal form"
+        "name": "${platform} switching from a shared appointment to chore selection and back keeps unsaved text out of SQLite"
       },
       {
         "file": "tests/calendar-source-switch.test.mjs",
@@ -669,6 +661,26 @@
       {
         "file": "tests/calendar-week.test.mjs",
         "name": "weekly display remains process local and resets to month after the approved idle interval"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
+        "name": "a narrow week preview gives up extra characters before the requested reading size"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
+        "name": "weekly title fitting keeps enlarged text unless a moderate adjustment completes the actual name"
+      },
+      {
+        "file": "tests/ui-review-calendar-fixtures.test.mjs",
+        "name": "${platform} adjacent overnight chore rounds keep separate dates and preview their full title when it fits"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
+        "name": "the weekly opening keeps now and the first real appointment visible together only when both fit"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
+        "name": "${platform} an expanded weekly chore can open its full-width day and retain the other expanded dates on return"
       },
       {
         "file": "tests/calendar-week.test.mjs",
@@ -1065,6 +1077,10 @@
       {
         "file": "tests/sharing-workspace-provider.test.mjs",
         "name": "android foreground sync wakes only for startup remote changes unfinished retries and resume"
+      },
+      {
+        "file": "tests/sharing-workspace-provider.test.mjs",
+        "name": "${platform} a pending group invitation still receives approval after its foreground listener terminates"
       },
       {
         "file": "tests/sharing-v2-native-workspace.test.mjs",
@@ -1842,15 +1858,11 @@
     "manualReview": "docs/chore-library-calendar-review-2026-11-13.md"
   },
   {
-    "feature": "calendar-search-explicit-drafts-and-visible-classification",
+    "feature": "calendar-search-unsaved-input-and-visible-classification",
     "tests": [
       {
         "file": "tests/calendar-ux-search-drafts.test.mjs",
         "name": "${platform} a stale calendar edit preserves unrelated saved changes and asks about overlapping input"
-      },
-      {
-        "file": "tests/calendar-ux-search-drafts.test.mjs",
-        "name": "${platform} saving a new appointment consumes its own draft and retains other personal drafts"
       },
       {
         "file": "tests/calendar-ux-search-drafts.test.mjs",
@@ -1894,15 +1906,11 @@
       },
       {
         "file": "tests/calendar-ux-search-drafts.test.mjs",
-        "name": "closing an appointment offers explicit draft or discard without saving a fake event"
+        "name": "closing an appointment immediately discards unsaved input"
       },
       {
         "file": "tests/calendar-ux-search-drafts.test.mjs",
-        "name": "blank appointment exits leave no draft and concurrent newer input cannot be discarded"
-      },
-      {
-        "file": "tests/calendar-ux-search-drafts.test.mjs",
-        "name": "calendar search displays the saved event date without editing and draft list exposes nonlatest edits"
+        "name": "calendar search displays the saved event date without editing"
       },
       {
         "file": "tests/calendar-ux-search-drafts.test.mjs",
@@ -2099,6 +2107,22 @@
     "feature": "waste-onboarding",
     "tests": [
       {
+        "file": "tests/onboarding-waste-reconciliation.test.mjs",
+        "name": "first run removes an existing collection through the waste page and keeps its undo receipt"
+      },
+      {
+        "file": "tests/onboarding-waste-reconciliation.test.mjs",
+        "name": "finishing setup preserves separately edited, added and removed collection rules"
+      },
+      {
+        "file": "tests/onboarding-waste-reconciliation.test.mjs",
+        "name": "first run reconciles different edits to an existing collection without losing either change"
+      },
+      {
+        "file": "tests/onboarding-waste-reconciliation.test.mjs",
+        "name": "first run shows the latest changed rule on a deletion conflict and preserves the other pending deletion"
+      },
+      {
         "file": "tests/feature-screen-contracts.test.mjs",
         "name": "feature screen contract: onboarding can register weekly, biweekly and monthly waste then reach home"
       },
@@ -2256,7 +2280,15 @@
       },
       {
         "file": "tests/widget-layout.test.mjs",
-        "name": "the Android chore widget shows priority and remaining count"
+        "name": "the Android chore widget shows the remaining count and supplied chore order"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "Android chore widgets expose the number of completion rows that fit and replay every tall target without a drawing height"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "wide Android chore widgets show four or more tasks and replay late completion targets without dimensions"
       },
       {
         "file": "tests/calendar-widget-snapshot.test.mjs",
@@ -2265,6 +2297,22 @@
       {
         "file": "tests/widget-layout.test.mjs",
         "name": "the iOS large calendar widget keeps short consecutive appointments readable"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the iOS calendar timeline preserves full ranges in both overlapping lanes"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the medium iOS calendar widget displays six upcoming events in row order and counts the remainder"
+      },
+      {
+        "file": "tests/widget-layout.test.mjs",
+        "name": "the large iOS calendar grid displays twelve full-day entries and keeps the gap when all fit"
+      },
+      {
+        "file": "tests/calendar-widget-snapshot.test.mjs",
+        "name": "calendar widget counts all-day and simultaneous appointments in the bounded large agenda"
       },
       {
         "file": "tests/calendar-widget-snapshot.test.mjs",
@@ -2285,6 +2333,10 @@
       {
         "file": "tests/calendar-widget-android.test.mjs",
         "name": "Android calendar widget publishes dated and expiring snapshots"
+      },
+      {
+        "file": "tests/calendar-widget-android.test.mjs",
+        "name": "Android calendar opens its displayed date from the full launcher cell before and after its first snapshot"
       }
     ]
   },
@@ -2385,6 +2437,10 @@
       },
       {
         "file": "tests/mobile-navigation.test.mjs",
+        "name": "${platform} a directly opened shared detail releases the splash and accepts Back before its first read"
+      },
+      {
+        "file": "tests/mobile-navigation.test.mjs",
         "name": "mobile onboarding back control retains selections when moving backward and forward"
       },
       {
@@ -2433,27 +2489,106 @@
   {
     "feature": "home-weather-forecast-display",
     "tests": [
-      { "file": "tests/home-ux.test.mjs", "name": "home weather display is opt-in and persists locally without affecting sort order" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "home forecast uses the shortest current interval and never substitutes past or expired measurements" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weekly home forecast uses Japanese dates and preserves gaps at local noon" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "home forecast details preserve provider periods and distinguish unavailable results from zero rain" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weather detail displays one rain probability with its exact window and keeps gaps between multiple windows" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weather swipes turn one day from a forecast panel while keeping it at the same reading position" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "weather day swipes retain a selected clock time through missing readings and days" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "detailed MET measurements survive transport and preserve the period and the unavailable fields" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "official short-range weather and probability take priority without modifying MET planning data" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "either source can fill a missing daily field but a partial forecast is not a daily extreme" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "elapsed forecasts survive refresh during the same Japanese day and disappear after midnight" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "local three-hour forecasts fill measurement gaps without replacing exact MET readings or inventing wind speeds" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "expiry of one weather feed leaves the other feed available for display" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "Open-Meteo supplies actual three-hour windows only on days without official rain probability" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "the Supabase transport only reads the additional source when the primary probability forecast has a gap" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "long-range weather fills missing hourly fields and closes the temperature line with next midnight" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "the detailed forecast requests the supplemental measurements independently of official rain" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "temperature axes use readable steps and do not exaggerate constant or tiny changes" },
-      { "file": "tests/met-adaptive-weather.test.mjs", "name": "the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged" },
-      { "file": "tests/ui-review-home-data.test.mjs", "name": "home weather can be turned off and on without changing the chores" },
-      { "file": "tests/calendar-navigation-ux.test.mjs", "name": "calendar forecasts annotate dates without changing date actions or adding a dock button" }
+      {
+        "file": "tests/home-ux.test.mjs",
+        "name": "home weather display is opt-in and persists locally without affecting sort order"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "home forecast uses the shortest current interval and never substitutes past or expired measurements"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weekly home forecast uses Japanese dates and preserves gaps at local noon"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "home forecast details preserve provider periods and distinguish unavailable results from zero rain"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather detail displays one rain probability with its exact window and keeps gaps between multiple windows"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather swipes turn one day from a forecast panel while keeping it at the same reading position"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather day swipes retain a selected clock time through missing readings and days"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather detail slides only for a selected new date, in its direction, and respects reduced motion"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather graph taps choose an hour without consuming horizontal or vertical drags"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather detail reaches the sixteenth supplied day and switches temperature at the same hour on a single scale"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "detailed MET measurements survive transport and preserve the period and the unavailable fields"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "official short-range weather and probability take priority without modifying MET planning data"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "either source can fill a missing daily field but a partial forecast is not a daily extreme"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "elapsed forecasts survive refresh during the same Japanese day and disappear after midnight"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "local three-hour forecasts fill measurement gaps without replacing exact MET readings or inventing wind speeds"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "expiry of one weather feed leaves the other feed available for display"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "Open-Meteo supplies actual three-hour windows only on days without official rain probability"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "the Supabase transport only reads the additional source when the primary probability forecast has a gap"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "long-range weather fills missing hourly fields and closes the temperature line with next midnight"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "the detailed forecast requests the supplemental measurements independently of official rain"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "weather uses real one-hour precipitation over overlapping six-hour totals and preserves missing hours"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "temperature axes use readable steps and do not exaggerate constant or tiny changes"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged"
+      },
+      {
+        "file": "tests/ui-review-home-data.test.mjs",
+        "name": "home weather can be turned off and on without changing the chores"
+      },
+      {
+        "file": "tests/calendar-navigation-ux.test.mjs",
+        "name": "calendar forecasts annotate dates without changing date actions or adding a dock button"
+      }
     ],
     "manualReview": "docs/testing-strategy.md"
   },
@@ -3578,6 +3713,10 @@
       {
         "file": "tests/sharing-workspace-provider.test.mjs",
         "name": "ios foreground sharing listener errors recheck membership instead of leaving revoked groups actionable until the next interval"
+      },
+      {
+        "file": "tests/sharing-workspace-overlap.test.mjs",
+        "name": "${platform} an older membership refresh cannot replace a newer group after its identity check resumes"
       },
       {
         "file": "tests/sharing-workspace-provider.test.mjs",
@@ -6443,6 +6582,48 @@
         "name": "v2 every isolated preview route denies release execution before opening the fixture"
       }
     ]
+  },
+  {
+    "feature": "quick-personal-chore-recording",
+    "tests": [
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "recording a personal chore before its recommendation anchors the next round on the actual day and Undo restores it"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "a dated private record works for an unscheduled catalog chore and Undo leaves it unregistered"
+      },
+      {
+        "file": "tests/ui-review-home-data.test.mjs",
+        "name": "the home recording flow uses named categories and a second tap cancels the same pending completion"
+      }
+    ],
+    "manualReview": "docs/testing-strategy.md"
+  },
+  {
+    "feature": "quick-shared-chore-recording",
+    "tests": [
+      {
+        "file": "tests/ui-review-home-data.test.mjs",
+        "name": "the recording screen switches to a shared chore outside its suggested day and immediately toggles the correct shared round"
+      },
+      {
+        "file": "tests/sharing-completion-intents.test.mjs",
+        "name": "the shared recording list can save a past day within a chore window and undo only the chosen report"
+      }
+    ],
+    "manualReview": "docs/testing-strategy.md"
+  },
+  {
+    "feature": "android-analysis-consent-uses-its-dialog-insets",
+    "tests": [
+      {
+        "file": "tests/development-appliance-review.test.mjs",
+        "name": "Android PDF consent protects both actions using the dialog window and Back retains the selected PDF"
+      }
+    ],
+    "manualReview": "docs/testing-strategy.md"
   },
   {
     "feature": "appliance-client-receives-results-after-leaving-the-review-route",
@@ -9422,19 +9603,11 @@
       },
       {
         "file": "tests/local-calendar.test.mjs",
-        "name": "local calendar SQLite CRUD CAS exceptions and drafts survive reopen while personal chores history and Google links remain independent"
+        "name": "local calendar SQLite CRUD and exceptions preserve personal chores history and Google links"
       },
       {
         "file": "tests/local-calendar.test.mjs",
         "name": "local calendar concurrent saves reject stale revisions and series rule changes preserve exceptions by default"
-      },
-      {
-        "file": "tests/local-calendar.test.mjs",
-        "name": "saving another calendar event never discards an unrelated new or existing draft"
-      },
-      {
-        "file": "tests/local-calendar.test.mjs",
-        "name": "birthday and ordinary event drafts remain independent when saved discarded and resumed from calendar"
       },
       {
         "file": "tests/local-calendar.test.mjs",
@@ -9443,6 +9616,10 @@
       {
         "file": "tests/local-calendar.test.mjs",
         "name": "local calendar refuses shared DB adapters before any write and a failed UI listener cannot turn a committed event into a failed save"
+      },
+      {
+        "file": "tests/local-calendar.test.mjs",
+        "name": "version 36 removes legacy appointment drafts and keeps saved events exceptions and reminders"
       }
     ]
   },
@@ -9459,7 +9636,7 @@
       },
       {
         "file": "tests/native-calendar.test.mjs",
-        "name": "${platform} native editor retains a closed draft and reuses preset and custom RGB classification colors"
+        "name": "${platform} native editor saves recurrence and custom RGB classification with the appointment"
       },
       {
         "file": "tests/native-calendar.test.mjs",
@@ -9472,10 +9649,6 @@
       {
         "file": "tests/native-calendar.test.mjs",
         "name": "${platform} saving an event in another month brings its actual date into the month viewport"
-      },
-      {
-        "file": "tests/native-calendar.test.mjs",
-        "name": "iOS interactive editor dismissal keeps the latest draft visible when SQLite fails and allows a safe retry"
       },
       {
         "file": "tests/native-calendar.test.mjs",
@@ -9503,7 +9676,7 @@
     "manualReview": "docs/testing-strategy.md"
   },
   {
-    "feature": "calendar-custom-recurrence-and-private-draft-round-trip",
+    "feature": "calendar-custom-recurrence-and-temporary-editor-input",
     "tests": [
       {
         "file": "tests/calendar-custom-recurrence.test.mjs",
@@ -9523,7 +9696,7 @@
       },
       {
         "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "custom cadence edits preserve existing exceptions by default and draft digests reveal no input text"
+        "name": "custom cadence edits preserve existing exceptions by default"
       },
       {
         "file": "tests/calendar-custom-recurrence.test.mjs",
@@ -9531,27 +9704,11 @@
       },
       {
         "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "${platform} choosing custom repeat saves unfinished private input before routing and keeps custom as the final option"
-      },
-      {
-        "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "returning from custom settings waits for the matching stored draft instead of reopening a stale rule"
+        "name": "${platform} custom repeat keeps private input in the editor until the appointment is saved"
       },
       {
         "file": "tests/calendar-custom-recurrence.test.mjs",
         "name": "iOS wheel keeps native motion authoritative while capturing every intermediate choice and the final value"
-      },
-      {
-        "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "custom repeat route applies only a personal draft and returns to the original workspace with an exact content digest"
-      },
-      {
-        "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "leaving custom recurrence without applying returns the exact draft without refreshing appointment history"
-      },
-      {
-        "file": "tests/calendar-custom-recurrence.test.mjs",
-        "name": "direct custom route links cannot change birthday cadence or a single occurrence and cannot redirect outside the calendar"
       }
     ]
   },
@@ -9890,6 +10047,10 @@
       {
         "file": "tests/appliance-worker-routing.test.mjs",
         "name": "a terminal Northflank run that never took its ticket falls back even without another queued PDF"
+      },
+      {
+        "file": "tests/appliance-worker-routing.test.mjs",
+        "name": "a resumed Modal-only PDF dispatch skips the primary slot and its availability wait"
       },
       {
         "file": "tests/appliance-worker-routing.test.mjs",
@@ -10623,10 +10784,6 @@
         "name": "a changed membership scope clears the cold display even when an earlier workspace is still opening"
       },
       {
-        "file": "tests/calendar-observer-recovery.test.mjs",
-        "name": "cold group display reads personal events without starting Auth for unpublished group drafts"
-      },
-      {
         "file": "tests/cold-private-completion.test.mjs",
         "name": "${platform} ${label}"
       },
@@ -10697,11 +10854,11 @@
       },
       {
         "file": "tests/calendar-recalculation.test.mjs",
-        "name": "SQLite draft and category notifications update observers without invalidating housework while saved events do invalidate it"
+        "name": "SQLite category notifications update observers without invalidating housework while saved events do invalidate it"
       },
       {
         "file": "tests/calendar-recalculation.test.mjs",
-        "name": "draft and category observation preserves event inputs but actual edits and exception changes invalidate them"
+        "name": "calendar observation preserves event inputs but actual edits and exception changes invalidate them"
       },
       {
         "file": "tests/workspace-display-cache.test.mjs",
@@ -11504,6 +11661,26 @@
     "feature": "store-subscription-account-bound-entitlement",
     "tests": [
       {
+        "file": "tests/subscription-screen.test.mjs",
+        "name": "a monthly offer displays the localized store price and forwards purchase, restore, and both legal actions"
+      },
+      {
+        "file": "tests/subscription-screen.test.mjs",
+        "name": "billing recovery shows the verified access and routes to one appropriate action without offering duplicate purchases"
+      },
+      {
+        "file": "tests/subscription-screen.test.mjs",
+        "name": "a signed-out subscriber can sign in and check an existing deletion receipt without invoking a purchase"
+      },
+      {
+        "file": "tests/subscription-screen.test.mjs",
+        "name": "the subscription review exercises purchase, confirmation, logout and restoration entirely with in-memory state"
+      },
+      {
+        "file": "tests/subscription-screen.test.mjs",
+        "name": "${platform} the subscription screen requires legal links and a store product, preserves restore and resets the previous account's purchase state"
+      },
+      {
         "file": "tests/subscription-security.test.mjs",
         "name": "subscription certificates verify real Ed25519 across server and mobile and reject tampering accounts keys replay and expired access"
       },
@@ -11574,6 +11751,10 @@
       {
         "file": "tests/subscription-runtime-recovery.test.mjs",
         "name": "a fresh authenticated server response recovers an accidental future wall clock without accepting an old signed revision"
+      },
+      {
+        "file": "tests/subscription-purchase-recovery.test.mjs",
+        "name": "${platform} the subscription route restores a paid purchase while the price is still loading"
       },
       {
         "file": "tests/subscription-purchase-recovery.test.mjs",
@@ -11806,7 +11987,7 @@
       },
       {
         "file": "tests/usability-five-fixes.test.mjs",
-        "name": "chevrons use the active theme accent when the appearance changes"
+        "name": "icon-only chevrons use the active theme control accent when the appearance changes"
       },
       {
         "file": "tests/completion-intents-ui.test.mjs",
@@ -11822,15 +12003,15 @@
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} a committed shared calendar save survives draft-cleanup failure and restart without duplicating a series"
+        "name": "${platform} replaying the same explicit calendar save signs once and a separate identical new event signs again"
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} shared calendar post-commit cleanup preserves a newer draft saved by another editor"
+        "name": "${platform} finishing a recovered shared reminder cannot overwrite a newer personal notification choice"
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
-        "name": "${platform} a lost shared calendar commit reply retries the persisted command and failed pre-commit saves retain their draft"
+        "name": "${platform} lost shared calendar replies retry once while rejected submissions leave no saved input or reminder work"
       },
       {
         "file": "tests/sharing-v2-calendar-recovery.test.mjs",
@@ -12051,10 +12232,6 @@
         "name": "an appliance reset displays the accepted retained cycle after an in-flight save${newer ? ' without erasing a newer edit' : ''}"
       },
       {
-        "file": "tests/local-calendar.test.mjs",
-        "name": "a stale recurring editor draft can be explicitly discarded without deleting another round or a newer draft"
-      },
-      {
         "file": "tests/feature-screen-contracts.test.mjs",
         "name": "committed first-run setup retries only display loading after a refresh failure and cannot replay old choices"
       },
@@ -12143,10 +12320,6 @@
       {
         "file": "tests/processing-efficiency-regressions.test.mjs",
         "name": "resetting already-default personal schedules preserves the reusable snapshot and writes no definition or schedule rows"
-      },
-      {
-        "file": "tests/processing-efficiency-regressions.test.mjs",
-        "name": "${platform} draft keystrokes read only drafts and a saved event arriving during a draft read still refreshes real availability"
       },
       {
         "file": "tests/local-notification-reconciliation.test.mjs",
@@ -14031,7 +14204,7 @@
       },
       {
         "file": "tests/planning-input-revision.test.mjs",
-        "name": "personal planning revisions follow actual committed inputs across SQLite connections, excluding drafts and Google bookkeeping"
+        "name": "personal planning revisions follow actual committed inputs across SQLite connections, excluding Google bookkeeping"
       },
       {
         "file": "tests/calendar-observer-recovery.test.mjs",
@@ -14050,10 +14223,6 @@
   {
     "feature": "audit-2026-11-07-interaction-and-settings-isolation",
     "tests": [
-      {
-        "file": "tests/calendar-observer-recovery.test.mjs",
-        "name": "draft notifications after an unchanged full refresh do not repeatedly serialize saved calendar events"
-      },
       {
         "file": "tests/sharing-v2-native-workspace.test.mjs",
         "name": "a delta-only shared worker leaves full history maintenance to foreground while preserving all delta domains"
@@ -14234,15 +14403,7 @@
     "tests": [
       {
         "file": "tests/calendar-part-audit.test.mjs",
-        "name": "calendar drafts retain whitespace-only unfinished titles without trapping the editor on close"
-      },
-      {
-        "file": "tests/calendar-part-audit.test.mjs",
-        "name": "an older local event save cannot erase newer unfinished input for the same editor scope"
-      },
-      {
-        "file": "tests/calendar-part-audit.test.mjs",
-        "name": "an invalid occurrence-only draft or empty deletion anchor cannot become a whole-series command"
+        "name": "an invalid occurrence-only save or empty deletion anchor cannot become a whole-series command"
       },
       {
         "file": "tests/calendar-part-audit.test.mjs",
@@ -14258,7 +14419,7 @@
       },
       {
         "file": "tests/calendar-part-audit.test.mjs",
-        "name": "${platform} adding opens a fresh uncategorized appointment and saved personal and group drafts remain available"
+        "name": "${platform} adding reopens a fresh uncategorized appointment after discarding edits"
       },
       {
         "file": "tests/calendar-part-audit.test.mjs",
@@ -14365,6 +14526,10 @@
       },
       {
         "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "a stalled Supabase weather read returns the saved forecast on deadline and the next refresh recovers"
+      },
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
         "name": "a regional forecast body cannot bypass its byte limit by omitting or understating Content-Length"
       }
     ]
@@ -14433,10 +14598,6 @@
       {
         "file": "tests/calendar-additional-audit.test.mjs",
         "name": "Google event links accept Calendar destinations and reject unrelated URLs"
-      },
-      {
-        "file": "tests/calendar-additional-audit.test.mjs",
-        "name": "explicit calendar draft discard cannot delete newer input saved by another editor"
       }
     ]
   },
@@ -14510,10 +14671,6 @@
       {
         "file": "tests/calendar-observer-recovery.test.mjs",
         "name": "switching calendar databases hides the previous database snapshot before the next read resolves"
-      },
-      {
-        "file": "tests/calendar-observer-recovery.test.mjs",
-        "name": "changing group-draft visibility projects retained drafts immediately without rereading unchanged SQLite input"
       }
     ]
   },
@@ -15544,15 +15701,6 @@
     ]
   },
   {
-    "feature": "audit50-F003",
-    "tests": [
-      {
-        "file": "tests/audit50-storage-work.test.mjs",
-        "name": "audit50 saving one existing calendar draft does not load and validate the other forty nine drafts"
-      }
-    ]
-  },
-  {
     "feature": "audit50-F004",
     "tests": [
       {
@@ -16463,7 +16611,7 @@
     "tests": [
       {
         "file": "tests/own-birthday-settings.test.mjs",
-        "name": "own birthday date replaces one annual nonblocking event while preserving other birthdays and drafts"
+        "name": "own birthday date replaces one annual nonblocking event while preserving other birthdays"
       },
       {
         "file": "tests/own-birthday-settings.test.mjs",
@@ -17155,15 +17303,15 @@
       },
       {
         "file": "tests/calendar-noop-save.test.mjs",
-        "name": "identical Calendar saves still reject stale series exceptions and current Google read-only authority before clearing drafts or reminders"
+        "name": "identical Calendar saves still reject stale series exceptions and current Google read-only authority before changing reminders"
       },
       {
         "file": "tests/calendar-noop-save.test.mjs",
-        "name": "an unchanged Calendar body saves only changed private reminders clears its submitted draft and retains newer or shared drafts without event demand"
+        "name": "an unchanged Calendar body saves only changed private reminders without event demand"
       },
       {
         "file": "tests/calendar-noop-save.test.mjs",
-        "name": "an unchanged Calendar save rolls back reminder and submitted-draft changes together and emits no premature notification"
+        "name": "a failed private reminder save rolls back and emits no premature notification"
       },
       {
         "file": "tests/calendar-noop-save.test.mjs",
@@ -17171,7 +17319,7 @@
       },
       {
         "file": "tests/calendar-save-recovery.test.mjs",
-        "name": "${platform} a resumed edited appointment rolls back on draft cleanup failure and saves exactly once on retry"
+        "name": "${platform} an appointment stays editable when its save fails and saves exactly once on retry"
       },
       {
         "file": "tests/calendar-save-recovery.test.mjs",
@@ -17498,7 +17646,7 @@
     "tests": [
       {
         "file": "tests/calendar-ux-search-drafts.test.mjs",
-        "name": "calendar search bounds automatic retries to the unread page and cancels them with the search"
+        "name": "calendar search retries the unread page automatically while preserving partial results"
       },
       {
         "file": "tests/calendar-week.test.mjs",
@@ -17671,6 +17819,44 @@
       {
         "file": "tests/sharing-delivery-cloud.integration.mjs",
         "name": "shared deletion retains a quarantined event while erasing other fully received events"
+      }
+    ]
+  },
+  {
+    "feature": "saved-shared-notice-migration-and-wire-compatibility",
+    "tests": [
+      {
+        "file": "tests/sharing-v2-calendar-recovery.test.mjs",
+        "name": "legacy draft removal recovers only verified submitted reminders without retaining appointment text or signing again"
+      },
+      {
+        "file": "tests/sharing-v2-calendar-recovery.test.mjs",
+        "name": "private reminder receipts leave signed calendar creation, exception, future split, Undo and the received projection identical"
+      },
+      {
+        "file": "tests/sharing-v2-calendar-recovery.test.mjs",
+        "name": "a recovery visit overlapping a lost reply delivers the confirmed private reminder without another visit"
+      }
+    ]
+  },
+  {
+    "feature": "shared-screen-navigation-during-operations",
+    "tests": [
+      {
+        "file": "tests/home-ux.test.mjs",
+        "name": "shared destinations without a forecast or home sorting perform zero synchronous home preference reads"
+      },
+      {
+        "file": "tests/group-settings-navigation.test.mjs",
+        "name": "${platform} browsing group settings while a confirmed copy waits keeps the chosen destination"
+      },
+      {
+        "file": "tests/sharing-v2-google-ui.test.mjs",
+        "name": "${platform} Back remains available during a confirmed shared Google pause and the pause runs once"
+      },
+      {
+        "file": "tests/sharing-v2-reminder-ui.test.mjs",
+        "name": "${platform} Back during a pending shared permission request never enables notifications from a departed editor"
       }
     ]
   }

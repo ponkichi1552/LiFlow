@@ -59,7 +59,7 @@ test('appliance analysis cycle edits update the saved appliance', async () => {
       analysis: { manufacturer: 'Dyson', model: 'SV20', analyzedAt: new Date().toISOString(), requiresUserReview: true, tasks: [task] } };
     const screen = screenHarness('src/app/(tabs)/manual/appliance-care.tsx', { database: h.database, effectDependencies: true, effect: callback => callback(),
       mocks: applianceAnalysisScreenWork(async request => withUploadedManual(verified, request.manual)).mocks });
-    await screen.press('取扱説明書PDFを選ぶ'); await screen.flush(); await screen.press('送信に同意して解析');
+    await screen.press('取扱説明書PDFを選ぶ'); await screen.flush(); await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
     for (let n = 0; n < 10 && !screen.text().includes('解析結果を保存しました'); n++) await screen.flush();
     await screen.change('フィルターを洗うの周期', '17'); await screen.press('周期の変更を保存');
     const snapshot = await repository.loadPlannerSnapshot(h.database);

@@ -168,7 +168,7 @@ test('actual shared display fallback periods never turn guide-only recipes into 
   const model = await preview.readModel({ management: true });
   const shoe = model.plan.chores.find(chore => chore.id.endsWith('liflow-catalog-6.026'));
   assert.ok(shoe);
-  assert.equal(shoe.frequencyDaysByMode.balanced, 7, 'exercise the existing display-only fallback');
+  assert.deepEqual(shoe.frequencyDaysByMode, {}, 'updated groups do not project a numeric interval for a history-only chore');
   assert.equal(model.configurations.find(row => row.choreId === shoe.id)?.configuration ?? null, null);
   assert.equal(hasChoreScheduleSettings(shoe), false);
   assert.equal(hasChoreScheduleSettings(model.plan.chores.find(chore => chore.id.endsWith('liflow-catalog-6.001'))), true);
@@ -206,9 +206,9 @@ test('the personal advanced settings route remains available inside a shared gro
   await book.press('詳細設定を開く');
   assert.equal(navigation.at(-1)[1].pathname, '/settings/chore-options');
   assert.equal(navigation.at(-1)[1].params.choreId, h.chore.id);
-  const route = screenHarness('src/app/settings/chore-options.tsx', { params: { choreId: h.chore.id }, effect: callback => effects.push(callback), mocks: {
-    '../../hooks/use-planner-data': { usePlannerData: options => { assert.deepEqual(options, { personal: true }); return data; } },
-  } }); t.after(() => route.unmount()); for (const effect of effects.splice(0)) effect();
+  const route = screenHarness('src/app/settings/chore-options.tsx', { params: { choreId: h.chore.id }, effect: callback => effects.push(callback), personalData: () => data,
+    mocks: { '@/hooks/use-planner-data': { usePlannerData: () => { throw new Error('Private advanced settings must not wait for workspace planning'); } } },
+  }); t.after(() => route.unmount()); for (const effect of effects.splice(0)) effect();
   await route.change('説明', 'グループには渡さない説明'); await route.endEditing('説明'); for (let i = 0; i < 8; i++) await route.flush();
   assert.equal((await h.snapshot()).chores.find(row => row.id === h.chore.id).description, 'グループには渡さない説明');
 });

@@ -1,21 +1,24 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { fitOpenMeteoSnapshot, validOpenMeteoRain } from '../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
+import { forecastDetailDays, splitOpenMeteoDetails, validOpenMeteoDetails } from '../server/appliance-care-api/src/weather/open-meteo-details.mjs';
 import { parseMetForecast } from '../server/appliance-care-api/src/weather/forecast.mjs';
 import { parseDetailedMetForecast, retainMetForecastDay, validDetailedMetForecast } from '../server/appliance-care-api/src/weather/forecast-details.mjs';
 import { retainJmaForecastDay, selectJmaForecast } from '../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
 const { MetServerForecastProvider, weatherPlanningIntervals } = await import('../src/features/weather/met-server-provider.ts');
-const { dailyWeatherAt, homeForecastAt, homeForecastDetailsAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
-const { forecastMetricAxes, forecastRainSummary, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, weatherLineRuns, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
+const { dailyWeatherAt, detailedForecastDaysAt, homeForecastAt, homeForecastDetailsAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
+const { forecastMetricAxes, forecastRainSummary, forecastTemperatureSummary, hourlyForecastSeries, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, weatherLineRuns, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
 const { personalChoreUsesWeather } = await import('../src/features/weather/chore-weather.ts');
 const { searchJapaneseMunicipalities, municipalityWeatherLocation } = await import('../src/features/weather/municipality-search.ts');
 const { placeAdaptiveRounds } = await import('../src/domain/scheduling/adaptive/placement.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const repository = await import('../src/platform/storage/repository.ts');
-const { readRegionalWeatherInside, saveRegionalWeatherInside, subscribeRegionalWeatherCache } = await import('../src/platform/storage/regional-weather.ts');
+const { peekRegionalWeather, publishRegionalWeatherCache, readRegionalWeatherForDisplay, readRegionalWeatherInside, saveRegionalWeatherInside, subscribeRegionalWeatherCache } = await import('../src/platform/storage/regional-weather.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
 const HOUR = 3_600_000; const start = Date.parse('2026-11-05T00:00:00Z');
@@ -37,7 +40,7 @@ test('weather detail displays one rain probability with its exact window and kee
   assert.equal(single.nodes().some(node => node.props.testID === `weather-plot-${metric}`), false);
   const multiple = show([zero, next], midnight + 8 * HOUR);
   t.after(() => multiple.unmount());
-  assert.equal(multiple.nodes().find(node => node.props.testID === `weather-plot-${metric}`).props.accessibilityValue.text, '08:00、—');
+  assert.equal(multiple.nodes().find(node => node.props.testID === `weather-plot-${metric}`).props.accessibilityValue.text, '08:00、予報なし');
   assert.match(multiple.text(), /100%/u);
 });
 function forecast(from = '2026-11-05', wet = () => false, days = 7) {
@@ -52,16 +55,79 @@ function cache(value = forecast(), stamp = start) {
   return { ...row, revision: weatherCacheRevision(row) };
 }
 
+test('weather graph taps choose an hour without consuming horizontal or vertical drags', t => {
+  const day = '2026-11-05';
+  const midnight = Date.parse(day + 'T00:00:00+09:00');
+  const times = Array.from({ length: 24 }, (_, i) => midnight + i * HOUR);
+  for (const platform of ['ios', 'android', 'web']) {
+    const selected = [];
+    const ui = screenHarness('src/features/weather/weather-metric-graph.tsx', {
+      exportName: 'MetricGraph', platform, props: {
+        metric: 'air_temperature', samples: times.map((time, i) => ({ time, value: 8 + i / 2 })), day, time: times[9],
+        forecastTimes: times, onSelect: value => selected.push(value),
+      },
+    });
+    t.after(() => ui.unmount());
+    const plot = ui.nodes().find(node => node.props.testID === 'weather-plot-air_temperature');
+    assert.equal(plot.type, 'View');
+    const handlers = plot.props;
+    assert.equal(handlers.onStartShouldSetResponder, undefined);
+    assert.equal(handlers.onPress, undefined);
+    handlers.onLayout({ nativeEvent: { layout: { width: 300 } } });
+    const event = (x, y = 42) => ({ nativeEvent: {
+      identifier: 2, touches: [{}], locationX: x, pageX: 400 + x, pageY: 50 + y,
+      offsetX: x, pointerId: 2, isPrimary: true, button: 0,
+    } });
+    const [down, move, up, cancel] = platform === 'web'
+      ? [handlers.onPointerDown, handlers.onPointerMove, handlers.onPointerUp, handlers.onPointerCancel]
+      : [handlers.onTouchStart, handlers.onTouchMove, handlers.onTouchEnd, handlers.onTouchCancel];
+    down(event(150));
+    move(event(152));
+    up(event(153));
+    assert.deepEqual(selected, [times[12]], 'a stationary tap with slight finger jitter selects noon');
+    down(event(240));
+    up(event(50));
+    down(event(240));
+    move(event(190));
+    up(event(240));
+    down(event(120));
+    move(event(120, 95));
+    up(event(120, 95));
+    down(event(120));
+    cancel();
+    up(event(120));
+    assert.deepEqual(selected, [times[12]], 'horizontal or vertical motion and cancellation retain the selected hour');
+    handlers.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } });
+    assert.deepEqual(selected, [times[12], times[10]]);
+  }
+});
+
+function dayScroll(ui, panel) {
+  return ui.nodes().find(node => node.type === 'ScrollView' && node.props.testID === `weather-swipe-${panel}`)?.props;
+}
+
+function scrollOffset(x, y = 0) {
+  return { nativeEvent: { contentOffset: { x, y } } };
+}
+
+function dragDay(scroll, dx) {
+  const x = Math.max(0, Math.min(scroll.contentContainerStyle.paddingLeft + scroll.contentContainerStyle.paddingRight, scroll.contentOffset.x - dx));
+  scroll.onScrollBeginDrag();
+  scroll.onScroll(scrollOffset(x));
+  scroll.onScrollEndDrag(scrollOffset(x));
+  scroll.onMomentumScrollEnd(scrollOffset(x));
+}
+
 test('weather swipes turn one day from a forecast panel while keeping it at the same reading position', async t => {
+  let nativeX;
   const ui = screenHarness('src/features/weather/weather-forecast-screen.tsx', { exportName: 'WeatherForecastScreen', platform: 'ios',
-    props: { cache: cache(), now: start, region: '新宿区', onBack: () => { backs++; } } });
+    nativeScrollOffset: () => nativeX, props: { cache: cache(), now: start, region: '新宿区', onBack: () => { backs++; } } });
   t.after(() => ui.unmount());
   let backs = 0;
   const node = id => ui.nodes().find(row => row.props.testID === id);
   const vertical = ui.nodes().find(row => row.type === 'ScrollView' && row.props.onScrollBeginDrag);
-  const panel = () => node('weather-day-section-precipitationAmount');
+  const panel = () => dayScroll(ui, 'precipitationAmount');
   const layoutAt = (id, y, height = 40) => node(id).props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 300, height } } });
-  const gesture = (dx, dy, numberActiveTouches = 1) => ({ dx, dy, numberActiveTouches });
   const jumps = [];
   vertical.props.ref.current = { scrollTo: options => jumps.push(options) };
   layoutAt('home-forecast-details', 20);
@@ -71,20 +137,110 @@ test('weather swipes turn one day from a forecast panel while keeping it at the 
   vertical.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 445 } } });
   await ui.flush();
   assert.match(ui.text(), /11月5日（木）の天気/u);
-  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(130, 0)), false, 'today is the first available day');
-  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(-40, 140)), false);
-  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(-120, 0, 2)), false);
-  assert.equal(panel().props.onMoveShouldSetPanResponderCapture(null, gesture(-120, 0)), true);
-  panel().props.onPanResponderRelease(null, gesture(-120, 0));
+  assert.equal(panel().horizontal, true);
+  assert.equal(panel().directionalLockEnabled, true);
+  assert.equal(panel().bounces, false);
+  assert.equal(panel().contentContainerStyle.paddingLeft, 0, 'the first day cannot scroll toward the past');
+  const pin = () => node('weather-swipe-precipitationAmount').children[0].props.style[1].transform[0].translateX;
+  const visibleShift = x => {
+    nativeX = x;
+    ui.render();
+    return pin() + panel().contentOffset.x - x;
+  };
+  assert.equal(visibleShift(0), 0);
+  assert.equal(visibleShift(56), 0, 'the old chart stays fully visible even at the largest native scroll offset');
+  nativeX = undefined;
+  const centerings = [];
+  panel().ref.current = { scrollTo: position => centerings.push(position) };
+  panel().onContentSizeChange();
+  assert.deepEqual(centerings, [{ x: 0, animated: false }]);
+  dragDay(panel(), 120);
+  dragDay(panel(), -14);
+  assert.deepEqual(centerings.at(-1), { x: 0, animated: false }, 'a short drag recenters the panel');
+  panel().onScrollEndDrag(scrollOffset(0, 140));
+  await ui.flush();
+  assert.match(ui.text(), /11月5日（木）の天気/u, 'edge, vertical and short drags do not change days');
+  dragDay(panel(), -120);
   await ui.flush();
   layoutAt('weather-day-section-precipitationAmount', 290);
   assert.deepEqual(jumps, [{ y: 385, animated: false }]);
   assert.match(ui.text(), /11月6日（金）の天気/u);
   assert.match(node('weather-plot-precipitationAmount').props.accessibilityValue.text, /^09:00〜10:00、/u);
-  assert.equal(node('weather-hour-strip').props.onMoveShouldSetPanResponderCapture, undefined);
+  for (const strip of [node('weather-hour-strip'), node('weather-date-strip')]) {
+    assert.equal(strip.props.horizontal, true);
+    assert.ok(!ui.nodes().some(row => row.type === 'ScrollView' && row.props.testID?.startsWith('weather-swipe-')
+      && ui.nodes(row.children).includes(strip)), 'the horizontal lists have no day-swipe recognizer');
+  }
+  assert.equal(panel().contentOffset.x, panel().contentContainerStyle.paddingLeft);
+  assert.equal(pin(), 0, 'an interior date starts with its native scroll offset already centered');
+  assert.equal(visibleShift(0), 0, 'a backward drag does not expose an empty gutter');
+  panel().onScroll(scrollOffset(0));
+  await new Promise(resolve => setTimeout(resolve, 160));
+  await ui.flush();
+  assert.match(ui.text(), /11月5日（木）の天気/u, 'wheel scrolling without touch-drag events also turns the day');
   assert.equal(backs, 0);
   await ui.press('ホームに戻る');
   assert.equal(backs, 1);
+});
+
+test('weather detail slides only for a selected new date, in its direction, and respects reduced motion', async t => {
+  const snapshot = forecast();
+  snapshot.points = Array.from({ length: 72 }, (_, hour) => ({ time: start + hour * HOUR, details: { air_temperature: 17 } }));
+  for (const reduced of [false, true]) {
+    const transitions = [];
+    const offset = { value: 0, get() { return this.value; }, set(value) { this.value = value; } };
+    const ui = screenHarness('src/features/weather/weather-forecast-screen.tsx', {
+      exportName: 'WeatherForecastScreen', effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
+      props: { cache: cache(snapshot), now: start, region: '新宿区', onBack() {} },
+      mocks: { 'react-native-reanimated': {
+        __esModule: true, default: { View: 'AnimatedView' }, ReduceMotion: { System: 'system' },
+        useSharedValue: () => offset, useAnimatedStyle: read => read(), useReducedMotion: () => reduced,
+        useAnimatedRef: () => ({ current: null }), useScrollOffset: (_ref, initial) => initial,
+        Easing: { cubic: x => x ** 3, out: ease => x => 1 - ease(1 - x) },
+        withTiming(to, options) {
+          transitions.push([offset.get(), to, options.reduceMotion]);
+          assert.ok(options.duration <= 170 && options.easing(0.5) > 0.5, 'one short easing curve slows as the new day settles');
+          return to;
+        },
+      } },
+    });
+    t.after(() => ui.unmount());
+    const node = id => ui.nodes().find(row => row.props.testID === id);
+    const tapDay = async prefix => {
+      const label = ui.nodes().find(row => row.props.accessibilityLabel?.startsWith(prefix))?.props.accessibilityLabel;
+      assert.ok(label, 'The requested date is available.');
+      await ui.press(label);
+    };
+    const swipe = async dx => {
+      dragDay(dayScroll(ui, 'air_temperature'), dx);
+      await ui.flush();
+    };
+    const hasTemperatureIcon = () => ui.nodes().some(row => row.type === 'SymbolView'
+      && row.props.name?.ios === 'thermometer.medium' && row.props.name?.android === 'thermostat');
+    assert.ok(hasTemperatureIcon());
+    await swipe(120);
+    await tapDay('11月5日');
+    await ui.press('体感温度');
+    assert.ok(hasTemperatureIcon(), 'The selected temperature metric retains the thermometer.');
+    node('weather-plot-apparent_air_temperature').props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } });
+    await ui.flush();
+    assert.deepEqual(transitions, [], 'Mount, the first-day boundary, temperature, and time changes stay still.');
+    await swipe(-120);
+    await tapDay('11月7日');
+    await tapDay('11月6日');
+    await swipe(120);
+    assert.deepEqual(transitions, reduced ? [] : [[16, 0, 'system'], [16, 0, 'system'], [-16, 0, 'system'], [-16, 0, 'system']]);
+    if (!reduced) {
+      offset.set(16);
+      ui.render();
+      const incoming = node('weather-day-section-air_temperature').props.style[1];
+      assert.deepEqual(incoming, { transform: [{ translateX: 16 }], opacity: 0.84 });
+      assert.deepEqual(node('weather-day-section-summary').props.style[1], incoming);
+      assert.equal(node('weather-day-section-days').props.style[1], false, 'the date strip does not slide or fade');
+      offset.set(0);
+    }
+    assert.match(node('weather-plot-apparent_air_temperature').props.accessibilityValue.text, /^10:00、/u);
+  }
 });
 
 test('weather day swipes retain a selected clock time through missing readings and days', async t => {
@@ -99,7 +255,10 @@ test('weather day swipes retain a selected clock time through missing readings a
   const temperature = () => node('weather-plot-air_temperature')?.props.accessibilityValue.text;
   const selectedHour = () => ui.nodes().find(row => row.props.accessibilityState?.selected && row.props.accessibilityLabel?.startsWith('14:00'));
   const swipe = async dx => {
-    node('weather-day-section-days').props.onPanResponderRelease(null, { dx, dy: 0 });
+    assert.equal(node('weather-date-strip').props.horizontal, true);
+    assert.equal(dayScroll(ui, 'days'), undefined);
+    const panel = dayScroll(ui, 'air_temperature') ?? dayScroll(ui, 'unavailable');
+    dragDay(panel, dx);
     await ui.flush();
   };
   const tapDay = async date => {
@@ -111,7 +270,7 @@ test('weather day swipes retain a selected clock time through missing readings a
   await ui.press('14:00、18度');
   assert.equal(temperature(), '14:00、18℃');
   await swipe(-120);
-  assert.equal(temperature(), '14:00、—');
+  assert.equal(temperature(), '14:00、予報なし');
   assert.equal(selectedHour()?.props.accessibilityLabel, '14:00、晴れ時々くもり、12:00〜18:00の予報');
   await swipe(-120);
   assert.match(ui.text(), /14:00の予報はありません/u);
@@ -123,7 +282,7 @@ test('weather day swipes retain a selected clock time through missing readings a
   assert.equal(temperature(), '14:00、18℃');
 
   await tapDay('11月6日');
-  assert.equal(temperature(), '14:00、—');
+  assert.equal(temperature(), '14:00、予報なし');
   assert.equal(selectedHour()?.props.accessibilityLabel, '14:00、晴れ時々くもり、12:00〜18:00の予報');
   await tapDay('11月8日');
   assert.equal(temperature(), '14:00、23℃');
@@ -722,9 +881,28 @@ test('long-range weather fills missing hourly fields and closes the temperature 
   const series = metricSeries(chart.slice(0, -1), closing);
   assert.equal(series.get('air_temperature').at(-1).time, midnight + 24 * HOUR);
   const temperatureRuns = weatherLineRuns(series.get('air_temperature'), chart.map(row => row.time));
-  assert.ok(temperatureRuns.some(run => run[0].time === midnight && run.at(-1).time === midnight + 24 * HOUR
-    && run.every(point => point.supplemental && point.time !== metTime)));
-  assert.ok(temperatureRuns.every(run => run.every(point => point.supplemental === run[0].supplemental)));
+  assert.equal(temperatureRuns.length, 1);
+  assert.equal(temperatureRuns[0].length, 25);
+  assert.equal(temperatureRuns[0][15].value, 19);
+  const hourly = weatherDetailsAt(weather, date, now, { includeClosingPoint: true, preferHourlyTemperature: true });
+  assert.equal(hourly.length, 25);
+  assert.ok(hourly.every(row => row.details?.air_temperature === 15));
+  assert.equal(hourly.find(row => row.time === metTime).details.relative_humidity, 50);
+  const hourlySeries = metricSeries(hourly.slice(0, -1), hourly.at(-1)).get('air_temperature');
+  hourlySeries[14].value = 25.2;
+  hourlySeries.at(-1).value = 29;
+  assert.deepEqual(forecastTemperatureSummary(hourlySeries, date), { high: 25.2, low: 15 });
+  const index = (midnight - base) / HOUR;
+  weather.openMeteo.details.series.air_temperature[index + 8] = null;
+  const partial = weatherDetailsAt(weather, date, now, { includeClosingPoint: true, preferHourlyTemperature: true });
+  assert.equal(partial.find(row => row.time === metTime).details.air_temperature, 19);
+  const partialSeries = metricSeries(partial).get('air_temperature');
+  assert.equal(forecastTemperatureSummary(partialSeries, date), undefined);
+  const partialRuns = weatherLineRuns(partialSeries, partial.map(row => row.time));
+  assert.deepEqual(partialRuns.map(run => [run[0].time, run.at(-1).time]), [
+    [midnight, midnight + 7 * HOUR], [midnight + 9 * HOUR, midnight + 24 * HOUR],
+  ]);
+  weather.openMeteo.details.series.air_temperature[index + 8] = 15;
   assert.equal(metricSampleAt(series.get('air_temperature'), time).value, 15);
   assert.equal(metricSampleAt(series.get('relative_humidity'), time).value, 60);
   assert.equal(metricSampleAt(series.get('apparent_air_temperature'), time).value, 11);
@@ -768,4 +946,132 @@ test('the detailed forecast requests the supplemental measurements independently
   const repeated = await provider.refresh(yokohama, null, true);
   assert.equal(repeated.openMeteo.details.series.air_temperature[0], 7);
   assert.deepEqual(weatherPlanningIntervals(repeated.forecast), weatherPlanningIntervals(met.forecast));
+});
+
+test('weather uses real one-hour precipitation over overlapping six-hour totals and preserves missing hours', () => {
+  const date = '2026-11-05';
+  const midnight = Date.parse(`${date}T00:00:00+09:00`);
+  const weather = cache(forecast(date, () => false, 3), start);
+  weather.forecast.intervals = [
+    { start: midnight, end: midnight + 6 * HOUR, precipitationMm: 30, precipitationProbability: 80, symbol: 'rain' },
+    { start: midnight + 2 * HOUR, end: midnight + 3 * HOUR, precipitationMm: 2, precipitationProbability: 5, symbol: 'rain' },
+  ];
+  weather.openMeteo = { regionId: weather.regionId, issued: start, checked: start, from: start, values: [],
+    details: { issued: start, checked: start, from: midnight, length: 25,
+      series: { precipitationMm: Array.from({ length: 25 }, (_, i) => i === 1 ? 0 : i === 3 ? 8 : i === 24 ? 1 : null) } } };
+  const reads = weatherDetailsAt(weather, date, start, { hourlyPresentation: true });
+  const samples = hourlyForecastSeries(metricSeries(reads));
+  assert.deepEqual(samples.get('precipitationAmount').map(sample => [sample.time, sample.end, sample.value]), [
+    [midnight, midnight + HOUR, 0], [midnight + 2 * HOUR, midnight + 3 * HOUR, 2],
+    [midnight + 23 * HOUR, midnight + 24 * HOUR, 1],
+  ]);
+  assert.equal(metricSampleAt(samples.get('precipitationAmount'), midnight + HOUR), undefined);
+  assert.equal(samples.get('precipitationProbability')[0].value, 5);
+  assert.equal(metricSampleAt(metricSeries(weatherDetailsAt(weather, date, start)).get('precipitationAmount'), midnight + HOUR).value, 30);
+});
+
+
+test('weather detail reaches the sixteenth supplied day and switches temperature at the same hour on a single scale', async t => {
+  const first = Date.parse('2026-11-05T00:00:00+09:00');
+  const length = forecastDetailDays * 24 + 1;
+  const lastDay = '2026-11-20';
+  const temperature = Array(length).fill(16);
+  const apparent = Array(length).fill(8);
+  apparent[15 * 24 + 10] = null;
+  const snapshot = splitOpenMeteoDetails({ from: first, issued: start, checked: start, length,
+    series: { air_temperature: temperature, apparent_air_temperature: apparent } });
+  assert.equal(snapshot.length, 193);
+  assert.equal(snapshot.later.length, 192);
+  assert.equal(validOpenMeteoDetails(snapshot), true);
+  const { later, ...legacy } = snapshot;
+  assert.equal(validOpenMeteoDetails(legacy), true);
+  assert.equal(validOpenMeteoDetails({ ...snapshot, later: { ...later, length: 193 } }), false);
+  const weather = cache();
+  weather.openMeteo = { regionId: weather.regionId, issued: start, checked: start, from: start, values: [], details: snapshot };
+  assert.equal(homeWeeklyForecastAt(weather, start).days.length, 7);
+  assert.deepEqual(detailedForecastDaysAt(weather, start).days.map(day => day.date),
+    Array.from({ length: 16 }, (_, i) => addDays('2026-11-05', i)));
+  assert.deepEqual(dailyWeatherAt(weather, lastDay, start), { condition: null, text: null, high: 16, low: 16 });
+  const alternateLength = length + 12;
+  const extended = splitOpenMeteoDetails({ from: first, issued: start, checked: start, length: alternateLength,
+    conditions: 'p'.repeat(alternateLength), series: { air_temperature: Array(alternateLength).fill(16) } });
+  assert.ok(validOpenMeteoDetails(extended), 'the next civil day exists only when actual hours follow its midnight');
+  const extendedWeather = { ...weather, openMeteo: { ...weather.openMeteo, details: extended } };
+  assert.deepEqual(detailedForecastDaysAt(extendedWeather, start).days.at(-1), { date: '2026-11-21', condition: '晴れ時々くもり' });
+  assert.equal(homeWeeklyForecastAt(extendedWeather, start).days.length, 7);
+  assert.equal(dailyWeatherAt(extendedWeather, '2026-11-21', start).condition, '晴れ時々くもり');
+  const legacyCache = { ...weather, openMeteo: { ...weather.openMeteo, details: legacy } };
+  assert.ok(detailedForecastDaysAt(legacyCache, start).days.length < 16);
+  assert.equal(detailedForecastDaysAt(weather, start + 6 * HOUR).days.some(day => day.date === lastDay), false);
+  for (const platform of ['ios', 'android']) {
+    const ui = screenHarness('src/features/weather/weather-forecast-screen.tsx', { exportName: 'WeatherForecastScreen', platform,
+      effectDependencies: true, effect: callback => callback(),
+      props: { cache: weather, now: start, region: '新宿区', onBack() {} } });
+    t.after(() => ui.unmount());
+    const node = id => ui.nodes().find(row => row.props.testID === id);
+    const strip = node('weather-date-strip');
+    assert.equal(strip.props.horizontal, true);
+    const moves = [];
+    strip.props.ref.current = { scrollTo: value => moves.push(value.x) };
+    strip.props.onLayout({ nativeEvent: { layout: { width: 320 } } });
+    const lastDate = ui.nodes().find(row => row.props.accessibilityLabel?.startsWith('11月20日'));
+    assert.ok(lastDate);
+    await ui.press(lastDate.props.accessibilityLabel);
+    assert.ok(moves.some(x => x > 0));
+    await ui.press('09:00、16度');
+    const air = node('weather-plot-air_temperature');
+    assert.equal(air.props.accessibilityValue.text, '09:00、16℃');
+    const tickText = metric => ui.nodes().filter(row => row.props.testID === 'weather-tick-' + metric).map(row => row.props.children);
+    const scale = tickText('air_temperature');
+    await ui.press('体感温度');
+    assert.equal(node('weather-plot-air_temperature'), undefined);
+    assert.equal(node('weather-plot-apparent_air_temperature').props.accessibilityValue.text, '09:00、8℃');
+    assert.deepEqual(tickText('apparent_air_temperature'), scale);
+    await ui.press('10:00、予報なし');
+    assert.equal(node('weather-plot-apparent_air_temperature').props.accessibilityValue.text, '10:00、予報なし');
+    await ui.press('気温');
+    assert.equal(node('weather-plot-air_temperature').props.accessibilityValue.text, '10:00、16℃');
+  }
+});
+
+
+test('unusually large supplemental forecasts preserve the original cache and as many complete later hours as the slot allows', () => {
+  const first = Date.parse('2026-11-05T00:00:00+09:00');
+  const details = splitOpenMeteoDetails({ from: first, issued: start, checked: start, length: 385,
+    series: { air_temperature: Array(385).fill(-19.9), relative_humidity: Array(385).fill(98.6) } });
+  const snapshot = { regionId: location.municipalityId, issued: start, checked: start, from: start, values: [], details };
+  const bytes = value => Buffer.byteLength(JSON.stringify(value));
+  assert.equal(fitOpenMeteoSnapshot(snapshot, bytes(snapshot)), snapshot);
+  const limit = bytes(snapshot) - 120;
+  const fitted = fitOpenMeteoSnapshot(snapshot, limit);
+  assert.ok(bytes(fitted) <= limit && fitted.details.later.length < details.later.length);
+  assert.ok(validOpenMeteoRain(fitted, location.municipalityId));
+  assert.deepEqual(fitted.details.series, details.series);
+  const next = fitted.details.later.length + 1;
+  assert.ok(bytes({ ...snapshot, details: { ...details, later: { length: next,
+    series: Object.fromEntries(Object.entries(details.later.series).map(([name, values]) => [name, values.slice(0, next)])) } } }) > limit);
+});
+
+test('home calendar and details share a committed regional forecast while one local read is pending', async () => {
+  const first = cache();
+  const next = cache(forecast('2026-11-05', () => true), start + HOUR);
+  let finish, reads = 0;
+  const database = { getFirstAsync() {
+    reads++;
+    return new Promise(resolve => { finish = value => resolve({ cache_json: JSON.stringify(value) }); });
+  } };
+  const a = readRegionalWeatherForDisplay(database, first.regionId);
+  const b = readRegionalWeatherForDisplay(database, first.regionId);
+  assert.equal(reads, 1);
+  finish(first);
+  assert.deepEqual(await a, first);
+  assert.equal(await b, peekRegionalWeather(database, first.regionId));
+  assert.equal(peekRegionalWeather(database, 'another-region'), null);
+  assert.equal(peekRegionalWeather({}, first.regionId), null);
+  const reading = readRegionalWeatherForDisplay(database, first.regionId);
+  assert.equal(reads, 2, 'a later visit still checks SQLite for writes from another connection');
+  publishRegionalWeatherCache(database, next);
+  assert.equal(peekRegionalWeather(database, first.regionId), next);
+  finish(first);
+  assert.equal(await reading, next, 'a stale read cannot replace a more recent published forecast');
 });

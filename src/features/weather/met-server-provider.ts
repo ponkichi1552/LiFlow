@@ -44,10 +44,7 @@ function copyCache(value: RegionalWeatherCache | null): RegionalWeatherCache | n
   return value ? { schemaVersion: 1, regionId: value.regionId, revision: value.revision, fetchedAt: value.fetchedAt, checkedAt: value.checkedAt,
     expiresAt: value.expiresAt, lastModified: value.lastModified,
     ...(value.jma ? { jma: JSON.parse(JSON.stringify(value.jma)) as JmaForecast } : {}),
-    ...(value.openMeteo ? { openMeteo: { ...value.openMeteo, values: [...value.openMeteo.values],
-      ...(value.openMeteo.details ? { details: { ...value.openMeteo.details, series: Object.fromEntries(
-        Object.entries(value.openMeteo.details.series).map(([metric, samples]) => [metric, [...samples]])) } } : {}),
-    } } : {}),
+    ...(value.openMeteo ? { openMeteo: JSON.parse(JSON.stringify(value.openMeteo)) as OpenMeteoRain } : {}),
     ...(value.metRevision ? { metRevision: value.metRevision } : {}),
     ...(value.metAvailable === false ? { metAvailable: false } : {}), forecast: { transformVersion: value.forecast.transformVersion,
       generatedAt: value.forecast.generatedAt, from: value.forecast.from, through: value.forecast.through,
@@ -166,13 +163,13 @@ export class MetServerForecastProvider {
   }
   private async requestSupabase(base: URL, region: { id: string; name: string }, cached: RegionalWeatherCache | null, now: number, includeDetails: boolean) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 15_000);
     const getJson = async (path: string, method = 'GET'): Promise<unknown> => {
       const url = new URL(path, base).href;
       try {
         const fetcher = this.options.fetcher ?? (await import('expo/fetch')).fetch;
+        if (controller.signal.aborted) return null;
         const response = await fetcher(url, { method, signal: controller.signal, redirect: 'error', headers: { Accept: 'application/json' } });
-        if (response.status !== 200 || response.redirected || response.url && response.url !== url
+        if (controller.signal.aborted || response.status !== 200 || response.redirected || response.url && response.url !== url
           || Number(response.headers.get('content-length')) > MAX_FORECAST_BYTES) return null;
         return await forecastJson(response, controller.signal);
       } catch { return null; }
@@ -187,7 +184,7 @@ export class MetServerForecastProvider {
       const refreshed = await getJson(`/functions/v1/weather-refresh?region=${encodeURIComponent(region.id)}`, 'POST');
       return isRegionalWeatherCache(refreshed, region.id) ? refreshed : isRegionalWeatherCache(snapshot, region.id) ? snapshot : cached;
     };
-    try {
+    const work = (async () => {
       const [met, short, weekly] = await Promise.all([
         refreshMet(),
         office ? getJson(`${prefix}/jma/${office}-short.json`) : null,
@@ -240,10 +237,11 @@ export class MetServerForecastProvider {
       const forecast = retainMetForecastDay(met.forecast, cached?.forecast, now);
       const revision = bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([metRevision, jma, openMeteo, forecast.from]))));
       return { ...met, forecast, jma, openMeteo, metRevision, revision };
-    } finally { clearTimeout(timeout); }
+    })();
+    return this.withDeadline(work, controller, cached);
   }
   private async request(url: string, regionId: string, cached: RegionalWeatherCache | null) {
-    const controller = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
     const work = (async () => {
       const response = await (this.options.fetcher ?? fetchSelfHostedWeather)(url, { signal: controller.signal, redirect: 'error',
         headers: { Accept: 'application/json', ...(cached ? { 'If-None-Match': `"${cached.revision}"` } : {}) } });
@@ -254,6 +252,10 @@ export class MetServerForecastProvider {
       if (controller.signal.aborted || !isRegionalWeatherCache(value, regionId)) return cached;
       return newestCache(value, cached);
     })();
+    return this.withDeadline(work, controller, cached);
+  }
+  private async withDeadline(work: Promise<RegionalWeatherCache | null>, controller: AbortController, cached: RegionalWeatherCache | null) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<RegionalWeatherCache | null>(resolve => { timer = setTimeout(() => {
       controller.abort();
       resolve(cached);

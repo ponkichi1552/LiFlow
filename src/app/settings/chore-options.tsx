@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { usePlannerData } from '../../hooks/use-planner-data';
+import { usePersonalSettingsData } from '@/hooks/use-personal-settings-data';
 import { PlannerLoadState } from '../../components/planner-load-state';
 import { SettingsHeader } from '../../components/settings-header';
 import { ChoreAdvancedSettings } from '../../features/settings/chore-advanced-settings';
@@ -10,8 +10,7 @@ import { backOrReplace, personalChoreSettings } from '../../features/settings/se
 
 export default function PersonalChoreOptionsRoute() {
   const { choreId } = useLocalSearchParams<{ choreId: string }>();
-  // A private editor must never acquire the shared adapter from the current workspace.
-  const data = usePlannerData({ personal: true });
+  const data = usePersonalSettingsData();
   if (!data.snapshot) return <PlannerLoadState header={<SettingsHeader title="詳細設定" onBack={() => backOrReplace(router, personalChoreSettings)} />}
     message="設定を読み込んでいます。" error={data.error} retry={data.refresh} />;
   const chore = data.snapshot.chores.find(value => value.id === choreId && !value.archived);

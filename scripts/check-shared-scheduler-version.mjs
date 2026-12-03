@@ -42,6 +42,12 @@ const draft58Implementations = [
   // Authorize recovery controls at the server while preserving signed facts and plan computation.
   { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1,
     dateChangePreview: 1, digest: '67c564378955375d1392270f05a95a6c987c887b0a9ef4151ad4b7ab0a0dc759' },
+  // Private reminder recovery is tied to a local committed intent. Signed operations and the shared plan are unchanged.
+  { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1,
+    dateChangePreview: 1, calendarReminderRecovery: 1, digest: 'e0b949d78520ebdaded36d9bcaebc8be23d67b5314a41f8da9f5db41cc21a5cb' },
+  // The local queue can submit a past work instant using the existing completion payload and rules.
+  { storage: 4, verifier: 2, calendarProjection: 3, calendarRegistration: 2, workspaceCopy: 1, applianceIdentity: 1,
+    dateChangePreview: 1, calendarReminderRecovery: 1, digest: '9b903d896617b2a4b51844fb8fd2461861fd802849d13f1961b1d797ab803d62' },
 ];
 function draft58ImplementationIndex(manifest) {
   return draft58Implementations.findIndex(implementation =>
@@ -52,7 +58,8 @@ function draft58ImplementationIndex(manifest) {
     && (manifest.calendarRegistrationRevision ?? 1) === (implementation.calendarRegistration ?? 1)
     && (manifest.workspaceCopyRevision ?? 0) === (implementation.workspaceCopy ?? 0)
     && (manifest.applianceIdentityRevision ?? 0) === (implementation.applianceIdentity ?? 0)
-    && (manifest.dateChangePreviewRevision ?? 0) === (implementation.dateChangePreview ?? 0));
+    && (manifest.dateChangePreviewRevision ?? 0) === (implementation.dateChangePreview ?? 0)
+    && (manifest.calendarReminderRecoveryRevision ?? 0) === (implementation.calendarReminderRecovery ?? 0));
 }
 export function sharedSchedulerSourceDigest(files, read = (file) => readFileSync(resolve(root, file))) {
   const digest = createHash('sha256');

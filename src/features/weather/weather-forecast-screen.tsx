@@ -1,6 +1,7 @@
-import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, type LayoutChangeEvent } from 'react-native';
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import Animated, { Easing, ReduceMotion, useAnimatedRef, useAnimatedStyle, useReducedMotion, useScrollOffset, useSharedValue, withTiming } from 'react-native-reanimated';
 import { AppButton, Page, palette, typography } from '../../components/planner-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { SettingsHeader } from '../../components/settings-header';
@@ -11,16 +12,23 @@ import { formatNumericDate } from '../../domain/scheduling/date-display';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock';
 import type { LocalDate } from '../../domain/shared/types';
 import { ForecastDays, ForecastIcon } from './home-forecast-row';
-import { dailyWeatherAt, homeForecastAt, homeWeatherDate, homeWeeklyForecastAt, weatherDetailsAt } from './home-forecast';
+import { dailyWeatherAt, homeForecastAt, homeWeatherDate, detailedForecastDaysAt, weatherDetailsAt } from './home-forecast';
 import type { RegionalWeatherCache } from './met-server-provider';
 import { MunicipalityChoices } from './municipality-choices';
 import { weatherRegionLabel, type WeatherRegionCandidate } from './municipality-search';
 import { MetricGraph } from './weather-metric-graph';
-import { forecastMetricAxes, forecastRainSummary, measurementLabels, metricValue, metricSampleAt, metricSeries, weatherMetricGroups, windDirectionName, type ForecastReading, type MetricSample } from './weather-metrics';
+import { forecastMetricAxes, forecastRainSummary, forecastTemperatureSummary, hourlyForecastSeries, measurementLabels, metricValue, metricSampleAt, metricSeries, weatherMetricGroups, windDirectionName, type ForecastReading, type MetricSample } from './weather-metrics';
 import { useMunicipalitySuggestions } from '@/features/weather/use-municipality-suggestions';
 
-const chartMetrics = ['air_temperature', 'precipitationProbability', 'openMeteoProbability', 'precipitationAmount', 'wind_speed'];
-type ForecastWeek = ReturnType<typeof homeWeeklyForecastAt>;
+const chartMetrics = ['air_temperature', 'precipitationProbability', 'precipitationAmount', 'wind_speed'];
+const temperatureOptions = [
+  { id: 'air_temperature', label: '気温', accessibilityLabel: '気温' },
+  { id: 'apparent_air_temperature', label: '体感', accessibilityLabel: '体感温度' },
+] as const;
+type TemperatureMetric = typeof temperatureOptions[number]['id'];
+const HOUR = 3_600_000;
+const daySlideDistance = 16;
+type ForecastDaysResult = ReturnType<typeof detailedForecastDaysAt>;
 type ScrollAnchor = { day: LocalDate; id: string; top: number; offset: number };
 
 function timeLabel(value: number, date: LocalDate, periodEnd = false) {
@@ -39,7 +47,7 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
   const suggestions = useMunicipalitySuggestions(deferredQuery ?? '', Boolean(onRegionChange) && query !== null);
   const currentResults = deferredQuery === query;
   const regionLabel = weatherRegionLabel(region);
-  const week = useMemo(() => cache ? homeWeeklyForecastAt(cache, now) : null, [cache, now]);
+  const week = useMemo(() => cache ? detailedForecastDaysAt(cache, now) : null, [cache, now]);
   const today = homeWeatherDate(now);
   const [selection, setSelection] = useState<LocalDate>();
   const day = selection && week?.days.some(item => item.date === selection) ? selection : today;
@@ -117,62 +125,99 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
 }
 
 const ForecastContent = memo(function ForecastContent({ cache, now, loading, day, today, week, onSelectDay, onLayout, onSectionLayout }: {
-  cache: RegionalWeatherCache | null; now: number; loading: boolean; day: LocalDate; today: LocalDate; week: ForecastWeek;
+  cache: RegionalWeatherCache | null; now: number; loading: boolean; day: LocalDate; today: LocalDate; week: ForecastDaysResult;
   onSelectDay(date: LocalDate, visibleSections?: ReadonlySet<string>): void;
   onLayout(event: LayoutChangeEvent): void;
   onSectionLayout(id: string, day: LocalDate, event: LayoutChangeEvent): void;
 }) {
   const [clockSelection, setClockSelection] = useState<{ day: LocalDate; time: number }>();
   const [detailMetric, setDetailMetric] = useState<string>();
+  const colors = plannerColorsForScheme(useColorScheme());
+  const [temperatureMetric, setTemperatureMetric] = useState<TemperatureMetric>('air_temperature');
+  const requestedSlide = useRef<{ day: LocalDate; direction: number } | null>(null);
+  const reduceMotion = useReducedMotion();
+  const slideX = useSharedValue(0);
+  const slide = useAnimatedStyle(() => {
+    const x = slideX.get();
+    return { transform: [{ translateX: x }], opacity: 1 - 0.16 * Math.abs(x) / daySlideDistance };
+  });
+  useLayoutEffect(() => {
+    const request = requestedSlide.current;
+    requestedSlide.current = null;
+    if (request?.day !== day || reduceMotion) {
+      slideX.set(0);
+      return;
+    }
+    slideX.set(request.direction * daySlideDistance);
+    slideX.set(withTiming(0, { duration: 155, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }));
+  }, [day, reduceMotion, slideX]);
   const days = useMemo(() => week?.days.map(item => item.date === today && !item.condition && cache
     ? { ...item, condition: homeForecastAt(cache, now)?.forecast?.condition ?? null } : item), [week, today, cache, now]);
   const daily = useMemo(() => cache ? dailyWeatherAt(cache, day, now) : null, [cache, day, now]);
   const { forecastByDay, axes } = useMemo(() => {
     const dates = week?.days.map(item => item.date) ?? [today];
     const forecastByDay = new Map(dates.map(date => {
-      const chartReadings = cache ? weatherDetailsAt(cache, date, now, { includeClosingPoint: true }) : [];
+      const chartReadings = cache ? weatherDetailsAt(cache, date, now, {
+        includeClosingPoint: true, preferHourlyTemperature: true, hourlyPresentation: true,
+      }) : [];
       const last = chartReadings.at(-1);
       const closingPoint = last?.time === Date.parse(`${addDays(date, 1)}T00:00:00+09:00`) ? last : undefined;
       const readings = closingPoint ? chartReadings.slice(0, -1) : chartReadings;
-      return [date, { date, readings, series: metricSeries(readings, closingPoint),
-        forecastTimes: chartReadings.map(reading => reading.time),
-        instantTimes: chartReadings.filter(reading => reading.details).map(reading => reading.time) }];
+      const allSamples = metricSeries(readings, closingPoint);
+      const dayStart = Date.parse(`${date}T00:00:00+09:00`);
+      const forecastTimes = Array.from({ length: 24 }, (_, index) => dayStart + index * HOUR);
+      return [date, { date, readings, series: hourlyForecastSeries(allSamples), dailyRain: forecastRainSummary(allSamples, date, now), forecastTimes }];
     }));
     return { forecastByDay, axes: forecastMetricAxes(forecastByDay.values()) };
   }, [cache, now, today, week]);
-  const { readings, series, forecastTimes, instantTimes } = forecastByDay.get(day)!;
-  const rain = forecastRainSummary(series, day, now);
-  const onlyDailyRain = rain?.peak === false && series.get('precipitationProbability')?.length === 1;
-  const hasDailyMetrics = daily?.high !== undefined || daily?.low !== undefined || rain !== undefined;
+  const { readings, series, forecastTimes, dailyRain: rain } = forecastByDay.get(day)!;
+  const temperatures = forecastTemperatureSummary(series.get('air_temperature'), day) ?? daily;
+  const hasDailyMetrics = temperatures?.high !== undefined || temperatures?.low !== undefined || rain !== undefined;
   const currentTime = day === today
-    ? readings.reduce<number | undefined>((latest, reading) => reading.time <= now ? reading.time : latest, undefined)
+    ? forecastTimes.findLast(time => time <= now)
     : undefined;
-  const selectedTime = clockSelection?.day === day ? clockSelection.time : currentTime ?? readings[0]?.time;
+  const selectedTime = clockSelection?.day === day ? clockSelection.time : currentTime ?? (readings.length ? forecastTimes[0] : undefined);
   const selectTime = (time: number) => setClockSelection({ day, time });
   const selectDay = (next: LocalDate, visibleSections?: ReadonlySet<string>) => {
     if (next === day) return;
+    requestedSlide.current = { day: next, direction: next > day ? 1 : -1 };
     if (selectedTime !== undefined) {
       const { minute } = pinnedClockAt(selectedTime, 'Asia/Tokyo');
       setClockSelection({ day: next, time: Date.parse(`${next}T00:00:00+09:00`) + minute * 60_000 });
     }
     onSelectDay(next, visibleSections);
   };
-  const hasTemperature = series.has('air_temperature');
+  const hasTemperature = temperatureOptions.some(option => series.has(option.id));
   const hasHourStrip = readings.length > 0 && (readings.length > 1 || readings[0].time !== selectedTime)
     && (hasTemperature || readings.some(reading => reading.intervals.some(interval => interval.condition)));
   const moreMetrics = weatherMetricGroups.flatMap(group => [...group.metrics])
-    .filter(metric => !chartMetrics.includes(metric) && series.has(metric));
-  const graph = (metric: string) => {
-    if (metric === 'precipitationProbability' && onlyDailyRain) return null;
+    .filter(metric => !chartMetrics.includes(metric) && metric !== 'apparent_air_temperature' && series.has(metric));
+  const graph = (id: string) => {
+    const temperature = id === 'air_temperature';
+    const metric = temperature ? temperatureMetric : id;
     const samples = series.get(metric);
-    return selectedTime !== undefined && samples ? <MetricGraph key={metric} metric={metric} samples={samples}
-      axis={axes.get(metric)} day={day} time={selectedTime} forecastTimes={forecastTimes} instantTimes={instantTimes} onSelect={selectTime} /> : null;
+    if (selectedTime === undefined || (temperature ? !hasTemperature : !samples)) return null;
+    const selector = temperature ? <View style={styles.temperatureSwitch}>
+      <View pointerEvents="none" style={[styles.temperatureTrack, { backgroundColor: colors.elevated }]} />
+      {temperatureOptions.map(option => {
+        const selected = option.id === temperatureMetric;
+        return <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={option.accessibilityLabel}
+          accessibilityState={{ selected }} onPress={() => setTemperatureMetric(option.id)} style={styles.temperatureButton}>
+          {({ pressed }) => <View style={[styles.temperatureLabel, (pressed || selected) && { backgroundColor: colors.accentSoft }]}>
+            <Text style={[styles.temperatureText, { color: selected ? colors.accent : colors.muted },
+              selected && styles.temperatureSelected]}>{option.label}</Text>
+          </View>}
+        </Pressable>;
+      })}
+    </View> : undefined;
+    return <MetricGraph key={id} metric={metric} samples={samples ?? []} selector={selector}
+      axis={axes.get(metric)} day={day} time={selectedTime} forecastTimes={forecastTimes} onSelect={selectTime} />;
   };
-  const dailySummary = daily || rain ? <View testID="weather-daily-summary" style={styles.daily}>
+  const dailySummary = daily?.text || hasDailyMetrics ? <View testID="weather-daily-summary" style={styles.daily}>
     {daily?.text ? <Text style={styles.value}>{daily.text.replace(/[　\s]+/gu, ' ')}</Text> : null}
     {hasDailyMetrics ? <View style={styles.dailyMetrics}>
-      {daily?.high !== undefined ? <Text style={styles.muted}>最高 <Text style={styles.value}>{daily.high}°</Text></Text> : null}
-      {daily?.low !== undefined ? <Text style={styles.muted}>最低 <Text style={styles.value}>{daily.low}°</Text></Text> : null}
+      {temperatures?.high !== undefined ? <Text style={styles.muted}>最高 <Text style={styles.value}>{temperatures.high}°</Text></Text> : null}
+      {temperatures?.low !== undefined ? <Text style={styles.muted}>最低 <Text style={styles.value}>{temperatures.low}°</Text></Text> : null}
       {rain ? <Text testID="weather-daily-rain" style={styles.muted}>降水確率 <Text style={styles.value}>{rain.peak ? '最大' : ''}{rain.probability}%</Text></Text> : null}
     </View> : null}
   </View> : null;
@@ -191,29 +236,84 @@ const ForecastContent = memo(function ForecastContent({ cache, now, loading, day
     ['details', supplemental],
     ['unavailable', unavailable],
   ];
-  const previousDay = addDays(day, -1);
-  const nextDay = addDays(day, 1);
-  const moveDay = PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_event, { dx, dy, numberActiveTouches }) => numberActiveTouches === 1
-      && Math.abs(dx) > Math.max(14, Math.abs(dy) * 1.5) && Boolean(days?.some(item => item.date === (dx < 0 ? nextDay : previousDay))),
-    onPanResponderRelease: (_event, { dx, dy }) => {
-      const next = dx < 0 ? nextDay : previousDay;
-      if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.5) && days?.some(item => item.date === next)) {
-        selectDay(next, new Set(panels.flatMap(([id, content]) => content ? [id] : [])));
-      }
-    },
-  });
+  const previous = addDays(day, -1);
+  const next = addDays(day, 1);
+  const hasPrevious = Boolean(days?.some(item => item.date === previous));
+  const hasNext = Boolean(days?.some(item => item.date === next));
+  const turnDay = (direction: number) => {
+    if (direction < 0 ? hasPrevious : hasNext) {
+      selectDay(direction < 0 ? previous : next, new Set(panels.flatMap(([id, content]) => content ? [id] : [])));
+    }
+  };
   return <View style={[styles.content, styles.dayContent]} onLayout={onLayout} testID="weather-day-content">
     {panels.map(([id, content]) => <Fragment key={id}>
-      {content ? <View testID={`weather-day-section-${id}`} style={styles.dayPanel} onLayout={event => onSectionLayout(id, day, event)} {...moveDay.panHandlers}>{content}</View> : null}
+      {content ? <Animated.View testID={`weather-day-section-${id}`} style={[styles.dayPanel, id !== 'days' && slide]}
+        onLayout={event => onSectionLayout(id, day, event)}>
+        {id === 'days' ? content : <DaySwipePanel key={day} id={id} hasPrevious={hasPrevious} hasNext={hasNext} onTurn={turnDay}>
+          {content}
+        </DaySwipePanel>}
+      </Animated.View> : null}
       {id === 'air_temperature' && hasHourStrip && selectedTime !== undefined
-        ? <View style={styles.dayPanel}><HourStrip key={day} day={day} readings={readings} selected={selectedTime} onSelect={selectTime} /></View> : null}
+        ? <Animated.View style={[styles.dayPanel, slide]}><HourStrip key={day} day={day} temperatureMetric={temperatureMetric} readings={readings} forecastTimes={forecastTimes} selected={selectedTime} onSelect={selectTime} /></Animated.View> : null}
     </Fragment>)}
   </View>;
 });
 
-function HourStrip({ day, readings, selected, onSelect }: {
-  day: LocalDate; readings: readonly ForecastReading[]; selected: number; onSelect(value: number): void;
+const daySwipeTravel = 56;
+
+function DaySwipePanel({ id, children, hasPrevious, hasNext, onTurn }: {
+  id: string; children: ReactNode; hasPrevious: boolean; hasNext: boolean; onTurn(direction: number): void;
+}) {
+  const window = useWindowDimensions();
+  const [width, setWidth] = useState(window.width - 40);
+  const viewport = useAnimatedRef<ComponentRef<typeof ScrollView>>();
+  const drag = useRef({ active: false, turned: false, idle: undefined as ReturnType<typeof setTimeout> | undefined });
+  const center = hasPrevious ? daySwipeTravel : 0;
+  const initialOffset = useSharedValue(center);
+  const scrollX = useScrollOffset(viewport, initialOffset);
+  // Keep the plot still while the native scroll view measures the swipe.
+  const pinContent = useAnimatedStyle(() => ({ transform: [{ translateX: scrollX.get() - center }] }));
+  const centerPanel = () => viewport.current?.scrollTo({ x: center, animated: false });
+  const finish = (offset: number) => {
+    const state = drag.current;
+    clearTimeout(state.idle);
+    state.active = false;
+    if (state.turned) return;
+    const distance = offset - center;
+    if (Math.abs(distance) >= 36 && (distance > 0 ? hasNext : hasPrevious)) {
+      state.turned = true;
+      onTurn(distance > 0 ? 1 : -1);
+    } else if (Math.abs(distance) > 0.5) {
+      centerPanel();
+    }
+  };
+  useEffect(() => {
+    const state = drag.current;
+    return () => clearTimeout(state.idle);
+  }, []);
+  return <ScrollView ref={viewport} testID={`weather-swipe-${id}`} horizontal directionalLockEnabled
+    nestedScrollEnabled bounces={false} overScrollMode="never" decelerationRate="fast" scrollsToTop={false}
+    showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+    contentOffset={{ x: center, y: 0 }} contentContainerStyle={{ paddingLeft: center, paddingRight: hasNext ? daySwipeTravel : 0 }}
+    onLayout={event => setWidth(event.nativeEvent.layout.width)} onContentSizeChange={centerPanel}
+    onScrollBeginDrag={() => { drag.current.active = true; clearTimeout(drag.current.idle); }}
+    onScroll={({ nativeEvent: { contentOffset } }) => {
+      const state = drag.current;
+      clearTimeout(state.idle);
+      if (!state.active && !state.turned && Math.abs(contentOffset.x - center) > 0.5) {
+        const x = contentOffset.x;
+        // Wheel and trackpad scrolling can finish without delivering a touch-drag event.
+        state.idle = setTimeout(() => finish(x), 120);
+      }
+    }}
+    onScrollEndDrag={event => finish(event.nativeEvent.contentOffset.x)}
+    onMomentumScrollEnd={event => finish(event.nativeEvent.contentOffset.x)}>
+    <Animated.View style={[{ width }, pinContent]}>{children}</Animated.View>
+  </ScrollView>;
+}
+
+function HourStrip({ day, readings, temperatureMetric, forecastTimes, selected, onSelect }: {
+  day: LocalDate; temperatureMetric: TemperatureMetric; readings: readonly ForecastReading[]; forecastTimes: readonly number[]; selected: number; onSelect(value: number): void;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -229,29 +329,26 @@ function HourStrip({ day, readings, selected, onSelect }: {
   const conditions = useMemo(() => readings.flatMap(reading => reading.intervals.filter(interval => interval.condition))
     .sort((a, b) => Number(Boolean(a.officialFallback)) - Number(Boolean(b.officialFallback))
       || a.end - a.start - (b.end - b.start) || b.start - a.start), [readings]);
-  const missing = !readings.some(reading => reading.time === selected);
-  // The comparison cursor is display-only when that time has no reading.
-  const hours: readonly ForecastReading[] = missing
-    ? [...readings, { time: selected, intervals: [] }].sort((first, second) => first.time - second.time) : readings;
+  const readingsByTime = useMemo(() => new Map(readings.map(reading => [reading.time, reading])), [readings]);
   return <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled"
     onLayout={event => { viewport.current.width = event.nativeEvent.layout.width; revealSelection(); }}
     onScroll={event => { viewport.current.offset = event.nativeEvent.contentOffset.x; }} scrollEventThrottle={32}
     testID="weather-hour-strip" accessibilityLabel={`${formatJapaneseDate(day, { weekday: true })}の時間別予報`} contentContainerStyle={styles.hours}>
-    {hours.map(reading => {
-      const condition = conditions.find(interval => interval.start <= reading.time && reading.time < interval.end);
+    {forecastTimes.map(stamp => {
+      const condition = conditions.find(interval => interval.start <= stamp && stamp < interval.end);
       const weather = condition?.condition ?? null;
-      const active = reading.time === selected;
-      const time = timeLabel(reading.time, day);
-      const temperature = reading.details?.air_temperature;
+      const active = stamp === selected;
+      const time = timeLabel(stamp, day);
+      const temperature = readingsByTime.get(stamp)?.details?.[temperatureMetric];
       const span = condition && condition.end - condition.start > 3_600_000
         ? `、${timeLabel(condition.start, day)}〜${timeLabel(condition.end, day, true)}の予報` : '';
-      return <Pressable key={reading.time} accessibilityRole="button" accessibilityState={{ selected: active }}
-        accessibilityLabel={`${time}${weather ? `、${weather}${span}` : ''}${temperature !== undefined ? `、${temperature}度` : ''}${active && missing && !weather ? '、予報なし' : ''}`}
+      return <Pressable key={stamp} accessibilityRole="button" accessibilityState={{ selected: active }}
+        accessibilityLabel={`${time}${weather ? `、${weather}${span}` : ''}${temperature !== undefined ? `、${temperatureMetric === 'apparent_air_temperature' ? '体感温度' : ''}${temperature}度` : ''}${temperature === undefined && !weather ? '、予報なし' : ''}`}
         onLayout={event => {
-          positions.current.set(reading.time, event.nativeEvent.layout);
+          positions.current.set(stamp, event.nativeEvent.layout);
           if (active) revealSelection();
         }}
-        onPress={() => onSelect(reading.time)}
+        onPress={() => onSelect(stamp)}
         style={({ pressed }) => [styles.hour, active && { backgroundColor: colors.accentSoft }, pressed && { backgroundColor: colors.elevated }]}>
         <Text style={styles.muted}>{time}</Text>
         <ForecastIcon condition={weather} night={condition?.night} />
@@ -290,8 +387,14 @@ function MetricChoices({ metrics, day, time, series, selected, renderGraph, onSe
 
 const styles = StyleSheet.create({
   page: { paddingBottom: 52 },
+  temperatureSwitch: { flexDirection: 'row', flexShrink: 0 },
+  temperatureTrack: { ...StyleSheet.absoluteFill, top: 5, bottom: 5, borderRadius: 10 },
+  temperatureButton: { minWidth: 58, minHeight: 44, paddingHorizontal: 2, paddingVertical: 6, justifyContent: 'center' },
+  temperatureLabel: { minHeight: 30, paddingHorizontal: 8, paddingVertical: 3, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  temperatureText: { ...typography.caption, fontWeight: '500' },
+  temperatureSelected: { fontWeight: '700' },
   content: { gap: 16 },
-  dayContent: { marginHorizontal: -20 },
+  dayContent: { marginHorizontal: -20, overflow: 'hidden' },
   dayPanel: { paddingHorizontal: 20 },
   daily: { gap: 6, paddingVertical: 4 },
   dailyMetrics: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, rowGap: 4 },

@@ -9,6 +9,6 @@ export const GROUP_MANAGEMENT_SECTIONS = {
 } as const;
 type Section = keyof typeof GROUP_MANAGEMENT_SECTIONS;
 type Target = typeof GROUP_MANAGEMENT_SECTIONS[Section][number][1];
-export function GroupManagementLinks({ section, busy, onSelect }: { section: Section; busy: boolean; onSelect: (target: Target) => void }) {
-  return <View>{GROUP_MANAGEMENT_SECTIONS[section].map(([title, target]) => <SettingsRow key={target} title={title} disabled={busy} onPress={() => onSelect(target)} />)}</View>;
+export function GroupManagementLinks({ section, onSelect }: { section: Section; onSelect: (target: Target) => void }) {
+  return <View>{GROUP_MANAGEMENT_SECTIONS[section].map(([title, target]) => <SettingsRow key={target} title={title} onPress={() => onSelect(target)} />)}</View>;
 }

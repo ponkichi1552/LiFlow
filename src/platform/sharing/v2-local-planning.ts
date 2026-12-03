@@ -36,7 +36,7 @@ export async function readV2LocalPlanning(input: { userId: string; assertAccess(
     const preferences = v2OwnerScheduleSettings(input.userId, snapshot.snapshot.settings, own);
     // An unavailable cache remains unknown; the personal planner applies its normal freshness and coverage rules.
     const busy = await calendar.readForPlan().catch(() => null); await input.assertAccess();
-    const localEvents = await readLocalCalendar(personal, undefined, { from: snapshot.today, through: addDays(snapshot.today, 180) });
+    const localEvents = await readLocalCalendar(personal, { from: snapshot.today, through: addDays(snapshot.today, 180) });
     await input.assertAccess();
     const capturedRevision = await readPlanningInputRevision(personal);
     if (invalidated || capturedRevision !== before) throw new PlanningInputChangedError();

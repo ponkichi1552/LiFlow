@@ -6,6 +6,7 @@ import { NavigationHeader, typography } from '../../components/planner-ui';
 import { SettingsAction } from '../../components/settings-controls';
 import { SettingsHeader } from '../../components/settings-header';
 import { plannerColorsForScheme } from '../../components/planner-theme';
+import { NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 
 export function ManualPagePreview({ uri, page, onClose, onOpenPdf }: { uri: string; page: number; onClose(): void; onOpenPdf?(): void }) {
   const colors = plannerColorsForScheme(useColorScheme());
@@ -27,6 +28,7 @@ export function ManualPagePreview({ uri, page, onClose, onOpenPdf }: { uri: stri
 
   return <Modal visible onRequestClose={onClose} animationType="fade">
     <SafeAreaProvider>
+      <NavigationSwipeSurface onPrevious={onClose} enabled={!enlarged}>
       <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} accessibilityViewIsModal>
         <NavigationHeader><SettingsHeader title={`説明書 · ${page}ページ`} onBack={onClose} backAccessibilityLabel="説明書を閉じる"
           action={failed ? undefined : { title: enlarged ? '全体' : '拡大', accessibilityLabel: enlarged ? 'ページ全体を表示' : 'ページを拡大',
@@ -48,6 +50,7 @@ export function ManualPagePreview({ uri, page, onClose, onOpenPdf }: { uri: stri
             </ScrollView> : null}
         </View>
       </SafeAreaView>
+      </NavigationSwipeSurface>
     </SafeAreaProvider>
   </Modal>;
 }

@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BackHandler, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SearchField } from '../../components/search-field';
 import { Card, SectionHeading, palette, typography } from '../../components/planner-ui';
 import { Chevron } from '../../components/chevron';
@@ -9,8 +10,9 @@ import { groupChores } from '../../domain/chores/chore-groups';
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { finishStartupDisplay } from '../../platform/diagnostics/startup-splash';
 import { hasChoreGuide } from './guide-content';
+import { guideSearchText, normalizeGuideSearch } from './guide-search';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
-import { useEdgeBackGesture } from '../../components/use-edge-back-gesture';
+import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 
 export const normalizeChoreName = normalizeSearchText;
@@ -27,7 +29,16 @@ export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: R
   const covered = detail != null;
   const [hasVisited, setHasVisited] = useState(!covered);
   const goBack = covered ? onDetailBack : undefined;
-  const edgeBack = useEdgeBackGesture(goBack);
+  const previouslyCovered = useRef(covered);
+  const revealX = useSharedValue(0);
+  const reveal = useAnimatedStyle(() => ({ transform: [{ translateX: revealX.get() }] }));
+  useLayoutEffect(() => {
+    if (previouslyCovered.current && !covered) {
+      revealX.set(-16);
+      revealX.set(withTiming(0, { duration: 155, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }));
+    }
+    previouslyCovered.current = covered;
+  }, [covered, revealX]);
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'android' || !goBack) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -38,23 +49,34 @@ export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: R
   }, [goBack]));
   if (!covered && !hasVisited) setHasVisited(true);
   return <View style={baseStyles.pane}>
-    {hasVisited || !covered ? <View style={[baseStyles.pane, covered && baseStyles.covered]} pointerEvents={covered ? 'none' : 'auto'}
-      accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>{library}</View> : null}
-    {covered ? <View style={StyleSheet.absoluteFill} {...edgeBack}>{detail}</View> : null}
+    {hasVisited || !covered ? <Animated.View style={[baseStyles.pane, reveal, covered && baseStyles.covered]} pointerEvents={covered ? 'none' : 'auto'}
+      accessibilityElementsHidden={covered} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>{library}</Animated.View> : null}
+    {covered ? <View style={StyleSheet.absoluteFill}><NavigationSwipeExclusion style={baseStyles.pane}>
+      <NavigationSwipeSurface onPrevious={goBack}>{detail}</NavigationSwipeSurface>
+    </NavigationSwipeExclusion></View> : null}
   </View>;
 }
 /** Categories expand in place; the parent can retain search and expansion while reading a guide. */
-export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaCount = 0, disabled = false, state }: {
-  chores: readonly ChoreDefinition[]; onOpen(id: string): void; header?: ReactNode; footer?: ReactNode;
+export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaCount = 0, disabled = false, state, recording, emptyMessage = '家事がまだ登録されていません。' }: {
+  chores: readonly ChoreDefinition[]; onOpen?(id: string): void; header?: ReactNode; footer?: ReactNode;
   onTrivia?: () => void; triviaCount?: number; disabled?: boolean; state?: ReturnType<typeof useChoreLibraryState>;
+  recording?: { dateControl: ReactNode; checked(id: string): boolean; locked(id: string): boolean; status?(id: string): string | undefined; toggle(chore: ChoreDefinition): void };
+  emptyMessage?: string;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
+  const { width, fontScale } = useWindowDimensions();
+  const oneLine = width / fontScale >= 320;
   const local = useChoreLibraryState();
   const { query, setQuery, expanded, setExpanded } = state ?? local;
-  const groups = useMemo(() => groupChores(chores.filter(chore => !chore.archived && hasChoreGuide(chore))), [chores]);
-  const index = useMemo(() => groups.flatMap(([, values]) => values).map((chore, index) => ({ chore, index, text: normalizeChoreName(chore.name) })), [groups]);
-  const canSearch = index.length > 0;
-  const search = canSearch ? normalizeChoreName(query.trim()) : '';
+  const canRecord = Boolean(recording);
+  const groups = useMemo(() => groupChores(chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)))), [chores, canRecord]);
+  const canSearch = groups.length > 0;
+  const normalize = canRecord ? normalizeChoreName : normalizeGuideSearch;
+  const search = canSearch ? normalize(query.trim()) : '';
+  const searching = search.length > 0;
+  const index = useMemo(() => searching ? groups.flatMap(([, values]) => values).map((chore, index) => ({
+    chore, index, name: normalize(chore.name), guide: canRecord ? '' : guideSearchText(chore),
+  })) : [], [searching, groups, canRecord, normalize]);
   const openFromList = (open: () => void) => {
     Keyboard.dismiss();
     open();
@@ -64,20 +86,42 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
       ...(expanded.has(name) ? chores.map(chore => ({ kind: 'chore' as const, id: chore.id, chore })) : [])]),
       ...(onTrivia ? [{ kind: 'trivia' as const, id: 'trivia', count: triviaCount }] : [])];
     const terms = searchTerms(search);
-    const matching = index.filter(row => terms.every(term => row.text.includes(term)))
-      .sort((a, b) => a.text.indexOf(terms[0]) - b.text.indexOf(terms[0]) || a.index - b.index);
+    const matching = index.flatMap(row => {
+      const nameMatches = terms.every(term => row.name.includes(term));
+      if (nameMatches) return [{ ...row, rank: 0, position: row.name.indexOf(terms[0]) }];
+      if (terms.every(term => row.name.includes(term) || row.guide.includes(term))) {
+        return [{ ...row, rank: terms.some(term => row.name.includes(term)) ? 1 : 2, position: 0 }];
+      }
+      return [];
+    }).sort((a, b) => a.rank - b.rank || a.position - b.position || a.index - b.index);
     return matching.map(({ chore }) => ({ kind: 'chore' as const, id: chore.id, chore }));
   }, [expanded, groups, index, onTrivia, search, triviaCount]);
   return <View style={styles.safe} onLayout={finishStartupDisplay}>
     <View style={styles.header}>{header}
-      {canSearch ? <SearchField accessibilityLabel="家事名を検索" value={query} onChangeText={setQuery} placeholder="家事名で検索" /> : null}
+      {canSearch || recording ? <View style={recording ? [styles.filters, oneLine && styles.horizontalFilters] : undefined}>
+        {canSearch || recording ? <SearchField accessibilityLabel={canRecord ? "家事名を検索" : "家事、素材、困りごとを検索"} value={query} onChangeText={setQuery} placeholder={canRecord ? '家事名で検索' : '名前・素材・困りごとで検索'}
+          style={recording && oneLine ? styles.recordSearch : undefined} /> : null}
+        {recording ? <View style={oneLine ? styles.recordDate : undefined}>{recording.dateControl}</View> : null}
+      </View> : null}
       {search && rows.length ? <SectionHeading title="検索結果" trailing={<Text style={styles.caption}>{rows.length}件</Text>} /> : null}
     </View>
     <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-    contentContainerStyle={styles.content} ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>家事がまだ登録されていません。</Text></Card>}
+    contentContainerStyle={styles.content} ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>{emptyMessage}</Text></Card>}
     renderItem={({ item }) => item.kind === 'chore'
-      ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.chore.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => onOpen(item.id))} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
+      ? recording ? <Pressable accessibilityRole="checkbox" accessibilityLabel={item.chore.name}
+        accessibilityHint={recording.status?.(item.id)}
+        accessibilityState={{ checked: recording.checked(item.id), disabled: recording.locked(item.id) }} disabled={recording.locked(item.id)}
+        onPress={() => openFromList(() => recording.toggle(item.chore))}
+        style={({ pressed }) => [styles.row, !search && styles.choreRow, pressed && styles.pressed]}>
+        <View style={[styles.recordCheck, recording.checked(item.id) && styles.recordChecked]}>{recording.checked(item.id)
+          ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
+        <View style={styles.recordLabel}>
+          <Text style={[styles.name, styles.choreName, styles.recordName, recording.checked(item.id) && styles.recordCompleted]}>{item.chore.name}</Text>
+          {recording.status?.(item.id) ? <Text style={styles.caption}>{recording.status(item.id)}</Text> : null}
+        </View>
+      </Pressable>
+      : <Pressable accessibilityRole="button" accessibilityLabel={`${item.chore.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => onOpen?.(item.id))} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
         <Text style={[styles.name, styles.choreName]}>{item.chore.name}</Text><Chevron />
       </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={item.kind === 'trivia' ? `豆知識、${item.count}件の豆知識` : `${item.name}、${item.count}件`}
         accessibilityState={item.kind === 'category' ? { expanded: item.expanded } : undefined}
@@ -98,4 +142,14 @@ const baseStyles = StyleSheet.create({
   caption: { ...typography.caption, color: palette.muted },
   empty: { ...typography.body, color: palette.muted, paddingVertical: 12 },
   footer: { padding: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
+  filters: { gap: 8 },
+  horizontalFilters: { flexDirection: 'row', alignItems: 'center' },
+  recordSearch: { flex: 1 },
+  recordDate: { minWidth: 105 },
+  recordLabel: { flex: 1 },
+  recordName: { flex: 0 },
+  recordCheck: { width: 23, height: 23, borderRadius: 6, borderWidth: 1.5, borderColor: palette.muted, alignItems: 'center', justifyContent: 'center' },
+  recordChecked: { backgroundColor: palette.accent, borderColor: palette.accent },
+  recordCheckmark: { ...typography.caption, color: palette.accentInk, fontWeight: '700' },
+  recordCompleted: { color: palette.muted, textDecorationLine: 'line-through' },
 });

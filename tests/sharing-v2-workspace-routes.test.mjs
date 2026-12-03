@@ -6,7 +6,6 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { createV2DevelopmentPreview } from '../src/features/sharing/development/v2-preview-session.ts';
-import { listSharingOutbox } from '../src/platform/storage/sharing-ledger.ts';
 import { addDays } from '../src/domain/scheduling/local-date.ts';
 import { createV2ScreenSession } from '../src/features/sharing/v2-ui/screen-session.ts';
 import * as displayStore from '../src/features/sharing/v2-ui/workspace-display-store.ts';
@@ -41,6 +40,13 @@ async function fixture(initialTime) {
   }, preview, context, personalSnapshot: { chores: [], completions: [], settings: { frequencyMode: 'balanced', restDays: [], heavyDailyLimit: 2, normalDailyLimit: 3 } }, callbacks: new Set(), calendarCallbacks: new Set(), localCalendarCallbacks: new Set(), appStateListeners: new Set(),
     now: () => clock(), setNow: value => { clock = () => new Date(value); }, calendarReads: 0, calendarChecks: [], sessionInputs: [], synced: () => syncs };
 }
+// The delivery reader returns at most one batch. Assertions need the full local queue.
+function pendingOutbox(f, groupId = f.preview.groupId) {
+  return f.database.getAllAsync(`SELECT o.operation_json, q.encrypted_envelope, q.attempts, q.next_attempt_at
+    FROM sharing_outbox q JOIN sharing_operations o USING(operation_id)
+    WHERE o.group_id = ? ORDER BY o.logical_clock, o.operation_id`, groupId);
+}
+
 async function route(f, platform, file, params = {}, readyText = '今日の家事') {
   let focus; let picker; const navigation = [];
   const view = ({ index: 'home', 'add-chore': 'addChore', 'chore-options': 'advancedSettings', 'assignment-requests': 'assignmentRequests', 'date-rights': 'dateRights', 'group-rules': 'groupPolicy', 'appliance-review': 'applianceReview' })[file] ?? file;
@@ -131,14 +137,15 @@ for (const platform of ['ios', 'android']) {
     try {
       const model = await f.preview.readModel(); const active = f.context.active;
       f.context.startupDisplay = { record: { ...f.context.group, userId: f.context.userId }, model }; f.context.active = null;
-      const before = (await listSharingOutbox(f.database, f.preview.groupId)).length;
+      const before = (await pendingOutbox(f)).length;
       const ui = await route(f, platform, 'index');
       assert.equal(f.sessionInputs.length, 0, 'saved display does not construct an unverified controller');
+      assert.equal(typeof ui.screen.button('家事の完了を記録').props.onPress, 'function', 'an authenticated saved home exposes personal recording before its snapshot has loaded');
       const check = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && typeof node.props.onPress === 'function' && !node.props.disabled);
       assert.ok(check, ui.screen.text()); const completing = check.props.onPress();
-      await ui.screen.flush(); assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before);
+      await ui.screen.flush(); assert.equal((await pendingOutbox(f)).length, before);
       f.context.active = active; ui.screen.render(); await ui.screen.flush(); await completing; await ui.screen.flush();
-      assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before + 1);
+      assert.equal((await pendingOutbox(f)).length, before + 1);
       ui.leave();
     } finally { f.dispose(); }
   });
@@ -148,17 +155,17 @@ for (const platform of ['ios', 'android']) {
       const model = await f.preview.readModel(); const active = f.context.active;
       f.context.startupDisplay = { record: { ...f.context.group, userId: f.context.userId }, model }; f.context.active = null;
       f.planBarrier = new Promise(resolve => { release = resolve; });
-      const before = (await listSharingOutbox(f.database, f.preview.groupId)).length;
+      const before = (await pendingOutbox(f)).length;
       ui = await route(f, platform, 'index');
       const check = ui.screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && typeof node.props.onPress === 'function' && !node.props.disabled);
       assert.ok(check, ui.screen.text()); completing = check.props.onPress(); await ui.screen.flush();
-      assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before);
+      assert.equal((await pendingOutbox(f)).length, before);
       f.context.active = active; ui.screen.render();
-      for (let i = 0; i < 40 && (await listSharingOutbox(f.database, f.preview.groupId)).length === before; i++) await ui.screen.flush();
-      assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before + 1,
+      for (let i = 0; i < 40 && (await pendingOutbox(f)).length === before; i++) await ui.screen.flush();
+      assert.equal((await pendingOutbox(f)).length, before + 1,
         'an authenticated command must not queue behind calendar/preferences/presentation preparation');
       release(); await completing; await ui.screen.flush();
-      assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before + 1);
+      assert.equal((await pendingOutbox(f)).length, before + 1);
     } finally { release?.(); await completing; ui?.leave(); f.dispose(); }
   });
   test(`${platform} saved guide and library content is visible before restoration without constructing an unverified controller`, async () => {
@@ -166,11 +173,11 @@ for (const platform of ['ios', 'android']) {
     try {
       const model = await f.preview.readModel();
       f.context.startupDisplay = { record: { ...f.context.group, userId: f.context.userId }, model }; f.context.active = null;
-      const before = await listSharingOutbox(f.database, f.preview.groupId);
+      const before = await pendingOutbox(f);
       for (const [view, params, ready] of [['chores', {}, '家事一覧'], ['guide', { choreId: model.plan.chores[0].id }, model.plan.chores[0].name]]) {
         const ui = await route(f, platform, view, params, ready);
         assert.equal(f.sessionInputs.length, 0, 'cached descriptions cannot construct or authorize a live controller');
-        assert.deepEqual(await listSharingOutbox(f.database, f.preview.groupId), before);
+        assert.deepEqual(await pendingOutbox(f), before);
         ui.leave();
       }
     } finally { f.dispose(); }
@@ -180,9 +187,9 @@ for (const platform of ['ios', 'android']) {
     try {
       const model = await f.preview.readModel();
       f.context.startupDisplay = { record: { ...f.context.group, userId: f.context.userId }, model }; f.context.active = null;
-      const before = await listSharingOutbox(f.database, f.preview.groupId);
+      const before = await pendingOutbox(f);
       const ui = await route(f, platform, 'calendar', {}, '共有カレンダー');
-      assert.equal(f.sessionInputs.length, 0); assert.deepEqual(await listSharingOutbox(f.database, f.preview.groupId), before);
+      assert.equal(f.sessionInputs.length, 0); assert.deepEqual(await pendingOutbox(f), before);
       assert.ok(ui.screen.nodes().some(node => node.props.accessibilityLabel === '予定を追加'));
       ui.leave();
     } finally { f.dispose(); }
@@ -190,20 +197,20 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} normal v2 routes use only the authenticated private preference limits and preserve shared outbox and plan`, async () => {
     const f = await fixture();
     try {
-      const before = await f.preview.readModel(); const outbox = await listSharingOutbox(f.database, f.context.active.groupId);
+      const before = await f.preview.readModel(); const outbox = await pendingOutbox(f, f.context.active.groupId);
       f.preferences = { ownerUserId: f.context.userId, restDays: [1], loadLimits: { heavyDailyLimit: 1, normalDailyLimit: 7 } };
       const ui = await route(f, platform, 'index', {}, '今日の家事');
       const own = await f.sessionInputs.at(-1).readPreferences();
       assert.deepEqual(own.settings.restDays, [1]);
       assert.deepEqual(own.settings.loadLimits, f.preferences.loadLimits);
       assert.equal((await f.preview.readModel()).plan.planHash, before.plan.planHash);
-      assert.deepEqual(await listSharingOutbox(f.database, f.context.active.groupId), outbox);
+      assert.deepEqual(await pendingOutbox(f, f.context.active.groupId), outbox);
       ui.leave?.();
       f.preferences = { ...f.preferences, ownerUserId: 'foreign-owner' };
       const denied = await route(f, platform, 'index', {}, '家事を読み込めませんでした。');
       assert.equal(denied.screen.nodes().filter(node => node.props.accessibilityRole === 'alert').length, 1);
       assert.doesNotMatch(denied.screen.text(), /本人の予定設定を確認してください|フローリングを掃除する/u);
-      assert.deepEqual(await listSharingOutbox(f.database, f.context.active.groupId), outbox);
+      assert.deepEqual(await pendingOutbox(f, f.context.active.groupId), outbox);
       denied.leave?.();
     } finally { f.dispose(); }
   });
@@ -222,9 +229,9 @@ for (const platform of ['ios', 'android']) {
           assert.equal(f.sessionInputs.at(-1).groupId, f.context.active.groupId, 'routes retain the authenticated group without repeating its name on every page');
           assert.equal(r.screen.text().includes('クラウドへ送信しません'), false);
           if (file === 'appliance-review') {
-            assert.doesNotMatch(r.screen.text(), /送信に同意して解析/u);
+            assert.doesNotMatch(r.screen.text(), /解析内容を確認/u);
             await r.screen.press('取扱説明書PDFを選ぶ'); await r.screen.flush();
-            assert.equal(r.screen.button('送信に同意して解析').props.disabled, false);
+            assert.equal(r.screen.button('解析内容を確認').props.disabled, false);
           }
         } finally { r.leave?.(); }
       }
@@ -262,19 +269,19 @@ for (const platform of ['ios', 'android']) {
     try {
       const model = await f.preview.readModel(); const chore = model.plan.chores.find((item) => item.id.endsWith('.liflow-catalog-6.003'));
       const r = await route(f, platform, 'configuration', { choreId: chore.id }, '誰か1人');
-      const before = (await listSharingOutbox(f.database, f.preview.groupId)).length;
+      const before = (await pendingOutbox(f)).length;
       await activateChore(r.screen); assert.match(r.screen.text(), /担当を選んで/u);
-      assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before);
+      assert.equal((await pendingOutbox(f)).length, before);
       const preset = r.screen.nodes().find((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel === 'メンバーごとに行う');
       assert.ok(preset); preset.props.onPress(); await r.screen.flush();
       await r.screen.change('初回の周期', '0'); await activateChore(r.screen);
-      assert.match(r.screen.text(), /周期は1/u); assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before);
+      assert.match(r.screen.text(), /周期は1/u); assert.equal((await pendingOutbox(f)).length, before);
       await r.screen.change('初回の周期', '7'); await activateChore(r.screen);
       assert.ok(r.screen.nodes().some(node => node.type === 'TextInput' && node.props.accessibilityLabel === '共有家事の周期'));
       const configured = (await f.preview.readModel()).configurations.find((item) => item.choreId === chore.id).configuration;
       assert.equal(configured.active, true); assert.equal(configured.intervalDays, 7); assert.equal(configured.policy.completion, 'perMember');
       assert.deepEqual(configured.targetMemberIds, [f.preview.userId]);
-      assert.equal((await listSharingOutbox(f.database, f.preview.groupId)).length, before + 2);
+      assert.equal((await pendingOutbox(f)).length, before + 2);
       r.leave?.();
     } finally { f.dispose(); }
   });
@@ -342,11 +349,11 @@ for (const platform of ['ios', 'android']) {
       }
       assert.ok(f.calendarReads > before);
       const beforeLocal = f.calendarReads; assert.equal(f.localCalendarCallbacks.size, 1);
-      for (const callback of f.localCalendarCallbacks) { callback('drafts'); callback('categories'); callback('syncStatus'); }
+      for (const callback of f.localCalendarCallbacks) { callback('categories'); callback('syncStatus'); }
       await new Promise(resolve => setTimeout(resolve, 120));
       await r.screen.flush();
-      assert.equal(f.calendarReads, beforeLocal, 'drafts, colors and sync status do not change housework allocation');
-      for (const callback of f.localCalendarCallbacks) callback();
+      assert.equal(f.calendarReads, beforeLocal, 'colors and sync status do not change housework allocation');
+      for (const callback of f.localCalendarCallbacks) callback('events');
       for (let n = 0; n < 50 && f.calendarReads === beforeLocal; n++) {
         await new Promise(resolve => setTimeout(resolve, 20));
         await r.screen.flush();
@@ -374,16 +381,16 @@ for (const platform of ['ios', 'android']) {
       }
       assert.equal(r.screen.nodes().find(node => node.props.accessibilityLabel === '開始時刻').props.value, '19:00');
       assert.equal(r.screen.nodes().find(node => node.props.accessibilityLabel === '終了時刻').props.value, '19:30');
-      const before = await listSharingOutbox(f.database, f.preview.groupId); await r.screen.press('日時変更を保存');
+      const before = await pendingOutbox(f); await r.screen.press('日時変更を保存');
       assert.equal(f.calendarChecks.length, 1); assert.match(r.screen.text(), /カレンダーに予定が入っています/u);
-      assert.deepEqual(await listSharingOutbox(f.database, f.preview.groupId), before); r.leave?.();
+      assert.deepEqual(await pendingOutbox(f), before); r.leave?.();
     } finally { f.dispose(); }
   });
   test(`${platform} shared home resume after midnight refreshes the same focused page without changing formal dates or outbox`, async () => {
     const f = await fixture('2026-10-31T14:59:00Z');
     try {
       const r = await route(f, platform, 'index');
-      const before = await f.preview.readModel(); const outbox = await listSharingOutbox(f.database, f.preview.groupId);
+      const before = await f.preview.readModel(); const outbox = await pendingOutbox(f);
       const initialAnchor = before.plan.occurrences[0]?.anchorDate;
       assert.ok(initialAnchor, 'seed a formal occurrence before advancing past midnight');
       const hasDate = label => r.screen.nodes().some(node => node.props.accessibilityLabel === label);
@@ -394,7 +401,7 @@ for (const platform of ['ios', 'android']) {
       for (let n = 0; n < 50 && !hasDate('2026年11月1日日曜日'); n++) { await new Promise(resolve => setTimeout(resolve, 20)); await r.screen.flush(); }
       assert.ok(hasDate('2026年11月1日日曜日'), r.screen.text());
       assert.equal(f.calendarReads, reads + 1, 'duplicate foreground signals share one refresh');
-      assert.equal(r.navigation.length, 0); assert.deepEqual(await listSharingOutbox(f.database, f.preview.groupId), outbox);
+      assert.equal(r.navigation.length, 0); assert.deepEqual(await pendingOutbox(f), outbox);
       assert.equal((await f.preview.readModel()).plan.occurrences[0]?.anchorDate, initialAnchor); r.leave?.();
     } finally { f.dispose(); }
   });
@@ -413,4 +420,44 @@ test('workspace navigation keeps the same main tabs for personal and v2 while pr
     assert.equal(names.includes('group-v2'), active?.protocol === 2); assert.equal(names.includes('(tabs)'), true);
     assert.deepEqual(guards.map((guard) => guard.redirectTo), ['/', '/sharing']);
   }
+});
+
+test('a cold shared route opens its selected reader only after membership resolves', () => {
+  const context = { ready: false, userId: 'owner', active: null, group: null };
+  let peeks = 0; let screens = 0;
+  const screen = screenHarness('src/features/sharing/v2-ui/workspace-route.tsx', { exportName: 'V2WorkspaceRoute',
+    props: { view: 'history' }, params: { groupId: 'group' }, mocks: {
+      '../../../hooks/use-workspace': { useWorkspace: () => context },
+      '../../../hooks/use-planner-data': { usePlannerData: () => ({}) },
+      './workspace-data': { useWorkspaceDisplay: () => ({ peek: () => { peeks++; } }) },
+      './group-screen': { workspaceViewHasBack: () => true, readOptionsForView: () => ({}),
+        V2GroupScreen: () => { screens++; return { type: 'Text', props: { children: '実施履歴' } }; } },
+    } });
+  try {
+    assert.match(screen.text(), /確認中/u);
+    assert.doesNotMatch(screen.text(), /共有グループへ|確認してください/u);
+    context.ready = true; context.restoration = 'waiting'; screen.render();
+    assert.match(screen.text(), /確認中/u);
+    context.active = { protocol: 2, userId: 'other', groupId: 'group' }; screen.render();
+    assert.match(screen.text(), /確認してください/u); assert.equal(peeks, 0); assert.equal(screens, 0);
+    context.active = { protocol: 2, userId: 'owner', groupId: 'group' }; screen.render();
+    assert.match(screen.text(), /実施履歴/u); assert.equal(peeks, 1); assert.equal(screens, 1);
+  } finally { screen.unmount(); }
+});
+
+test('rejoined or departed membership cannot display a saved catalog under a new workspace generation', async () => {
+  const f = await fixture();
+  try {
+    const saved = await f.preview.readModel();
+    f.context.group = { ...f.context.group, userId: f.context.userId, localGeneration: 'new' };
+    f.context.startupDisplay = { model: saved, record: { ...f.context.group, localGeneration: 'old' } };
+    for (const record of [{ status: 'active', localGeneration: 'old' }, { status: 'removed', localGeneration: 'new' }]) {
+      f.context.active.record = async () => record;
+      const ui = await route(f, 'ios', 'chores', {}, '共有データを読み込めませんでした。');
+      try {
+        assert.equal(f.sessionInputs.length, 0);
+        assert.doesNotMatch(ui.screen.text(), /家事一覧/u);
+      } finally { ui.leave(); }
+    }
+  } finally { f.dispose(); }
 });

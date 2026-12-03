@@ -9,18 +9,18 @@ import type { LocalDate } from '../../../domain/shared/types';
 
 /** The recurrence mode and its value are edited together; the start-date field stays separate. */
 export function V2ChoreCadence({ anchor, interval, monthly, onInterval, onMonthly, onAnchor, onEndEditing,
-  accessibilityLabel, disabled = false, dateDisabled = disabled, modeSelection = true, once = false, onMode }: {
+  accessibilityLabel, disabled = false, dateDisabled = disabled, modeSelection = true, once = false, onMode, optionalCycle = false }: {
   today: LocalDate; anchor: LocalDate; interval: string; monthly: boolean; onInterval(value: string): void;
   onMonthly(value: boolean): void; onAnchor(value: LocalDate): void; onEndEditing?(): void; accessibilityLabel: string;
   disabled?: boolean; dateDisabled?: boolean; modeSelection?: boolean;
-  once?: boolean; onMode?(mode: 'once' | 'interval' | 'monthly'): void;
+  once?: boolean; onMode?(mode: 'once' | 'interval' | 'monthly'): void; optionalCycle?: boolean;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const [choosingDay, setChoosingDay] = useState(false);
   const day = Number(anchor.slice(8));
   return <>
     <View style={[styles.row, { borderBottomColor: colors.border }]}>
-      <Text style={[typography.body, { color: colors.ink }]}>{once ? '繰り返し' : '周期'}</Text>
+      <Text style={[typography.body, { color: colors.ink }]}>{once ? '繰り返し' : optionalCycle ? '周期（任意）' : '周期'}</Text>
       <View style={styles.controls}>
         {modeSelection ? <SettingsSegments compact value={once ? 'once' : monthly ? 'monthly' : 'interval'} disabled={dateDisabled}
           options={[...(onMode ? [{ id: 'once', label: '単発' }] : []), { id: 'interval', label: '日数' }, { id: 'monthly', label: '毎月' }]}

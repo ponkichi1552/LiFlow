@@ -44,13 +44,22 @@ function PersonalCalendarScreen() {
     // The compatibility completion controller keeps one projector while its optimistic revision changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [snapshot, today, completion.project, completion.overrides]);
+  const tentativeByDate = useMemo(() => {
+    const byDate = new Map<LocalDate, typeof longPreviews>();
+    for (const row of longPreviews) if (row.provisional) {
+      const day = row.entry.suggestedDate;
+      const existing = byDate.get(day);
+      if (existing) existing.push(row); else byDate.set(day, [row]);
+    }
+    return byDate;
+  }, [longPreviews]);
   if (!snapshot) return <PlannerLoadState title="カレンダー" message="予定を読み込んでいます。" error={error} retry={refresh} startupReady />;
   const chores = new Map(snapshot.chores.map(chore => [chore.id, chore]));
   const displayThrough = calendarChoreDisplayThrough(today);
   const rowsFor = (date: LocalDate) => tasksFor(date).filter(task => date > displayThrough
     ? Boolean(task.entry && nextEntries.has(task.entry.id))
     : date < today || task.completed || !longChores.has(task.choreId) || Boolean(task.entry && nextEntries.has(task.entry.id)));
-  const tentativeFor = (date: LocalDate) => longPreviews.filter(row => row.provisional && row.entry.suggestedDate === date);
+  const tentativeFor = (date: LocalDate) => tentativeByDate.get(date) ?? [];
   const navigate = (tab: 'home' | 'calendar' | 'chores' | 'appliances') => router.navigate(({ home: '/(tabs)', calendar: '/(tabs)/explore', chores: '/(tabs)/guide', appliances: '/(tabs)/manual' } as const)[tab]);
   const choreSource = snapshot.sharing ? 'shared' as const : 'personal' as const;
   const open = (choreId: string) => router.navigate({ pathname: '/(tabs)/guide', params: { choreId, returnTo: 'calendar' } });
@@ -61,7 +70,7 @@ function PersonalCalendarScreen() {
       onOpen={() => open(chore.id)} onChangeDate={choreSource === 'personal' && !task.completed && task.entry ? () => router.navigate({ pathname: '/calendar-chore-date', params: { choreId: chore.id, entryId: task.entry!.id } }) : undefined} onToggle={completion.canToggle(task) ? () => void completion.toggle(task) : undefined} />;
   };
   return <SafeAreaView edges={['top']} style={styles.safe} onLayout={finishStartupDisplay}>
-    <PlannerCalendar today={today} timeZone={timeZone} selectedDate={selectedDate} onSelectDate={setSelectedDate} local={local}
+    <PlannerCalendar agendaDataRevision={snapshot} today={today} timeZone={timeZone} selectedDate={selectedDate} onSelectDate={setSelectedDate} local={local}
       timedChores={snapshot.scheduleEntries.flatMap(entry => entry.calendarTime && chores.has(entry.choreId) ? [{ id: entry.id, name: chores.get(entry.choreId)!.name, ...entry.calendarTime, onOpen: () => choreSource === 'personal' ? router.navigate({ pathname: '/calendar-chore-date', params: { choreId: entry.choreId, entryId: entry.id } }) : open(entry.choreId) }] : [])}
       busy={completion.pending.size > 0} onNavigate={navigate} weatherDays={forecast.week?.days}
       loadSearchChores={() => [...new Set([...snapshot.scheduleEntries.map(row => row.suggestedDate), ...snapshot.completions.map(completionRecordedDate), ...longDates])].flatMap(date => [
@@ -71,8 +80,17 @@ function PersonalCalendarScreen() {
       ])} searchChoresIncomplete
       extendedChoreDates={longDates}
       wasteSchedules={snapshot.wasteSchedules} hiddenWasteKeys={snapshot.hiddenWasteOccurrenceKeys}
-      dayInfo={date => ({ loaded: date <= displayThrough || longDates.has(date), pending: rowsFor(date).filter(task => !task.completed).length + tentativeFor(date).length, total: rowsFor(date).length + tentativeFor(date).length,
-        minutes: rowsFor(date).filter(task => !task.completed).reduce((sum, task) => sum + (chores.get(task.choreId)?.estimatedMinutes ?? 0), 0) + tentativeFor(date).reduce((sum, row) => sum + (row.chore.estimatedMinutes ?? 0), 0) })}
+      dayInfo={date => {
+        const rows = rowsFor(date);
+        const tentative = tentativeFor(date);
+        let pending = tentative.length;
+        let minutes = tentative.reduce((sum, row) => sum + (row.chore.estimatedMinutes ?? 0), 0);
+        for (const task of rows) if (!task.completed) {
+          pending++;
+          minutes += chores.get(task.choreId)?.estimatedMinutes ?? 0;
+        }
+        return { loaded: date <= displayThrough || longDates.has(date), pending, total: rows.length + tentative.length, minutes };
+      }}
       existingChores={snapshot.chores.filter(chore => chore.enabled && !chore.archived).map(chore => ({ id: chore.id, name: chore.name, minutes: chore.estimatedMinutes, onOpen: () => open(chore.id) }))}
       notice={error || completion.error ? <View style={styles.notice}><Text accessibilityRole="alert" style={styles.error}>{completion.error ?? error}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact disabled={completion.pending.size > 0 || completion.reading} onPress={() => void completion.retryRead()} /></View> : null}
       renderChores={(date, view) => {

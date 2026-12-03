@@ -256,7 +256,7 @@ test('upgrading a legacy copy preserves the PDF used by shared detail until the 
   const [personal] = (await loadPlannerSnapshot(h.database)).appliances;
   h.connection.exec('DROP INDEX idx_appliance_copy_manual; ALTER TABLE appliance_shared_copies DROP COLUMN manual_digest; PRAGMA user_version=31;');
   await initializeLocalDatabase({ ...h.database });
-  assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 35);
+  assert.equal(h.connection.prepare('PRAGMA user_version').get().user_version, 37);
   assert.equal(h.connection.prepare('SELECT manual_digest FROM appliance_shared_copies').get().manual_digest, null);
 
   await saveReviewedApplianceCare(h.database, { ...replacement.result.product, applianceId: personal.id, manualUrl: replacement.result.officialSources.manualUrl },

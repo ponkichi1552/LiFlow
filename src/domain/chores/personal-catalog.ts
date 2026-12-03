@@ -1,4 +1,5 @@
 import data from './personal-catalog-data.json' with { type: 'json' };
+import { ON_DEMAND_HOUSEHOLD_CATALOG } from './on-demand-household-catalog.ts';
 import type { ChoreDefinition, ChoreLoad, FrequencyMode } from './types';
 import type { AdaptiveHistoryPolicy } from '../scheduling/adaptive/history';
 import { adaptiveWindowRadius } from '../scheduling/adaptive/models.ts';
@@ -15,8 +16,8 @@ export interface PersonalChoreRecipe {
   trivia: readonly { id: string; body: string }[];
 }
 /** Bundled, generated specification data. The active repository is switched only after its planner adapter is ready. */
-export const PERSONAL_CHORE_CATALOG = data.recipes as unknown as readonly PersonalChoreRecipe[];
-export const PERSONAL_CHORE_CATALOG_VERSION = data.catalogVersion;
+export const PERSONAL_CHORE_CATALOG: readonly PersonalChoreRecipe[] = [...data.recipes as unknown as PersonalChoreRecipe[], ...ON_DEMAND_HOUSEHOLD_CATALOG];
+export const PERSONAL_CHORE_CATALOG_VERSION = 8;
 // Copy and grouping revisions must not invalidate cadence learning inputs.
 const PERSONAL_CHORE_SCHEDULING_VERSION = data.schedulingVersion;
 export const PERSONAL_CHORE_CATALOG_SOURCE_SHA256 = data.sourceSha256;
@@ -80,8 +81,10 @@ export function personalChoreHistoryPolicy(chore: ChoreDefinition, mode: Frequen
   const schedule = chore.personalSchedule ? { schedule: chore.personalSchedule } : {};
   if (chore.customPersonal) {
     const initialDays = chore.personalScheduleDefaults?.frequencyDaysByMode;
-    if (!initialDays || Object.values(initialDays).length !== 3 || Object.values(initialDays).some(days => !Number.isSafeInteger(days) || days! < 1 || days! > 3650)) throw new Error('追加した家事の初期周期を確認してください。');
-    return { choreId: chore.id, kind: 'personal', mode, initialDays: { frequent: initialDays.frequent!, balanced: initialDays.balanced!, relaxed: initialDays.relaxed! },
+    const days = initialDays ? Object.values(initialDays) : [];
+    if (!initialDays || days.length !== (chore.personalScheduleDefaults?.requiresCycleSelection ? 0 : 3)
+      || days.some(value => !Number.isSafeInteger(value) || value! < 1 || value! > 3650)) throw new Error('追加した家事の初期周期を確認してください。');
+    return { choreId: chore.id, kind: 'personal', mode, initialDays: { frequent: initialDays.frequent ?? null, balanced: initialDays.balanced ?? null, relaxed: initialDays.relaxed ?? null },
       enabled: chore.enabled && !chore.requiresCycleSelection, fixedDays: chore.userIntervalDays ?? chore.recommendedCycleDays ?? null, version: `custom-policy-1:${chore.id}`, ...schedule };
   }
   if (!recipe && (chore.applianceId || chore.applianceCareSource)) {

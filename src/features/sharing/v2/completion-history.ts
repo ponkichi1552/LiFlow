@@ -18,6 +18,8 @@ export interface V2CompletionRecord {
   schedule: { date: LocalDate; windowStart: LocalDate; windowEnd: LocalDate; commonWindow: { start: LocalDate; end: LocalDate } } | null;
   fulfillment: 'unknown' | 'notApplicable' | 'unconfirmed' | 'fulfilled' | 'earlier' | 'later';
   strictInstructionFulfilled: boolean | null;
+  historyOnly?: true;
+  historyTimeZone?: string;
 }
 /** Facts remain immutable. Ownership/policy changes cannot retroactively change the original work report. */
 export function v2CompletionHistory(view: V2HistoryView, at: SharedOperation, receipts: ReadonlyMap<string, V2ServerReceipt>, round?: { choreId: string; anchorDate: LocalDate }): V2CompletionRecord[] {
@@ -38,10 +40,11 @@ export function v2CompletionHistory(view: V2HistoryView, at: SharedOperation, re
     const acceptance = !substituted || policy.allowSubstitution ? 'accepted' : !decisions.length || contradictory ? 'pending'
       : decisions[0].payload.decision === 'approve' ? 'accepted' : 'rejected';
     const performedAt = data.completedAt as string; const received = receipts.get(op.operationId);
+    const historyOnly = data.historyOnly === true;
     const instruction = data.recordedInstruction as unknown as RecordedInstruction | undefined;
     const fulfillment = !instruction ? 'unknown' : instruction.kind === 'automatic' ? 'notApplicable' : instruction.kind === 'unconfirmed' ? 'unconfirmed'
       : fulfillmentAt(performedAt, instruction, instruction.timeZone);
-    return { operationId: op.operationId, occurrenceId: v2OccurrenceId(op.groupId, data.choreId as string, data.anchorDate as LocalDate), subjectOccurrenceId: op.entityId,
+    return { operationId: op.operationId, occurrenceId: historyOnly ? op.entityId : v2OccurrenceId(op.groupId, data.choreId as string, data.anchorDate as LocalDate), subjectOccurrenceId: op.entityId,
       choreId: data.choreId as string, anchorDate: data.anchorDate as LocalDate, subjectUserId: data.subjectUserId as string | null,
       originalAssigneeIds: [...assignees].sort(compareOperationIds), performerUserId: performer, recorderUserId: op.authorUserId,
       performedAt, recordedAt: op.recordedAt!, active: !undone.has(op.operationId), outcome: data.outcome as 'completed' | 'incomplete', acceptance,
@@ -49,6 +52,18 @@ export function v2CompletionHistory(view: V2HistoryView, at: SharedOperation, re
       performedTimeConfirmed: Boolean(received && instantMilliseconds(performedAt) <= received.receivedAtMs), instruction: instruction ?? null, fulfillment,
       schedule: data.recordedCommonWindow ? { date: data.scheduledDate as LocalDate, windowStart: data.scheduledWindowStart as LocalDate, windowEnd: data.scheduledWindowEnd as LocalDate,
         commonWindow: data.recordedCommonWindow as unknown as { start: LocalDate; end: LocalDate } } : null,
-      strictInstructionFulfilled: instruction?.kind === 'designated' ? !instruction.strict || fulfillment === 'fulfilled' : instruction?.kind === 'automatic' ? true : null };
+      strictInstructionFulfilled: instruction?.kind === 'designated' ? !instruction.strict || fulfillment === 'fulfilled' : instruction?.kind === 'automatic' ? true : null,
+      ...(historyOnly ? { historyOnly: true, historyTimeZone: data.timeZone as string } : {}) };
   }).sort((a, b) => instantMilliseconds(a.performedAt) - instantMilliseconds(b.performedAt) || compareOperationIds(a.operationId, b.operationId));
+}
+
+/** Concurrent reports for the same member and day count once. Keep the raw reports for undo and retention. */
+export function deduplicateHistoryOnlyCompletions(history: readonly V2CompletionRecord[]) {
+  const seen = new Set<string>();
+  return history.filter(record => {
+    if (!record.historyOnly) return true;
+    if (!record.active || seen.has(record.subjectOccurrenceId)) return false;
+    seen.add(record.subjectOccurrenceId);
+    return true;
+  });
 }

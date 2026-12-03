@@ -57,31 +57,3 @@ test('resetting already-default personal schedules preserves the reusable snapsh
   assert.equal(repository.readCachedPlannerSnapshot(h.database), before);
   assert.equal(h.connection.prepare('SELECT total_changes() AS count').get().count, changes);
 });
-
-for (const platform of ['ios', 'android']) test(`${platform} draft keystrokes read only drafts and a saved event arriving during a draft read still refreshes real availability`, async t => {
-  const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database);
-  let binding; let full = 0; let partial = 0; let hold;
-  const native = { ...calendar, async readLocalCalendar(...args) { full++; return calendar.readLocalCalendar(...args); },
-    async readLocalCalendarDrafts(...args) { partial++; const value = await calendar.readLocalCalendarDrafts(...args); await hold; return value; } };
-  const screen = screenHarness('tests/helpers/local-calendar-observer-host.tsx', { platform, exportName: 'LocalCalendarObserverHost',
-    effectDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
-    props: { database: h.database, capture: value => { binding = value; } },
-    mocks: { '../../platform/storage/calendar-events': native, './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} } } });
-  await screen.flush();
-  const events = binding.snapshot.events;
-  const exceptions = binding.snapshot.exceptions;
-  const categories = binding.snapshot.categories;
-  const input = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft('2026-11-05', 'Asia/Tokyo'), title: 'input' } };
-  for (let i = 0; i < 10; i++) {
-    await calendar.saveCalendarDraft(h.database, { ...input, value: { ...input.value, title: `input${i}` } });
-    await screen.flush();
-  }
-  assert.equal(full, 1); assert.equal(partial, 10); assert.equal(binding.snapshot.events, events);
-  assert.equal(binding.snapshot.exceptions, exceptions); assert.equal(binding.snapshot.categories, categories);
-  let release; hold = new Promise(resolve => { release = resolve; });
-  await calendar.saveCalendarDraft(h.database, input); await new Promise(setImmediate);
-  await calendar.saveCalendarEvent(h.database, { value: { ...input.value, title: 'saved while typing' }, expectedRevision: 0 });
-  release(); await screen.flush(); await screen.flush();
-  assert.equal(binding.snapshot.events.some(event => event.title === 'saved while typing'), true);
-  assert.equal(full, 2); assert.equal(binding.error, null);
-});

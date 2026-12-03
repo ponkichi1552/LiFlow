@@ -5,7 +5,7 @@ import { comparePersonalChoreOrder } from '../../domain/chores/personal-catalog.
 import { parseCalendarCountColors } from '../../domain/calendar/count-colors';
 import { PERSONAL_HOUSEHOLD_ID } from '../../domain/chores/cycle-policy.ts';
 import type { PlannerSnapshot } from './repository';
-import { supportsSeparateSqliteConnection } from './isolated-transaction.ts';
+import { supportsSeparateSqliteConnection, withReadOnlySqliteConnection } from './read-only-connection.ts';
 
 export type PersonalSettingsView = Pick<PlannerSnapshot, 'settings' | 'chores' | 'today' | 'timeZone' | 'sharing'>;
 export interface HouseholdSettingsRow {
@@ -30,8 +30,13 @@ export function householdSettingsFromRow(householdId: string, row: HouseholdSett
 }
 
 /** Committed settings and definitions only: no history, plan generation, OAuth or shared replay. */
-export async function readPersonalSettingsView(database: SQLiteDatabase): Promise<PersonalSettingsView> {
+export async function readPersonalSettingsView(database: SQLiteDatabase, includeChores = true): Promise<PersonalSettingsView> {
   const read = async (connection: SQLiteDatabase) => {
+    if (!includeChores) {
+      const row = await connection.getFirstAsync<HouseholdSettingsRow>('SELECT * FROM household_settings WHERE household_id=?', PERSONAL_HOUSEHOLD_ID);
+      if (!row) throw new Error('個人設定を読み込めませんでした。');
+      return { settings: householdSettingsFromRow(PERSONAL_HOUSEHOLD_ID, row), chores: [] };
+    }
     // One statement gives settings and enabled flags from the same read snapshot.
     const rows = await connection.getAllAsync<HouseholdSettingsRow & { chore_id: string | null; chore_enabled: number | null; definition_json: string | null }>(
       `SELECT s.*,d.id AS chore_id,d.enabled AS chore_enabled,d.definition_json FROM household_settings s
@@ -42,13 +47,5 @@ export async function readPersonalSettingsView(database: SQLiteDatabase): Promis
       .sort((a, b) => comparePersonalChoreOrder(a, b) || compareBuiltInChoreOrder(a, b));
     return { settings: householdSettingsFromRow(PERSONAL_HOUSEHOLD_ID, rows[0]), chores };
   };
-  if (!supportsSeparateSqliteConnection(database)) return read(database);
-  let value!: PersonalSettingsView;
-  // Expo's transaction uses a separate connection. Its deferred, read-only WAL
-  // snapshot neither joins an unfinished planner write nor waits for its replay.
-  await database.withExclusiveTransactionAsync(async connection => {
-    await connection.execAsync('PRAGMA query_only=ON');
-    value = await read(connection);
-  });
-  return value;
+  return supportsSeparateSqliteConnection(database) ? withReadOnlySqliteConnection(database, read) : read(database);
 }

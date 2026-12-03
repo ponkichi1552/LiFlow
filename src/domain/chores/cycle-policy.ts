@@ -5,8 +5,9 @@ export const PERSONAL_HOUSEHOLD_ID = 'local-household';
 /** A guide-only task has no schedule to configure. Keep seasonal work and any
  * existing numeric cadence, including modes other than the currently selected one. */
 export function hasChoreScheduleSettings(chore: Pick<ChoreDefinition, 'frequencyDaysByMode'>
-  & Partial<Pick<ChoreDefinition, 'id' | 'personalRecipeId' | 'archived' | 'personalSchedulingKind' | 'userIntervalDays' | 'recommendedCycleDays' | 'manufacturerRecommendedIntervalDays' | 'personalSchedule'>>): boolean {
+  & Partial<Pick<ChoreDefinition, 'id' | 'personalRecipeId' | 'archived' | 'personalSchedulingKind' | 'userIntervalDays' | 'recommendedCycleDays' | 'manufacturerRecommendedIntervalDays' | 'personalSchedule' | 'customPersonal'>>): boolean {
   if (chore.archived) return false;
+  if (chore.customPersonal) return true;
   if (chore.personalSchedule?.once) return true;
   if (chore.personalSchedule?.monthlyDay !== undefined) return true;
   if (chore.personalSchedulingKind === 'seasonal') return true;

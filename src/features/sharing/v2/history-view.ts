@@ -32,7 +32,7 @@ export function createV2AuthorityIndex(groupId: string, assignmentProjection?: (
   const calendarEvents = new Map<string, SharedOperation[]>();
   const requestDecisions = new Map<string, SharedOperation[]>();
   const indexCompletion = (source: SharedOperation, operation: SharedOperation) => {
-    if (source.schemaVersion !== 2 || source.operationType !== 'complete') return;
+    if (source.schemaVersion !== 2 || source.operationType !== 'complete' || source.payload.historyOnly === true) return;
     const key = `${source.payload.choreId}\0${source.payload.anchorDate}`; const entries = completionRounds.get(key) ?? [];
     entries.push(operation); completionRounds.set(key, entries);
   };

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState, type PropsWithChildren } from 'react'
 import { AppState, useColorScheme } from 'react-native';
 
 import { initializeLocalDatabase } from '@/platform/storage/repository';
+import { NewerDatabaseVersionError } from '@/platform/storage/migrations';
 import { isTransientPlannerRead, plannerReadRetryDelays } from '@/platform/storage/planner-read-retry';
 import { PlannerLoadState } from '@/components/planner-load-state';
 import { syncGoogleTasksAfterLocalCompletion } from '@/features/google-sync/coordinator';
@@ -70,10 +71,16 @@ function PersonalPlannerDatabase({ children }: PropsWithChildren) {
     arm();
     return () => { clearTimeout(timer); subscription.remove(); };
   }, [opening, delay, recoverable]);
+  const needsUpdate = opening.error instanceof NewerDatabaseVersionError;
+  const retry = async () => {
+    setOpening(current => current === opening && !current.pending
+      ? { ...current, key: current.key + 1, retries: 0, pending: true } : current);
+  };
   return <>
     <SQLiteProvider key={key} databaseName="housework.db" onInit={initialize} onError={onError}>{children}</SQLiteProvider>
     {opening.error ? <PlannerLoadState title="今日の家事" message="家事を読み込んでいます。" startupReady
-      error={opening.pending || delay !== undefined ? null : '家事を読み込めませんでした。'} /> : null}
+      error={opening.pending || delay !== undefined ? null : needsUpdate ? opening.error.message : '家事を読み込めませんでした。'}
+      retry={needsUpdate ? undefined : retry} /> : null}
   </>;
 }
 

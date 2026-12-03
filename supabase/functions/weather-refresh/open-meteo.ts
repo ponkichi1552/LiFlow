@@ -1,6 +1,6 @@
 import { OmDataType, OmFileReader } from 'npm:@openmeteo/file-reader@0.0.21';
 import { japanWeatherDayStart } from '../../../server/appliance-care-api/src/weather/forecast-details.mjs';
-import { validOpenMeteoDetailValue } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
+import { forecastDetailDays, openMeteoConditionCode, splitOpenMeteoDetails, validOpenMeteoDetailValue } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
 import type { OpenMeteoDetails } from '../../../server/appliance-care-api/src/weather/open-meteo-details.d.mts';
 
 const hour = 3600;
@@ -102,7 +102,7 @@ export async function fetchOpenMeteoDetails(latitude: number, longitude: number,
   ]);
   if (!surface) return null;
   const from = japanWeatherDayStart(now) / 1000;
-  const through = Math.min(from + 8 * day, surface.end - hour);
+  const through = Math.min(from + (forecastDetailDays + 1) * day, surface.end - hour);
   const length = (through - from) / hour + 1;
   if (length < 1) return null;
 
@@ -112,7 +112,7 @@ export async function fetchOpenMeteoDetails(latitude: number, longitude: number,
     try { return await read(); }
     catch { return signal.aborted ? [] : read().catch(() => []); }
   }
-  const names = [...Object.keys(measurements), 'wind_u_component_10m', 'wind_v_component_10m', 'shortwave_radiation'];
+  const names = [...Object.keys(measurements), 'wind_u_component_10m', 'wind_v_component_10m', 'shortwave_radiation', 'snowfall_water_equivalent'];
   const inputs = await Promise.all(names.map(name => readSeries(surface, name, 512 * 1024)));
   const raw = new Map(names.map((name, i) => [name, inputs[i]]));
   const series: OpenMeteoDetails['series'] = {};
@@ -154,5 +154,8 @@ export async function fetchOpenMeteoDetails(latitude: number, longitude: number,
     const absorbed = Math.max(0, 0.1 * (field('shortwave_radiation', i) - 550));
     return temperature + 0.348 * vapour - 0.7 * windAtTwoMetres + 0.7 * absorbed / (10 + windAtTwoMetres) - 4.25;
   });
-  return Object.keys(series).length ? { issued: issued * 1000, checked: now, from: from * 1000, length, series } : null;
+  const conditions = Array.from({ length }, (_, i) => openMeteoConditionCode(
+    field('cloud_cover', i), field('precipitation', i), field('snowfall_water_equivalent', i))).join('');
+  return Object.keys(series).length ? splitOpenMeteoDetails({ issued: issued * 1000, checked: now, from: from * 1000, length, series,
+    ...(/[^-]/u.test(conditions) ? { conditions } : {}) }) : null;
 }

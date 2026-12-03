@@ -27,11 +27,17 @@ export function CalendarDayPicker({ today, initialDate = today, selected, marked
     date.setUTCMonth(date.getUTCMonth() + by);
     return date.toISOString().slice(0, 10) as LocalDate;
   });
+  const previousDisabled = disabled || month <= '1900-01-01';
+  const nextDisabled = disabled || month >= '2199-12-01';
   return <View style={styles.calendar}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${label}の前の月`} disabled={disabled || month <= '1900-01-01'} onPress={() => move(-1)} style={styles.action}><Chevron direction="left" color={colors.accent} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}の前の月`} disabled={previousDisabled} onPress={() => move(-1)} style={styles.action}>
+        <Chevron direction="left" color={previousDisabled ? colors.disabled : undefined} />
+      </Pressable>
       <Text accessibilityRole="header" style={[styles.month, { color: colors.ink }]}>{Number(month.slice(0, 4))}年{Number(month.slice(5, 7))}月</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${label}の次の月`} disabled={disabled || month >= '2199-12-01'} onPress={() => move(1)} style={styles.action}><Chevron color={colors.accent} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}の次の月`} disabled={nextDisabled} onPress={() => move(1)} style={styles.action}>
+        <Chevron color={nextDisabled ? colors.disabled : undefined} />
+      </Pressable>
     </View>
     <View style={styles.week}>{['日', '月', '火', '水', '木', '金', '土'].map(day => <Text key={day} style={[styles.weekday, { color: colors.muted }]}>{day}</Text>)}</View>
     {cells.map((week, index) => <View key={index} style={styles.week}>{week.map((date, column) => {

@@ -11,7 +11,7 @@ import { formatJapaneseDate } from '../domain/scheduling/local-date';
 import { formatNumericDate } from '../domain/scheduling/date-display';
 import type { LocalDate } from '../domain/shared/types';
 import { usePlannerBorderStyles } from './use-planner-border-styles';
-import { plannerColorsForScheme } from './planner-theme';
+import { homePanelBackgroundColor, plannerColorsForScheme } from './planner-theme';
 
 export function TaskCheckboxRow({ chore, completed = false, deemphasized = false, source, urgent = false, overdue = false,
   onToggle, onOpen, onChangeDate, home = false, immediateCheckbox = false, compact = false, narrowCalendar, provisional = false, mixedSources = false, detail, detailsExpanded, lastInList = false, contextLabel, action, footer, executionWindow, seasonalWork, calendarTimeLabel, homeSourceLabel }: {
@@ -56,13 +56,14 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     ? [detail, homeTiming]
     : [minutes, !overdue && homeTiming, !overdue && detail]).filter(Boolean).join(' · ');
   const showHomeMetadata = Boolean(homeMetadata || mixedSources && sourceLabel);
+  const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentControl };
   const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`${actionName}を${completed ? '未完了に戻す' : '完了'}`}
     accessibilityHint={mixedSources && !homeSourceLabel ? sourceLabel : undefined}
     accessibilityState={{ checked: completed, disabled: !onToggle }} disabled={!onToggle} onPress={toggle} hitSlop={8}
-    style={[styles.checkbox, !animateCheckDirectly && completed && styles.checkboxCompleted]}>
+    style={[styles.checkbox, home && styles.homeCheckbox, onToggle && { borderColor: colors.accentControl }, !animateCheckDirectly && completed && checkedStyle]}>
     {animateCheckDirectly ?
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" ref={checkedLayer}
-        style={[styles.checkbox, styles.checkboxLayer, styles.checkboxCompleted, { opacity: completed ? 1 : 0 }]}>
+        style={[styles.checkbox, styles.checkboxLayer, checkedStyle, { opacity: completed ? 1 : 0 }]}>
         <Text style={styles.checkmark}>✓</Text>
       </View>
     : completed ? <Text style={styles.checkmark}>✓</Text> : null}
@@ -81,7 +82,7 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     </View>
     {!narrowCalendar ? <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       style={styles.compactAction}>
-      {onChangeDate ? <SymbolView name={{ ios: 'calendar', android: 'calendar_month' }} size={15} tintColor={colors.accent} /> : <Chevron />}
+      {onChangeDate ? <SymbolView name={{ ios: 'calendar', android: 'calendar_month' }} size={15} tintColor={colors.accentControl} /> : <Chevron />}
     </View> : null}
   </>;
   if (compact) return <View style={styles.compactRow}><View style={styles.compactPrimary}>
@@ -92,7 +93,8 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
   </View>;
   return <View style={[styles.row, !home && source && source !== 'personal' && styles.sharedRow, !home && source === 'instructed' && styles.instructedRow,
     deemphasized && !completed && !home && styles.deemphasizedRow, nearDeadline && styles.urgentRow,
-    home && styles.listRow, home && lastInList && styles.lastRow]}>
+    home && styles.listRow, home && { backgroundColor: homePanelBackgroundColor(colors.surface) }]}>
+    {home && !lastInList ? <View pointerEvents="none" aria-hidden style={styles.listDivider} /> : null}
     {/* Siblings keep the full row opener and checkbox as independent accessible actions. */}
     <Pressable accessibilityRole="button" accessibilityLabel={`${actionName}の説明を開く`}
       accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', minutes, !overdue && (period ? `実施期間は${period}です` : deadline), home && nearDeadline ? '期限間近' : '', home && !overdue && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
@@ -102,12 +104,13 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     {home ? checkbox : null}
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.copy}>
       <Text numberOfLines={home ? (showHomeMetadata ? 1 : 2) : undefined}
-        style={[styles.name, deemphasized && !completed && styles.deemphasizedText, completed && styles.completedText]}>{name}</Text>
+        style={[styles.name, home && styles.homeName, deemphasized && !completed && styles.deemphasizedText, completed && styles.completedText,
+          home && (deemphasized || completed) && styles.homeSupportingText]}>{name}</Text>
       {home ? showHomeMetadata ? <View style={styles.metadata}>
         {mixedSources && sourceLabel ? <View testID={`chore-source-${source === 'personal' ? 'personal' : 'shared'}`} style={styles.sourceIcon}>
           {source === 'personal' ? <PersonIcon size={16} /> : <GroupIcon size={18} />}
         </View> : null}
-        {homeMetadata ? <Text numberOfLines={1} style={[styles.category, nearDeadline && styles.urgentText, completed && styles.completedCategory]}>{homeMetadata}</Text> : null}
+        {homeMetadata ? <Text numberOfLines={1} style={[styles.category, styles.homeSupportingText, nearDeadline && styles.urgentText]}>{homeMetadata}</Text> : null}
       </View> : null : source || urgent || chore.category || period ? <View style={styles.metadata}><Text style={[styles.category, completed && styles.completedCategory]}>{[
         source === 'instructed' ? '共有・日時指定' : source === 'shared' ? '共有' : source === 'personal' && mixedSources ? '個人' : '',
         urgent && !completed ? '期限間近' : '', chore.category, period,
@@ -139,7 +142,8 @@ const baseStyles = StyleSheet.create({
   narrowCalendarOpen: { paddingHorizontal: 3 },
   compactPeriod: { ...typography.small, color: palette.muted },
   row: { minHeight: 64, gap: 6, borderRadius: 14, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, paddingHorizontal: 15, paddingVertical: 9 },
-  listRow: { minHeight: 56, paddingVertical: 5, borderRadius: 0, borderWidth: 0, borderLeftWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border }, lastRow: { borderBottomWidth: 0 },
+  listRow: { minHeight: 56, paddingVertical: 5, borderRadius: 0, borderWidth: 0, borderLeftWidth: 0 },
+  listDivider: { position: 'absolute', start: 55, end: 15, top: 0, bottom: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border, opacity: 0.7 },
   content: { flexDirection: 'row', alignItems: 'center', gap: 14 }, listContent: { gap: 12 }, listFooter: { paddingLeft: 40 }, action: { minWidth: 44 },
   openArea: { borderRadius: 13, margin: 1 }, listOpenArea: { borderRadius: 0 }, pressed: { backgroundColor: palette.accentSoft },
   sharedRow: { borderLeftWidth: 3, borderLeftColor: palette.shared }, instructedRow: { borderLeftColor: palette.sharedStrong, backgroundColor: palette.sharedSoft },
@@ -147,9 +151,12 @@ const baseStyles = StyleSheet.create({
   deemphasizedRow: { backgroundColor: palette.elevated, borderColor: palette.border },
   copy: { flex: 1, minWidth: 0, gap: 2, minHeight: 44, justifyContent: 'center' }, metadata: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
   sourceIcon: { minHeight: typography.caption.lineHeight, justifyContent: 'center', flexShrink: 0 },
-  name: { ...typography.subheading, color: palette.ink, fontWeight: '600' }, category: { ...typography.caption, color: palette.muted, flexShrink: 1 },
+  name: { ...typography.subheading, color: palette.ink, fontWeight: '600' },
+  homeName: { ...typography.body, fontWeight: '500' }, category: { ...typography.caption, color: palette.muted, flexShrink: 1 },
+  homeSupportingText: { color: palette.early },
   deemphasizedText: { color: palette.muted }, completedText: { color: palette.muted, textDecorationLine: 'line-through' }, completedCategory: { color: palette.muted },
-  checkbox: { width: 28, height: 28, borderRadius: 8, borderWidth: 1.5, borderColor: palette.inputBorder, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' },
+  checkbox: { width: 28, height: 28, borderRadius: 8, borderWidth: 1.5, borderColor: palette.muted, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' },
+  homeCheckbox: { backgroundColor: 'transparent' },
   checkboxLayer: { position: 'absolute' },
-  checkboxCompleted: { borderColor: palette.accent, backgroundColor: palette.accent }, checkmark: { color: palette.accentInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
+  checkmark: { color: palette.accentInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
 });

@@ -4,7 +4,7 @@ import { parseDetailedMetForecast, retainMetForecastDay } from '../../../server/
 import type { MetForecast } from '../../../server/appliance-care-api/src/weather/forecast.d.mts';
 import { retainJmaForecastDay, validJmaForecast } from '../../../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import type { JmaBulletin } from '../../../server/appliance-care-api/src/weather/jma-forecast.d.mts';
-import { openMeteoRainExpires, validOpenMeteoRain } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
+import { fitOpenMeteoSnapshot, openMeteoRainExpires, validOpenMeteoRain } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
 import { openMeteoDetailsExpires, validOpenMeteoDetails } from '../../../server/appliance-care-api/src/weather/open-meteo-details.mjs';
 import type { OpenMeteoRain } from '../../../server/appliance-care-api/src/weather/open-meteo-rain.d.mts';
 import { bulletinLinks, feedUrl, parseBulletin } from './jma.ts';
@@ -14,7 +14,7 @@ const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const cronToken = Deno.env.get('LIFLOW_WEATHER_CRON_TOKEN');
 const bucket = 'weather-latest';
 const objectLimit = 192_000;
-const supplementalObjectLimit = 18_000;
+const supplementalObjectLimit = 31_000;
 const day = 86_400_000;
 const supplementalRetryMs = 15 * 60_000;
 const storage = `${origin}/storage/v1/object`;
@@ -121,14 +121,15 @@ async function requestOpenMeteo(id: string, region: { lat: number; lon: number }
       ...(validDetails ? { details: validDetails } : {}),
     };
     if (!validOpenMeteoRain(value, id)) return reply({ code: 'weather_unavailable' }, 503);
-    await writeObject(path, value, supplementalObjectLimit);
+    const storedValue = fitOpenMeteoSnapshot(value, supplementalObjectLimit);
+    await writeObject(path, storedValue, supplementalObjectLimit);
     // Keep a single lease per region. Permit a later details request after a rain-only refresh.
     if (validRain && validDetails) {
       const detailDue = detailRefreshAt(validDetails);
       due = Math.min(openMeteoRainExpires(value), detailDue > stamp ? detailDue : stamp + supplementalRetryMs);
     }
     else if ((!wantsRain || validRain) && (!wantsDetails || validDetails)) due = stamp;
-    return reply(value);
+    return reply(storedValue);
   } finally {
     await database('weather_finish', { p_region: key, p_lease: lease, p_due: new Date(due).toISOString() });
   }

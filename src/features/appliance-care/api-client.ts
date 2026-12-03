@@ -46,7 +46,7 @@ export async function analyzeApplianceCareRequest(
   onStage?: (stage: ApplianceCareAnalysisStage) => void,
   signal?: AbortSignal,
   deliveries?: AnalysisDeliveryStore,
-  work?: { owner: string; id: string; manualDigest: string; resuming: boolean; recoveryOnly?: boolean },
+  work?: { owner: string; id: string; manualDigest: string; resuming: boolean; recoveryOnly?: boolean; onConnectionError?: () => void },
 ): Promise<ApplianceCareApiResponse> {
   if (signal?.aborted) return temporaryError('解析の通信を中断しました。');
   const normalized = {
@@ -76,6 +76,13 @@ export async function analyzeApplianceCareRequest(
   signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let admissionId: string | undefined;
+  const send = async <T>(fetchResponse: () => Promise<T>): Promise<T> => {
+    try { return await fetchResponse(); }
+    catch (error) {
+      if (!controller.signal.aborted) work?.onConnectionError?.();
+      throw error;
+    }
+  };
   try {
     const { retryKey, cacheKey } = await abortApplianceWait(() => analysisCacheKeys(baseUrl, normalized), controller.signal);
     const session = await abortApplianceWait(async () => {
@@ -124,8 +131,10 @@ export async function analyzeApplianceCareRequest(
       const receiptResponse = resumeUpload ? await abortApplianceWait(async () => {
         const headers = await jobHeaders();
         controller.signal.throwIfAborted();
-        return fetch(`${endpoint}/admission`, { method: 'GET', redirect: 'error', headers, signal: controller.signal });
+        return send(() => fetch(`${endpoint}/admission`, { method: 'GET', redirect: 'error', headers, signal: controller.signal }));
       }, controller.signal) : undefined;
+      // A throttled lookup cannot tell whether the previous upload was accepted.
+      if (receiptResponse?.status === 429) return temporaryError('解析の受付を一時的に確認できません。時間をおいて再試行します。');
       let startResponse = receiptResponse;
       let startPayload = receiptResponse ? await abortApplianceWait(() => readJson(receiptResponse), controller.signal) : undefined;
       // Only the authenticated admission endpoint can confirm that this PDF still needs to be uploaded.
@@ -143,10 +152,10 @@ export async function analyzeApplianceCareRequest(
             const body = await encryptManualUpload({ ...normalized, manual: normalized.manual }, session.userId, admissionId ?? '');
             const native = await import('expo/fetch');
             controller.signal.throwIfAborted();
-            return native.fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': MANUAL_UPLOAD_CONTENT_TYPE }, body });
+            return send(() => native.fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': MANUAL_UPLOAD_CONTENT_TYPE }, body }));
           }
           controller.signal.throwIfAborted();
-          return fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': 'application/json' }, body: JSON.stringify(normalized) });
+          return send(() => fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': 'application/json' }, body: JSON.stringify(normalized) }));
         }, controller.signal);
         startResponse = uploadResponse;
         startPayload = await abortApplianceWait(() => readJson(uploadResponse), controller.signal);
@@ -178,12 +187,12 @@ export async function analyzeApplianceCareRequest(
     while (!controller.signal.aborted) {
       const headers = await abortApplianceWait(jobHeaders, controller.signal);
       if (controller.signal.aborted) return temporaryError('解析の通信を中断しました。');
-      const statusResponse = await abortApplianceWait(() => fetch(statusUrl, {
+      const statusResponse = await abortApplianceWait(() => send(() => fetch(statusUrl, {
         method: 'GET',
         redirect: 'error',
         headers,
         signal: controller.signal,
-      }), controller.signal);
+      })), controller.signal);
       const statusPayload: unknown = await abortApplianceWait(() => readJson(statusResponse), controller.signal);
       if (controller.signal.aborted) return temporaryError(signal?.aborted ? '解析の通信を中断しました。' : '解析がタイムアウトしました。時間をおいて再試行してください。');
       if (statusResponse.status === 429) return temporaryError('解析結果を一時的に取得できません。時間をおいて再試行します。');

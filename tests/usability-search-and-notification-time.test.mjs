@@ -104,10 +104,10 @@ for (const [platform, names] of [
     const ui = screenHarness('src/features/chores/chore-library.tsx', { exportName: 'ChoreLibrary', platform, props: { chores, onOpen() {} } });
     t.after(() => ui.unmount()); await ui.press('追加した家事、2件');
     for (const query of ['トイレ 清掃', '清掃　といれ', 'ﾄｲﾚ\t清掃']) {
-      await ui.change('家事名を検索', query);
+      await ui.change('家事、素材、困りごとを検索', query);
       assert.deepEqual(ui.nodes().filter(node => node.props.accessibilityLabel?.endsWith('の説明を開く')).map(node => node.props.accessibilityLabel), ['トイレの清掃の説明を開く']);
     }
-    await ui.change('家事名を検索', ''); assert.equal(ui.button('追加した家事、2件').props.accessibilityState.expanded, true);
+    await ui.change('家事、素材、困りごとを検索', ''); assert.equal(ui.button('追加した家事、2件').props.accessibilityState.expanded, true);
   });
 
   test(names.clock, async t => {

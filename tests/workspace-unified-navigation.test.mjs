@@ -27,7 +27,7 @@ for (const platform of ['ios', 'android']) {
       notifications: [['共有家事の通知', '/group-v2/notifications']],
     };
     for (const [section, actions] of Object.entries(sections)) {
-      const screen = screenHarness('src/features/sharing/group-management-links.tsx', { platform, exportName: 'GroupManagementLinks', props: { section, busy: false, onSelect: target => selected.push(target) } });
+      const screen = screenHarness('src/features/sharing/group-management-links.tsx', { platform, exportName: 'GroupManagementLinks', props: { section, onSelect: target => selected.push(target) } });
       for (const [title] of actions) await screen.press(title);
       if (['common', 'requests', 'chores'].includes(section)) assert.ok(!screen.text().includes('Google'), 'account integrations do not appear in group-wide settings');
     }

@@ -4,7 +4,7 @@ import { GroupRequestSections } from './group-request-sections';
 import { groupReviewSummary } from './group-admin-review';
 import { useOptionalWorkspaceDisplay } from '@/features/sharing/v2-ui/workspace-data';
 import { GroupJoinWaiting, groupSignInCancelled, GroupSettingsStatusRows, GroupSignInActions, GroupSyncStatus } from './group-settings-status';
-import { V2_SCHEDULER_VERSION } from '@/features/sharing/v2/payload-schema';
+import { supportsHistoryOnlyCompletions } from '@/features/sharing/v2/payload-schema';
 import { FormTextInput as TextInput } from '../../components/form-text-input';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
@@ -48,19 +48,23 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
     setPreviousEntry(params.entry);
     setExpanded(params.entry === 'restore' ? 'restore' : null);
   }
-  const selectedId = typeof params.groupId === 'string' ? params.groupId : context.group?.groupId ?? null;
-  const [selected, setSelected] = useState<SharedWorkspace | null>(null);
+  const group = context.group?.userId === context.userId ? context.group : null;
+  const selectedId = typeof params.groupId === 'string' ? params.groupId : group?.groupId ?? null;
+  const [opened, setOpened] = useState<{ workspace: SharedWorkspace; revision: string } | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
   const [appleAvailable, setAppleAvailable] = useState(false); const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const visit = useRef(0);
+  useFocusEffect(useCallback(() => () => { visit.current++; }, []));
   const alive = useRef(true);
   const [message, setMessage] = useState<string | null>(null);
   const currentUserId = useRef(context.userId);
   useLayoutEffect(() => { currentUserId.current = context.userId; }, [context.userId]);
   const creationProtocol = sharingCreationProtocol();
-  const selectedRecord = context.group?.groupId === selectedId ? context.group : null;
+  const selectedRecord = group?.groupId === selectedId ? group : null;
   const canOpenSelected = detailOnly && Boolean(selectedRecord);
   const selectedRevision = JSON.stringify([selectedRecord?.status, selectedRecord?.localGeneration, selectedRecord?.rosterArchive?.at(-1)?.body.revision]);
+  const selected = selectedRecord && opened?.revision === selectedRevision ? opened.workspace : null;
   const run = async (work: () => Promise<void>) => {
     if (inFlight.current) return false; inFlight.current = true; setBusy(true); setMessage(null);
     let workFinished = false;
@@ -80,7 +84,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
   useEffect(() => {
     let current = true;
     if (canOpenSelected && selectedId && context.userId) void openSharedWorkspace({ userId: context.userId, groupId: selectedId })
-      .then((workspace) => { if (current) setSelected(workspace); }).catch((cause) => { if (current) setMessage(userMessage(cause)); });
+      .then((workspace) => { if (current) setOpened({ workspace, revision: selectedRevision }); }).catch((cause) => { if (current) setMessage(userMessage(cause)); });
     return () => { current = false; };
   }, [canOpenSelected, context.userId, selectedId, selectedRevision, openAttempt]);
   if (detailOnly) return <Page keyboardAware header={<SettingsHeader title={section ? groupSettingsTitles[section] : 'グループ設定'} wrapTitle={section === 'requests'} onBack={() => {
@@ -92,7 +96,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
     {message ? <Text accessibilityRole="alert" style={styles.error}>{message}</Text> : null}
     {context.ready === false ? <ActivityIndicator accessibilityLabel="アカウントを確認中" color={palette.accent} />
       : !context.userId ? <Card><Text style={styles.body}>以前のグループは、連携したアカウントで復元できます。</Text><AppButton title="以前のグループの復元へ" onPress={() => router.replace(sharingRestoreDestination)} /></Card>
-      : selected && selected.groupId === selectedId && selected.userId === context.userId ? <GroupDetail key={`${selected.userId}:${selected.groupId}:${selected.identity.deviceId}:${selected.protocol}:${section ?? 'index'}`} workspace={selected} section={section} run={run} busy={busy} />
+      : selected && selected.groupId === selectedId && selected.userId === context.userId ? <GroupDetail key={`${selected.userId}:${selected.groupId}:${selected.identity.deviceId}:${selected.protocol}:${selectedRevision}:${section ?? 'index'}`} workspace={selected} section={section} run={run} busy={busy} />
       : !selectedRecord ? <Card><Text style={styles.body}>現在の所属グループを確認してください。</Text><AppButton title="共有グループへ" onPress={() => router.replace('/sharing')} /></Card>
         : message ? <SettingsAction title="グループ設定を再読込" placement="page" onPress={() => {
           setMessage(null);
@@ -115,13 +119,19 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
     const user = await sharingSessionUser();
     return alive.current && (!currentUserId.current || currentUserId.current === owner) && user?.uid === owner;
   };
-  return <Page keyboardAware header={<SettingsHeader title="共有グループ" onBack={() => router.canGoBack() ? router.back() : router.replace('/')} />} contentStyle={styles.entryPage}>
+  return <Page keyboardAware header={<SettingsHeader title="共有グループ" onBack={() => {
+    visit.current++;
+    if (router.canGoBack()) router.back(); else router.replace('/');
+  }} />} contentStyle={styles.entryPage}>
     {!isSharingConfigured() ? <Text accessibilityRole="alert" style={styles.error}>このビルドは共有先が未設定です。</Text> : context.ready === false ?
       <ActivityIndicator accessibilityLabel="参加状態を確認中" color={palette.accent} /> : <>
-      {context.group ? <Card>
-        <Text style={styles.label}>{context.group.displayName}</Text>
-        <Text style={styles.caption}>{context.group.status === 'joining' ? '管理者の承認待ち' : context.group.status === 'creating' ? '端末に保存済み · 共有先への作成待ち' : '参加中'}</Text>
-        <AppButton title="グループを管理" compact variant="secondary" disabled={busy} onPress={() => router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: context.group!.groupId } })} />
+      {group ? <Card>
+        <Text style={styles.label}>{group.displayName}</Text>
+        <Text style={styles.caption}>{group.status === 'joining' ? '管理者の承認待ち' : group.status === 'creating' ? '端末に保存済み · 共有先への作成待ち' : '参加中'}</Text>
+        <AppButton title="グループを管理" compact variant="secondary" onPress={() => {
+          visit.current++;
+          router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: group.groupId } });
+        }} />
       </Card> : <>
         {context.restoration === 'waiting' || context.restoration === 'failed' ? <Text style={styles.caption} accessibilityRole={context.restoration === 'failed' ? 'alert' : undefined}>
           {context.restoration === 'waiting' ? 'グループを復元中です。以前の端末が接続すると自動で参加します。' : 'グループの復元を再試行します。以前の端末も接続してください。'}</Text> : null}
@@ -130,9 +140,10 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
       <View accessibilityElementsHidden={entryMode !== 'create'} importantForAccessibility={entryMode !== 'create' ? 'no-hide-descendants' : 'auto'} style={entryMode !== 'create' ? styles.hiddenEntry : styles.entryForm}>
         <GroupCreationForm key={context.anonymous ? 'device' : context.userId ?? 'device'} protocol={creationProtocol} busy={busy || entryMode !== 'create'} onCreate={(name, kind) => run(async () => {
           if (!kind) return;
+          const origin = visit.current;
           const owner = await ownerForAction();
           const workspace = await createV2SharingWorkspace(name, kind, { userId: owner });
-          if (await stillOwnsEntry(owner)) {
+          if (await stillOwnsEntry(owner) && visit.current === origin) {
             setExpanded(null);
             router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: workspace.groupId } });
           }
@@ -144,9 +155,10 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
         <Text style={styles.caption}>グループの管理者が承認すると参加できます。</Text>
         <AppButton title="参加を申請" disabled={busy || entryMode !== 'join' || !link.trim()} onPress={() => void run(async () => {
           if (!context.userId) parseSharedInvitation(link.trim(), Date.now());
+          const origin = visit.current;
           const owner = await ownerForAction();
           const workspace = await requestSharingWorkspace(link, owner);
-          if (await stillOwnsEntry(owner)) {
+          if (await stillOwnsEntry(owner) && visit.current === origin) {
             setLink('');
             setExpanded(null);
             router.push({ pathname: '/sharing/group/[groupId]', params: { groupId: workspace.groupId } });
@@ -169,7 +181,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   const context = useWorkspace();
   const display = useOptionalWorkspaceDisplay();
   const colors = plannerColorsForScheme(useColorScheme());
-  const [detail, setDetail] = useState<{ record: Awaited<ReturnType<SharedWorkspace['record']>>; pending: number;
+  const [detail, setDetail] = useState<{ record: Awaited<ReturnType<SharedWorkspace['record']>>; pending: number | null;
     snapshot: SharedWorkspaceOverview | null; openError: string | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [requests, setRequests] = useState<{ invitation: SignedSharedInvitation; request: SharedJoinRequest }[]>([]);
@@ -194,11 +206,13 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   const [clock, setClock] = useState(() => Date.now());
   const membersOpen = section === 'members';
   const currentWorkspace = useRef<SharedWorkspace | null>(workspace);
+  const visit = useRef(0);
   useEffect(() => {
     currentWorkspace.current = workspace;
     return () => { currentWorkspace.current = null; };
   }, [workspace]);
   const loadState = useRef<{ workspace: SharedWorkspace; pending: Promise<NonNullable<typeof detail>> | null; again: boolean }>({ workspace, pending: null, again: false });
+  const sectionReadsOwnModel = section === 'chores' || section === 'requests' || section === 'review';
   const load = useCallback((): Promise<NonNullable<typeof detail>> => {
     const state = loadState.current.workspace === workspace ? loadState.current : (loadState.current = { workspace, pending: null, again: false });
     if (state.pending) { state.again = true; return state.pending; }
@@ -206,11 +220,22 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       let next: NonNullable<typeof detail>;
       do {
         state.again = false;
-        const record = await workspace.record(); const checkpoint = await workspace.checkpoint();
-        let snapshot: SharedWorkspaceOverview | null = null; let openError: string | null = null;
-        try { if (['active', 'creating'].includes(record.status)) snapshot = await workspace.readOverview(); }
-        catch (cause) { openError = userMessage(cause); }
-        next = { record, snapshot, pending: checkpoint.pendingCount, openError };
+        const record = await workspace.record();
+        const hasSharedData = record.status === 'active' || record.status === 'creating';
+        next = { record, pending: null, snapshot: null, openError: null };
+        // These sections verify and read their own model. Opening them never
+        // needs the settings index's pending count or a second schedule.
+        if (!sectionReadsOwnModel || !hasSharedData || workspace.protocol !== 2) {
+          if (currentWorkspace.current === workspace && !section) {
+            const initial = next;
+            setDetail(previous => previous?.record.status === record.status ? previous : initial);
+          }
+          const [checkpoint, overview] = await Promise.all([workspace.checkpoint(), (async () => {
+            try { return { snapshot: hasSharedData ? await workspace.readOverview() : null, openError: null }; }
+            catch (cause) { return { snapshot: null, openError: userMessage(cause) }; }
+          })()]);
+          next = { record, pending: checkpoint.pendingCount, ...overview };
+        }
         if (state.again && currentWorkspace.current === workspace) setDetail(next);
       } while (state.again && currentWorkspace.current === workspace);
       return next;
@@ -218,7 +243,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
     const task = read(); state.pending = task;
     void task.finally(() => { if (state.pending === task) state.pending = null; }).catch(() => undefined);
     return task;
-  }, [workspace]);
+  }, [workspace, section, sectionReadsOwnModel]);
   const refresh = useCallback(async () => {
     const next = await load();
     if (currentWorkspace.current === workspace) {
@@ -241,7 +266,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       clearTimeout(timer);
       timer = setTimeout(read, 80);
     } });
-    return () => { cancel?.(); clearTimeout(timer); unsubscribe(); };
+    return () => { visit.current++; cancel?.(); clearTimeout(timer); unsubscribe(); };
   }, [load, workspace]));
   useEffect(() => {
     const latestExpiry = invite?.invitation.body.expiresAt ?? 0;
@@ -262,6 +287,8 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   const roster = workspace.roster();
   const isOwner = roster?.body.ownerDeviceId === workspace.identity.deviceId;
   const isAdmin = roster?.body.ownerUserId === workspace.userId;
+  const reviewModel = !section && isAdmin && display?.workspace === workspace ? display.peek()?.model : undefined;
+  const reviewSummary = useMemo(() => reviewModel ? groupReviewSummary(reviewModel) : undefined, [reviewModel]);
   const readRequests = useCallback(async (sources: readonly { invitation: SignedSharedInvitation; after?: string }[]) => {
     if (!isOwner) return { next: [], invalid: [], cursors: [] };
     const next: { invitation: SignedSharedInvitation; request: SharedJoinRequest }[] = [];
@@ -310,6 +337,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
     }} />
   </Card> : <Card><ActivityIndicator color={palette.accent} /></Card>;
   const { record, snapshot } = detail;
+  const choreSettingsAvailable = workspace.protocol === 2 && (record.status === 'active' || record.status === 'creating');
   const mayShowSyncError = section === 'sync' || !snapshot && !section;
   const syncError = mayShowSyncError && record.lastErrorCode
     ? record.lastErrorCode === 'sharing/key-version-changed'
@@ -318,18 +346,24 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
   const displayErrors = new Set([loadError, detail.openError, syncError].filter((value): value is string => Boolean(value)));
   const joinEnded = record.status === 'joining' && (record.lastErrorCode === 'sharing/invitation-rejected' || record.lastErrorCode === 'sharing/invitation-ended');
   const memberName = v2MemberLabels(snapshot?.members.map(member => ({ userId: member.id, displayName: member.displayName })) ?? []);
-  const reviewModel = !section && isAdmin && display?.workspace === workspace ? display.peek()?.model : undefined;
   const deviceName = (id: string) => `端末 ${id.slice(-8)}`;
+  const open = (target: Parameters<typeof router.push>[0]) => {
+    visit.current++;
+    router.push(target);
+  };
   return <>
     {[...displayErrors].map(message => <Text key={message} accessibilityRole="alert" style={styles.error}>{message}</Text>)}
+    {loadError ? <SettingsAction title="もう一度読み込む" placement="page" onPress={() => {
+      void refresh().catch(() => { if (currentWorkspace.current === workspace) setLoadError('グループ設定を読み込めませんでした。'); });
+    }} /> : null}
     {record.status === 'joining' && record.join && !joinEnded ? <GroupJoinWaiting code={sharedJoinVerificationCode(record.join.request)} /> : null}
     {!section ? <SettingsList>
-      {snapshot ? <SettingsRow title={groupSettingsTitles.chores} disabled={busy} onPress={() => router.push(groupSettingsDestination(workspace.groupId, 'chores'))} /> : null}
-      {snapshot || manager && record.status === 'active' ? <SettingsRow title={groupSettingsTitles.members} summary={roster ? `${roster.body.members.length}人` : undefined} disabled={busy} onPress={() => router.push(groupSettingsDestination(workspace.groupId, 'members'))} /> : null}
-      {workspace.protocol === 2 && ['active', 'creating'].includes(record.status) ? <GroupManagementLinks section="common" busy={busy} onSelect={target => router.push(target)} /> : null}
-      <GroupSettingsStatusRows active={workspace.protocol === 2 && record.status === 'active'} admin={isAdmin} busy={busy}
-        pending={detail.pending} held={snapshot?.recoverySummary?.heldChanges} syncFailed={Boolean(snapshot && record.lastErrorCode)} reviewSummary={reviewModel ? groupReviewSummary(reviewModel) : undefined}
-        onOpen={target => router.push(groupSettingsDestination(workspace.groupId, target))} />
+      {choreSettingsAvailable ? <SettingsRow title={groupSettingsTitles.chores} onPress={() => open(groupSettingsDestination(workspace.groupId, 'chores'))} /> : null}
+      {snapshot || manager && record.status === 'active' ? <SettingsRow title={groupSettingsTitles.members} summary={roster ? `${roster.body.members.length}人` : undefined} onPress={() => open(groupSettingsDestination(workspace.groupId, 'members'))} /> : null}
+      {workspace.protocol === 2 && ['active', 'creating'].includes(record.status) ? <GroupManagementLinks section="common" onSelect={open} /> : null}
+      <GroupSettingsStatusRows active={workspace.protocol === 2 && record.status === 'active'} admin={isAdmin}
+        pending={detail.pending ?? undefined} held={snapshot?.recoverySummary?.heldChanges} syncFailed={Boolean(snapshot && record.lastErrorCode)} reviewSummary={reviewSummary}
+        onOpen={target => open(groupSettingsDestination(workspace.groupId, target))} />
       {workspace.protocol === 2 && record.status === 'active' && !record.copyOrigin && !record.v2Migration
         ? <SettingsRow title="新しいグループへ引き継ぐ" disabled={busy} onPress={() => {
           const name = `${record.displayName.slice(0, 96)}（新）`;
@@ -337,13 +371,14 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
             { text: 'キャンセル', style: 'cancel' },
             { text: '引き継ぐ', onPress: () => void run(async () => {
               if (currentWorkspace.current !== workspace) return;
+              const origin = visit.current;
               const copied = await copyV2SharingWorkspace(workspace, name);
-              if (currentWorkspace.current === workspace) router.replace({ pathname: '/sharing/group/[groupId]', params: { groupId: copied.groupId, section: 'members' } });
+              if (visit.current === origin && currentWorkspace.current === workspace) router.replace({ pathname: '/sharing/group/[groupId]', params: { groupId: copied.groupId, section: 'members' } });
             }) },
           ]);
         }} /> : null}
     </SettingsList> : null}
-    {section === 'chores' && snapshot ? <>
+    {section === 'chores' && choreSettingsAvailable ? <>
       <ChoreSettingsSources first="group" group={workspace} />
     </> : null}
     {section === 'requests' && workspace.protocol === 2 && record.status === 'active' ? <GroupRequestSections workspace={workspace} busy={busy} run={run} /> : null}
@@ -472,13 +507,13 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
         <GroupSignInActions busy={busy} onGoogle={() => void run(async () => { await signInSharingWithGoogle(); })}
           onApple={appleRecovery ? () => void run(async () => { await signInSharingWithApple(); }) : undefined} />
       </AccordionSection> : null}
-      <GroupSyncStatus pending={detail.pending} held={snapshot?.recoverySummary?.heldChanges} lastSyncAt={record.lastSuccessfulSyncAt}
+      <GroupSyncStatus pending={detail.pending ?? undefined} held={snapshot?.recoverySummary?.heldChanges} lastSyncAt={record.lastSuccessfulSyncAt}
         disabled={busy || ['left', 'removed'].includes(record.status)} onSync={() => void run(async () => {
           await workspace.sync({ force: true, budgetMs: 120_000 });
           await refresh();
         })} />
     {workspace.protocol === 2 && record.status === 'active' ? <>
-    {workspace.protocol === 2 && roster?.body.schedulerVersion !== V2_SCHEDULER_VERSION ? <Card>
+    {workspace.protocol === 2 && roster && !supportsHistoryOnlyCompletions(roster.body.schedulerVersion) ? <Card>
       <Text style={styles.body}>共有機能の更新があります。家事・設定・履歴を保持して、管理者が更新できます。全メンバーのアプリを先に更新してください。</Text>
       {isOwner && manager ? <SettingsAction title="共有グループを互換更新" intent="primary" disabled={busy} onPress={() => Alert.alert('共有グループを更新しますか？',
         '全メンバーのアプリ更新後に進めてください。旧版のアプリは更新後のグループを同期できません。保存済みデータは保持します。',
@@ -494,15 +529,17 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
     </View> : null}
     {(!section && record.status === 'joining' && record.join) || membersOpen && manager ? <View style={styles.exit}>
       {record.status === 'joining' && record.join ? <SettingsAction title={joinEnded ? '別の招待で参加' : '参加申請を取り消す'} intent={joinEnded ? 'primary' : 'destructive'} disabled={busy} onPress={() => void run(async () => {
+        const origin = visit.current;
         await workspace.cancelJoinRequest();
         await context.refreshSharing();
-        router.replace('/sharing');
-      })} /> : manager ? <SettingsAction title="グループから退出" compact intent="destructive" disabled={busy || ['left', 'removed'].includes(record.status)}
+        if (visit.current === origin) router.replace('/sharing');
+      })} /> : manager ? <SettingsAction title="グループから退出" compact intent="destructive" disabled={busy || detail.pending === null || ['left', 'removed'].includes(record.status)}
         onPress={() => Alert.alert('グループから退出しますか？', detail.pending ? `未送信の変更が${detail.pending}件あります。退出後は送信できません。端末内の記録は保持します。` : '共有データの取得と送信を終了します。',
           [{ text: 'キャンセル', style: 'cancel' }, { text: '退出する', style: 'destructive', onPress: () => void run(async () => {
+            const origin = visit.current;
             await manager.leave();
             await context.refreshSharing();
-            router.replace('/sharing');
+            if (visit.current === origin) router.replace('/sharing');
           }) }])} /> : null}
     </View> : null}
   </>;

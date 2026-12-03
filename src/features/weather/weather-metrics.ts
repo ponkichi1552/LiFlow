@@ -58,6 +58,16 @@ export function metricSeries(readings: readonly ForecastReading[], closingPoint?
   return result;
 }
 
+/** The detailed chart treats a multi-hour or daily total as a separate forecast, never as hourly data. */
+export function hourlyForecastSeries(series: ReadonlyMap<string, readonly MetricSample[]>) {
+  const result = new Map<string, MetricSample[]>();
+  for (const [metric, samples] of series) {
+    const hours = samples.filter(sample => sample.time % HOUR === 0 && (sample.end === undefined || sample.end === sample.time + HOUR));
+    if (hours.length) result.set(metric, hours);
+  }
+  return result;
+}
+
 /** Longer windows remain available, but the value at a time prefers finer data. */
 export function metricSampleAt(samples: readonly MetricSample[], time: number) {
   let best: MetricSample | undefined;
@@ -70,6 +80,14 @@ export function metricSampleAt(samples: readonly MetricSample[], time: number) {
 
 export function isDailyMetric(samples: readonly MetricSample[], dayStart: number) {
   return samples.length === 1 && samples[0].time === dayStart && samples[0].end === dayStart + 86_400_000;
+}
+
+export function forecastTemperatureSummary(samples: readonly MetricSample[] | undefined, date: string) {
+  const dayStart = Date.parse(`${date}T00:00:00+09:00`);
+  const hours = samples?.filter(sample => sample.end === undefined && sample.time < dayStart + 24 * HOUR);
+  if (hours?.length !== 24 || !hours.every((sample, index) => sample.time === dayStart + index * HOUR)) return undefined;
+  const temperatures = hours.map(sample => sample.value);
+  return { high: Math.max(...temperatures), low: Math.min(...temperatures) };
 }
 
 export function forecastRainSummary(series: ReadonlyMap<string, readonly MetricSample[]>, date: string, now: number) {
@@ -93,34 +111,25 @@ export function metricChartSamples(samples: readonly MetricSample[]) {
   return [...chosen, ...samples.filter(sample => sample.end === undefined)].sort((a, b) => a.time - b.time);
 }
 
-/** Keep model changes from looking like instantaneous changes in the forecast. */
+/** One line through the selected forecast values, with breaks only at missing readings. */
 export function weatherLineRuns(samples: readonly MetricSample[], times: readonly number[]) {
   const points = new Map(samples.filter(point => point.end === undefined).map(point => [point.time, point]));
-  const primary: MetricSample[][] = [];
-  const supplemental: MetricSample[][] = [];
-  let primaryRun: MetricSample[] | undefined;
-  let supplementalRun: MetricSample[] | undefined;
+  const runs: MetricSample[][] = [];
+  let run: MetricSample[] | undefined;
   for (const time of times) {
     const point = points.get(time);
     if (!point) {
-      primaryRun = undefined;
-      supplementalRun = undefined;
-    } else if (!point.supplemental) {
-      if (!primaryRun || time - primaryRun.at(-1)!.time > 6 * HOUR) {
-        primaryRun = [];
-        primary.push(primaryRun);
-      }
-      primaryRun.push(point);
-    } else {
-      // The intervening hour may be covered by the primary feed.
-      if (!supplementalRun || time - supplementalRun.at(-1)!.time > 2 * HOUR) {
-        supplementalRun = [];
-        supplemental.push(supplementalRun);
-      }
-      supplementalRun.push(point);
+      run = undefined;
+      continue;
     }
+    const previous = run?.at(-1);
+    if (!run || !previous || time - previous.time > (previous.supplemental || point.supplemental ? HOUR : 6 * HOUR)) {
+      run = [];
+      runs.push(run);
+    }
+    run.push(point);
   }
-  return [...primary, ...supplemental];
+  return runs;
 }
 
 /** Draw coarse wind values only over forecast hours without a precise value. */
@@ -173,6 +182,14 @@ export function forecastMetricAxes(days: Iterable<{ date: string; series: Readon
       }
       if (Number.isFinite(range.maximum)) bounds.set(metric, range);
     }
+  }
+  const air = bounds.get('air_temperature');
+  const apparent = bounds.get('apparent_air_temperature');
+  if (air || apparent) {
+    const combined = { minimum: Math.min(air?.minimum ?? Infinity, apparent?.minimum ?? Infinity),
+      maximum: Math.max(air?.maximum ?? -Infinity, apparent?.maximum ?? -Infinity) };
+    bounds.set('air_temperature', combined);
+    bounds.set('apparent_air_temperature', combined);
   }
   return new Map([...bounds].map(([metric, { minimum, maximum }]) =>
     [metric, metricAxis(measurementLabels[metric]?.[1], minimum, maximum)]));

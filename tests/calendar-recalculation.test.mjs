@@ -6,34 +6,29 @@ import { retainCalendarInputs } from '../src/features/calendar/observed-snapshot
 import { createDatabase } from './helpers/sqlite.mjs';
 import { newEventDraft } from '../src/features/calendar/events.ts';
 const { initializeLocalDatabase, loadPlannerSnapshot, readCachedPlannerSnapshot } = await import('../src/platform/storage/repository.ts');
-const { clearCalendarEditorDraft, readLocalCalendar, saveCalendarCategory, saveCalendarDraft, saveCalendarEvent, subscribeLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
+const { readLocalCalendar, saveCalendarCategory, saveCalendarEvent, subscribeLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
 
-test('draft and category observation preserves event inputs but actual edits and exception changes invalidate them', () => {
+test('calendar observation preserves event inputs but actual edits and exception changes invalidate them', () => {
   const previous = { events: [{ id: 'one', title: 'Lesson' }], exceptions: [{ eventId: 'one', anchorDate: '2026-10-31', override: null }], categories: [{ id: 'school', color: '#123456' }], draft: null };
-  const draft = { value: { title: 'Unfinished' } };
-  const observed = retainCalendarInputs(previous, { ...structuredClone(previous), draft });
+  const observed = retainCalendarInputs(previous, structuredClone(previous));
   assert.equal(observed.events, previous.events);
   assert.equal(observed.exceptions, previous.exceptions);
   assert.equal(observed.categories, previous.categories);
-  assert.equal(observed.draft, draft);
   const edit = retainCalendarInputs(observed, { ...observed, events: [{ ...previous.events[0], title: 'Changed' }] });
   assert.notEqual(edit.events, observed.events); assert.equal(edit.exceptions, observed.exceptions);
   const exception = retainCalendarInputs(edit, { ...edit, exceptions: [] }); assert.notEqual(exception.exceptions, edit.exceptions);
 });
 
-test('SQLite draft and category notifications update observers without invalidating housework while saved events do invalidate it', async t => {
+test('SQLite category notifications update observers without invalidating housework while saved events do invalidate it', async t => {
   const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database);
   await readLocalCalendar(h.database); const before = await loadPlannerSnapshot(h.database);
   const changes = []; const stop = subscribeLocalCalendar(h.database, kind => changes.push(kind)); t.after(stop);
-  const draft = { eventId: null, anchorDate: null, revision: 0, exceptionRevision: 0, scope: 'series', value: { ...newEventDraft('2026-10-31', 'Asia/Tokyo'), title: 'Test' } };
-  await saveCalendarDraft(h.database, draft);
+  const event = { ...newEventDraft('2026-10-31', 'Asia/Tokyo'), title: 'Test' };
   assert.equal(readCachedPlannerSnapshot(h.database), before);
-  assert.equal((await readLocalCalendar(h.database)).draft.value.title, 'Test');
-  await clearCalendarEditorDraft(h.database, draft); assert.equal((await readLocalCalendar(h.database)).draft, null);
   await saveCalendarCategory(h.database, { expectedRevision: 0, name: 'Test category', color: '#123456' });
   assert.equal(readCachedPlannerSnapshot(h.database), before);
-  await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft.value }); assert.equal(readCachedPlannerSnapshot(h.database), null);
-  assert.deepEqual(changes, ['drafts', 'drafts', 'categories', 'events']);
+  await saveCalendarEvent(h.database, { expectedRevision: 0, value: event }); assert.equal(readCachedPlannerSnapshot(h.database), null);
+  assert.deepEqual(changes, ['categories', 'events']);
 });
 
 for (const platform of ['ios', 'android']) {

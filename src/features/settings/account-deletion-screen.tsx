@@ -40,7 +40,10 @@ export function AccountDeletionScreen({ userId, onBack }: { userId: string | nul
       if (!current()) return;
       if (!userId) {
         const receipt = await runtime.readSavedAccountDeletionReceipt();
-        if (!receipt) return;
+        if (!receipt) {
+          if (current()) setStatus(null);
+          return;
+        }
         const receiptStatus = await runtime.refreshAccountDeletionReceipt(receipt);
         if (current()) setStatus({ status: receiptStatus });
         return;
@@ -90,7 +93,7 @@ export function AccountDeletionScreen({ userId, onBack }: { userId: string | nul
   const ownerGroup = status?.status === 'blocked' && status.groupAction === 'owner' ? status.groupId : undefined;
   const memberGroup = status?.status === 'blocked' && status.groupAction === 'member' ? status.groupId : undefined;
   const confirmed = status?.status === 'pending' || status?.status === 'completed';
-  return <Page header={<SettingsHeader title="アカウントを削除" onBack={onBack} />} onEdgeBack={onBack} contentStyle={{ gap: 14 }}>
+  return <Page header={<SettingsHeader title={userId ? "アカウントを削除" : "削除の状態"} onBack={onBack} />} onEdgeBack={onBack} contentStyle={{ gap: 14 }}>
     {busy && !status ? <ActivityIndicator accessibilityLabel="削除の状態を確認中" color={colors.accent} /> : null}
     {absent ? <SettingsStatus>{accountDeletionEnabled ? 'この端末に確認できる削除申請はありません。' : '現在、このビルドでは退会受付を利用できません。'}</SettingsStatus> : null}
     {confirmed ? <SettingsStatus>{status.status === 'completed' ? 'アカウントを削除しました。' : '削除を受け付けました。'}</SettingsStatus> : null}

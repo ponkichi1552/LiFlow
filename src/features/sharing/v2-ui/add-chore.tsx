@@ -8,7 +8,7 @@ import { SettingsAction, SettingsPanel } from '../../../components/settings-cont
 import { SettingsCheckbox } from '../../../components/settings-checkbox';
 import { Chevron } from '../../../components/chevron';
 import { CustomChoreFields, ChoreAddHeader } from '../../chores/custom-chore-fields';
-import { customChoreInput } from '../../../domain/chores/custom-chore';
+import { customChoreInput, optionalCustomChoreInput } from '../../../domain/chores/custom-chore';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
 import { chorePolicyFromPreset, type SharedChoreRotation } from '../v2/model';
 import { V2FormScrollView, V2TextField, v2FormStyles as styles } from './form-controls';
@@ -31,6 +31,7 @@ import type { EventDraft } from '../../calendar/events';
 import { changeChoreClock, emptyChoreClocks, withChoreClocks, type ChoreClocks } from '../../calendar/chore-clock-input';
 import { registrationOptions, type CalendarChoreInput } from '../../calendar/chore-registration-input';
 import { sharedRecipeId } from '../v2/standard-catalog';
+import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../../components/navigation-swipe-surface';
 import { useChoreDraftExit } from '../../chores/use-chore-draft-exit';
 
 type SavedChore = { id: string; needsDateApproval: boolean };
@@ -98,7 +99,9 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
       const name = v2ChoreDetailCodecs.name.parse(value.name) as string;
       const once = Boolean(calendarDate && !repeatInput.current);
       if (once && !singleSupported) throw new Error('この登録方法を使うには、グループの更新が必要です。');
-      const configured = administrator ? customChoreInput(name, once ? 1 : value.monthly ? 30 : value.interval) : null;
+      const interval = once ? 1 : value.monthly ? 30 : value.interval;
+      const cadence = administrator ? (calendarDate ? customChoreInput(name, interval) : optionalCustomChoreInput(name, interval)) : undefined;
+      const configured = cadence?.intervalDays !== undefined ? { name: cadence.name, intervalDays: cadence.intervalDays } : null;
       if (configured && !value.preset) throw new Error('担当を選んでください。');
       const policy = configured && value.preset ? chorePolicyFromPreset(value.preset, value.memberIds, value.advanceOn) : null;
       const steps = v2ChoreDetailCodecs.instructions.parse(value.steps) as string[];
@@ -112,7 +115,7 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
           anchorDate: value.startDate as LocalDate, effectiveFrom: once || value.startDate as LocalDate > model!.plan.range.asOfDate ? value.startDate as LocalDate : model!.plan.range.asOfDate,
           active: true, windowBeforeDays: options.windowBeforeDays, windowAfterDays: options.windowAfterDays,
         }, { expectedRuleVersion: model?.configurations.find(row => row.choreId === selected.id)?.configuration?.ruleVersion ?? 0, ...(timing ? { calendarTiming: timing } : {}) })
-          : configured && policy ? await actions.addConfiguredChore(configured.name, configured.intervalDays, policy, { ...options, startDate: value.startDate as LocalDate, ...(timing ? { calendarTiming: timing } : {}), ...(once ? { once: true } : value.monthly ? { monthly: true } : {}) }) : await actions.addChore(name, steps);
+          : configured && policy ? await actions.addConfiguredChore(configured.name, configured.intervalDays, policy, { ...options, startDate: value.startDate as LocalDate, ...(timing ? { calendarTiming: timing } : {}), ...(once ? { once: true } : value.monthly ? { monthly: true } : {}) }) : await actions.addChore(name, steps, administrator ? options : undefined);
         const created = selected?.id ?? operations[0]?.entityId;
         if (created) {
           saved = { id: created, needsDateApproval: operations.some(operation => operation.entityType === 'changeRequest') };
@@ -150,9 +153,20 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     setPickerOpen(false);
     edit({ name: '', interval: '', ...initialCustomChoreOptions });
   };
-  if (pickerOpen && model) return <CalendarChorePicker chores={model.plan.chores} onSelect={chooseExisting} onNew={chooseNew} onClose={() => { if (hasChoice.current) setPickerOpen(false); else onBack(); }} />;
-  const ready = customChoreReady(draft.name, administrator && repeat && !draft.monthly ? draft.interval : 1)
-    && (!administrator || Boolean(draft.preset) && (!['assigned', 'rotation'].includes(draft.preset) || draft.memberIds.length > 0));
+  const requestBack = () => {
+    if (busy || pending.current || saving) return;
+    if (pickerOpen && hasChoice.current) setPickerOpen(false);
+    else onBack();
+  };
+  if (pickerOpen && model) {
+    const picker = <CalendarChorePicker chores={model.plan.chores} onSelect={chooseExisting} onNew={chooseNew} onClose={requestBack} />;
+    return renderCalendarForm ? picker : <NavigationSwipeExclusion style={{ flex: 1 }}>
+      <NavigationSwipeSurface onPrevious={requestBack} enabled={!busy && !saving}>{picker}</NavigationSwipeSurface>
+    </NavigationSwipeExclusion>;
+  }
+  const addingSchedule = administrator && Boolean(calendarDate || draft.monthly || draft.interval.trim());
+  const ready = customChoreReady(draft.name, administrator && repeat && !draft.monthly ? draft.interval : 1, !calendarDate)
+    && (!addingSchedule || Boolean(draft.preset) && (!['assigned', 'rotation'].includes(draft.preset) || draft.memberIds.length > 0));
   const disabled = busy || saving || !createdId && !ready || Boolean(calendarDate && (!administrator || !repeat && !singleSupported));
   const unavailable = calendarDate && !administrator ? '家事の登録は管理者が行えます。'
     : calendarDate && !repeat && !singleSupported ? '1回だけの登録を使うには、共有グループを更新してください。' : null;
@@ -201,11 +215,11 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
     {!administrator ? <Text style={styles.caption}>周期・担当の設定は管理者が行います。</Text> : null}
     {calendarDate && (!existing || !administrator) ? <SettingsAction title="既存の家事を選ぶ" disabled={busy || Boolean(createdId)} onPress={() => setPickerOpen(true)} /> : null}
       {administrator ? <>
-        <SectionHeading title="必須" level="subsection" /><SettingsPanel>
+        <SettingsPanel>
         {existing ? <Pressable accessibilityRole="button" accessibilityLabel="追加する家事を選び直す" disabled={busy || Boolean(createdId)} onPress={() => setPickerOpen(true)}
           style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={[styles.label, { flex: 1 }]}>{existing.name}</Text><Chevron /></Pressable> : <CustomChoreFields name={draft.name} interval={draft.interval} onName={name => edit({ name })} onInterval={interval => edit({ interval })} disabled={busy || Boolean(createdId)}
           cadenceField={calendarDate ? <View /> : <V2ChoreCadence today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate as LocalDate}
-            interval={draft.interval} monthly={draft.monthly} accessibilityLabel="追加する家事の周期" disabled={busy || Boolean(createdId)}
+            interval={draft.interval} monthly={draft.monthly} optionalCycle accessibilityLabel="追加する家事の周期" disabled={busy || Boolean(createdId)}
             onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={startDate => edit({ startDate })} />} />}
         {calendarDate ? <>
           <View style={{ paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={styles.label}>実施日</Text>
@@ -217,11 +231,11 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
           {repeat ? <V2ChoreCadence today={model?.plan.range.asOfDate ?? draft.startDate as LocalDate} anchor={draft.startDate as LocalDate} interval={draft.interval} monthly={draft.monthly}
             accessibilityLabel="追加する家事の周期" disabled={busy || Boolean(createdId)} onInterval={interval => edit({ interval })} onMonthly={monthly => edit({ monthly })} onAnchor={startDate => edit({ startDate })} /> : null}
         </> : null}
-        {responsibility}
+        {addingSchedule ? responsibility : null}
         </SettingsPanel>{feedback}{!existing || draft.preset === 'rotation' ? <><SectionHeading title="任意" level="subsection" /><SettingsPanel>
-        {!existing ? <CustomChoreOptionsFields shared value={draft} onChange={edit} disabled={busy || Boolean(createdId)} /> : null}
-        {model && !calendarDate ? <V2ConfigurationDates today={model.plan.range.asOfDate} anchor={draft.startDate} monthly={draft.monthly} onAnchor={startDate => edit({ startDate })} disabled={busy || Boolean(createdId)} /> : null}
-        {draft.preset === 'rotation' ? <V2RotationSettings members={members} value={{ sequence: draft.memberIds, advanceOn: draft.advanceOn }} disabled={busy || Boolean(createdId)}
+        {!existing ? <CustomChoreOptionsFields shared showWindow={addingSchedule} value={draft} onChange={edit} disabled={busy || Boolean(createdId)} /> : null}
+        {model && !calendarDate && addingSchedule ? <V2ConfigurationDates today={model.plan.range.asOfDate} anchor={draft.startDate} monthly={draft.monthly} onAnchor={startDate => edit({ startDate })} disabled={busy || Boolean(createdId)} /> : null}
+        {addingSchedule && draft.preset === 'rotation' ? <V2RotationSettings members={members} value={{ sequence: draft.memberIds, advanceOn: draft.advanceOn }} disabled={busy || Boolean(createdId)}
           onChange={update => { if (input.current.preset !== 'rotation') return;
             const value = update({ sequence: input.current.memberIds, advanceOn: input.current.advanceOn });
             edit({ memberIds: value.sequence, advanceOn: value.advanceOn }); }} /> : null}
@@ -235,6 +249,8 @@ export function V2AddChore({ model, actions, busy, run, onCreated, onBack, heade
   </>;
   return renderCalendarForm ? <CalendarSheetContent render={renderCalendarForm} form={{ content: feedback, entry, onSave: () => void create(), disabled, busy: busy || saving,
     hasInput: Boolean(existing) || changed }} />
-    : <V2FormScrollView contentContainerStyle={{ padding: 18, gap: 12, paddingBottom: 16 }} header={<ChoreAddHeader disabled={busy || saving} onBack={() => { if (!pending.current) onBack(); }} />}
-      footer={<><AppButton title={createdId ? '追加済みの家事を開く' : '追加'} accessibilityLabel={createdId ? undefined : administrator ? '追加' : 'この内容を共有家事に追加'} disabled={disabled} onPress={() => void create()} /></>}>{content}</V2FormScrollView>;
+    : <NavigationSwipeExclusion style={{ flex: 1 }}><NavigationSwipeSurface onPrevious={requestBack} enabled={!busy && !saving}>
+      <V2FormScrollView contentContainerStyle={{ padding: 18, gap: 12, paddingBottom: 16 }} header={<ChoreAddHeader disabled={busy || saving} onBack={requestBack} />}
+      footer={<><AppButton title={createdId ? '追加済みの家事を開く' : '追加'} accessibilityLabel={createdId ? undefined : administrator ? '追加' : 'この内容を共有家事に追加'} disabled={disabled} onPress={() => void create()} /></>}>{content}</V2FormScrollView>
+    </NavigationSwipeSurface></NavigationSwipeExclusion>;
 }

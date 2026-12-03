@@ -6,6 +6,7 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 import { applianceAnalysisScreenWork } from './helpers/appliance-analysis-work.mjs';
 import { scrollCalendarToDate, openCalendarDay } from './helpers/calendar-ui.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
+import { viewedGuideTrivia } from '../src/features/chores/practical-guide-copy.ts';
 import { plannerReadRetryDelays } from '../src/platform/storage/planner-read-retry.ts';
 import { localDateFromDate, formatJapaneseDate } from '../src/domain/scheduling/local-date.ts';
 
@@ -59,8 +60,10 @@ test('feature screen contract: onboarding can register weekly, biweekly and mont
       props: { snapshot: h.snapshot, onComplete: async () => { completed++; } },
     });
     await reachWasteStep(screen);
-    await screen.change('ゴミの種類', 'かね'); await screen.press('可燃ごみを選択'); await screen.press('火曜'); await screen.press('収集日を追加');
-    await screen.change('ゴミの種類', 'びん'); await screen.press('びんを選択'); await screen.press('隔週'); await screen.press('木曜'); await screen.press('収集日を追加');
+    await screen.change('ゴミの種類', '可燃ゴミ');
+    assert.equal(screen.button('可燃ごみを選択').props.accessibilityState.selected, true);
+    await screen.press('火曜'); await screen.press('収集日を追加');
+    await screen.change('ゴミの種類', 'ふふ'); await screen.press('隔週'); await screen.press('木曜'); await screen.press('収集日を追加');
     await screen.change('ゴミの種類', 'そだい');
     await screen.press('粗大ごみを選択');
     await screen.press('毎月');
@@ -70,7 +73,8 @@ test('feature screen contract: onboarding can register weekly, biweekly and mont
     assert.equal(completed, 1);
     const saved = await repository.loadPlannerSnapshot(h.database, today);
     assert.equal(saved.settings.setupCompleted, true);
-    assert.deepEqual(saved.wasteSchedules.map((schedule) => schedule.recurrence).sort(), ['biweekly', 'monthly', 'weekly']);
+    assert.deepEqual(saved.wasteSchedules.map(schedule => [schedule.recurrence, schedule.label]).sort(),
+      [['biweekly', 'ふふ'], ['monthly', '粗大ごみ'], ['weekly', '可燃ごみ']]);
     assert.equal(saved.chores.filter((chore) => chore.enabled).length, 0);
   } finally { h.connection.close(); }
 });
@@ -212,7 +216,7 @@ test('feature screen contract: verified appliance analysis auto-saves maker inte
       }).mocks,
     });
     await screen.press('取扱説明書PDFを選ぶ'); await screen.flush();
-    await screen.press('送信に同意して解析');
+    await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
     for (let n = 0; n < 10 && !screen.text().includes('解析結果を保存しました'); n++) await screen.flush();
     assert.equal(sent.identifyFromManual, true);
     const saved = await repository.loadPlannerSnapshot(h.database, today);
@@ -244,7 +248,7 @@ test('feature screen contract: verified appliance analysis auto-saves maker inte
     assert.equal(noMaker.enabled, true, 'setting a previously missing interval must make the task schedulable');
     await screen.press('PDFを変更'); await screen.flush();
     assert.doesNotMatch(screen.text(), /この解析は見つかりませんでした/u);
-    await screen.press('送信に同意して再解析');
+    await screen.press('再解析の内容を確認'); await screen.press('送信に同意して再解析');
     for (let n = 0; n < 12 && !screen.text().includes('解析結果を保存しました'); n++) await screen.flush();
     assert.equal(sent.forceReanalysis, true);
     const replaced = (await repository.loadPlannerSnapshot(h.database, today)).appliances;
@@ -291,18 +295,23 @@ test('feature screen contract: chore categories, kana heading search and trivia 
     assert.equal(seen.size, count, 'every expanded chore remains reachable through the virtualized list');
     list().props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }); await screen.flush();
     await screen.press(`${category}、${count}件`);
-    await screen.change('家事名を検索', 'きっちん');
+    await screen.change('家事、素材、困りごとを検索', 'きっちん');
     const first = screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.endsWith('の説明を開く'));
     assert.ok(first.props.accessibilityLabel.startsWith('キッチン'), 'kana heading matches must come first');
-    await screen.press(first.props.accessibilityLabel);
+    await screen.press(kitchen.name + 'の説明を開く');
+    await screen.press('詳しい手順・注意点を開く');
     assert.ok(screen.text().includes('注意事項') && screen.text().includes('豆知識'));
     assert.ok(!screen.text().includes('手順、必要な道具、注意事項を確認できます。'), 'obsolete detail header must not return');
-    await screen.press('前の画面に戻る'); await screen.change('家事名を検索', '');
-    const triviaCount = h.snapshot.chores.flatMap((chore) => chore.trivia ?? []).length;
+    await screen.press('前の画面に戻る'); await screen.change('家事、素材、困りごとを検索', '');
+    const triviaCount = h.snapshot.chores.flatMap(chore => (chore.trivia ?? []).filter(item => viewedGuideTrivia(chore, item))).length;
+    const triviaRow = list().props.data.findIndex(row => row.kind === 'trivia');
+    assert.ok(triviaRow >= 0);
+    list().props.onScroll({ nativeEvent: { contentOffset: { y: triviaRow * 100 } } }); await screen.flush();
     await screen.press(`豆知識、${triviaCount}件の豆知識`);
     assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === '豆知識を検索'));
     const articles = screen.nodes().find(node => node.props.testID === 'trivia-library');
     assert.equal(articles.props.data.length, triviaCount);
+    assert.ok(articles.props.data.some(item => item.trivia.id === 'qa-kitchen-tip'));
     const heading = screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.includes('、') && node.props.accessibilityLabel !== '家事一覧に戻る');
     assert.ok(heading); await screen.press(heading.props.accessibilityLabel);
     const [kind, route] = routes.at(-1); assert.equal(kind, 'push'); assert.equal(route.pathname, '/trivia');
@@ -311,7 +320,7 @@ test('feature screen contract: chore categories, kana heading search and trivia 
   } finally { h.connection.close(); }
 });
 
-for (const [returnTo, expected] of [['home', '/'], ['calendar', '/(tabs)/explore']]) {
+for (const [returnTo, expected] of [['home', '/(tabs)'], ['calendar', '/(tabs)/explore']]) {
   test(`feature screen contract: guide detail returns to ${returnTo}`, async () => {
     const h = await initialContext();
     try {

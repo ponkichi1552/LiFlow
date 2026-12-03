@@ -1,5 +1,5 @@
 {
-  "version": "liflow-shared-2-draft-58",
+  "version": "liflow-shared-2-draft-60",
   "receiveStorageRevision": 4,
   "signatureVerificationRevision": 2,
   "calendarProjectionRevision": 3,
@@ -239,10 +239,13 @@
     "src/features/sharing/v2/rotation.ts",
     "src/features/sharing/v2/cadence.ts",
     "src/domain/chores/calendar-timing.ts",
-    "src/domain/chores/personal-schedule.ts"
+    "src/domain/chores/personal-schedule.ts",
+    "src/features/sharing/v2/history-only-completion.ts",
+    "src/domain/chores/on-demand-household-catalog.ts"
   ],
   "workspaceCopyRevision": 1,
   "applianceIdentityRevision": 1,
   "dateChangePreviewRevision": 1,
-  "sourceSha256": "67c564378955375d1392270f05a95a6c987c887b0a9ef4151ad4b7ab0a0dc759"
+  "calendarReminderRecoveryRevision": 1,
+  "sourceSha256": "f2a648f0cd7b479362142052eb9b8990e1afbbed5fd7fc4352fd6625db6ea8de"
 }
