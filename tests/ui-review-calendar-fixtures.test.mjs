@@ -146,6 +146,12 @@ for (const platform of ['ios', 'android']) test(`${platform} week review shows t
   assert.match(ui.button(label).props.accessibilityValue.text, /9件/);
   await ui.press(label);
   assert.ok(ui.text().includes(filter));
+  const modal = ui.nodes().find(node => node.type === 'Modal');
+  const rows = ui.nodes().find(node => node.props.testID === 'calendar-chore-popover-rows');
+  assert.equal(modal.props.animationType, 'none');
+  assert.ok(rows);
+  assert.ok(!descendants(rows).includes(ui.button('家事一覧を閉じる')));
+  assert.ok(!descendants(rows).some(node => node.props?.accessibilityRole === 'header'));
   const names = ui.nodes().map(node => node.props.accessibilityLabel).filter(Boolean);
   assert.ok(names.includes('洗面所の鏡を拭く、個人、未完了'));
   assert.ok(names.includes('洗面所の鏡を拭く、共有、未完了'));

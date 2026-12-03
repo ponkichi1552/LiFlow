@@ -92,7 +92,7 @@ export function MonthChorePopover({ anchor, count, status, children, onClose }: 
   }, [measureAnchor, width, height]);
   const target = rect ?? { x: anchor.touch?.x ?? size.width / 2, y: anchor.touch?.y ?? size.height / 2, width: 0, height: 0 };
   const { arrowX, opensBelow, ...placement } = monthChorePlacement(size.width, size.height, insets, target, count, fontScale);
-  return <Modal transparent presentationStyle="overFullScreen" animationType="fade" statusBarTranslucent navigationBarTranslucent onShow={measureAnchor} onRequestClose={onClose}>
+  return <Modal transparent presentationStyle="overFullScreen" animationType="none" statusBarTranslucent navigationBarTranslucent onShow={measureAnchor} onRequestClose={onClose}>
     <View ref={origin} collapsable={false} style={styles.overlay} onLayout={event => {
       measureAnchor();
       const { width, height } = event.nativeEvent.layout;
@@ -102,17 +102,15 @@ export function MonthChorePopover({ anchor, count, status, children, onClose }: 
       <View style={[styles.position, placement]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
         <View pointerEvents="none" style={[styles.arrow, { left: arrowX }, opensBelow ? styles.arrowUp : styles.arrowDown]} />
         <View style={styles.card}>
-          <ScrollView bounces={false} overScrollMode="never" style={styles.scroll}>
-            <View style={styles.header}>
-              <Text accessibilityRole="header" style={styles.title}>{formatJapaneseDate(anchor.day, { weekday: true })}の家事</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="家事一覧を閉じる" onPress={onClose} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
-                <SymbolView name={{ ios: 'xmark', android: 'close' }} size={17} tintColor={palette.muted} />
-              </Pressable>
-            </View>
-            <View style={styles.content}>
-              {children}
-              {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
-            </View>
+          <View style={styles.header}>
+            <Text accessibilityRole="header" style={styles.title}>{formatJapaneseDate(anchor.day, { weekday: true })}の家事</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="家事一覧を閉じる" onPress={onClose} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+              <SymbolView name={{ ios: 'xmark', android: 'close' }} size={17} tintColor={palette.muted} />
+            </Pressable>
+          </View>
+          <ScrollView testID="calendar-chore-popover-rows" bounces={false} overScrollMode="never" style={styles.scroll} contentContainerStyle={styles.content}>
+            {children}
+            {status ? <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text> : null}
           </ScrollView>
         </View>
       </View>
@@ -125,7 +123,7 @@ const baseStyles = StyleSheet.create({
   arrow: { position: 'absolute', width: 10, height: 10, transform: [{ rotate: '45deg' }], borderColor: palette.border, backgroundColor: palette.surface },
   arrowUp: { top: -5, borderLeftWidth: 1, borderTopWidth: 1 }, arrowDown: { bottom: -5, borderBottomWidth: 1, borderRightWidth: 1 },
   card: { flexShrink: 1, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border, borderRadius: 12, overflow: 'hidden' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingLeft: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
+  header: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   title: { ...typography.label, flex: 1, color: palette.ink, fontWeight: '600' },
   close: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, pressed: { backgroundColor: palette.accentSoft },
   scroll: { flexShrink: 1 }, content: { paddingHorizontal: 12, paddingVertical: 2 },
