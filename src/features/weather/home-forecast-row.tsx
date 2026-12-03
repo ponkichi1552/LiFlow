@@ -5,7 +5,7 @@ import { SymbolView, type SFSymbol, type AndroidSymbol } from 'expo-symbols';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { palette, typography } from '../../components/planner-ui';
 import { Chevron } from '../../components/chevron';
-import { HomeNavigationCard, HomeNavigationRow, useHomeControlColor, useHomeSupportingColor } from '../../components/home-ui';
+import { HomeNavigationCard, HomeNavigationRow, useHomeSupportingColor } from '../../components/home-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { SettingsLabel, SettingsSegments } from '../../components/settings-controls';
 import { addDays, formatJapaneseDate } from '../../domain/scheduling/local-date';
@@ -79,13 +79,12 @@ export function HomeForecastRow({ region, condition, probability, night, date, h
   const value = [condition, probability === null ? null : `降水確率${Math.round(probability)}%`].filter(Boolean).join('・');
   const colors = plannerColorsForScheme(useColorScheme());
   const supportingColor = useHomeSupportingColor();
-  const controlColor = useHomeControlColor();
   return <Pressable testID="home-forecast" accessibilityRole="button"
     accessibilityLabel={`詳しい天気予報を開く、${region}、${formatJapaneseDate(date)}、${value}`} onPress={onOpen}
     style={({ pressed }) => [styles.today, pressed && { backgroundColor: colors.accentSoft }]}>
     {condition ? <ForecastIcon condition={condition} night={night} size={homeForecastIconSize} /> : null}
     <Text style={[styles.forecast, { color: supportingColor }]}>{date !== headerDate ? `${formatNumericDate(date)} ` : ''}{value}</Text>
-    <Chevron direction="right" color={controlColor} />
+    <Chevron direction="right" color={colors.accent} />
   </Pressable>;
 }
 

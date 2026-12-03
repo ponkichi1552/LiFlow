@@ -34,5 +34,5 @@ const baseStyles = StyleSheet.create({
   title: { ...typography.body, fontWeight: '600', textAlign: 'center', color: palette.ink, padding: 16 },
   notice: { ...typography.caption, color: palette.muted, paddingHorizontal: 20, paddingBottom: 12 },
   option: { minHeight: 52, paddingVertical: 12, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderColor: palette.border },
-  label: { ...typography.body, color: palette.ink, flex: 1 }, check: { ...typography.body, color: palette.accentControl },
+  label: { ...typography.body, color: palette.ink, flex: 1 }, check: { ...typography.body, color: palette.accent },
 });

@@ -60,7 +60,7 @@ export const v2FormStyles = StyleSheet.create({
   compactChoice: { flex: 1, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8 },
   group: { gap: 6 }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   choice: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: palette.border, justifyContent: 'center' },
-  selectedChoice: { backgroundColor: palette.accentSoft, borderColor: palette.accentControl }, disabled: { opacity: 0.5 },
+  selectedChoice: { backgroundColor: palette.accentSoft, borderColor: palette.accent }, disabled: { opacity: 0.5 },
   choiceText: { ...typography.label, color: palette.ink }, label: { ...typography.label, color: palette.ink },
   input: { ...typography.body, color: palette.ink, minHeight: 46, borderWidth: 1, borderColor: palette.border, borderRadius: 11, paddingHorizontal: 12 },
   multilineInput: { minHeight: 100, maxHeight: 240, paddingVertical: 10, textAlignVertical: 'top' },

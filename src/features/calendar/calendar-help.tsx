@@ -46,9 +46,9 @@ export function CalendarHelp({ onClose, onShow, measureTargets, view = 'month' }
         <View style={[styles.shade, { backgroundColor: colors.overlay, left: 0, top: hole.y + hole.height, width, bottom: 0 }]} />
         <View style={[styles.shade, { backgroundColor: colors.overlay, left: 0, top: hole.y, width: hole.x, height: hole.height }]} />
         <View style={[styles.shade, { backgroundColor: colors.overlay, left: hole.x + hole.width, right: 0, top: hole.y, height: hole.height }]} />
-        <View testID="calendar-help-target" style={[styles.outline, { left: hole.x, top: hole.y, width: hole.width, height: hole.height, borderColor: colors.accentControl }]} />
+        <View testID="calendar-help-target" style={[styles.outline, { left: hole.x, top: hole.y, width: hole.width, height: hole.height, borderColor: colors.accent }]} />
       </View> : <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />}
-      {arrow ? <Svg pointerEvents="none" width={width} height={height} style={StyleSheet.absoluteFill}><Path d={`M${arrow.fromX} ${arrow.fromY} L${arrow.toX} ${arrow.toY} m-6 ${-arrow.direction * 7} l6 ${arrow.direction * 7} l6 ${-arrow.direction * 7}`} fill="none" stroke={colors.accentControl} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" /></Svg> : null}
+      {arrow ? <Svg pointerEvents="none" width={width} height={height} style={StyleSheet.absoluteFill}><Path d={`M${arrow.fromX} ${arrow.fromY} L${arrow.toX} ${arrow.toY} m-6 ${-arrow.direction * 7} l6 ${arrow.direction * 7} l6 ${-arrow.direction * 7}`} fill="none" stroke={colors.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" /></Svg> : null}
       <View style={[styles.card, { left: layout.left, top: layout.top, width: layout.width, maxHeight: height - insets.top - insets.bottom - 32, backgroundColor: colors.surface, borderColor: colors.border }]}
         onLayout={event => {
           const next = event.nativeEvent.layout.height;

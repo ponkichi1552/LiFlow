@@ -44,7 +44,7 @@ export function GroupSignInActions({ checking = false, busy, onGoogle, onApple }
   checking?: boolean; busy: boolean; onGoogle(): void; onApple?(): void;
 }) {
   const [brandFontLoaded] = useFonts(googleBrandFont);
-  if (checking) return <ActivityIndicator accessibilityLabel="アカウントを確認中" color={palette.accentControl} />;
+  if (checking) return <ActivityIndicator accessibilityLabel="アカウントを確認中" color={palette.accent} />;
   return <View style={styles.signIn}>
     <Pressable accessibilityRole="button" accessibilityLabel="Googleで続ける" accessibilityState={{ disabled: busy }}
       disabled={busy} onPress={onGoogle} style={({ pressed }) => [styles.providerButton, styles.googleButton,

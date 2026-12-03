@@ -53,6 +53,6 @@ const styles = StyleSheet.create({
   surface: { flex: 1, minWidth: 0, borderRadius: 4, borderLeftWidth: 2 },
   titleSlot: { position: 'absolute', top: 2, bottom: 2, left: 0, right: 2, paddingLeft: 8, paddingRight: 4, justifyContent: 'center' },
   weekTitleSlot: { paddingLeft: 5, paddingRight: 1 },
-  selected: { borderWidth: 1, borderColor: palette.accentControl },
+  selected: { borderWidth: 1, borderColor: palette.accent },
   pressed: { opacity: .76 },
 });

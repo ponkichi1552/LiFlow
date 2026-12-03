@@ -45,7 +45,7 @@ export function SettingsSegments<T extends string>({ options, value, onValueChan
   const scheme = useColorScheme();
   const colors = plannerColorsForScheme(scheme);
   const pressColors = plannerPressColorsForScheme(scheme);
-  const borderColor = disabled || tone === 'quiet' ? colors.inputBorder : colors.accentControl;
+  const borderColor = disabled || tone === 'quiet' ? colors.inputBorder : colors.accent;
   return <View style={[styles.segments, wide && { width: 224, maxWidth: '100%' }, compact && { width: 116, flexShrink: 0 }, fullWidth && { width: '100%', maxWidth: '100%' }, fitContent && { width: 'auto', maxWidth: '100%', flexShrink: 0 },
     stacked && styles.stacked, { borderColor, backgroundColor: colors.surface }]}>
     {options.map((option, index) => {

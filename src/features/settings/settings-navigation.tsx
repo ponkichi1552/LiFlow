@@ -38,7 +38,7 @@ export function SettingsRow({ title, summary, leading, onPress, expanded, disabl
   const colors = plannerColorsForScheme(useColorScheme());
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityValue={summary ? { text: summary } : undefined} accessibilityState={{ disabled, expanded }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.row, { borderBottomColor: colors.border }, pressed && styles.pressed, disabled && { opacity: 0.5 }]}>
-    {leading}<Text style={styles.rowTitle}>{title}</Text>{summary ? <Text style={styles.summary} numberOfLines={1}>{summary}</Text> : null}<Chevron direction={expanded === undefined ? 'right' : expanded ? 'up' : 'down'} />
+    {leading}<Text style={styles.rowTitle}>{title}</Text>{summary ? <Text style={styles.summary} numberOfLines={1}>{summary}</Text> : null}<Chevron color={colors.accent} direction={expanded === undefined ? 'right' : expanded ? 'up' : 'down'} />
   </Pressable>;
 }
 export function SettingsNavigationScreen({ section }: { section?: 'chores' | 'appearance' | 'credits' }) {
@@ -127,5 +127,5 @@ const styles = StyleSheet.create({
   rowTitle: { ...typography.body, color: palette.ink, flex: 1 },
   summary: { ...typography.caption, color: palette.muted, flexShrink: 1, maxWidth: '45%' },
   section: { gap: 14 }, pressed: { backgroundColor: palette.accentSoft },
-  check: { ...typography.body, color: palette.accentControl, fontWeight: '700' }, error: { ...typography.caption, color: palette.warning },
+  check: { ...typography.body, color: palette.accent, fontWeight: '700' }, error: { ...typography.caption, color: palette.warning },
 });

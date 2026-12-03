@@ -80,10 +80,10 @@ export function GroupRequestSections({ workspace, busy, run, reviewOnly = false 
     <SettingsAction title={reviewOnly ? '要確認の項目を再読込' : '申請を再読込'} placement="page" onPress={() => { void reload.current?.(); }} /></View> : null;
   const disabled = busy || Boolean(error) || context.userId !== workspace.userId;
   if (reviewOnly) return <>{status}{loaded ? <GroupAdminReview model={loaded.model} actions={loaded.session.controller.actions} busy={disabled} run={perform} />
-    : !error ? <ActivityIndicator accessibilityLabel="要確認の項目を読み込み中" color={palette.accentControl} /> : null}</>;
+    : !error ? <ActivityIndicator accessibilityLabel="要確認の項目を読み込み中" color={palette.accent} /> : null}</>;
   return <View>
     {status}
-    {!loaded && !error ? <ActivityIndicator accessibilityLabel="変更の申請を確認中" color={palette.accentControl} /> : null}
+    {!loaded && !error ? <ActivityIndicator accessibilityLabel="変更の申請を確認中" color={palette.accent} /> : null}
     {loaded ? <GroupRequestLists model={loaded.model} actions={loaded.session.controller.actions} busy={disabled} run={perform}
       readOwnCalendar={loaded.session.readOwnCalendar} readFailed={Boolean(error)} onResolve={id => {
         const round = loaded.model.plan.occurrences.find(value => value.id === id);

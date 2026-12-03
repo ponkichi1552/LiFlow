@@ -51,7 +51,7 @@ export function V2RecoveryPanel({ groupId, recovery, isOwner, devices, busy, run
   };
   const content = <View style={{ gap: 12 }}>
     <Text style={styles.caption}>同期が止まったときに影響を確認できます。データは削除しません。</Text>
-    {loading ? <ActivityIndicator color={palette.accentControl} /> : null}
+    {loading ? <ActivityIndicator color={palette.accent} /> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {saved && review ? <View style={styles.review}>
       <Text style={styles.title}>{saved.status === 'applied' ? saved.locallyApplied ? '復旧済み' : '共有先で復旧済み・この端末へ反映待ち' : saved.status === 'cancelled' ? '復旧を中断済み' : saved.status === 'confirming' ? '確認済み・復旧の完了待ち' : '復旧前の影響確認'}</Text>

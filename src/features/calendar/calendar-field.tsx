@@ -51,7 +51,7 @@ export function CalendarField({ label, date, minute, mode, onDate, onMinute, dis
       }
     }} style={({ pressed }) => [styles.button, { borderColor: colors.inputBorder }, borderless && { borderWidth: 0, backgroundColor: colors.surface },
       pressed && !disabled && { backgroundColor: pressColors.tinted }]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={[styles.value, { color: empty ? colors.muted : colors.ink }]}>{inlineLabel ? `${label}：` : ''}{empty ? '--:--' : fieldValue}</Text>
-      <SymbolView name={mode === 'date' ? { ios: 'calendar', android: 'calendar_month' } : { ios: 'clock', android: 'schedule' }} size={19} tintColor={colors.accentControl} /></Pressable>
+      <SymbolView name={mode === 'date' ? { ios: 'calendar', android: 'calendar_month' } : { ios: 'clock', android: 'schedule' }} size={19} tintColor={colors.accent} /></Pressable>
     {open && Platform.OS === 'ios' ? <Modal transparent animationType="fade" onRequestClose={() => finishPicker('backdrop')}>
       <View style={styles.pickerOverlay}>
         <Pressable accessibilityRole="button" accessibilityLabel="日時選択を閉じる" onPress={() => finishPicker('backdrop')} style={StyleSheet.absoluteFill} />

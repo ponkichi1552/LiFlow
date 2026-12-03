@@ -403,7 +403,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
   if ((!screenModel || !session) && (view === 'details' || view === 'configuration')) return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <NavigationHeader><View style={styles.settingsHeader}><BackButton onPress={onBack} /><Text style={styles.settingsHeaderTitle}>家事ごとの設定</Text></View></NavigationHeader>
     <View style={styles.page}>{error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
-      <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /></> : <ActivityIndicator color={palette.accentControl} />}</View>
+      <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /></> : <ActivityIndicator color={palette.accent} />}</View>
   </V2ScreenFrame>;
   if (!screenModel || !session) {
     const hasBack = workspaceViewHasBack(view, choreId) || Boolean(error);
@@ -411,7 +411,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
       {hasBack ? <NavigationHeader><BackButton onPress={onBack} /></NavigationHeader> : null}
       <View style={styles.page}>
         {notice}
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ActivityIndicator color={palette.accentControl} />}
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ActivityIndicator color={palette.accent} />}
         {view !== 'home' && error ? <AppButton title="読み込みを再試行" variant="quiet" onPress={() => void refresh()} /> : null}
       </View>
     </V2ScreenFrame>;

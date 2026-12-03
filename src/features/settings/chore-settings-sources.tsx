@@ -110,7 +110,7 @@ function GroupChoreSettings({ selection, expanded, setExpanded, onPendingChange,
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const value = data.snapshot;
-  if (!value) return layout(<View style={styles.body}>{data.loading ? <ActivityIndicator color={palette.accentControl} /> : <>
+  if (!value) return layout(<View style={styles.body}>{data.loading ? <ActivityIndicator color={palette.accent} /> : <>
     <Text accessibilityRole="alert" style={styles.error}>{data.error}</Text>
     <SettingsAction title="グループの家事設定を再読込" placement="page" onPress={() => void data.source.refresh()} /></>}</View>);
   const readOnly = value.model.viewerUserId !== value.model.adminUserId;

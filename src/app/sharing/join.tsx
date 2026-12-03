@@ -113,10 +113,10 @@ export default function SharingJoinScreen() {
       {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.warning }]}>{message}</Text> : null}
       <Text style={typography.body}>元のグループを残して、新しいグループへ参加します。</Text>
       {currentFailure?.retry !== false ? <AppButton title="引き継ぎ先に参加" disabled={busy} onPress={() => void join(invitationURL, false, true)} /> : null}
-    </> : lookup && copy?.lookup !== lookup ? <ActivityIndicator accessibilityLabel="招待を確認中" color={palette.accentControl} />
+    </> : lookup && copy?.lookup !== lookup ? <ActivityIndicator accessibilityLabel="招待を確認中" color={palette.accent} />
       : <Text style={typography.body}>参加できるグループは一つです。現在のグループから退出するか、申請を取り消してから参加してください。</Text>
       : !groupId ? <Text accessibilityRole="alert" style={typography.body}>管理者から新しい招待コードを受け取ってください。</Text>
-      : !workspace.ready || busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><ActivityIndicator color={palette.accentControl} />
+      : !workspace.ready || busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><ActivityIndicator color={palette.accent} />
         <Text style={typography.body}>{!workspace.ready ? '参加状態を確認しています…' : '参加を申請しています…'}</Text></View>
       : <>
         {message ? <Text accessibilityRole="alert" style={[typography.body, { color: palette.warning }]}>{message}</Text> : null}

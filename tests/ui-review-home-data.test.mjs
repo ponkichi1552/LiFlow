@@ -300,8 +300,11 @@ for (const platform of ['ios', 'android']) {
     assert.match(screen.text(), /4件中1件/);
     checkbox(screen, '洗面台の清掃（個人）を完了');
     checkbox(screen, '洗面台の清掃（共有）を完了');
-    assert.match(screen.text(), /洗面台の清掃個人/u);
-    assert.match(screen.text(), /洗面台の清掃共有/u);
+    const decorativeNodes = screen.nodes().filter(node => node.props.accessibilityElementsHidden)
+      .flatMap(node => screen.nodes(node.children));
+    assert.ok(decorativeNodes.some(node => node.props.testID === 'chore-source-personal'));
+    assert.ok(decorativeNodes.some(node => node.props.testID === 'chore-source-shared'));
+    assert.doesNotMatch(screen.text(), /洗面台の清掃(?:個人|共有)/u);
     assert.doesNotMatch(screen.text(), /あおい/u);
     await screen.press('担う');
     assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '担う'));

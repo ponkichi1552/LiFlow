@@ -94,7 +94,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
   }} />} contentStyle={styles.settingsPage}>
 
     {message ? <Text accessibilityRole="alert" style={styles.error}>{message}</Text> : null}
-    {context.ready === false ? <ActivityIndicator accessibilityLabel="アカウントを確認中" color={palette.accentControl} />
+    {context.ready === false ? <ActivityIndicator accessibilityLabel="アカウントを確認中" color={palette.accent} />
       : !context.userId ? <Card><Text style={styles.body}>以前のグループは、連携したアカウントで復元できます。</Text><AppButton title="以前のグループの復元へ" onPress={() => router.replace(sharingRestoreDestination)} /></Card>
       : selected && selected.groupId === selectedId && selected.userId === context.userId ? <GroupDetail key={`${selected.userId}:${selected.groupId}:${selected.identity.deviceId}:${selected.protocol}:${selectedRevision}:${section ?? 'index'}`} workspace={selected} section={section} run={run} busy={busy} />
       : !selectedRecord ? <Card><Text style={styles.body}>現在の所属グループを確認してください。</Text><AppButton title="共有グループへ" onPress={() => router.replace('/sharing')} /></Card>
@@ -102,7 +102,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
           setMessage(null);
           setOpenAttempt(attempt => attempt + 1);
         }} />
-        : <ActivityIndicator color={palette.accentControl} />}
+        : <ActivityIndicator color={palette.accent} />}
   </Page>;
   const sharingHelp = <AccordionSection plain title="共有について" expanded={expanded === 'help'} onToggle={() => setExpanded(expanded === 'help' ? null : 'help')}>
     {SHARING_HELP_PARAGRAPHS.map(paragraph => <Text key={paragraph} style={styles.body}>{paragraph}</Text>)}
@@ -124,7 +124,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
     if (router.canGoBack()) router.back(); else router.replace('/');
   }} />} contentStyle={styles.entryPage}>
     {!isSharingConfigured() ? <Text accessibilityRole="alert" style={styles.error}>このビルドは共有先が未設定です。</Text> : context.ready === false ?
-      <ActivityIndicator accessibilityLabel="参加状態を確認中" color={palette.accentControl} /> : <>
+      <ActivityIndicator accessibilityLabel="参加状態を確認中" color={palette.accent} /> : <>
       {group ? <Card>
         <Text style={styles.label}>{group.displayName}</Text>
         <Text style={styles.caption}>{group.status === 'joining' ? '管理者の承認待ち' : group.status === 'creating' ? '端末に保存済み · 共有先への作成待ち' : '参加中'}</Text>
@@ -172,7 +172,7 @@ export default function SharingScreen({ detailOnly = false }: { detailOnly?: boo
       </>}
     </>}
     {!context.userId ? sharingHelp : null}
-    {busy ? <ActivityIndicator color={palette.accentControl} /> : null}
+    {busy ? <ActivityIndicator color={palette.accent} /> : null}
     {message ? <Text accessibilityRole="alert" style={styles.error}>{message}</Text> : null}
   </Page>;
 }
@@ -335,7 +335,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       setLoadError(null);
       void refresh().catch(() => { if (currentWorkspace.current === workspace) setLoadError('グループ設定を読み込めませんでした。'); });
     }} />
-  </Card> : <Card><ActivityIndicator color={palette.accentControl} /></Card>;
+  </Card> : <Card><ActivityIndicator color={palette.accent} /></Card>;
   const { record, snapshot } = detail;
   const choreSettingsAvailable = workspace.protocol === 2 && (record.status === 'active' || record.status === 'creating');
   const mayShowSyncError = section === 'sync' || !snapshot && !section;
@@ -421,7 +421,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       </SettingsGroup>
     {isOwner && manager && record.status === 'active' ? <>
       <SettingsGroup title="参加申請" action={<SettingsAction title={requestError ? '再試行' : '再読込'} accessibilityLabel={requestError ? '参加申請を再試行' : '参加申請を再読込'} placement="page" disabled={busy || requestRead === 'loading'} onPress={reloadRequests} />}>
-      {requestRead === 'idle' || requestRead === 'loading' ? <ActivityIndicator accessibilityLabel="参加申請を確認中" color={palette.accentControl} /> : null}
+      {requestRead === 'idle' || requestRead === 'loading' ? <ActivityIndicator accessibilityLabel="参加申請を確認中" color={palette.accent} /> : null}
       {requestError ? <Text accessibilityRole="alert" style={styles.error}>{requestError}</Text> : null}
       {requestRead === 'loaded' && !requests.length && !invalidRequests.length && !requestCursors.length ? <Text style={styles.caption}>申請はありません。</Text> : null}
       {requestCursors.length ? <SettingsAction title="参加申請の続きを取得" compact disabled={busy || requestRead !== 'loaded'} onPress={() => void run(async () => {

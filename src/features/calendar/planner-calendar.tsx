@@ -781,7 +781,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
         <Text numberOfLines={status || weekSummaryStacked ? 2 : 1} adjustsFontSizeToFit minimumFontScale={.9} style={styles.weekSummaryText}>
           {status ?? <>{weekSummaryStacked ? '家事\n' : '家事 '}<Text style={styles.weekSummaryCount}>{count}</Text></>}
         </Text>
-        <SymbolView name={{ ios: open ? 'chevron.up' : 'chevron.down', android: open ? 'keyboard_arrow_up' : 'keyboard_arrow_down' }} size={9} tintColor={palette.accentControl} />
+        <SymbolView name={{ ios: open ? 'chevron.up' : 'chevron.down', android: open ? 'keyboard_arrow_up' : 'keyboard_arrow_down' }} size={9} tintColor={palette.accent} />
       </> : <>
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={styles.summaryTitle}>{status ?? `家事 ${count}件`}{!status && info.minutes && (view === 'day' || view === 'list') ? <Text style={styles.caption}> · 約{info.minutes}分</Text> : null}</Text>
         <Chevron direction={open ? 'up' : 'down'} />
@@ -1263,9 +1263,9 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       <Pressable accessibilityRole="button" accessibilityLabel="今日" onPress={goToday} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={styles.todayActionText}>今日</Text></Pressable>
       {undoMove && undoMove.capture.database === local?.database && undoMove.capture.groupId === local?.shared?.groupId ? <Pressable accessibilityRole="button" accessibilityLabel="移動を元に戻す" onPress={() => void undoLastMove()} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={[styles.caption, { color: palette.accent }]}>元に戻す</Text></Pressable> : null}
       <View ref={helpSearch} style={styles.searchHelpGroup}>
-        <Pressable accessibilityRole="button" accessibilityLabel="予定を検索する" disabled={!canSearch} onPress={() => setSearchOpen(true)} style={({ pressed }) => [styles.searchHelpControl, canSearch ? pressed && styles.accentPressed : styles.actionDisabled]}><SymbolView name={{ ios: 'magnifyingglass', android: 'search' }} size={20} tintColor={palette.accentControl} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="予定を検索する" disabled={!canSearch} onPress={() => setSearchOpen(true)} style={({ pressed }) => [styles.searchHelpControl, canSearch ? pressed && styles.accentPressed : styles.actionDisabled]}><SymbolView name={{ ios: 'magnifyingglass', android: 'search' }} size={20} tintColor={palette.accent} /></Pressable>
         <View style={styles.searchHelpDivider} />
-        <Pressable accessibilityRole="button" accessibilityLabel="カレンダーのヘルプを開く" onPress={calendarHelp.show} style={({ pressed }) => [styles.searchHelpControl, pressed && styles.accentPressed]}><SymbolView name={{ ios: 'questionmark', android: 'question_mark' }} size={20} tintColor={palette.accentControl} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="カレンダーのヘルプを開く" onPress={calendarHelp.show} style={({ pressed }) => [styles.searchHelpControl, pressed && styles.accentPressed]}><SymbolView name={{ ios: 'questionmark', android: 'question_mark' }} size={20} tintColor={palette.accent} /></Pressable>
       </View>
   </View>;
   return <View style={styles.root} {...horizontal.panHandlers}>
@@ -1276,11 +1276,11 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       <View style={styles.headerActions}>
       <View testID="calendar-view-modes" onTouchStart={() => { modesTouched.current = true; }} onTouchEnd={() => { modesTouched.current = false; }} onTouchCancel={() => { modesTouched.current = false; }} {...modeGesture.panHandlers}>
         <Pressable accessibilityRole="button" ref={helpMode} accessibilityLabel="カレンダーの表示を選択" accessibilityValue={{ text: overview ? `${modeLabel}表示` : modeLabel }} accessibilityState={{ expanded: viewMenu }} onPress={() => setViewMenu(true)} style={({ pressed }) => [styles.viewChoice, { width: Math.ceil(68 * Math.max(1, fontScale)) }, pressed && styles.accentPressed]}>
-          <Text style={styles.modeText}>{modeLabel}</Text><SymbolView name={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }} size={11} tintColor={palette.accentControl} />
+          <Text style={styles.modeText}>{modeLabel}</Text><SymbolView name={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }} size={11} tintColor={palette.accent} />
         </Pressable>
       </View>
       <Pressable accessibilityRole="button" ref={helpAdd} accessibilityLabel="予定を追加" disabled={!local?.database} onPress={() => openEvent()}
-        style={({ pressed }) => [styles.add, local?.database ? pressed && { backgroundColor: pressColors.tinted } : styles.actionDisabled]}><SymbolView name={{ ios: 'plus', android: 'add' }} size={23} tintColor={palette.accentControl} /></Pressable>
+        style={({ pressed }) => [styles.add, local?.database ? pressed && { backgroundColor: pressColors.tinted } : styles.actionDisabled]}><SymbolView name={{ ios: 'plus', android: 'add' }} size={23} tintColor={palette.accent} /></Pressable>
       </View>
     </View>
     {!preview && local?.database ? <CalendarGoogleConflictReview database={local.database} /> : null}
@@ -1450,7 +1450,7 @@ export function CalendarFooter({ onNavigate }: { onNavigate: NonNullable<Planner
   const tabs = [['home', 'ホーム', { ios: 'house', android: 'house' }], ['calendar', 'カレンダー', { ios: 'calendar', android: 'calendar_month' }],
     ['chores', '家事', { ios: 'checklist', android: 'checklist' }], ['appliances', '家電', { ios: 'robotic.vacuum', android: 'vacuum' }]] as const;
   return <View style={[styles.footer, { paddingBottom: Math.max(8, insets.bottom) }]}>{tabs.map(([tab, label, icon]) => <Pressable key={tab} accessibilityRole="button" accessibilityLabel={`${label}へ`} accessibilityState={{ selected: tab === 'calendar' }} onPress={() => onNavigate(tab)} style={({ pressed }) => [styles.footerTab, pressed && styles.accentPressed]}>
-    <SymbolView name={icon} size={21} tintColor={tab === 'calendar' ? palette.accentControl : palette.muted} /><Text style={[styles.footerLabel, tab === 'calendar' && { color: palette.accent }]}>{label}</Text></Pressable>)}</View>;
+    <SymbolView name={icon} size={21} tintColor={tab === 'calendar' ? palette.accent : palette.muted} /><Text style={[styles.footerLabel, tab === 'calendar' && { color: palette.accent }]}>{label}</Text></Pressable>)}</View>;
 }
 const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background }, header: { ...navigationHeaderMetrics, gap: 5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
@@ -1503,7 +1503,7 @@ const baseStyles = StyleSheet.create({
   compactTime: { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'], includeFontPadding: false },
   durationRail: { position: 'absolute', borderRadius: 1 },
   overlapCount: { fontWeight: '700' },
-  selectedTimeline: { borderWidth: 1, borderColor: palette.accentControl },
+  selectedTimeline: { borderWidth: 1, borderColor: palette.accent },
   dayHeadingDate: { minWidth: 0, flexShrink: 1 }, dayStatus: { ...typography.small, color: palette.muted, flexShrink: 0 },
   birthdayHeading: { flexDirection: 'row', gap: 2, alignItems: 'center', flexShrink: 1, minWidth: 0 },
   birthdayName: { ...typography.small, color: palette.accent, flexShrink: 1 },
@@ -1527,7 +1527,7 @@ const baseStyles = StyleSheet.create({
   hourRule: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: palette.border },
   timelineColumns: { marginLeft: timeGutter, flexDirection: 'row', height: '100%', borderLeftWidth: 1, borderColor: palette.border }, timelineColumn: { flex: 1, minWidth: 0, borderRightWidth: 1, borderColor: palette.border },
   timedEvent: { position: 'absolute', borderLeftWidth: 3, borderRadius: 5, overflow: 'hidden' }, timedTitle: { ...typography.label, color: palette.ink, fontWeight: '600' },
-  now: { position: 'absolute', left: 0, right: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.accentControl, height: 1 },
+  now: { position: 'absolute', left: 0, right: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.accent, height: 1 },
   nowMarkerOnly: { right: undefined, width: 0, borderTopWidth: 0 },
   nowEdgeDot: { left: -8 },
   nowDot: { position: 'absolute', left: -4, top: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: palette.accent }, nowLabel: { position: 'absolute', right: '100%', width: timeGutter - 4, textAlign: 'center', fontSize: 11, lineHeight: 16, color: palette.accent, backgroundColor: palette.background },

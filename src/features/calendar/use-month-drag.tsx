@@ -74,6 +74,6 @@ export function useMonthDrag<Capture>(options: {
 }
 
 const styles = StyleSheet.create({
-  outline: { borderWidth: 2, borderColor: palette.accentControl, borderRadius: 5 },
+  outline: { borderWidth: 2, borderColor: palette.accent, borderRadius: 5 },
   target: { ...typography.small, position: 'absolute', bottom: '100%', left: 0, color: palette.ink, backgroundColor: palette.surface, paddingHorizontal: 4, borderRadius: 3 },
 });

@@ -39,7 +39,7 @@ export function CustomCalendarReminder({ minutes, onSave, disabled = false, inli
           style={({ pressed }) => [{ minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingRight: 6, flexShrink: 1 },
             pressed && { backgroundColor: colors.accentSoft }]}>
           <Text style={{ ...typography.body, color: disabled ? colors.disabled : colors.ink }}>{unitLabel}</Text>
-          <Chevron direction={unitOpen ? 'up' : 'down'} />
+          <Chevron direction={unitOpen ? 'up' : 'down'} color={colors.accent} />
         </Pressable>
       </View>
       {inline && !saveDisabled ? <AppButton title="適用" variant="quiet" compact onPress={apply} /> : null}

@@ -5,6 +5,7 @@ import type { ChoreDefinition, ChoreScheduleEntry } from '@/domain/chores/types'
 import { choreOccurrenceName } from '../domain/chores/occurrence-name';
 import { CalendarEventPreviewTitle } from '../features/calendar/month-event-title';
 import { palette, typography } from '@/components/planner-ui';
+import { GroupIcon, PersonIcon } from './group-icon';
 import { Chevron } from './chevron';
 import { formatJapaneseDate } from '../domain/scheduling/local-date';
 import { formatNumericDate } from '../domain/scheduling/date-display';
@@ -55,7 +56,7 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
   const timingDetails = completed ? [] : !overdue && detail && homeTiming ? [detail, homeTiming] : [minutes, !overdue && homeTiming, !overdue && detail];
   const homeMetadata = [completionInfo, ...timingDetails].filter(Boolean).join(' · ');
   const showHomeMetadata = Boolean(homeMetadata || mixedSources && sourceLabel);
-  const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentIndicator };
+  const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentControl };
   const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`${actionName}を${completed ? '未完了に戻す' : '完了'}`}
     accessibilityHint={mixedSources && !homeSourceLabel ? sourceLabel : undefined}
     accessibilityState={{ checked: completed, disabled: !onToggle }} disabled={!onToggle} onPress={toggle} hitSlop={8}
@@ -108,7 +109,9 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
         style={[styles.name, home && styles.homeName, deemphasized && !completed && styles.deemphasizedText, !home && completed && styles.completedText,
           home && (deemphasized || completed) && styles.homeSupportingText]}>{name}</Text>
       {home ? showHomeMetadata ? <View style={styles.metadata}>
-        {mixedSources && sourceLabel ? <Text style={[styles.category, styles.homeSupportingText]}>{source === 'personal' ? '個人' : '共有'}</Text> : null}
+        {mixedSources && sourceLabel ? <View testID={`chore-source-${source === 'personal' ? 'personal' : 'shared'}`} style={styles.sourceIcon}>
+          {source === 'personal' ? <PersonIcon size={16} /> : <GroupIcon size={18} />}
+        </View> : null}
         {homeMetadata ? <Text numberOfLines={1} style={[styles.category, styles.homeSupportingText, nearDeadline && styles.urgentText]}>{homeMetadata}</Text> : null}
       </View> : null : source || urgent || chore.category || period ? <View style={styles.metadata}><Text style={[styles.category, completed && styles.completedCategory]}>{[
         source === 'instructed' ? '共有・日時指定' : source === 'shared' ? '共有' : source === 'personal' && mixedSources ? '個人' : '',
@@ -149,6 +152,7 @@ const baseStyles = StyleSheet.create({
   urgentRow: { borderLeftWidth: 3, borderLeftColor: palette.gold }, urgentText: { color: palette.gold },
   deemphasizedRow: { backgroundColor: palette.elevated, borderColor: palette.border },
   copy: { flex: 1, minWidth: 0, gap: 2, minHeight: 44, justifyContent: 'center' }, metadata: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
+  sourceIcon: { minHeight: typography.caption.lineHeight, justifyContent: 'center', flexShrink: 0 },
   homeCopyWithoutCheck: { marginStart: 40 },
   name: { ...typography.subheading, color: palette.ink, fontWeight: '600' },
   homeName: { ...typography.body, fontWeight: '500' }, category: { ...typography.caption, color: palette.muted, flexShrink: 1 },
@@ -157,5 +161,5 @@ const baseStyles = StyleSheet.create({
   checkbox: { width: 28, height: 28, borderRadius: 8, borderWidth: 1.5, borderColor: palette.muted, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' },
   homeCheckbox: { backgroundColor: 'transparent' },
   checkboxLayer: { position: 'absolute' },
-  checkmark: { color: palette.accentIndicatorInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
+  checkmark: { color: palette.accentInk, fontSize: 16, fontWeight: '800', lineHeight: 20 },
 });

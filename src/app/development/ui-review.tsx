@@ -16,7 +16,7 @@ export default function UiReviewRoute() {
     else router.replace('/settings');
   }} />;
   if (!uiReviewEnabled) return <Page header={header}><Text style={{ ...typography.body, color: palette.muted }}>開発ビルド専用です。</Text></Page>;
-  return <Suspense fallback={<Page header={header}><ActivityIndicator accessibilityLabel="確認用データを読み込み中" color={palette.accentControl} /></Page>}>
+  return <Suspense fallback={<Page header={header}><ActivityIndicator accessibilityLabel="確認用データを読み込み中" color={palette.accent} /></Page>}>
     <UiReviewScreen key={`${area ?? ''}:${scenario ?? ''}`} initialArea={area} initialScenario={scenario} />
   </Suspense>;
 }

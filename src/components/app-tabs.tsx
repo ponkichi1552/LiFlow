@@ -23,7 +23,7 @@ function tabIcon(name: SymbolViewProps['name']) {
     const colors = plannerColorsForScheme(useColorScheme());
     return (
       <View style={[styles.iconWrap, focused && { backgroundColor: colors.accentSoft }]}>
-        <SymbolView name={name} size={20} tintColor={focused ? colors.accentControl : color} weight="regular" />
+        <SymbolView name={name} size={20} tintColor={color} weight="regular" />
       </View>
     );
   }

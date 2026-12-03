@@ -45,5 +45,5 @@ export function AccountSharedGoogleCalendar() {
       <SettingsAction placement="panel" title="共有予定の連携を再読込" compact onPress={() => {
         setError(false);
         setAttempt(value => value + 1);
-      }} /></> : <ActivityIndicator accessibilityLabel="共有予定の接続設定を確認中" color={palette.accentControl} />}</View>;
+      }} /></> : <ActivityIndicator accessibilityLabel="共有予定の接続設定を確認中" color={palette.accent} />}</View>;
 }

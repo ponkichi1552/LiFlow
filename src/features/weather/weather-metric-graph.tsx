@@ -25,7 +25,7 @@ export function MetricIcon({ metric, size = 16 }: { metric: string; size?: numbe
   const colors = plannerColorsForScheme(useColorScheme());
   const options = weatherMetricIcons[metric];
   const [ios, android] = options ?? ['chart.xyaxis.line', 'monitoring'];
-  return <SymbolView name={{ ios, android, web: android }} size={size} tintColor={colors.accentControl} aria-hidden />;
+  return <SymbolView name={{ ios, android, web: android }} size={size} tintColor={colors.accent} aria-hidden />;
 }
 
 export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, instantTimes = forecastTimes, onSelect, selector }: {
@@ -123,24 +123,24 @@ export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, i
             y1={position} y2={position} stroke={position === floor ? colors.inputBorder : colors.border} strokeWidth={0.8} />)}
           {timeTicks.map(hour => <Line key={hour} x1={4 + hour / 24 * 292} x2={4 + hour / 24 * 292}
             y1={floor} y2={floor + 4} stroke={colors.inputBorder} strokeWidth={1} />)}
-          <Line x1={x(time)} x2={x(time)} y1={ceiling} y2={floor} stroke={colors.accentControl} strokeWidth={1.2} opacity={0.68} />
+          <Line x1={x(time)} x2={x(time)} y1={ceiling} y2={floor} stroke={colors.accent} strokeWidth={1.2} opacity={0.68} />
           {isDirection ? directionPoints.map(point => <G key={`${point.time}:${point.end ?? ''}`} x={x((point.time + (point.end ?? point.time)) / 2)} y={height / 2}
-            rotation={point.value + 180}><Path d="M0 7V-7M-4-2L0-7l4 5" fill="none" stroke={colors.accentControl} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></G>)
+            rotation={point.value + 180}><Path d="M0 7V-7M-4-2L0-7l4 5" fill="none" stroke={colors.accent} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></G>)
             : isAmount ? plotted.filter(point => point.value > 0).map(point => <Rect key={point.time} x={x(point.time)} y={Math.min(floor - 2, y(point.value))}
               width={Math.max(1, x(point.end ?? point.time) - x(point.time) - 1)}
-              height={Math.max(2, floor - y(point.value))} rx={1} fill={colors.accentControl} opacity={point === sample ? 1 : 0.55} />)
+              height={Math.max(2, floor - y(point.value))} rx={1} fill={colors.accent} opacity={point === sample ? 1 : 0.55} />)
               : <>
                 {ranges.map(({ start, end, sample: range, upper }) => upper === null ? <Line key={start} x1={x(start)} x2={x(end) - 1}
-                  y1={y(range.value)} y2={y(range.value)} stroke={colors.accentControl} strokeWidth={2} />
+                  y1={y(range.value)} y2={y(range.value)} stroke={colors.accent} strokeWidth={2} />
                   : <Rect key={start} x={x(start)} y={y(upper)} width={Math.max(1, x(end) - x(start) - 1)}
-                    height={Math.max(2, y(range.value) - y(upper))} rx={1} fill={colors.accentControl} opacity={range === sample ? 0.45 : 0.25} />)}
+                    height={Math.max(2, y(range.value) - y(upper))} rx={1} fill={colors.accent} opacity={range === sample ? 0.45 : 0.25} />)}
                 {intervalMetric ? plotted.filter(point => point.upper === undefined).map(point => <Line key={point.time} x1={x(point.time)} x2={x(point.end!) - 1}
-                  y1={y(point.value)} y2={y(point.value)} stroke={colors.accentControl} strokeWidth={2} />) : null}
+                  y1={y(point.value)} y2={y(point.value)} stroke={colors.accent} strokeWidth={2} />) : null}
                 {runs.map(run => run.length === 1
-                  ? <Circle key={run[0].time} cx={x(run[0].time)} cy={y(run[0].value)} r={2.5} fill={colors.accentControl} />
+                  ? <Circle key={run[0].time} cx={x(run[0].time)} cy={y(run[0].value)} r={2.5} fill={colors.accent} />
                   : <Polyline key={run[0].time} points={run.map(point => `${x(point.time)},${y(point.value)}`).join(' ')}
-                    stroke={colors.accentControl} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" fill="none" />)}
-                {sample && !intervalMetric && sample.end === undefined ? <Circle cx={x(time)} cy={y(sample.value)} r={5} fill={colors.accentControl} stroke={colors.surface} strokeWidth={2} /> : null}
+                    stroke={colors.accent} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" fill="none" />)}
+                {sample && !intervalMetric && sample.end === undefined ? <Circle cx={x(time)} cy={y(sample.value)} r={5} fill={colors.accent} stroke={colors.surface} strokeWidth={2} /> : null}
               </>}
         </Svg>
         </View>
