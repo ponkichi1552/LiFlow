@@ -112,6 +112,20 @@ test('help starts with headings only and every section opens and closes independ
   assert.ok(HELP_SECTIONS.length > 0);
 });
 
+test('help searches current language and opens the exact appliance topic from the library', async () => {
+  const screen = screenHarness('src/app/help.tsx', { params: { section: '家電の登録とお手入れ' } });
+  assert.ok(screen.text().includes('追加ボタンがない場合'));
+  screen.button('家電の登録とお手入れを閉じる');
+  await screen.change('使い方を検索', 'とりけし');
+  screen.button('家事の完了・取り消しを開く');
+  assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '家電の登録とお手入れを閉じる'));
+  await screen.change('使い方を検索', '一致しない語');
+  assert.match(screen.text(), /一致する項目はありません/u);
+  await screen.press('検索語を消去');
+  screen.button('家電の登録とお手入れを閉じる');
+  screen.unmount();
+});
+
 test('settings retain working weather and location attribution', async () => {
   const h = createDatabase();
   try {

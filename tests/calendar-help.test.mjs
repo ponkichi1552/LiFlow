@@ -97,7 +97,7 @@ for (const [platform, firstName, waitingName, noLocalName] of names) {
     assert.match(ui.text(), /予定・家事を追加/u);
     modal(ui).props.onShow();
     await ui.press('カレンダーの案内を次へ');
-    assert.match(ui.text(), /長押しして移動/u); assert.match(ui.text(), /個別に変更した回はそのまま/u);
+    assert.match(ui.text(), /長押しして移動/u); assert.match(ui.text(), /時刻はそのまま/u); assert.match(ui.text(), /「元に戻す」で取り消せます/u);
     await ui.press('カレンダーの案内を前へ'); assert.match(ui.text(), /予定・家事を追加/u);
     await close(ui, platform);
     assert.equal(ui.nodes().find(node => node.props.testID === 'calendar-weeks').props.ref, list.props.ref);

@@ -38,7 +38,7 @@ export function PageNotices() {
   </>;
 }
 
-export function Page({ children, contentStyle, keyboardAware = false, footer, header, headerStyle, footerHasTabBar = false, floatingFooter = false, startupReady = true, onEdgeBack, scrollProps }: PropsWithChildren<{ contentStyle?: object; keyboardAware?: boolean; footer?: ReactNode; header?: ReactNode; headerStyle?: StyleProp<ViewStyle>; footerHasTabBar?: boolean; floatingFooter?: boolean; startupReady?: boolean; onEdgeBack?: () => void; scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onScroll' | 'onScrollBeginDrag' | 'scrollEventThrottle'> }>) {
+export function Page({ children, contentStyle, keyboardAware = false, footer, header, headerStyle, footerHasTabBar = false, floatingFooter = false, startupReady = true, onEdgeBack, scrollProps }: PropsWithChildren<{ contentStyle?: object; keyboardAware?: boolean; footer?: ReactNode; header?: ReactNode; headerStyle?: StyleProp<ViewStyle>; footerHasTabBar?: boolean; floatingFooter?: boolean; startupReady?: boolean; onEdgeBack?: () => void; scrollProps?: Pick<ComponentProps<typeof ScrollView>, 'ref' | 'onScroll' | 'onScrollBeginDrag' | 'scrollEventThrottle' | 'bounces'> }>) {
   const insets = useSafeAreaInsets();
   useLayoutEffect(() => { if (startupReady) finishStartupDisplay(); }, [startupReady]);
   const page = (
