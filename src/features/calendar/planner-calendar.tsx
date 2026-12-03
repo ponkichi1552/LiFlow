@@ -52,6 +52,7 @@ import { CalendarHelp } from './calendar-help';
 import { useCalendarHelp } from './use-calendar-help';
 import { useCalendarMonthDetail } from './use-month-detail';
 import { useCalendarTitleDisplay } from './use-title-display';
+import { useHideDayChores } from './use-hide-day-chores';
 import { calendarDisplayedTitle, calendarTitleDisplay } from './title-display';
 import { monthDetailLayout } from './month-detail-store';
 import { measureCalendarHelpTargets, type CalendarHelpHost, type CalendarHelpTargets } from './help-targets';
@@ -129,7 +130,6 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   useLayoutEffect(() => { currentContext.current = { local, timeZone }; }, [local, timeZone]);
   const choreThrough = calendarChoreDisplayThrough(today);
   const { extendedChoreDates, wasteLoaded, wasteLabelsForDate, dayInfo, renderWaste } = props;
-  const showChores = useCallback((day: LocalDate) => day <= choreThrough || extendedChoreDates?.has(day) === true, [choreThrough, extendedChoreDates]);
   const source = local?.snapshot ?? EMPTY_LOCAL_CALENDAR;
   const scheme = useColorScheme();
   const { width, fontScale, scale: screenScale } = useWindowDimensions();
@@ -137,6 +137,11 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const pressColors = plannerPressColorsForScheme(scheme);
   const display = useCalendarDisplay(preferences?.display);
   const view = display.view;
+  const timelineView = view === 'day' || view === 'two' || view === 'three' || view === 'week' ? view : null;
+  const hideDayChores = useHideDayChores(preferences?.hideDayChores).value;
+  const hideChoresInView = hideDayChores && timelineView !== null;
+  const showChores = useCallback((day: LocalDate) => !hideChoresInView && (day <= choreThrough || extendedChoreDates?.has(day) === true),
+    [hideChoresInView, choreThrough, extendedChoreDates]);
   const weekColumnWidth = width / 7;
   const hourHeight = view === 'week' && weekColumnWidth / Math.max(1, fontScale) < 80 ? 72 : 44;
   const weatherByDay = useMemo(() => new Map(props.weatherDays?.filter(day => day.condition || day.noonTemperature !== undefined)
@@ -330,7 +335,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const used = new Set([...appearances.values(), fallbackAppearance].map(appearance => appearance.accent.toLowerCase()));
     return CATEGORY_PRESETS.map(color => calendarEventAppearance(color, scheme === 'dark')).filter(appearance => !used.has(appearance.accent.toLowerCase()));
   }, [appearances, fallbackAppearance, scheme]);
-  const showTimedChores = view === 'day' || view === 'two' || view === 'three' || view === 'week';
+  const showTimedChores = timelineView !== null && !hideDayChores;
   const timedChoreIndex = useMemo<Map<LocalDate, CalendarOccurrence[]> | null>(() => showTimedChores && props.timedChores?.length
     ? indexCalendarOccurrences(timedCalendarChoreEvents(props.timedChores, timeZone), range.from, range.through) : null,
   [showTimedChores, props.timedChores, timeZone, range.from, range.through]);
@@ -486,7 +491,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   }, [routeParams.calendarJump, routeParams.calendarDate, routeParams.calendarMinute]);
 
   const chooseView = (next: CalendarView) => {
-    if (next === view) return;
+    if (next === view) {
+      if (next === 'list' && display.detail !== next) setView(next);
+      return;
+    }
     if (next === 'month') {
       if (view === 'year') navigateMonth(`${year}-${month.slice(5, 7)}-01` as LocalDate);
       else backToMonth();
@@ -517,7 +525,6 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       setView('year');
     } else backToMonth();
   };
-  const timelineView = view === 'day' || view === 'two' || view === 'three' || view === 'week' ? view : null;
   const swipeBlocked = Boolean(activeEditor || searchOpen || calendarHelp.open || monthPicker || viewMenu || overlap || moveScopeOpen);
   const horizontal = useMemo(() => createCalendarGesture(), []);
   useLayoutEffect(() => {
@@ -871,7 +878,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     // A lone short appointment can use the space below its exact duration for its full title.
     const minimum = view === 'week' ? (row: CalendarOccurrence) => {
       const space = hourHeight * .75;
-      const preview = calendarWeekTitleLayout(calendarDisplayedTitle(row), Math.max(0, weekColumnWidth - 7), space, scale, titlePixelRatio);
+      // Keep the full-size card and its touch target when the label uses smaller text.
+      const preview = calendarWeekTitleLayout(calendarDisplayedTitle(row), Math.max(0, weekColumnWidth - 7), space, scale, titlePixelRatio, weekCalendarTitle.fontSize);
       return Math.max(minimumTimelineMinutes, preview.lines * preview.lineHeight * 60 / hourHeight);
     } : minimumTimelineMinutes;
     for (const day of timedDates ?? []) {
@@ -1091,7 +1099,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     // A single time label must refer to the same horizontal line in the whole week.
     const weeklySummaryHeight = view === 'week' && days.some(day => choreSummary(day)) ? choreSummaryHeight : 0;
     const band = compactAllDayBand(allDayLanes, bodyHeight, allDayRowHeight, (heightLimit, scrollable) => <CompactAllDay
-      days={days} dayWidth={columnsWidth / days.length} fontScale={fontScale}
+      days={days} dayWidth={columnsWidth / days.length} fontScale={fontScale} titlePixelRatio={titlePixelRatio}
       lanes={allDayLanes} rowHeight={allDayRowHeight} heightLimit={heightLimit} scrollable={scrollable}
       dragging={Boolean(activeDragDay)} simultaneousWith={detailSwipe}
       appearanceFor={appearanceFor} isSelected={isAllDaySelected} onOpen={openEvent} />);
@@ -1376,16 +1384,18 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       setSearchFocus({ eventId: draft.eventId, ...destination }); return destination;
     }} onSelect={destination => {
       setSearchOpen(false);
+      const openChoreList = Boolean(destination.choreKey && hideDayChores && display.detail !== 'list');
+      const detail = openChoreList ? 'list' : display.detail;
       if (destination.choreKey) {
         setSearchFocus({ ...destination, eventId: destination.timedChoreId ?? null, anchorDate: destination.date });
-        if (!destination.timedChoreId || display.detail === 'list') setExpanded(before => new Set([...before].filter(day => day !== destination.date).concat(destination.date)));
+        if (!destination.timedChoreId || detail === 'list') setExpanded(before => new Set([...before].filter(day => day !== destination.date).concat(destination.date)));
       }
       clearTimeout(searchFocusTimer.current);
       searchFocusTimer.current = setTimeout(() => setSearchFocus(null), 2500);
       preferred.current = Number(destination.date.slice(-2));
-      if (date === destination.date && view === display.detail && (view === 'day' || view === 'two' || view === 'three' || view === 'week')) positioned.current = '';
-      else navigateMonth(calendarMonth(destination.date), preferred.current, display.detail);
-      searchPosition.current = display.detail === 'list' ? null : destination;
+      if (date === destination.date && view === detail && timelineView) positioned.current = '';
+      else navigateMonth(calendarMonth(destination.date), preferred.current, detail, next => setView(next, !openChoreList));
+      searchPosition.current = detail === 'list' ? null : destination;
       clearTimeout(todayTimer.current); todayTimer.current = setTimeout(() => recenter.current(), 0);
     }} /> : null}
     </View>{props.footer}

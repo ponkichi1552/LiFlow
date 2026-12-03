@@ -9,10 +9,10 @@ import type { calendarEventAppearance } from './event-appearance';
 import type { compactAllDayLanes } from './layout';
 import { calendarDisplayedTitle } from './title-display';
 import { CalendarEventPreviewTitle } from './month-event-title';
-import { calendarPreviewTitleLayout, compactCalendarTitle } from './event-preview-title-layout';
+import { calendarPreviewTitleLayout, calendarWeekTitleLayout } from './event-preview-title-layout';
 
-export function CompactAllDay({ days, dayWidth, fontScale, lanes, rowHeight, heightLimit, dragging, scrollable, simultaneousWith, appearanceFor, isSelected, onOpen }:
-  { days: readonly LocalDate[]; dayWidth: number; fontScale: number; lanes: ReturnType<typeof compactAllDayLanes>; rowHeight: number; heightLimit: number; dragging: boolean;
+export function CompactAllDay({ days, dayWidth, fontScale, titlePixelRatio, lanes, rowHeight, heightLimit, dragging, scrollable, simultaneousWith, appearanceFor, isSelected, onOpen }:
+  { days: readonly LocalDate[]; dayWidth: number; fontScale: number; titlePixelRatio: number; lanes: ReturnType<typeof compactAllDayLanes>; rowHeight: number; heightLimit: number; dragging: boolean;
     scrollable: boolean;
     simultaneousWith?: ComponentProps<typeof ScrollView>['simultaneousWith'];
     appearanceFor(event: CalendarOccurrence): ReturnType<typeof calendarEventAppearance>;
@@ -25,9 +25,10 @@ export function CompactAllDay({ days, dayWidth, fontScale, lanes, rowHeight, hei
       const scale = Math.max(1, fontScale);
       const weekly = days.length === 7;
       const inset = weekly ? styles.weekTitleSlot : styles.titleSlot;
-      const type = weekly ? compactCalendarTitle : typography.caption;
-      const size = calendarPreviewTitleLayout(title, dayWidth * (end - start + 1) - inset.paddingLeft - inset.paddingRight - 2, rowHeight - 4,
-        type.fontSize * scale, type.lineHeight * scale, weekly ? typography.small.fontSize * scale : undefined);
+      const width = dayWidth * (end - start + 1) - inset.paddingLeft - inset.paddingRight - 2;
+      const size = weekly
+        ? calendarWeekTitleLayout(title, width, rowHeight - 4, scale, titlePixelRatio)
+        : calendarPreviewTitleLayout(title, width, rowHeight - 4, typography.caption.fontSize * scale, typography.caption.lineHeight * scale);
       return <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${title}を編集`} accessibilityHint={[`終日、${dates}`, event.location].filter(Boolean).join('、')}
         accessibilityState={{ selected }} onPress={() => onOpen(event)}
         style={({ pressed }) => [styles.bar, { left: `${start * 100 / days.length}%`, width: `${(end - start + 1) * 100 / days.length}%` }, pressed && styles.pressed]}>

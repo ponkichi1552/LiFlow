@@ -315,6 +315,19 @@
     ]
   },
   {
+    "feature": "optional-calendar-day-chore-visibility",
+    "tests": [
+      {
+        "file": "tests/calendar-day-chore-display.test.mjs",
+        "name": "day chore hiding is opt-in, persists independently and keeps the accepted value on write failure"
+      },
+      {
+        "file": "tests/calendar-day-chore-display.test.mjs",
+        "name": "${platform} calendar settings hide only day chores on personal and mixed shared calendars and search opens the visible result"
+      }
+    ]
+  },
+  {
     "feature": "calendar-title-shortening-display-and-google-originals-20261116",
     "tests": [
       {
@@ -669,6 +682,10 @@
       {
         "file": "tests/calendar-week.test.mjs",
         "name": "weekly title fitting keeps enlarged text unless a moderate adjustment completes the actual name"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
+        "name": "${platform} narrow weekly cards fit their own width and open the original appointment"
       },
       {
         "file": "tests/ui-review-calendar-fixtures.test.mjs",

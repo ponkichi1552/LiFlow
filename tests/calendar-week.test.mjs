@@ -61,6 +61,40 @@ test('weekly title fitting keeps enlarged text unless a moderate adjustment comp
   assert.ok(calendarWeekTitleLayout(name, width, 54, 1.5, density).fontSize > stillTooLong.fontSize);
 });
 
+for (const platform of ['ios', 'android']) test(`${platform} narrow weekly cards fit their own width and open the original appointment`, async t => {
+  const fontScale = 1.4;
+  const rows = [
+    event({ id: 'time', title: '来客' }),
+    event({ id: 'one-day', title: '休暇', allDay: true }),
+    event({ id: 'two-days', title: '旅行', allDay: true, endDate: addDays(day, 1) }),
+    event({ id: 'long-name', title: '洗濯乾燥機のフィルターを確認する', startMinute: 900, endMinute: 920 }),
+  ];
+  const opened = [];
+  const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
+    width: 280, fontScale, layoutEffect: effect => effect(), props: {
+      today: day, timeZone: 'Asia/Tokyo', dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null,
+      local: binding({ snapshot: { events: rows, exceptions: [], categories: [], drafts: [] },
+        prepareDraft: draft => { opened.push(draft); return draft; } }),
+    } });
+  t.after(() => ui.unmount());
+  await selectCalendarView(ui, '7日表示');
+  find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 280 } } });
+  await ui.flush();
+  function renderedSize(title) {
+    const text = ui.nodes().find(node => node.type === 'Text' && node.children.includes(title) && node.props.importantForAccessibility !== 'no-hide-descendants');
+    assert.ok(text, title);
+    const size = Object.assign({}, ...text.props.style.flat(Infinity)).fontSize;
+    return text.props.allowFontScaling === false ? size : size * fontScale;
+  }
+  assert.ok(renderedSize('来客') < renderedSize('旅行'));
+  assert.ok(renderedSize('休暇') < renderedSize('旅行'));
+  for (const row of rows) {
+    await ui.press(`${row.title}を編集`);
+    assert.equal(opened.at(-1).value.title, row.title);
+    await ui.press('閉じる');
+  }
+});
+
 test('the weekly opening keeps now and the first real appointment visible together only when both fit', async t => {
   async function position(first, hasEvent) {
     const calls = [];

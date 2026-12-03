@@ -1,7 +1,7 @@
 import { createCalendarDisplayStore, type CalendarView } from '../../calendar/display-store';
 import { CALENDAR_HELP_SEEN_KEY, createCalendarHelpStore } from '../../calendar/help-store';
 import { createCalendarMonthDetailStore } from '../../calendar/month-detail-store';
-import { createCalendarTitleDisplayStore } from '../../calendar/title-display-store';
+import { createCalendarTitleDisplayStore, createHideDayChoresStore } from '../../calendar/display-preference-store';
 
 export function createCalendarReviewPreferences(initialView: CalendarView) {
   const values = new Map([[CALENDAR_HELP_SEEN_KEY, '1']]);
@@ -15,6 +15,7 @@ export function createCalendarReviewPreferences(initialView: CalendarView) {
     display,
     monthDetail: createCalendarMonthDetailStore(storage),
     titleDisplay: createCalendarTitleDisplayStore(storage),
+    hideDayChores: createHideDayChoresStore(storage),
     help: createCalendarHelpStore(storage),
   };
 }

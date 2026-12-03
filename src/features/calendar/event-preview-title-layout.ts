@@ -33,12 +33,17 @@ export function calendarPreviewTitleLayout(title: string, width: number, height:
   return best;
 }
 
-export function calendarWeekTitleLayout(title: string, width: number, height: number, scale: number, pixelRatio: number) {
-  const fit = (minimum: number) => calendarPreviewTitleLayout(title, width, height,
-    weekCalendarTitle.fontSize * scale, weekCalendarTitle.lineHeight * scale, minimum, true, pixelRatio);
-  const scaled = fit(weekCalendarTitle.minimum * scale);
+// Size ordinary text for roughly four to five Japanese characters across the usable card.
+// Apply the user's text scale afterwards, even in narrow or overlapping cards.
+export function calendarWeekTitleLayout(title: string, width: number, height: number, scale: number, pixelRatio: number,
+  preferred = Math.max(10.5, Math.min(weekCalendarTitle.fontSize, width / 4.5))) {
+  const minimum = Math.min(weekCalendarTitle.minimum, preferred - 0.5);
+  const lineHeight = preferred * weekCalendarTitle.lineHeight / weekCalendarTitle.fontSize;
+  const fit = (minimumSize: number) => calendarPreviewTitleLayout(title, width, height,
+    preferred * scale, lineHeight * scale, minimumSize, true, pixelRatio);
+  const scaled = fit(minimum * scale);
   if (scaled.fits || scale <= 1) return scaled;
   // Use a modest local adjustment only if it reveals the whole name. Larger accessibility sizes still grow.
-  const complete = fit(weekCalendarTitle.minimum * Math.max(1, scale / 1.15));
+  const complete = fit(minimum * Math.max(1, scale / 1.15));
   return complete.fits ? complete : scaled;
 }

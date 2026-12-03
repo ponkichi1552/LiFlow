@@ -13,9 +13,9 @@ export function createCalendarDisplayStore(now: () => number = Date.now) {
   const store = {
     getSnapshot: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    select(view: CalendarView) {
+    select(view: CalendarView, rememberDetail = true) {
       if (!views.includes(view)) return;
-      const detail = details.includes(view as CalendarDetailView) ? view as CalendarDetailView : state.detail;
+      const detail = rememberDetail && details.includes(view as CalendarDetailView) ? view as CalendarDetailView : state.detail;
       if (state.view === view && state.detail === detail && !state.error) return;
       state = { view, detail, error: null };
       for (const listener of listeners) try { listener(); } catch { /* A closed screen cannot block other observers. */ }

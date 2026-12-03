@@ -1,7 +1,7 @@
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCalendarTitleDisplayStore, CALENDAR_TITLE_SHORTENING_KEY } from '../src/features/calendar/title-display-store.ts';
+import { createCalendarTitleDisplayStore, CALENDAR_TITLE_SHORTENING_KEY } from '../src/features/calendar/display-preference-store.ts';
 import { createCalendarTitleDisplay, calendarDisplayedTitle } from '../src/features/calendar/title-display.ts';
 import { calendarSearchIndex, searchCalendarIndex } from '../src/features/calendar/search.ts';
 import { newEventDraft, recurrenceLabel } from '../src/features/calendar/events.ts';
@@ -75,7 +75,7 @@ test('calendar search indexes original and shortened titles while retaining orig
 
 for (const platform of ['ios', 'android']) {
   const storeMock = binding => ({ useCalendarTitleDisplay: (selected = binding) => ({ value: selected.getSnapshot(), select: selected.select }), readCalendarTitleShortening: binding.getSnapshot });
-  const preference = (storage, binding = createCalendarTitleDisplayStore(storage)) => screenHarness('src/features/calendar/calendar-title-preference.tsx', {
+  const preference = (storage, binding = createCalendarTitleDisplayStore(storage)) => screenHarness('src/features/calendar/calendar-display-preferences.tsx', {
     exportName: 'CalendarTitlePreference', platform, props: { binding },
   });
   const make = (local, storage, extra = {}) => screenHarness('src/features/calendar/planner-calendar.tsx', {
