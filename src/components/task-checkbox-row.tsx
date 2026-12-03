@@ -50,7 +50,7 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     ? `${formatNumericDate(executionWindow.end)}まで`
     : undefined;
   const sourceLabel = source === 'shared' || source === 'instructed' ? '共有の家事' : source === 'personal' && mixedSources ? '個人の家事' : undefined;
-  const homeTiming = executionWindow && period ? calendarPeriodLabel(executionWindow.start, executionWindow.end) : deadline ?? (nearDeadline ? '期限間近' : '');
+  const homeTiming = executionWindow && period ? `実施目安 ${calendarPeriodLabel(executionWindow.start, executionWindow.end)}` : deadline ?? (nearDeadline ? '期限間近' : '');
   const completionInfo = home && completed ? completedOnLabel ?? (!onToggle ? '完了済み' : undefined) : undefined;
   const timingDetails = !overdue && detail && homeTiming ? [detail, homeTiming] : [minutes, !overdue && homeTiming, !overdue && detail];
   const homeMetadata = [completionInfo, ...timingDetails].filter(Boolean).join(' · ');
@@ -96,7 +96,7 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     {home && !lastInList ? <View pointerEvents="none" aria-hidden style={styles.listDivider} /> : null}
     {/* Siblings keep the full row opener and checkbox as independent accessible actions. */}
     <Pressable accessibilityRole="button" accessibilityLabel={`${actionName}の説明を開く`}
-      accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', completionInfo, minutes, !overdue && (period ? `実施期間は${period}です` : deadline), home && nearDeadline ? '期限間近' : '', home && !overdue && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
+      accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', completionInfo, minutes, !overdue && (period ? `${home ? '実施目安' : '実施期間'}は${period}です` : deadline), home && nearDeadline ? '期限間近' : '', home && !overdue && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
       accessibilityState={detailsExpanded === undefined ? undefined : { expanded: detailsExpanded }} onPress={onOpen}
       style={({ pressed }) => [StyleSheet.absoluteFill, styles.openArea, home && styles.listOpenArea, pressed && styles.pressed]} />
     <View pointerEvents="box-none" style={[styles.content, home && styles.listContent]}>

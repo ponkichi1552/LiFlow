@@ -94,7 +94,9 @@ for (const platform of ['ios', 'android']) test(`${platform} Home shows the matc
   t.after(() => home.unmount());
   assert.match(home.text(), /11\/8に完了/u);
   assert.doesNotMatch(home.text(), /10\/1に完了/u);
+  assert.match(home.text(), /実施目安 11\/6–11\/12/u);
   assert.match(home.button(`${h.chore.name}の説明を開く`).props.accessibilityHint, /11\/8に完了/u);
+  assert.match(home.button(`${h.chore.name}の説明を開く`).props.accessibilityHint, /実施目安は11月6日〜11月12日です/u);
   let androidPicker;
   const form = screenHarness('src/app/record-chore.tsx', { platform, database: h.f.database, snapshot: () => snapshot,
     datePicker: options => { androidPicker = options; }, mocks: {
