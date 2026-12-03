@@ -55,7 +55,8 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
   const completionInfo = home && completed && !onToggle ? '完了済み' : undefined;
   const timingDetails = completed ? [] : !overdue && detail && homeTiming ? [detail, homeTiming] : [minutes, !overdue && homeTiming, !overdue && detail];
   const homeMetadata = [completionInfo, ...timingDetails].filter(Boolean).join(' · ');
-  const showHomeMetadata = Boolean(homeMetadata || mixedSources && sourceLabel);
+  const showHomeSource = !completed && mixedSources && Boolean(sourceLabel);
+  const showHomeMetadata = Boolean(homeMetadata) || showHomeSource;
   const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentControl };
   const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`${actionName}を${completed ? '未完了に戻す' : '完了'}`}
     accessibilityHint={mixedSources && !homeSourceLabel ? sourceLabel : undefined}
@@ -109,7 +110,7 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
         style={[styles.name, home && styles.homeName, deemphasized && !completed && styles.deemphasizedText, !home && completed && styles.completedText,
           home && (deemphasized || completed) && styles.homeSupportingText]}>{name}</Text>
       {home ? showHomeMetadata ? <View style={styles.metadata}>
-        {mixedSources && sourceLabel ? <View testID={`chore-source-${source === 'personal' ? 'personal' : 'shared'}`} style={styles.sourceIcon}>
+        {showHomeSource ? <View testID={`chore-source-${source === 'personal' ? 'personal' : 'shared'}`} style={styles.sourceIcon}>
           {source === 'personal' ? <PersonIcon size={16} /> : <GroupIcon size={18} />}
         </View> : null}
         {homeMetadata ? <Text numberOfLines={1} style={[styles.category, styles.homeSupportingText, nearDeadline && styles.urgentText]}>{homeMetadata}</Text> : null}

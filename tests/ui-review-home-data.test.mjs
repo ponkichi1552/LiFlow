@@ -306,6 +306,18 @@ for (const platform of ['ios', 'android']) {
     assert.ok(decorativeNodes.some(node => node.props.testID === 'chore-source-shared'));
     assert.doesNotMatch(screen.text(), /洗面台の清掃(?:個人|共有)/u);
     assert.doesNotMatch(screen.text(), /あおい/u);
+    for (const [label, source] of [['個人', 'personal'], ['共有', 'shared']]) {
+      const sourceIconCount = () => screen.nodes().filter(node => node.props.accessibilityElementsHidden)
+        .flatMap(node => screen.nodes(node.children))
+        .filter(node => node.props.testID === `chore-source-${source}`).length;
+      const pendingIcons = sourceIconCount();
+      checkbox(screen, `洗面台の清掃（${label}）を完了`).props.onPress();
+      await screen.flush();
+      assert.equal(sourceIconCount(), pendingIcons - 1);
+      checkbox(screen, `洗面台の清掃（${label}）を未完了に戻す`).props.onPress();
+      await screen.flush();
+      assert.equal(sourceIconCount(), pendingIcons);
+    }
     await screen.press('担う');
     assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '担う'));
     await screen.press('担当を外す');
