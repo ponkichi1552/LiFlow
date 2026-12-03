@@ -30,11 +30,11 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Andro
   const twoColumns = !compact && availableWidth >= 260;
   const rows = Math.min(twoColumns ? 6 : 4, Math.floor((available - 24) / 48));
   const limit = compact ? (twoRows ? 2 : 1) : rows * (twoColumns ? 2 : 1);
-  const visible = checked && pending.length > 0 && pending.length < limit ? [...pending, checked] : pending.slice(0, limit);
   const remaining = props.remainingCount ?? 0;
   const pendingCount = locked || stale ? 0 : props.pendingCount ?? (remaining === 0 ? pending.length : undefined);
   const complete = chores.length > 0 && pendingCount === 0;
   const upcoming = !locked && !stale && pendingCount === 0 ? props.upcomingChore : undefined;
+  const visible = upcoming ? [] : checked && pending.length > 0 && pending.length < limit ? [...pending, checked] : pending.slice(0, limit);
   const countLabel = pendingCount ? `残り${pendingCount}件` : undefined;
   const dark = environment?.colorScheme === 'dark';
   // Expo evaluates this layout in isolation. The widget palette is checked against Planner.
@@ -46,9 +46,10 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Andro
   const success = dark ? '#89C9A1' : '#287554';
   const emptyLabel = locked ? 'アプリで契約を確認' : stale ? 'アプリで更新' : '今日の家事なし';
   const inlineHeading = compact && !twoRows && visible.length > 0;
-  const summary = (twoRows || !compact) && (countLabel !== undefined || complete || visible.length > 0) && !upcoming;
+  const summary = upcoming !== undefined || (twoRows || !compact) && (countLabel !== undefined || complete || visible.length > 0);
   const headingHeight = inlineHeading ? 14 : compact ? 15 : 24;
-  const summaryHeight = twoRows ? 19 : Math.min(32, Math.max(24, available - 48 * rows - 6));
+  const summaryHeight = upcoming ? headingHeight + (compact ? 2 : 0)
+    : twoRows ? 19 : Math.min(32, Math.max(24, available - 48 * rows - 6));
   const total = chores.length + remaining;
   const done = pendingCount === undefined ? undefined : total - pendingCount;
   const progress = !locked && !stale && Number.isInteger(total) && total > 0 && done !== undefined && Number.isInteger(done)
@@ -70,7 +71,7 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Andro
     const hideTitle = narrow && availableWidth < 126 && countLabel !== undefined;
     return <Box modifiers={[fillMaxWidth(), height(headingHeight)]}>
       {!hideTitle ? <Row verticalAlignment="center" modifiers={[height(headingHeight), padding(0, 0, countLabel ? 56 : 0, 0)]}>
-        <Text color={upcoming ? accent : ink} maxLines={1} style={{ fontSize: inlineHeading ? 10 : compact ? 11 : 13, fontWeight: '600' }}>
+        <Text color={ink} maxLines={1} style={{ fontSize: inlineHeading ? 10 : compact ? 11 : 13, fontWeight: '600' }}>
           {narrow ? '家事' : title}
         </Text>
       </Row> : null}
@@ -83,7 +84,9 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Andro
   const summaryPanel = () => <Box modifiers={[fillMaxWidth(), height(summaryHeight)]}>
     <Image source={{ uri: 'liflow_chore_widget_summary' }} contentScale="fillBounds" contentDescription={null}
       modifiers={[fillMaxWidth(), height(summaryHeight)]} />
-    <Column modifiers={[fillMaxWidth(), padding(8, summaryHeight > 24 ? 4 : 1, 8, 0)]}>
+    {upcoming ? <Box modifiers={[fillMaxWidth(), padding(8, compact ? 1 : 0, 8, 0)]}>
+      {heading(upcoming.heading ?? upcoming.dateLabel ?? '次の家事')}
+    </Box> : <Column modifiers={[fillMaxWidth(), padding(8, summaryHeight > 24 ? 4 : 1, 8, 0)]}>
       <Box modifiers={[fillMaxWidth(), height(twoRows ? 14 : 17)]}>
         <Text color={ink} maxLines={1} style={{ fontSize: twoRows || availableWidth < 148 ? 10 : 12, fontWeight: '600' }}
           modifiers={countLabel ? [padding(0, 0, 49, 0)] : []}>{availableWidth < 138 ? '家事' : '今日の家事'}</Text>
@@ -92,7 +95,7 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Andro
         </Row> : null}
       </Box>
       {progressBar(twoRows ? 2 : 3)}
-    </Column>
+    </Column>}
   </Box>;
   const mark = (done: boolean) => <Image source={{ uri: done ? 'liflow_chore_widget_done' : 'liflow_chore_widget_check' }}
     contentDescription={null} modifiers={[width(18), height(18)]} />;
@@ -159,9 +162,9 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Andro
     <Column horizontalAlignment="start" modifiers={[fillMaxWidth(), padding(inset, topInset, endInset, 0)]}>
       {summary ? summaryPanel() : <>
         {compactProgress ? <Box modifiers={[fillMaxWidth(), padding(inlineHeading ? 8 : 0, 0, 0, 0)]}>{progressBar(2)}</Box> : null}
-        {inlineHeading ? null : heading(upcoming?.heading ?? upcoming?.dateLabel ?? '今日の家事')}
+        {inlineHeading ? null : heading('今日の家事')}
       </>}
-      {upcoming ? <Column horizontalAlignment="start">
+      {upcoming ? <Column horizontalAlignment="start" modifiers={[fillMaxWidth(), padding(8, available < 75 ? 1 : 5, 0, 0)]}>
         <Text color={ink} maxLines={2} style={{ fontSize: compact ? 12 : 14, fontWeight: '600' }}>{upcoming.name}</Text>
         {available >= 70 && typeof upcoming.estimatedMinutes === 'number' ? <Text color={muted} maxLines={1}
           style={{ fontSize: 11 }} modifiers={[padding(0, 3, 0, 0)]}>{`約${upcoming.estimatedMinutes}分`}</Text> : null}

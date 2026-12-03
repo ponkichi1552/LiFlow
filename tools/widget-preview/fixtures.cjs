@@ -19,6 +19,8 @@ const chores = [
 const choreSample = { chores: [...chores, { id: 'cleared', name: 'テーブルを拭く', completed: true }],
   remainingCount: 0, pendingCount: chores.length, pendingWidgetCompletionIds: [], updatedAt: '' };
 const emptyChores = { ...choreSample, chores: [], pendingCount: 0 };
+const upcomingChore = { ...choreSample, chores: choreSample.chores.map(chore => ({ ...chore, completed: true })), pendingCount: 0,
+  upcomingChore: { dateLabel: '12月5日（土）', heading: '12月5日の家事', name: '衣類・タオルの洗濯', estimatedMinutes: 15 } };
 
 const blue = {
   light: { backgroundColor: '#E2EFF9', foregroundColor: '#1A4664', accent: '#3386BA' },
@@ -43,6 +45,7 @@ const calendarSample = {
   remaining: rows.length - 4, nextRemaining: rows.length - 3,
   day: { start: 480, end: 1080, allDay, allDayCount: 1, timed, hidden: 0, agenda: { rows, count: rows.length } },
 };
+const endedCalendar = { ...emptyCalendar, hadEvents: true, compactRows: [], largeRows: rows, day: calendarSample.day };
 
 const busyTimed = Array.from({ length: 12 }, (_, index) => {
   const hour = 8 + Math.floor(index / 2);
@@ -60,7 +63,7 @@ const busyCalendar = {
 module.exports = {
   sizes,
   samples: {
-    chores: { sample: choreSample, empty: emptyChores },
-    calendar: { sample: calendarSample, busy: busyCalendar, empty: emptyCalendar },
+    chores: { sample: choreSample, upcoming: upcomingChore, empty: emptyChores },
+    calendar: { sample: calendarSample, busy: busyCalendar, ended: endedCalendar, empty: emptyCalendar },
   },
 };

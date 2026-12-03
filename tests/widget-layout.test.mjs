@@ -295,7 +295,7 @@ for (const platform of ['android', 'ios']) {
     const layout = loadWidgetLayout(platform);
     const props = { chores: [{ id: 'today', name: '今日の洗濯', completed: true }], pendingCount: 0,
       upcomingChore: { dateLabel: '12月5日（土）', heading: '12月5日の家事', name: '次の洗濯', estimatedMinutes: 15 }, pendingWidgetCompletionIds: [] };
-    const render = data => nodes(layout(data, { widgetFamily: 'systemSmall', contentHeight: 65 }));
+    const render = (data, colorScheme = 'light') => nodes(layout(data, { widgetFamily: 'systemSmall', contentHeight: 65, colorScheme }));
     const labels = view => view.filter(node => node.type === 'Text').map(node => node.props.children);
     assert.ok(labels(render(props)).includes('12月5日の家事'));
     assert.ok(labels(render(props)).includes('次の洗濯'));
@@ -303,9 +303,16 @@ for (const platform of ['android', 'ios']) {
     assert.ok(!labels(render(props)).includes('今日は完了'));
     if (platform === 'ios') {
       assert.ok(labels(render(props)).includes('約15分'));
-      assert.ok(render(props)[0].props.modifiers.some(modifier => modifier.modifier === 'containerBackground' &&
-        modifier.args[0] === '#E4F7FC'));
+      for (const [theme, surface, accentSoft] of [['light', '#FFFFFF', '#E4F7FC'], ['dark', '#171C24', '#193A47']]) {
+        const tree = render(props, theme);
+        assert.ok(tree[0].props.modifiers.some(modifier => modifier.modifier === 'containerBackground' && modifier.args[0] === surface));
+        const panel = tree.find(node => node.props.modifiers?.some(modifier => modifier.modifier === 'background' && modifier.args[0] === accentSoft));
+        assert.deepEqual(labels(nodes(panel)), ['12月5日の家事']);
+      }
+    } else {
+      assert.ok(render(props).some(node => node.type === 'Image' && node.props.source.uri === 'liflow_chore_widget_summary'));
     }
+    assert.ok(!render(props).some(node => node.type === 'ProgressView' || node.type === 'LinearProgressIndicator'));
     assert.ok(!render(props).some(node => node.type === 'Button'));
     assert.ok(!labels(render({ ...props, contentStale: true })).includes('次の洗濯'));
   });

@@ -56,6 +56,7 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Widge
   const homeURL = 'houseworkplanner:///';
   const openApp = widgetURL(homeURL);
   const column = frame({ minWidth: 0, maxWidth: 1000, alignment: 'leading' });
+  const panel = [column, padding({ horizontal: 7, vertical: 5 }), background(accentSoft), cornerRadius(9)];
   const total = chores.length + (props.remainingCount ?? 0);
   const done = pendingCount === undefined ? undefined : total - pendingCount;
   const progress = !locked && !stale && Number.isInteger(total) && total > 0 && done !== undefined && Number.isInteger(done)
@@ -72,12 +73,15 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Widge
     font({ size: 17, weight: 'medium' }), foregroundStyle(done ? accent : muted), accessibilityHidden(true),
   ]} />;
   if (upcoming) {
-    return <VStack alignment="leading" spacing={6} modifiers={[containerBackground(accentSoft, 'widget'), openApp, column]}>
-      <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(accent), lineLimit(1)]}>
-        {upcoming.heading ?? upcoming.dateLabel}
-      </Text>
-      <VStack alignment="leading" spacing={4} modifiers={[padding({ top: 4 })]}>
-        <Text modifiers={[font({ size: small ? 13 : 14 }), foregroundStyle(ink), lineLimit(2)]}>
+    return <VStack alignment="leading" spacing={6} modifiers={[containerBackground(surface, 'widget'), openApp, column,
+      frame({ maxHeight: 1000, alignment: 'topLeading' })]}>
+      <VStack alignment="leading" modifiers={panel}>
+        <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>
+          {upcoming.heading ?? upcoming.dateLabel}
+        </Text>
+      </VStack>
+      <VStack alignment="leading" spacing={4} modifiers={[padding({ horizontal: 7, top: 4 })]}>
+        <Text modifiers={[font({ size: small ? 13 : 14, weight: 'medium' }), foregroundStyle(ink), lineLimit(2)]}>
           {upcoming.name}
         </Text>
         {typeof upcoming.estimatedMinutes === 'number' ? <Text modifiers={[font({ size: 11 }), foregroundStyle(muted), lineLimit(1)]}>
@@ -135,8 +139,7 @@ function NextChoreWidget(props: NextChoreWidgetDisplayProps, environment?: Widge
     <VStack alignment="leading" spacing={4} modifiers={[containerBackground(surface, 'widget'), openApp, column,
       frame({ maxHeight: 1000, alignment: 'topLeading' })]}>
       <Link destination={homeURL} modifiers={[buttonStyle('plain')]}>
-        {summary ? <VStack alignment="leading" spacing={3} modifiers={[column,
-          padding({ horizontal: 7, vertical: 5 }), background(accentSoft), cornerRadius(9), contentShape(shapes.rectangle())]}>
+        {summary ? <VStack alignment="leading" spacing={3} modifiers={[...panel, contentShape(shapes.rectangle())]}>
           {header}
           {progress !== undefined ? <ProgressView value={progress} modifiers={[
             progressViewStyle('linear'), tint(accent), frame({ maxWidth: 1000, minHeight: 3, maxHeight: 3 }),

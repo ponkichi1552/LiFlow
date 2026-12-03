@@ -230,11 +230,10 @@ document.addEventListener('DOMContentLoaded', () => {
     controls.size.replaceChildren(...Object.entries(sizes).map(([key, { label }]) =>
       new Option(key === 'large' && controls.kind.value === 'chores' ? '大（Android）' : label, key)));
     controls.size.value = Object.hasOwn(sizes, previous) ? previous : 'medium';
-    const busy = controls.sample.querySelector('option[value="busy"]');
-    const calendar = controls.kind.value === 'calendar';
-    busy.hidden = !calendar;
-    busy.disabled = !calendar;
-    if (busy.selected && !calendar) controls.sample.value = 'sample';
+    for (const option of controls.sample.options) {
+      option.hidden = option.disabled = !Object.hasOwn(samples[controls.kind.value], option.value);
+    }
+    if (controls.sample.selectedOptions[0].disabled) controls.sample.value = 'sample';
   }
 
   function render() {
