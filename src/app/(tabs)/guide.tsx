@@ -27,10 +27,10 @@ export default function ChoreGuideScreen() {
 
 function PersonalChoreGuideScreen() {
   const workspace = useContext(WorkspaceContext);
-  const libraryState = useChoreLibraryState();
   const params = useLocalSearchParams<{ choreId?: string; returnTo?: 'home' | 'calendar'; source?: string; scheduleId?: string; scheduleDate?: string }>();
   const personalSource = params.source === 'personal';
   const requestedId = Array.isArray(params.choreId) ? params.choreId[0] : params.choreId;
+  const libraryState = useChoreLibraryState('', requestedId);
   const requestedReturnTo = Array.isArray(params.returnTo) ? params.returnTo[0] : params.returnTo;
   const returnTo = requestedReturnTo === 'home' || requestedReturnTo === 'calendar' ? requestedReturnTo : undefined;
   const navigation = useNavigation('/(tabs)') as {
@@ -87,7 +87,7 @@ function PersonalChoreGuideScreen() {
 
   const guide = selectedChoreId ? <ChoreBook chores={bookChores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} chapterName={guideDisplayName} hasTabBar
     renderChore={chore => <View style={{ gap: 12 }}>
-      <ChoreGuide chore={chore} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label}
+      <ChoreGuide chore={chore} lookup={!returnTo && selectedChoreId === chore.id && libraryState.lookup?.id === chore.id ? libraryState.lookup.target : undefined} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label}
         dayReason={returnTo && chore.id === selectedChoreId ? personalGuideDayReason(personalCadences?.[chore.id]?.dayReason, params.scheduleId, params.scheduleDate) : undefined}
         procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled} requiresCycleSelection={chore.requiresCycleSelection}
         onConfigure={() => router.push({ pathname: '/chores/[id]', params: { id: chore.id, source: 'personal' } })}

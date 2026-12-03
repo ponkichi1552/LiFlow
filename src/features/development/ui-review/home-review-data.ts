@@ -53,7 +53,7 @@ const catalog = new Map(createPersonalChoreDefinitions(privateHousehold).map(cho
 type Assignment = 'open' | 'self' | 'other' | 'pair' | 'each' | 'rotation';
 type Condition = 'cooldown' | 'approval' | 'strict' | 'claimConflict' | 'assignmentConflict' | 'assignmentMapping' | 'dateReview';
 interface Sample {
-  recipe: number; shared?: Assignment; day?: number; window?: [number, number]; done?: boolean;
+  recipe: number; shared?: Assignment; day?: number; window?: [number, number]; done?: boolean; completedYesterday?: boolean;
   named?: string; once?: boolean; minutes?: number | null; load?: ChoreDefinition['load']; seasonal?: ChoreScheduleEntry['seasonalWork'];
   manual?: 'day' | 'deadline' | 'fixed' | 'foreign'; condition?: Condition; afterRecipe?: number;
 }
@@ -70,7 +70,7 @@ const samples: Record<Scenario, readonly Sample[]> = {
   'expired-only': [{ recipe: 31, day: -6 }, { recipe: 11, shared: 'self', day: -3, window: [-4, -2] }],
   upcoming: [{ recipe: 1, day: 1 }, { recipe: 24, shared: 'other', day: 2 }, { recipe: 7, day: 4 },
     { recipe: 1, day: 5 }, { recipe: 29, shared: 'each', day: 7, window: [6, 8] }, { recipe: 27, day: 10, seasonal: 'winterStorage' }],
-  completed: [{ recipe: 7, done: true }, { recipe: 6, shared: 'self', done: true }, { recipe: 10, shared: 'other', done: true }],
+  completed: [{ recipe: 7, done: true, completedYesterday: true, window: [-1, 1] }, { recipe: 6, shared: 'self', done: true }, { recipe: 10, shared: 'other', done: true }],
   assignments: [{ recipe: 6, shared: 'open' }, { recipe: 64, shared: 'each' }, { recipe: 12, shared: 'pair', manual: 'fixed' },
     { recipe: 2, shared: 'other', manual: 'deadline' }, { recipe: 4, shared: 'rotation', manual: 'day' }, { recipe: 65, shared: 'self', manual: 'foreign' },
     { recipe: 24, shared: 'self', day: 1, manual: 'fixed' }, { recipe: 29, shared: 'each', day: 5 }],
@@ -127,9 +127,10 @@ function privateSnapshot(setupCompleted: boolean, today: LocalDate, timeZone: st
     const id = `${sample.seasonal ? 'seasonal' : 'personal'}-round.${chore.id}.${suggestedDate}`;
     entries.push({ id, choreId: chore.id, householdId: privateHousehold, cycleBaseDate: suggestedDate, suggestedDate, windowStart, windowEnd,
       status: windowEnd < today ? 'overdue' : windowStart > today ? 'scheduled' : 'inWindow', seasonalWork: sample.seasonal, assignedMemberIds: [] });
+    const completedDay = sample.completedYesterday && !edits.completed.has(id) ? addDays(today, -1) : today;
     if (edits.completed.get(id) ?? sample.done) completions.push({ id: `done.${id}`, householdId: privateHousehold, choreId: chore.id,
       scheduleEntryId: id, scheduledDate: suggestedDate, scheduledWindowStart: windowStart, scheduledWindowEnd: windowEnd,
-      completedLocalDate: today, completedAt: `${today}T10:00:00.000Z`, completedTimeZone: timeZone, outcome: 'completed', seasonalWork: sample.seasonal });
+      completedLocalDate: completedDay, completedAt: `${completedDay}T10:00:00.000Z`, completedTimeZone: timeZone, outcome: 'completed', seasonalWork: sample.seasonal });
   }
   return { today, timeZone, household: { id: privateHousehold, name: 'あおいの家（サンプル）', createdAt: '2026-01-01T00:00:00Z' },
     settings: { householdId: privateHousehold, setupCompleted, frequencyMode: 'balanced', restDays: [], heavyDailyLimit: 2, normalDailyLimit: 3,

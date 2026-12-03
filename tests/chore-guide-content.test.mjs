@@ -106,3 +106,69 @@ for(const platform of ['ios','android'])test(`${platform} the added-chore librar
  assert.ok(s.nodes().some(n=>n.props.accessibilityLabel==='予定だけの説明を開く'));
  assert.deepEqual(rows,before);
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} laundry search opens its matching reference and returns to the same results`, async t => {
+  const chores = createPersonalChoreDefinitions('lookup-test');
+  const params = {};
+  const ui = screenHarness('src/app/(tabs)/guide.tsx', {
+    platform, params,
+    snapshot: () => ({ household: { id: 'lookup-test' }, chores, settings: { frequencyMode: 'balanced' } }),
+    mocks: { '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children } },
+  });
+  t.after(() => ui.unmount());
+
+  const searchLabel = '家事、素材、困りごとを検索';
+  const results = () => ui.nodes().filter(node => node.props.accessibilityLabel?.endsWith('の説明を開く'))
+    .map(node => node.props.accessibilityLabel);
+  for (const [query, heading, first, later, result] of [
+    ['せんたくひょうじ', '洗濯表示の見方', '記号は温度や強さの上限です', '洗濯機', '洗濯'],
+    ['しるく', '素材別の洗い方・しまい方', 'シルク', '綿・麻', '洗濯'],
+    ['絹', '素材別の洗い方・しまい方', 'シルク', '綿・麻', 'アイロンがけ'],
+  ]) {
+    await ui.change(searchLabel, query);
+    const before = results();
+    assert.ok(before.includes(`${result}の説明を開く`));
+    await ui.press(`${result}の説明を開く`);
+    assert.equal(ui.button(`${heading}を閉じる`).props.accessibilityState.expanded, true);
+    const article = ui.text();
+    assert.ok(article.indexOf(first) >= 0 && article.indexOf(first) < article.indexOf(later), query);
+    await ui.press(`${heading}を閉じる`);
+    assert.equal(ui.button(`${heading}を開く`).props.accessibilityState.expanded, false);
+    await ui.press('戻る');
+    assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === searchLabel).props.value, query);
+    assert.deepEqual(results(), before);
+  }
+  await ui.change(searchLabel, '洗濯');
+  await ui.press('洗濯の説明を開く');
+  assert.equal(ui.button('素材別の洗い方・しまい方を開く').props.accessibilityState.expanded, false);
+  assert.equal(ui.button('洗濯表示の見方を開く').props.accessibilityState.expanded, false);
+});
+
+test('shared library opens a material for the selected audience and keeps the personal and shared guides independent', async t => {
+  const privateChore = createPersonalChoreDefinitions('local').find(chore => chore.id === 'liflow-catalog-6.007');
+  const shared = { ...privateChore, id: `group.${privateChore.id}`, enabled: true };
+  const model = {
+    plan: { groupId: 'group', commonSettings: { name: '検証用グループ' }, chores: [shared], members: [], occurrences: [] },
+    configurations: [], viewerUserId: 'member', adminUserId: 'owner',
+  };
+  const props = {
+    purpose: 'workspace', view: 'chores', lifecycleManaged: true,
+    initialDisplay: { session: { controller: { actions: {} } }, model },
+    personalGuide: { snapshot: { chores: [privateChore], settings: { frequencyMode: 'balanced' } } },
+    onGuide(id, source) { Object.assign(props, { view: 'guide', choreId: id, guideSource: source }); },
+    onBack() { Object.assign(props, { view: 'chores', choreId: undefined, guideSource: undefined }); },
+  };
+  const ui = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', props });
+  t.after(() => ui.unmount());
+  const label = '家事、素材、困りごとを検索';
+  await ui.change(label, 'しるく');
+  await ui.press('洗濯の説明を開く');
+  assert.equal(props.guideSource, 'shared');
+  assert.equal(ui.button('素材別の洗い方・しまい方を閉じる').props.accessibilityState.expanded, true);
+  ui.nodes().find(node => node.props.accessibilityLabel === '個人用の家事説明').props.onPress();
+  await ui.flush();
+  assert.equal(ui.button('素材別の洗い方・しまい方を開く').props.accessibilityState.expanded, false);
+  await ui.press('戻る');
+  assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === label).props.value, 'しるく');
+  assert.ok(ui.button('洗濯の説明を開く'));
+});

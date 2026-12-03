@@ -1,20 +1,40 @@
 import type { ChoreDefinition } from '../../domain/chores/types';
-import { normalizeSearchText } from '../../domain/search/normalized-search';
+import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 import { laundryMaterials, laundrySymbols } from './laundry-care-reference-data';
 import { groupedGuideFor } from './grouped-guides';
 import { practicalGuideForChore } from './practical-guide-content';
 import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from './practical-guide-copy';
 
-const laundrySearchLines = ['洗濯表示', '洗濯マーク',
+const symbolHeadings = ['洗濯表示の見方', '洗濯マーク'];
+const materialHeading = '素材別の洗い方・しまい方';
+const laundrySearchLines = [...symbolHeadings, materialHeading,
   ...laundrySymbols.flatMap(([, title, body]) => [title, body]), ...laundryMaterials.flat()];
 
 export function normalizeGuideSearch(text: string) {
   return normalizeSearchText(text)
+    .replace(/せんたく/gu, '洗濯')
+    .replace(/ひょうじ/gu, '表示')
     .replace(/水垢/gu, '水あか')
     .replace(/(?:臭い|匂い)/gu, 'におい')
     .replace(/黴/gu, 'かび')
     .replace(/羊毛/gu, 'うーる')
     .replace(/絹/gu, 'しるく');
+}
+
+export type LaundryLookup = { section: 'symbols' | 'materials'; title?: string };
+
+export function laundryLookupForSearch(query: string): LaundryLookup | undefined {
+  // A plain chore name opens its overview. A more specific search can open a reference.
+  const terms = searchTerms(normalizeGuideSearch(query)).filter(term => term !== '洗濯');
+  if (!terms.length) return undefined;
+  const matches = (text: string) => terms.some(term => normalizeGuideSearch(text).includes(term));
+  const material = laundryMaterials.find(([title]) => matches(title));
+  if (material) return { section: 'materials', title: material[0] };
+  if (symbolHeadings.some(matches)) return { section: 'symbols' };
+  if (matches(materialHeading)) return { section: 'materials' };
+  const symbol = laundrySymbols.find(([, title]) => matches(title));
+  if (symbol) return { section: 'symbols', title: symbol[1] };
+  return undefined;
 }
 
 /** Search only help the reader can find in the guide, excluding internal source metadata. */

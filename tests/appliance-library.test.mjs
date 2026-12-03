@@ -5,11 +5,52 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { loadNativeModule } from './helpers/native-module.mjs';
 import { applianceAnalysisScreenWork } from './helpers/appliance-analysis-work.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { readPersonalApplianceLibrary } from '../src/platform/storage/personal-appliance-library.ts';
 
 for (const platform of ['ios', 'android']) {
+  test(`${platform} the appliance tab opens a device PDF without registration, analysis or an upload copy`, async t => {
+    const uri = platform === 'ios' ? 'file:///temporary/Sample.pdf' : 'content://documents/sample';
+    let choice = uri, supported = true, pickCount = 0;
+    const previews = [];
+    const viewer = loadNativeModule('src/platform/appliance-care/manual-viewer.ts', {
+      'expo-document-picker': { getDocumentAsync: async options => {
+        assert.deepEqual(options, { type: 'application/pdf', multiple: false, copyToCacheDirectory: false });
+        pickCount++;
+        return choice ? { canceled: false, assets: [{ uri: choice, name: 'Sample.pdf' }] } : { canceled: true };
+      } },
+      'expo-file-system': { File: class {
+        constructor(path) { assert.equal(path, uri); }
+        async canPreview() { return supported; }
+        async preview(options) { previews.push(options); }
+      } },
+    });
+    const screen = screenHarness('src/app/(tabs)/manual/index.tsx', { platform,
+      navigate: () => assert.fail('Reading a local PDF must not start registration'), mocks: {
+        '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children },
+        '@/hooks/use-workspace': { useWorkspace: () => ({}) },
+        '@/features/appliance-care/personal-appliance-library': { usePersonalApplianceLibrary: () => ({ items: [] }) },
+        '@/features/appliance-care/use-analysis-work': { useAnalysisWorkList: () => ({ items: [] }) },
+        '@/features/appliance-care/ai-account': { applianceAnalysisConfigured: () => false },
+        '../../platform/appliance-care/manual-viewer': viewer,
+      },
+    });
+    t.after(() => screen.unmount());
+    const title = '端末の説明書を開く';
+    const press = screen.button(title).props.onPress;
+    await Promise.all([press(), press()]); await screen.flush();
+    assert.equal(pickCount, 1);
+    assert.deepEqual(previews, [{ mimeType: 'application/pdf', title: 'Sample.pdf' }]);
+    supported = false; await screen.press(title);
+    assert.match(screen.text(), /PDFを開けませんでした/u);
+    choice = null; await screen.press(title);
+    assert.doesNotMatch(screen.text(), /PDFを開けませんでした/u);
+    choice = 'https://example.invalid/manual.pdf'; supported = true; await screen.press(title);
+    assert.match(screen.text(), /PDFを開けませんでした/u);
+    assert.equal(previews.length, 1);
+  });
   test(`${platform} appliance kinds are visible alongside retained model identity and open the original saved item`, async () => {
     const item = { id: 'washer', source: 'personal', manufacturer: 'Panasonic', productName: 'NA-TEST', modelNumber: 'QA-1', category: 'washing_machine', displayName: 'Panasonic NA-TEST（QA-1）' };
     const before = structuredClone(item), calls = [];

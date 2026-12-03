@@ -657,6 +657,10 @@
       },
       {
         "file": "tests/calendar-week.test.mjs",
+        "name": "${platform} day and week appointments occupy a separate touch area from Today and Undo"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
         "name": "${platform} weekly all-day rows align across dates and each chore list expands independently"
       },
       {
@@ -1829,6 +1833,18 @@
   {
     "feature": "chore-library-search-and-bidirectional-guide-20261113",
     "tests": [
+      {
+        "file": "tests/chore-guide-content.test.mjs",
+        "name": "${platform} laundry search opens its matching reference and returns to the same results"
+      },
+      {
+        "file": "tests/chore-guide-content.test.mjs",
+        "name": "shared library opens a material for the selected audience and keeps the personal and shared guides independent"
+      },
+      {
+        "file": "tests/practical-chore-guide.test.mjs",
+        "name": "bathroom mold removal lists the cleaning product and worn protection before use while preserving product-specific mask guidance"
+      },
       {
         "file": "tests/chore-library-navigation.test.mjs",
         "name": "${platform} chore library searches only matching guides and retains expansion after clearing a kana query"
@@ -9150,11 +9166,19 @@
     ]
   },
   {
-    "feature": "home-leading-check-full-row-opener-and-source-icons",
+    "feature": "home-leading-check-full-row-opener-and-source-labels",
     "tests": [
       {
         "file": "tests/home-common-chores.test.mjs",
-        "name": "${platform} home list has a leading independent check a full row opener blue disclosure and legible person icons"
+        "name": "legacy shared home keeps open and current member chores without treating unresolved assignments as open"
+      },
+      {
+        "file": "tests/ui-review-home-data.test.mjs",
+        "name": "home counts only personal, assigned and open work across all sections, even for an admin who can substitute"
+      },
+      {
+        "file": "tests/home-common-chores.test.mjs",
+        "name": "${platform} home rows identify mixed sources in text and keep permitted checks independent of their guide"
       }
     ]
   },
@@ -9272,6 +9296,14 @@
   {
     "feature": "connected-chore-book-category-and-chore-scrubbing",
     "tests": [
+      {
+        "file": "tests/chore-categories.test.mjs",
+        "name": "${platform} chore contents opens a named category directly and closing the contents retains the current chapter"
+      },
+      {
+        "file": "tests/chore-categories.test.mjs",
+        "name": "a one-category chore book lists individual chapters while a single chapter needs no contents"
+      },
       {
         "file": "tests/settings-source-ui.test.mjs",
         "name": "${platform} category rail scrubs by measured position clamps the ends and preserves accessible taps"
@@ -10363,6 +10395,10 @@
   {
     "feature": "one-appliance-library-with-private-and-shared-storage",
     "tests": [
+      {
+        "file": "tests/appliance-library.test.mjs",
+        "name": "${platform} the appliance tab opens a device PDF without registration, analysis or an upload copy"
+      },
       {
         "file": "tests/appliance-library.test.mjs",
         "name": "unavailable PDF analysis leaves saved appliances visible"
@@ -12000,7 +12036,7 @@
     "tests": [
       {
         "file": "tests/completion-intents-ui.test.mjs",
-        "name": "iOS home records an allowed substitution for an overdue one-time shared chore"
+        "name": "iOS home omits another members overdue chore while authorized substitution preserves the original assignment"
       },
       {
         "file": "tests/usability-five-fixes.test.mjs",
@@ -16758,6 +16794,14 @@
       {
         "file": "tests/home-occurrence-projection.test.mjs",
         "name": "group home never repeats one personal completion on both its frozen recommendation and a recalculated day"
+      },
+      {
+        "file": "tests/home-occurrence-projection.test.mjs",
+        "name": "${platform} Home shows the matched work day and the recording form uses that same owner day"
+      },
+      {
+        "file": "tests/home-occurrence-projection.test.mjs",
+        "name": "shared Home uses an accepted visible work date or its retained day for that subject"
       },
       {
         "file": "tests/home-occurrence-projection.test.mjs",

@@ -11,7 +11,7 @@ import type { ChoreDefinition } from '../../domain/chores/types';
 import { finishStartupDisplay } from '../../platform/diagnostics/startup-splash';
 import { hasChoreGuide } from './guide-content';
 import { groupGuideEntries, guideDisplayName } from './grouped-guides';
-import { guideSearchText, normalizeGuideSearch } from './guide-search';
+import { guideSearchText, laundryLookupForSearch, normalizeGuideSearch, type LaundryLookup } from './guide-search';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
@@ -20,10 +20,17 @@ export const normalizeChoreName = normalizeSearchText;
 type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition; frequent?: true }
   | { kind: 'frequent'; id: 'frequent' }
   | { kind: 'trivia'; id: string; count: number };
-export function useChoreLibraryState(initialQuery = '') {
+export function useChoreLibraryState(initialQuery = '', openedId?: string) {
   const [query, setQuery] = useState(initialQuery);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  return { query, setQuery, expanded, setExpanded };
+  const [lookup, setLookup] = useState<{ id: string; target: LaundryLookup }>();
+  const reading = Boolean(openedId);
+  const [wasReading, setWasReading] = useState(reading);
+  if (wasReading !== reading) {
+    setWasReading(reading);
+    if (!reading) setLookup(undefined);
+  }
+  return { query, setQuery, expanded, setExpanded, lookup, setLookup };
 }
 
 /** Retain the native list after it has been opened. Deep links to a guide can skip mounting it. */
@@ -69,7 +76,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   const { width, fontScale } = useWindowDimensions();
   const oneLine = width / fontScale >= 320;
   const local = useChoreLibraryState();
-  const { query, setQuery, expanded, setExpanded } = state ?? local;
+  const { query, setQuery, expanded, setExpanded, setLookup } = state ?? local;
   const canRecord = Boolean(recording);
   const frequentIds = recording?.frequentIds;
   const groups = useMemo(() => {
@@ -136,20 +143,31 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
     contentContainerStyle={styles.content} ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>{emptyMessage}</Text></Card>}
-    renderItem={({ item }) => item.kind === 'frequent' ? <View style={styles.frequentHeading}><SectionHeading title="よく記録する家事" level="subsection" /></View> : item.kind === 'chore'
-      ? recording ? <Pressable accessibilityRole="checkbox" accessibilityLabel={item.chore.name}
-        accessibilityHint={recording.status?.(item.id)}
-        accessibilityState={{ checked: recording.checked(item.id), disabled: recording.locked(item.id) }} disabled={recording.locked(item.id)}
-        onPress={() => openFromList(() => recording.toggle(item.chore))}
-        style={({ pressed }) => [styles.row, !search && !item.frequent && styles.choreRow, pressed && styles.pressed]}>
-        <View style={[styles.recordCheck, recording.checked(item.id) && styles.recordChecked]}>{recording.checked(item.id)
-          ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
-        <View style={styles.recordLabel}>
-          <Text style={[styles.name, styles.choreName, styles.recordName, recording.checked(item.id) && styles.recordCompleted]}>{item.chore.name}</Text>
-          {recording.status?.(item.id) ? <Text style={styles.caption}>{recording.status(item.id)}</Text> : null}
-        </View>
-      </Pressable>
-      : <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => onOpen?.(item.id))} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
+    renderItem={({ item }) => {
+      if (item.kind === 'chore' && recording) {
+        const checked = recording.checked(item.id);
+        const locked = recording.locked(item.id);
+        const status = recording.status?.(item.id);
+        const canUndo = checked && !locked;
+        return <Pressable accessibilityRole="checkbox" accessibilityLabel={item.chore.name}
+          accessibilityHint={[status, canUndo && '選んだ日の記録を取り消します'].filter(Boolean).join('。') || undefined}
+          accessibilityState={{ checked, disabled: locked }} disabled={locked}
+          onPress={() => openFromList(() => recording.toggle(item.chore))}
+          style={({ pressed }) => [styles.row, !search && !item.frequent && styles.choreRow, pressed && styles.pressed]}>
+          <View style={[styles.recordCheck, checked && styles.recordChecked]}>{checked ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
+          <View style={styles.recordLabel}>
+            <Text style={[styles.name, styles.choreName, styles.recordName]}>{item.chore.name}</Text>
+            {status ? <Text style={styles.caption}>{status}</Text> : null}
+          </View>
+          {canUndo ? <Text style={styles.recordUndo}>取り消す</Text> : null}
+        </Pressable>;
+      }
+      return item.kind === 'frequent' ? <View style={styles.frequentHeading}><SectionHeading title="よく記録する家事" level="subsection" /></View> : item.kind === 'chore'
+      ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => {
+        const target = laundryLookupForSearch(query);
+        setLookup(target ? { id: item.id, target } : undefined);
+        onOpen?.(item.id);
+      })} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
         <Text style={[styles.name, styles.choreName]}>{item.name}</Text><Chevron />
       </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={item.kind === 'trivia' ? `豆知識、${item.count}件の豆知識` : `${item.name}、${item.count}件`}
         accessibilityState={item.kind === 'category' ? { expanded: item.expanded } : undefined}
@@ -159,7 +177,8 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
           return next;
         })} style={({ pressed }) => [styles.row, item.kind === 'category' && item.expanded && styles.openCategory, pressed && styles.pressed]}>
         <Text style={styles.name}>{item.kind === 'trivia' ? '豆知識' : item.name}</Text><Text style={styles.caption}>{item.count}件</Text><Chevron direction={item.kind === 'category' ? item.expanded ? 'up' : 'down' : 'right'} />
-      </Pressable>} />{footer ? <View style={styles.footer}>{footer}</View> : null}</View>;
+      </Pressable>;
+    }} />{footer ? <View style={styles.footer}>{footer}</View> : null}</View>;
 }
 const baseStyles = StyleSheet.create({
   pane: { flex: 1 }, covered: { opacity: 0 },
@@ -180,5 +199,5 @@ const baseStyles = StyleSheet.create({
   recordCheck: { width: 23, height: 23, borderRadius: 6, borderWidth: 1.5, borderColor: palette.muted, alignItems: 'center', justifyContent: 'center' },
   recordChecked: { backgroundColor: palette.accent, borderColor: palette.accent },
   recordCheckmark: { ...typography.caption, color: palette.accentInk, fontWeight: '700' },
-  recordCompleted: { color: palette.muted, textDecorationLine: 'line-through' },
+  recordUndo: { ...typography.caption, color: palette.accent },
 });

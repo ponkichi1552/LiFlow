@@ -4,7 +4,7 @@ import type { V2GroupScreenModel } from '../v2/controller.ts';
 import type { V2PersonalPlan } from '../v2/personal-plan.ts';
 import { compareDateOccurrence } from '../../../domain/scheduling/date-tasks.ts';
 import { sharedLocalDate } from '../group-clock.ts';
-import { createV2RoundVisibility } from './round-visibility.ts';
+import { createV2RoundVisibility, v2IsHomeSubject } from './round-visibility.ts';
 import { v2BacklogTarget } from './backlog-target.ts';
 
 export function v2CalendarMonthBounds(day: LocalDate, offset = 0) {
@@ -32,7 +32,7 @@ export function v2CalendarMonth(day: LocalDate, offset = 0) {
 /** Local display only. Personal recommendations never change the common plan or another member's date. */
 export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2PersonalPlan, completionValues?: ReadonlyMap<string, boolean>, recommendedOnly = false,
   displayRange: { from: LocalDate; through: LocalDate } = model.plan.range,
-  { includeLateCompletionDates = true }: { includeLateCompletionDates?: boolean } = {}) {
+  { forHome = false }: { forHome?: boolean } = {}) {
   if (personal && (personal.viewerUserId !== model.viewerUserId || personal.groupId !== model.plan.groupId || personal.commonPlanHash !== model.plan.planHash)) {
     throw new Error('本人と現在の共有予定に対応する推奨を取得してください。');
   }
@@ -43,11 +43,13 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
   const recommendations = new Map(personal?.recommendations.map((entry) => [entry.subjectOccurrenceId, entry]) ?? []);
   const visibility = createV2RoundVisibility(model);
   const entries = model.plan.occurrences.flatMap((round) => round.subjects.filter((subject) => subject.automaticBacklog !== 'covered'
-    && (subject.subjectUserId === null || subject.subjectUserId === model.viewerUserId) && (subject.required || subject.completed || subject.pendingCompletionIds.length > 0)).map((subject) => {
+    && (forHome ? v2IsHomeSubject(model.viewerUserId, round, subject) : subject.subjectUserId === null || subject.subjectUserId === model.viewerUserId)
+    && (subject.required || subject.completed || subject.pendingCompletionIds.length > 0)).flatMap((subject) => {
+    const target = v2BacklogTarget(model.plan.occurrences, round, subject, model.plan.range.asOfDate);
+    if (forHome && target.subject !== subject && !v2IsHomeSubject(model.viewerUserId, target.round, target.subject)) return [];
     const visible = visibility(round, subject);
     const candidate = recommendations.get(subject.id);
     const recommendation = candidate && visible.owns ? candidate : undefined;
-    const target = v2BacklogTarget(model.plan.occurrences, round, subject, model.plan.range.asOfDate);
     const override = completionValues?.get(`shared:${target.subject.id}`) ?? completionValues?.get(`shared:${subject.id}`);
     const completed = visible.showStatus && (override ?? subject.completed);
     const pendingUndo = visible.showStatus && subject.completed && override === false && recommendation?.state === 'completed';
@@ -73,7 +75,7 @@ export function v2CalendarProjection(model: V2GroupScreenModel, personal?: V2Per
       const from = entry.windowStart > fromDate ? entry.windowStart : fromDate;
       const through = entry.windowEnd < throughDate ? entry.windowEnd : throughDate;
       for (let date = from; date <= through; date = addDays(date, 1)) dates.push(date);
-      if (entry.completedDate && (includeLateCompletionDates || entry.completedDate <= entry.windowEnd) && !dates.includes(entry.completedDate)) dates.push(entry.completedDate);
+      if (entry.completedDate && (!forHome || entry.completedDate <= entry.windowEnd) && !dates.includes(entry.completedDate)) dates.push(entry.completedDate);
       if (entry.pendingUndoDate && !dates.includes(entry.pendingUndoDate)) dates.push(entry.pendingUndoDate);
     }
     for (const date of dates) if (date >= fromDate && date <= throughDate) {

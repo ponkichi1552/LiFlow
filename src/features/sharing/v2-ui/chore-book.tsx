@@ -11,6 +11,7 @@ import { matchingGuideChore } from '../../chores/audience-selection';
 import { hasChoreGuide } from '../../chores/guide-content';
 import { groupGuideEntries, guideDisplayName } from '../../chores/grouped-guides';
 import type { ChoreDefinition } from '../../../domain/chores/types';
+import type { LaundryLookup } from '../../chores/guide-search';
 import { ChoreGuide } from '../../chores/chore-guide';
 import { personalGuideDayReason, sharedGuideDayReason, type GuideSchedule } from '../../planner/scheduled-day-reason';
 import { ChorePlanToggle } from '../../chores/chore-plan-toggle';
@@ -27,9 +28,9 @@ export function v2GuideChores(model: V2GroupScreenModel, personal?: PersonalGuid
 }
 
 /** The audience is an explicit selection, never a side effect of scrolling. */
-export function V2ChoreBook({ model, personal, selectedId, source = 'shared', schedule, onBack, onConfiguration, actions, perform, hasTabBar = false }: {
+export function V2ChoreBook({ model, personal, selectedId, source = 'shared', schedule, lookup, onBack, onConfiguration, actions, perform, hasTabBar = false }: {
   actions: V2GroupController['actions']; perform: (work: () => Promise<unknown>) => Promise<V2MutationOutcome>;
-  model: V2GroupScreenModel; personal?: PersonalGuideSource; selectedId?: string; source?: 'shared' | 'personal'; schedule?: GuideSchedule;
+  model: V2GroupScreenModel; personal?: PersonalGuideSource; selectedId?: string; source?: 'shared' | 'personal'; schedule?: GuideSchedule; lookup?: LaundryLookup;
   onBack: () => void;
   onConfiguration: (choreId: string) => void; groupName: string; hasTabBar?: boolean;
 }) {
@@ -60,7 +61,7 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', sc
       const id = chore.id;
       const configuration = model.configurations.find(row => row.choreId === id)?.configuration;
       const display = { ...chore, ...(isPersonal || !configuration ? {} : { userIntervalDays: configuration.intervalDays, requiresCycleSelection: false }) };
-      return <View style={{ gap: 12 }}><ChoreGuide chore={display} dayReason={id === selectedId ? reason : undefined} mode={isPersonal ? personal!.snapshot.settings.frequencyMode : 'balanced'} cadenceLabel={isPersonal ? personal!.snapshot.personalCadences?.[id]?.label : configuration?.monthly || configuration?.once ? v2CadenceLabel(configuration) : undefined} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled}
+      return <View style={{ gap: 12 }}><ChoreGuide chore={display} lookup={id === selectedId && selection.source === source ? lookup : undefined} dayReason={id === selectedId ? reason : undefined} mode={isPersonal ? personal!.snapshot.settings.frequencyMode : 'balanced'} cadenceLabel={isPersonal ? personal!.snapshot.personalCadences?.[id]?.label : configuration?.monthly || configuration?.once ? v2CadenceLabel(configuration) : undefined} procedureAction={<ChorePlanToggle name={chore.name} enabled={chore.enabled}
           readOnly={!isPersonal && model.viewerUserId !== model.adminUserId} requiresCycleSelection={isPersonal ? chore.requiresCycleSelection : !configuration}
           onConfigure={() => { if (isPersonal) router.push({ pathname: '/chores/[id]', params: { id, source: 'personal' } }); else onConfiguration(id); }}
           retryRead={async () => {

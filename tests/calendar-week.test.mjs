@@ -34,6 +34,7 @@ const day = '2026-11-11';
 const event = (extra = {}) => ({ ...newEventDraft(day, 'Asia/Tokyo'), id: 'appointment', revision: 2, title: '会議', startMinute: 600, endMinute: 660, ...extra });
 const binding = (extra = {}) => ({ database: {}, loading: false, error: null, snapshot: { events: [event()], exceptions: [], categories: [], drafts: [] }, refresh: async () => {}, ...extra });
 const find = (ui, id) => { const node = ui.nodes().find(node => node.props.testID === id); assert.ok(node, id); return node; };
+const contains = (node, child) => node === child || (node.children ?? []).some(value => typeof value === 'object' && contains(value, child));
 test('a narrow week preview gives up extra characters before the requested reading size', () => {
   const title = '洗濯乾燥機のフィルターを点検';
   for (const scale of [1, 1.4]) {
@@ -96,11 +97,11 @@ for (const platform of ['ios', 'android']) test(`${platform} narrow weekly cards
 });
 
 test('the weekly opening keeps now and the first real appointment visible together only when both fit', async t => {
-  async function position(first, hasEvent) {
+  async function position(first, hasEvent, now = 180) {
     const calls = [];
     let recenter;
     const props = {
-      date: day, currentDay: day, currentMinute: 180, defaultMinute: first, height: 600, bottomClearance: 60,
+      date: day, currentDay: day, currentMinute: now, defaultMinute: first, height: 540,
       dragging: false, activeDay: null, hourHeight: 72,
       timelineColumns: new Map([[day, { groups: hasEvent ? [[{ start: first, top: first, bottom: first + 30 }]] : [] }]]),
       renderHeading: () => null, renderDay: () => null, onChangeWeek() {},
@@ -110,7 +111,7 @@ test('the weekly opening keeps now and the first real appointment visible togeth
     t.after(() => ui.unmount());
     const scroll = find(ui, 'calendar-week-time-scroll');
     scroll.props.ref.current = { scrollTo: value => calls.push(value.y) };
-    scroll.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
+    scroll.props.onLayout({ nativeEvent: { layout: { height: 540 } } });
     await ui.flush();
     const opening = calls.at(-1);
     recenter();
@@ -119,7 +120,39 @@ test('the weekly opening keeps now and the first real appointment visible togeth
   const morning = await position(480, true);
   assert.ok(morning.opening > morning.today);
   assert.ok(180 / 60 * 72 >= morning.opening && 480 / 60 * 72 < morning.opening + 540);
-  for (const result of [await position(1320, true), await position(540, false)]) assert.equal(result.opening, result.today);
+  const nightOnly = await position(1320, true);
+  assert.ok(22 * 72 >= nightOnly.opening && 22 * 72 < nightOnly.opening + 540, 'a week with a single late appointment opens on that appointment');
+  for (const now of [2 * 60, 23 * 60 + 50]) for (const hasEvent of [true, false]) {
+    const late = await position(540, hasEvent, now);
+    assert.ok(9 * 72 >= late.opening && 9 * 72 < late.opening + 540, 'opening the week at night shows the first appointment or the morning of an empty week');
+    assert.ok(now / 60 * 72 >= late.today && now / 60 * 72 < late.today + 540, 'the Today button still jumps to the current time');
+  }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} day and week appointments occupy a separate touch area from Today and Undo`, async t => {
+  const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform, layoutEffect: effect => effect(),
+    props: { today: day, timeZone: 'Asia/Tokyo', local: binding(), preview: { currentMinute: 23 * 60 + 50 },
+      dayInfo: () => ({ loaded: true, total: 0 }), renderChores: () => null } });
+  t.after(() => ui.unmount());
+  for (const mode of ['1日表示', '2日表示', '3日表示', '7日表示']) {
+    await selectCalendarView(ui, mode);
+    const viewport = find(ui, 'calendar-viewport');
+    const actions = find(ui, 'calendar-action-dock');
+    assert.ok(contains(viewport, ui.button('会議を編集')));
+    assert.ok(contains(actions, ui.button('今日')));
+    assert.equal(contains(viewport, actions), false, 'the controls cannot intercept a visible appointment at the bottom of the timetable');
+  }
+  const times = [], scroll = find(ui, 'calendar-week-time-scroll');
+  scroll.props.ref.current = { scrollTo: value => times.push(value.y) };
+  scroll.props.onLayout({ nativeEvent: { layout: { height: 440 } } });
+  await ui.flush();
+  const clock = find(ui, `calendar-week-time:${day}`);
+  const hourHeight = clock.children[1].props.style.at(-1).top - clock.children[0].props.style.at(-1).top;
+  const opening = times.at(-1);
+  assert.ok(opening <= 10 * hourHeight && opening + 440 >= 10 * hourHeight, 'the ordinary view menu opens on the saved morning meeting at night');
+  await ui.press('会議を編集');
+  await ui.press('閉じる');
+  assert.deepEqual(times, [opening], 'closing the meeting preserves the week scroll position');
 });
 
 for (const platform of ['ios', 'android']) test(`${platform} an expanded weekly chore can open its full-width day and retain the other expanded dates on return`, async t => {
@@ -396,12 +429,12 @@ for (const platform of ['ios', 'android']) test(`${platform} three and seven day
     assert.equal(list(next).props.showsVerticalScrollIndicator, false);
     assert.equal(ui.nodes().some(node => node.props.accessibilityLabel?.startsWith(label(day, '一覧の'))), false);
     const visibleChoreHeight = () => Object.assign({}, ...find(ui, `calendar-chore-column:${day}`).props.style.flat().filter(Boolean)).height;
-    const dockHeight = 70;
+    const viewport = find(ui, 'calendar-viewport');
     const oldChoreHeight = visibleChoreHeight();
-    find(ui, 'calendar-action-dock').props.onLayout({ nativeEvent: { layout: { height: dockHeight } } });
+    viewport.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
     await ui.flush();
-    assert.ok(visibleChoreHeight() < oldChoreHeight, 'a taller dock leaves its entire height clear of a long chore list');
-    find(ui, 'calendar-action-dock').props.onLayout({ nativeEvent: { layout: { height: 44 } } });
+    assert.ok(visibleChoreHeight() < oldChoreHeight, 'a smaller content viewport caps a long chore list above the controls');
+    viewport.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
     await ui.flush();
     await ui.press(label(next, 'を閉じる'));
     checkColumn(day, next);
@@ -969,6 +1002,7 @@ for (const [platform, ...testNames] of [
     card().props.onPanResponderRelease(null, { dx: 1000, dy: displayedHour }); await ui.flush();
     assert.equal(writes.length, 1); assert.equal(writes[0].value.startDate, '2026-11-14'); assert.equal(writes[0].value.startMinute, 660);
     assert.equal(find(ui, 'calendar-week-time-scroll').props.scrollEnabled, true);
+    assert.ok(contains(find(ui, 'calendar-action-dock'), ui.button('移動を元に戻す')), 'Undo stays alongside Today after the real drag commits');
     await ui.press('移動を元に戻す');
     assert.equal(writes.length, 2);
     assert.equal(writes[1].value.startDate, day);

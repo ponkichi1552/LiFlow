@@ -7,6 +7,45 @@ const { choreCategoryOrder, choreDisplayCategory, choreFamilies } = await import
 const { createPersonalChoreDefinitions, PERSONAL_CHORE_CATALOG } = await import('../src/domain/chores/personal-catalog.ts');
 const { createHouseholdChoreDefinitions } = await import('../src/domain/chores/catalog.ts');
 
+for (const platform of ['ios', 'android']) test(`${platform} chore contents opens a named category directly and closing the contents retains the current chapter`, async () => {
+  const chores = createPersonalChoreDefinitions('private');
+  const groups = groupChores(chores);
+  const [category, rows] = groups[1];
+  const startingId = groups[0][1][1].id;
+  const props = { chores, selectedId: startingId, title: '家事の説明', onBack() {}, renderChore: chore => chore.name };
+  const screen = screenHarness('src/components/chore-book.tsx', { exportName: 'ChoreBook', platform, width: 320, fontScale: 2,
+    props, layoutEffect: callback => callback() });
+  const firstChapter = () => screen.nodes().find(node => node.type === 'FlatList').props.data[0].id;
+  const modal = () => screen.nodes().find(node => node.type === 'Modal');
+  await screen.press('家事の目次を開く');
+  assert.ok(modal());
+  assert.equal(screen.button(groups[0][0]).props.accessibilityState.selected, true);
+  modal().props.onRequestClose(); screen.render();
+  assert.equal(modal(), undefined);
+  assert.equal(firstChapter(), startingId);
+
+  await screen.press('家事の目次を開く');
+  await screen.press(category);
+  assert.equal(modal(), undefined);
+  assert.equal(firstChapter(), rows[0].id);
+  await screen.press('家事の目次を開く');
+  assert.equal(screen.button(category).props.accessibilityState.selected, true);
+  await screen.press('目次を閉じる');
+  assert.equal(firstChapter(), rows[0].id);
+});
+
+test('a one-category chore book lists individual chapters while a single chapter needs no contents', async () => {
+  const rows = groupChores(createPersonalChoreDefinitions('private'))[0][1].slice(0, 3);
+  const props = { chores: rows, selectedId: rows[0].id, title: '家事の説明', onBack() {}, renderChore: chore => chore.name };
+  const open = props => screenHarness('src/components/chore-book.tsx', { exportName: 'ChoreBook', props, layoutEffect: callback => callback() });
+  const screen = open(props);
+  await screen.press('家事の目次を開く');
+  await screen.press(rows[2].name);
+  assert.equal(screen.nodes().find(node => node.type === 'FlatList').props.data[0].id, rows[2].id);
+  const single = open({ ...props, chores: rows.slice(0, 1) });
+  assert.equal(single.nodes().some(node => node.props.accessibilityLabel === '家事の目次を開く'), false);
+});
+
 test('display categories retain every private and shared chore exactly once without rewriting source identity settings or categories', () => {
   for (const source of [createPersonalChoreDefinitions('private'), createHouseholdChoreDefinitions('shared').map(chore => ({ ...chore, id: `group.${chore.id}` }))]) {
     const before = structuredClone(source); source.forEach(Object.freeze); Object.freeze(source);
@@ -65,8 +104,7 @@ for (const platform of ['ios', 'android']) test(`${platform} settings book keeps
   const list = screen.nodes().find(node => node.type === 'FlatList');
   const descendantText = node => typeof node === 'string' ? node : (node.children ?? []).map(descendantText).join('');
   assert.equal(descendantText(list).includes('部屋・玄関'), false);
-  const badge = screen.nodes().find(node => node.type === 'View' && node.props.onLayout && descendantText(node).includes('部屋・玄関'));
-  badge.props.onLayout({ nativeEvent: { layout: { height: 64 } } }); await screen.flush();
+  assert.ok(screen.text().includes('部屋・玄関'));
   await screen.press(`${child.name}へ移動`);
   const destination = screen.nodes().find(node => node.type === 'FlatList');
   assert.equal(destination.props.data[0].id, child.id);

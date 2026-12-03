@@ -69,6 +69,8 @@ for (const platform of ['ios', 'android']) {
       readFails = true;
       await tapCheck();
       assert.deepEqual(check().props.accessibilityState, { checked, disabled: true }, operation);
+      assert.doesNotMatch(screen.text(), /取り消す/u);
+      assert.equal(check().props.accessibilityHint, undefined);
       const previous = [...writes];
       await tapCheck();
       assert.deepEqual(writes, previous);
@@ -76,6 +78,8 @@ for (const platform of ['ios', 'android']) {
       await screen.press('もう一度読み込む');
       assert.deepEqual(writes, previous);
       assert.deepEqual(check().props.accessibilityState, { checked, disabled: false });
+      assert.equal(screen.text().includes('取り消す'), checked);
+      assert.equal(check().props.accessibilityHint, checked ? '選んだ日の記録を取り消します' : undefined);
     }
     assert.deepEqual(writes, ['save', 'undo']);
     assert.deepEqual(reads, Array.from({ length: cold ? 5 : 4 }, () => ({ force: true })));

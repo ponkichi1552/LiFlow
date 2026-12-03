@@ -1,5 +1,6 @@
 import type { ChoreCompletion, ChoreDefinition, ChoreScheduleEntry } from '../../domain/chores/types';
 import type { LocalDate } from '../../domain/shared/types';
+import type { PlannerSnapshot } from '../../platform/storage/repository';
 import { compareDateOccurrence, type DateTask } from '../../domain/scheduling/date-tasks.ts';
 import { completionCycleDate, completionMatchesEntry, completionRecordedDate, completionPeriod } from '../../domain/scheduling/completion-matching.ts';
 import { addDays, weekdayOf } from '../../domain/scheduling/local-date.ts';
@@ -12,6 +13,19 @@ export interface HomeTaskRow {
 }
 export const HOME_CHORE_PREVIEW_LIMIT = 7;
 export type HomeWeekScope = 'current' | 'next';
+
+export function legacyHomeChores(snapshot: PlannerSnapshot, viewer: string | null | undefined) {
+  if (!snapshot.sharing) return snapshot.chores;
+  const hidden = new Set<string>();
+  const assignedToViewer = new Set<string>();
+  for (const { choreId, memberIds } of snapshot.assignments) {
+    if (viewer && memberIds.includes(viewer)) assignedToViewer.add(choreId);
+    else if (memberIds.length) hidden.add(choreId);
+  }
+  for (const issue of snapshot.sharing.issues) if (issue.entityType === 'assignment'
+    && (issue.kind === 'conflict' || issue.kind === 'orphanAssignment' && !assignedToViewer.has(issue.entityId))) hidden.add(issue.entityId);
+  return hidden.size ? snapshot.chores.filter(chore => !hidden.has(chore.id)) : snapshot.chores;
+}
 /** Today includes the final execution day. Undo uses the original window even before the refreshed plan arrives. */
 export function isHomeTaskExpired(windowEnd: LocalDate | undefined, today: LocalDate): boolean {
   return windowEnd !== undefined && windowEnd < today;

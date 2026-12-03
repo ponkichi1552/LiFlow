@@ -51,9 +51,8 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
   const today = homeWeatherDate(now);
   const [selection, setSelection] = useState<LocalDate>();
   const day = selection && week?.days.some(item => item.date === selection) ? selection : today;
-  const [showDateInHeader, setShowDateInHeader] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const layout = useRef({ offset: 0, contentTop: 0, forecastTop: 0, daysBottom: Infinity, showDate: false,
+  const layout = useRef({ offset: 0, contentTop: 0, forecastTop: 0,
     sections: new Map<string, number>(), anchor: null as ScrollAnchor | null });
   const selectDay = useCallback((next: LocalDate, visibleSections?: ReadonlySet<string>) => {
     const current = layout.current;
@@ -72,7 +71,6 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
   const sectionLayout = useCallback((id: string, date: LocalDate, { nativeEvent: { layout: bounds } }: LayoutChangeEvent) => {
     const current = layout.current;
     current.sections.set(id, bounds.y);
-    if (id === 'days') current.daysBottom = bounds.y + bounds.height;
     const anchor = current.anchor;
     if (anchor?.day === date && anchor.id === id) {
       current.anchor = null;
@@ -84,18 +82,12 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
   const forecastLayout = useCallback(({ nativeEvent: { layout: bounds } }: LayoutChangeEvent) => {
     layout.current.forecastTop = bounds.y;
   }, []);
-  const title = showDateInHeader && week ? `${formatJapaneseDate(day, { weekday: true })}の天気` : '天気予報';
-  return <Page keyboardAware header={<SettingsHeader title={title} onBack={onBack} backAccessibilityLabel="ホームに戻る" />} contentStyle={styles.page}
+  const title = week ? `${formatJapaneseDate(day, { weekday: true })}の天気` : '天気予報';
+  return <Page keyboardAware header={<SettingsHeader title={title} wrapTitle onBack={onBack} backAccessibilityLabel="ホームに戻る" />} contentStyle={styles.page}
     scrollProps={{ ref: scroll, scrollEventThrottle: 32,
       onScrollBeginDrag: () => { layout.current.anchor = null; },
       onScroll: ({ nativeEvent: { contentOffset } }) => {
-        const current = layout.current;
-        current.offset = contentOffset.y;
-        const showDate = current.offset >= current.contentTop + current.forecastTop + current.daysBottom;
-        if (showDate !== current.showDate) {
-          current.showDate = showDate;
-          setShowDateInHeader(showDate);
-        }
+        layout.current.offset = contentOffset.y;
       },
     }}>
     <View testID="home-forecast-details" style={styles.content} onLayout={event => { layout.current.contentTop = event.nativeEvent.layout.y; }}>

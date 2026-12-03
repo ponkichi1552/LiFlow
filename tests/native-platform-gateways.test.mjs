@@ -206,5 +206,11 @@ test('screen roots keep Android controls outside the status bar without double i
   const maximum = render('android', 24)({ style: { paddingTop: 50 }, edges: { top: 'maximum', bottom: 'off' } });
   assert.equal(flatten(maximum.props.style).paddingTop, 50);
   const ios = render('ios', 59)({ style, edges }); assert.equal(ios.props.style, style); assert.equal(ios.props.edges, edges);
+  for (const top of [0, 59]) {
+    const firstFrame = render('ios', top)({ style, edges, stableTopInset: true });
+    assert.equal(flatten(firstFrame.props.style).paddingTop, style.paddingTop + top);
+    assert.equal(firstFrame.props.edges.top, 'maximum');
+    assert.equal(firstFrame.props.edges.bottom, 'additive');
+  }
   assert.deepEqual(style, { flex: 1, paddingTop: 6 }); assert.deepEqual(edges, ['top', 'bottom']);
 });

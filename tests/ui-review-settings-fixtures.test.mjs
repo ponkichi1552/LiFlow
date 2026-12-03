@@ -23,10 +23,9 @@ test('first-run fixture can recover a display failure after the setup has been s
 
 test('chore search retains the query after returning from the guide', async t => {
   const ui = open(t, 'chore-review', 'ChoreReview', 'library-match');
-  const result = ui.nodes().find(node => node.props.accessibilityLabel?.endsWith('の説明を開く'));
-  assert.ok(result);
-  await ui.press(result.props.accessibilityLabel);
-  assert.match(ui.text(), /手順/u);
+  await ui.press('洗濯の説明を開く');
+  await ui.press('洗濯表示の見方を開く');
+  assert.equal(ui.button('洗濯表示の見方を閉じる').props.accessibilityState.expanded, true);
   await ui.press('家事一覧に戻る');
   assert.equal(ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '家事、素材、困りごとを検索').props.value, '洗濯');
   await ui.change('家事、素材、困りごとを検索', 'ハンダ付け');

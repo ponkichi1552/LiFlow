@@ -118,7 +118,7 @@ export function readOptionsForView(view: V2GroupScreenProps['view'], anchorDate?
 }
 
 export function V2GroupScreen({ purpose, personalHistoryPending, personalHistoryError, onRetryPersonalHistory, workspaceName, workspaceError, onManage, onPersonalSetup, subscribe, loadSession, view, choreId, settingsSelection, applianceId, onBack, onConfiguration, onHistory, onRequests, occurrenceId, subjectId, onRound, onDate, onAssignment, onAssignmentRequests, onCalendar, anchorDate, targetDate, calendarAdd, onManageChores, onDetails, onAddChore, onChoreCreated, onGroupPolicy, onNotifications, onGoogleTasks, onPersonalCopy, onDateRights, onWaste, onAppliances, onAppliance, onApplianceReview, localCalendar, onCalendarNavigate, onGuide, personalGuide, guideSource, guideSchedule, onPersonalAppliance, onPersonalApplianceReview, analysisDatabase, analysisWorkId, applianceScope, initialDisplay, lifecycleManaged = false, sharedCompletion, personalCompletion, invalidateCompletionDisplay }: V2GroupScreenProps) {
-  const libraryState = useChoreLibraryState();
+  const libraryState = useChoreLibraryState('', view === 'guide' ? choreId : undefined);
   const [session, setSession] = useState<V2GroupUiSession | null>(initialDisplay?.session ?? null);
   const [screenModel, setModel] = useState<Awaited<ReturnType<V2GroupUiSession['readModel']>> | null>(initialDisplay?.model ?? null);
   const [hadUnavailableRows, setHadUnavailableRows] = useState(initialDisplay?.model.privateOverlay?.status === 'unavailable');
@@ -388,7 +388,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
     const saved = personalGuide?.snapshot.appliances;
     const personal = library ? library.items : saved && visibleLocalAppliances(saved, viewerUserId);
     return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-      <V2ApplianceLibrary viewerUserId={viewerUserId} groupId={groupId} appliances={appliances}
+      <V2ApplianceLibrary allowDeviceManual={purpose === 'workspace'} viewerUserId={viewerUserId} groupId={groupId} appliances={appliances}
         personal={personal} personalDatabase={analysisDatabase ?? personalGuide?.database} busy={busy} showPersonalUnavailable={!library}
         header={<>{notice}{error ? <>
           {!actionError ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -445,7 +445,8 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
       <V2ChoreList model={model} busy={busy} onDetails={onDetails ?? onConfiguration} onConfiguration={onConfiguration} onAdd={onAddChore} personal={personalGuide} onOpen={onGuide} libraryState={libraryState}
         header={<View style={{ gap: 14 }}><ScreenHeading title="家事一覧" />{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}</View>} />
     </V2ScreenFrame>}
-    detail={view === 'guide' ? <V2ChoreBook key={`${guideSource}:${choreId}`} model={model} personal={personalGuide} selectedId={choreId} source={guideSource} schedule={guideSchedule} onBack={onBack} onConfiguration={onConfiguration} groupName={groupName} actions={controller.actions} perform={perform} hasTabBar /> : null} />;
+    detail={view === 'guide' ? <V2ChoreBook key={`${guideSource}:${choreId}`} model={model} personal={personalGuide} selectedId={choreId} source={guideSource} schedule={guideSchedule}
+      lookup={libraryState.lookup?.id === `${guideSource ?? 'shared'}:${choreId}` ? libraryState.lookup.target : undefined} onBack={onBack} onConfiguration={onConfiguration} groupName={groupName} actions={controller.actions} perform={perform} hasTabBar /> : null} />;
   if (view === 'addChore') return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     {calendarAdd && !calendarRegistrationDate(anchorDate) ? <><BackButton onPress={onBack} /><Text accessibilityRole="alert" style={styles.error}>家事を登録する日付を選び直してください。</Text></> : <V2AddChore model={model} actions={controller.actions} busy={busy} run={run} header={notice} onBack={onBack} onCreated={onChoreCreated ?? onDetails ?? onConfiguration}
       calendarDate={calendarAdd ? calendarRegistrationDate(anchorDate) : undefined}
@@ -508,7 +509,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
         await perform(async () => {}, false);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '表示する月を確認してください。'); }
     };
-    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2Calendar model={model} personal={personal!} privateOverlay={privateOverlay} privateSource={session.privateTasks} month={month} weatherDays={forecast.week?.days}
+    return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']} stableTopInset><V2Calendar model={model} personal={personal!} privateOverlay={privateOverlay} privateSource={session.privateTasks} month={month} weatherDays={forecast.week?.days}
       selectedDate={calendarDay ?? model.plan.range.asOfDate} feedback={feedback} busy={busy} actions={controller.actions} run={run} perform={perform} local={localCalendar} onNavigate={onCalendarNavigate} onGuide={onGuide} workspaceName={groupName}
       onMonth={selectMonth} onReloadMonth={day => void selectMonth(day, undefined, true)}
       onSelectDate={(day) => { if (day.slice(0, 7) === month.slice(0, 7)) setCalendarDay(day); else void selectMonth(day, day); }}
@@ -586,7 +587,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
     const row = item.item;
     const showSource = item.kind === 'today' && item.showSource;
     if (row.source === 'personal') return <V2PrivateTaskCard row={row.row} onOpen={onGuide ? (...schedule) => onGuide(row.row.chore.id, 'personal', ...schedule) : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
-      homeDate={item.kind === 'today' ? model.plan.range.asOfDate : undefined}
+      homeDate={model.plan.range.asOfDate}
       showHomeSource={showSource} overdue={item.kind === 'expired'} />;
     return card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined);
   };

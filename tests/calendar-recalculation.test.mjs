@@ -75,15 +75,21 @@ for (const platform of ['ios', 'android']) {
         effectDependencies: true, focusDependencies: true, effect: callback => callback(), layoutEffect: callback => callback() });
       await screen.flush();
       const checkbox = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox');
+      const assertPendingCompletion = () => {
+        assert.equal(checkbox(), undefined, 'the pending write cannot be submitted or undone a second time');
+        assert.match(screen.button('床を掃除するの説明を開く').props.accessibilityHint, /完了済み/u);
+        assert.match(screen.text(), /1件中1件が完了しました/u);
+      };
       completing = checkbox().props.onPress(); await screen.flush();
-      assert.equal(checkbox().props.accessibilityState.checked, true);
+      assertPendingCompletion();
       props.loadSession = async () => session; screen.render(); await screen.flush();
-      assert.equal(checkbox().props.accessibilityState.checked, true, 'restoring the live provider must retain the pending checkmark');
+      assertPendingCompletion();
       assert.equal(attempts, 1); assert.equal(writes, 0, 'optimistic feedback must not fabricate a stored completion');
       release(); await completing; await screen.flush();
       assert.equal(attempts, 1); assert.equal(writes, 1);
       assert.equal(checkbox().props.accessibilityState.checked, true);
       assert.equal(checkbox().props.disabled, false);
+      assert.equal((await source.readModel()).plan.history.filter(record => record.active).length, 1);
     } finally { release?.(); await completing; screen?.unmount(); d.connection.close(); }
   });
 

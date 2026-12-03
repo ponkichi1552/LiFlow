@@ -6,6 +6,7 @@ import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { HOUSEHOLD_CARE_GUIDE } from '../src/domain/chores/household-care-guide.ts';
 import { CHORE_CATALOG, HOUSEHOLD_CARE_IDS, RETIRED_BUILT_IN_CHORE_IDS, createHouseholdChoreDefinitions, builtInChoreCatalogEntry } from '../src/domain/chores/catalog.ts';
+import { ON_DEMAND_HOUSEHOLD_CATALOG } from '../src/domain/chores/on-demand-household-catalog.ts';
 import { createLegacyHouseholdChoreDefinitionsV3 } from '../src/domain/chores/catalog-v3.ts';
 import { upgradeBuiltInCatalogDefinition } from '../src/domain/chores/catalog-upgrade.ts';
 import { commonChoreLinks } from '../src/features/planner/common-chore-links.ts';
@@ -149,8 +150,12 @@ test('shared catalog refresh is owner-only, transactional, idempotent and keeps 
     assert.deepEqual(state.replica.entities.find(row => row.entityId === `${groupId}.builtin-chore-02`).fields.instructions, ['共有の手順']);
     assert.equal(state.replica.entities.find(row => row.entityId === `${groupId}.builtin-chore-02`).fields.estimatedMinutes, 35);
     assert.equal(state.replica.entities.find(row => row.entityId === `${groupId}.builtin-chore-04`).deleted, true);
-    const added = state.replica.entities.filter(row => row.entityType === 'chore' && Number(row.entityId.slice(-2)) > 20);
-    assert.equal(added.length, 26); assert.ok(added.every(row => row.fields.enabled === false));
+    const existingIds = new Set(before.filter(fact => fact.operation.entityType === 'chore').map(fact => fact.operation.entityId));
+    const expectedIds = [...HOUSEHOLD_CARE_IDS, ...ON_DEMAND_HOUSEHOLD_CATALOG.map(recipe => recipe.id), 'liflow-catalog-6.077']
+      .map(id => `${groupId}.${id}`).filter(id => !existingIds.has(id));
+    const added = state.replica.entities.filter(row => row.entityType === 'chore' && !existingIds.has(row.entityId));
+    assert.deepEqual(added.map(row => row.entityId).sort(), expectedIds.sort());
+    assert.ok(added.every(row => !row.deleted && row.fields.enabled === false));
     const after = await loadSharedFacts(d.database, groupId);
     assert.equal(after.filter(fact => ['chorePolicy','completion','baseline'].includes(fact.operation.entityType)).length,
       before.filter(fact => ['chorePolicy','completion','baseline'].includes(fact.operation.entityType)).length);

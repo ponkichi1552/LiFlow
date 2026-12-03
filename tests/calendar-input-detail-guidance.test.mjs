@@ -174,11 +174,12 @@ for (const [platform, inputName, manualName, boundaryName, detailName, guidanceN
     for (const effect of effects.splice(0)) effect(); await ui.flush();
     phase = 1; ui.nodes().find(node => node.type === 'Modal').props.onShow(); await ui.flush();
     assert.match(ui.text(), /予定・家事を追加/u);
-    await ui.press('カレンダーの案内を次へ'); assert.match(ui.text(), /予定は、長押しして移動/u);
+    await ui.press('カレンダーの案内を次へ'); assert.match(ui.text(), /長押しして別の日に/u);
     const outline = ui.nodes().find(node => node.props.testID === 'calendar-help-target');
     const frame = Object.assign({}, ...outline.props.style);
     assert.ok(frame.top > 70 && frame.top <= 300 && frame.top + frame.height >= 330, 'native presentation remeasures the final control position');
-    for (const title of ['表示・詳しさを切り替える', '予定・家事を探す']) { await ui.press('カレンダーの案内を次へ'); assert.match(ui.text(), new RegExp(title)); }
+    await ui.press('カレンダーの案内を次へ'); assert.match(ui.text(), /すっきり.*標準.*詳しく/u);
+    await ui.press('カレンダーの案内を次へ'); assert.match(ui.text(), /検索.*その日付へ/u);
     await ui.press('カレンダーの案内を完了'); if (platform === 'ios') ui.nodes().find(node => node.type === 'Modal').props.onDismiss();
     assert.equal(closed, 1); assert.equal(shown, 1); assert.deepEqual(targets.add, { x: 310, y: 60, width: 44, height: 44 });
   });

@@ -158,8 +158,19 @@ test('private device route requires authenticated ownership before opening any N
   assert.deepEqual(moves.at(-1),['replace', { pathname: '/sharing', params: { entry: 'restore' } }]);
 });
 
-test('private device setup guidance remains available in app help without composing a native session', () => {
-  const help = screenHarness('src/app/help.tsx', { params: { section: '端末間同期' } });
-  help.button('端末間同期を閉じる'); assert.match(help.text(), /接続コードを共有/u); assert.match(help.text(), /同期を設定する/u);
-  assert.match(help.text(), /10分間有効で、1台だけ/u); assert.match(help.text(), /元の端末で追加承認する操作は不要/u);
+test('private device setup guidance remains available in app help without composing a native session', t => {
+  for (const section of ['端末間同期', '別の端末と同期する']) {
+    const openNativeSession = t.mock.fn();
+    const help = screenHarness('src/app/help.tsx', { params: { section },
+      effectDependencies: true, effect: callback => callback(),
+      mocks: { '@/platform/sharing/private-calendar-devices': { openPrivateCalendarDevices: openNativeSession } },
+    });
+    t.after(() => help.unmount());
+    help.button('別の端末と同期するを閉じる');
+    assert.match(help.text(), /初めて設定.*同期を設定する/u);
+    assert.match(help.text(), /接続コードを共有.*10分間有効.*1台だけ/u);
+    assert.match(help.text(), /同じアカウント.*端末を追加.*コードを貼り付け/u);
+    assert.match(help.text(), /元の端末での追加承認は不要/u);
+    assert.equal(openNativeSession.mock.callCount(), 0);
+  }
 });

@@ -237,10 +237,10 @@ import XCUIAutomation
   func testThreeDaySwipeAfterReturningFromCustomRecurrence() throws {
     let app = XCUIApplication(bundleIdentifier: "jp.jphacks.tkb2633")
     app.launch()
-    let next = app.buttons["次へ"]
-    if next.waitForExistence(timeout: 8) {
-      tap(app, "基本を全解除")
-      next.tap()
+    let clear = app.buttons["基本を全解除"]
+    if clear.waitForExistence(timeout: 8) {
+      if clear.isEnabled { clear.tap() }
+      tap(app, "家事はあとで選ぶ")
       tap(app, "設定して始める")
     }
     let tab = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "カレンダー")).firstMatch

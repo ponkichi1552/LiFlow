@@ -10,9 +10,9 @@ import type { V2GroupScreenModel } from '../v2/controller';
 import { AnalysisWorkRows } from '../../appliance-care/analysis-work-rows';
 import { useAnalysisWorkList } from '../../appliance-care/use-analysis-work';
 
-export function V2ApplianceLibrary({ viewerUserId, groupId, appliances, personal, personalDatabase, showPersonalUnavailable, busy, header, onOpen, onReview, onPersonal, onPersonalReview }: {
+export function V2ApplianceLibrary({ viewerUserId, groupId, appliances, personal, personalDatabase, showPersonalUnavailable, allowDeviceManual, busy, header, onOpen, onReview, onPersonal, onPersonalReview }: {
   viewerUserId: string; groupId: string; appliances?: V2GroupScreenModel['appliances']; personal?: readonly Omit<ApplianceLibraryItem, 'source'>[];
-  showPersonalUnavailable?: boolean; busy: boolean; header?: ReactNode;
+  showPersonalUnavailable?: boolean; allowDeviceManual?: boolean; busy: boolean; header?: ReactNode;
   personalDatabase?: SQLiteDatabase;
   onOpen?: (id: string) => void; onReview?: (id?: string, workId?: string) => void;
   onPersonal?: (id: string) => void; onPersonalReview?: (id?: string, workId?: string) => void;
@@ -27,7 +27,7 @@ export function V2ApplianceLibrary({ viewerUserId, groupId, appliances, personal
     ...groupRows.map(row => ({ ...row, source: 'shared' as const })),
   ];
   const analysis = useAnalysisWorkList(personalDatabase, viewerUserId, groupId);
-  return <ApplianceLibrary joined items={items} personalReady={Boolean(personal)} showPersonalUnavailable={showPersonalUnavailable} sharedReady={Boolean(appliances)}
+  return <ApplianceLibrary joined allowDeviceManual={allowDeviceManual} items={items} personalReady={Boolean(personal)} showPersonalUnavailable={showPersonalUnavailable} sharedReady={Boolean(appliances)}
     busy={busy} hasAnalysis={analysis.items.length > 0 || Boolean(analysis.failed)} analysisPending={analysis.pending} analysisAvailable={applianceAnalysisConfigured()}
     header={<>{header}<AnalysisWorkRows items={analysis.items} showScope onRetry={analysis.failed ? analysis.retry : undefined}
       onOpen={item => (item.groupId ? onReview : onPersonalReview)?.(item.applianceId, item.id)} /></>}

@@ -105,7 +105,7 @@ export function ForecastDays({ days, selectedDate, onSelect, dateColor, reserveP
   const { width, fontScale } = useWindowDimensions();
   const colors = plannerColorsForScheme(useColorScheme());
   const basis: `${number}%` = width / fontScale >= 350 ? `${100 / 7}%` : '25%';
-  const hasDailyProbabilities = reserveProbabilityLine || days.some(day => day.probability !== undefined);
+  const showProbabilityLine = !onSelect && (reserveProbabilityLine || days.some(day => day.probability !== undefined));
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const viewport = useRef({ width: 0, offset: 0 });
   const cellWidth = Math.max(48, Math.ceil(48 * fontScale));
@@ -119,19 +119,19 @@ export function ForecastDays({ days, selectedDate, onSelect, dateColor, reserveP
   useEffect(revealSelection, [revealSelection]);
   const dateStyle = [styles.date, dateColor ? { color: dateColor } : undefined];
   const cells = days.map(({ date, condition, probability, noonTemperature }) => {
-      const label = `${formatJapaneseDate(date, { weekday: true })}${condition ? `、${condition}` : noonTemperature !== undefined ? `、正午の気温${noonTemperature}度` : !onSelect && probability === undefined ? '、予報なし' : ''}${probability === undefined ? '' : `、降水確率${probability}%`}`;
+      const label = `${formatJapaneseDate(date, { weekday: true })}${condition ? `、${condition}` : noonTemperature !== undefined ? `、正午の気温${noonTemperature}度` : !onSelect && probability === undefined ? '、予報なし' : ''}${onSelect || probability === undefined ? '' : `、降水確率${probability}%`}`;
       const selected = date === selectedDate;
       const body = <><Text style={[dateStyle, selected && { color: colors.accent, fontWeight: '700' }]}>{formatNumericDate(date)}</Text>
         {condition || noonTemperature === undefined ? <ForecastIcon condition={condition} />
           : <Text style={[dateStyle, styles.noonTemperature]}>{noonTemperature}°</Text>}
-        {hasDailyProbabilities ? <Text style={dateStyle}>{probability === undefined ? ' ' : `${probability}%`}</Text> : null}</>;
+        {showProbabilityLine ? <Text style={dateStyle}>{probability === undefined ? ' ' : `${probability}%`}</Text> : null}</>;
       return onSelect ? <Pressable key={date} accessibilityRole="button" accessibilityState={{ selected }}
         accessibilityLabel={label} onPress={() => onSelect(date)}
         style={({ pressed }) => [styles.day, { width: cellWidth }, (pressed || selected) && { backgroundColor: colors.accentSoft }]}>{body}</Pressable>
         : <View key={date} accessible accessibilityLabel={label} style={[styles.day, { flexBasis: basis }]}>{body}</View>;
     });
   if (!onSelect) return <View style={styles.days}>{cells}</View>;
-  return <NavigationSwipeExclusion><ScrollView ref={strip} testID="weather-date-strip" horizontal showsHorizontalScrollIndicator nestedScrollEnabled
+  return <NavigationSwipeExclusion><ScrollView ref={strip} testID="weather-date-strip" horizontal showsHorizontalScrollIndicator nestedScrollEnabled bounces={false}
     accessibilityLabel="予報の日付" keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
     onLayout={event => { viewport.current.width = event.nativeEvent.layout.width; revealSelection(); }}
     onScroll={event => { viewport.current.offset = event.nativeEvent.contentOffset.x; }}>{cells}</ScrollView></NavigationSwipeExclusion>;

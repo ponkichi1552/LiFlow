@@ -59,3 +59,18 @@ test('the guide corrects unsafe bundled text while preserving user-written and m
   assert.match(practicalGuideSafetyCopy({ ...shared, id: `group.${shared.id}` }, cycle), /部品を正しく戻す.*運転/u);
   assert.equal(practicalGuideSafetyCopy({ ...shared, applianceId: 'manual' }, cycle), cycle);
 });
+
+test('bathroom mold removal lists the cleaning product and worn protection before use while preserving product-specific mask guidance', () => {
+  const mold = createPersonalChoreDefinitions('local').find(chore => chore.name === '浴室のカビ取り');
+  const tools = viewedGuideLines(mold, 'tools', mold.tools);
+  const steps = viewedGuideProcedure(mold).sections.flatMap(section => section.steps);
+  assert.ok(tools.some(tool => tool.includes('材質に使えるカビ取り剤')));
+  for (const item of ['ゴム手袋', '保護眼鏡']) {
+    assert.ok(tools.includes(item));
+    assert.ok(steps.some(step => step.includes(item)));
+  }
+  assert.ok(tools.includes('マスク（製品指定の場合）'));
+  assert.ok(steps.some(step => step.includes('混ぜない')));
+  assert.ok(steps.some(step => step.includes('換気')));
+  assert.deepEqual(viewedGuideLines({ ...mold, tools: ['自分の道具'] }, 'tools', ['自分の道具']), ['自分の道具']);
+});

@@ -12,6 +12,7 @@ import { commonChoreLinks } from '../../planner/common-chore-links.ts';
 import type { CommonCompletionSource } from '../../planner/common-chore-links';
 import type { CapturedSharedPlanning } from '../../planner/shared-adaptive-load';
 import { personalLongCalendarPreviews } from '../../calendar/long-cycle-preview.ts';
+import { completionHistoryDay } from '../../planner/history-selection.ts';
 import { pinnedClockAt } from '../../../domain/scheduling/zoned-clock.ts';
 
 export interface V2PrivateTaskRow {
@@ -19,7 +20,7 @@ export interface V2PrivateTaskRow {
   calendarTime?: ChoreScheduleEntry['calendarTime'];
   calendarTimeIssue?: true;
   source: 'personal'; key: string; revision: string; ownerUserId: string; householdId: string;
-  date: LocalDate; graceDays: 0 | 3; chore: ChoreDefinition; completed: boolean; completedDate?: LocalDate; suggestedDate: LocalDate; windowStart?: LocalDate; windowEnd?: LocalDate;
+  date: LocalDate; graceDays: 0 | 3; chore: ChoreDefinition; completed: boolean; completedDate?: LocalDate; legacyOwnerDate?: LocalDate; suggestedDate: LocalDate; windowStart?: LocalDate; windowEnd?: LocalDate;
   seasonalWork?: ChoreScheduleEntry['seasonalWork'];
   provisional?: boolean; calendarNext?: boolean;
 }
@@ -80,6 +81,8 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
       if (completion) needed.add(completion);
     }
     const relevant = completions.filter((completion) => needed.has(completion));
+    // Old receipts have no frozen civil day. Home and the recording form use the owner's region.
+    const legacyOwnerDays = new Map(relevant.filter(record => !record.completedLocalDate).map(record => [record.id, completionHistoryDay(record, timeZone)]));
     const select = createDateTaskSelector(entries, relevant, [chore]);
     const rows = (date: LocalDate, graceDays: 0 | 3) => select(date, graceDays, graceDays === 3).map((task): V2PrivateTaskRow => ({
       ...(task.entry ? { entryId: task.entry.id } : {}), source: 'personal', key: `personal:${JSON.stringify([ownerUserId, snapshot.household.id, date, graceDays, chore.id,
@@ -87,6 +90,7 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
       revision: dateTaskRevision(task), ownerUserId, householdId: snapshot.household.id, date, graceDays, chore,
       seasonalWork: task.entry?.seasonalWork ?? task.completion?.seasonalWork, ...(task.entry?.calendarTime ? { calendarTime: task.entry.calendarTime } : {}), ...(task.entry?.calendarTimeIssue ? { calendarTimeIssue: true } : {}),
       completed: task.completed, completedDate: task.completion ? completionRecordedDate(task.completion) : undefined,
+      ...(task.completion && !task.completion.completedLocalDate ? { legacyOwnerDate: legacyOwnerDays.get(task.completion.id) } : {}),
       suggestedDate: task.completion?.scheduledDate ?? task.suggestedDate,
       windowStart: task.completion?.scheduledWindowStart ?? task.entry?.windowStart ?? task.completion?.scheduledDate,
       windowEnd: task.completion?.scheduledWindowEnd ?? task.entry?.windowEnd ?? task.completion?.scheduledDate,

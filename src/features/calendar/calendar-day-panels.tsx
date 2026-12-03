@@ -19,15 +19,14 @@ export function compactAllDayBand(lanes: ReturnType<typeof compactAllDayLanes>, 
 }
 
 export function layoutCalendarDayPanels(days: readonly LocalDate[], bodyHeight: number, allDay: AllDayBand | null, choreHeight: (day: LocalDate) => number | undefined,
-  summaryHeight: (day: LocalDate) => number, dockClearance: number) {
+  summaryHeight: (day: LocalDate) => number) {
   const allDayHeight = allDay?.height ?? 0;
-  // The bottom controls occupy part of the viewport. Use the rest of the
-  // date's available space instead of capping the list at a percentage.
-  const available = bodyHeight - dockClearance;
   const columns = days.map((day): DayPanel => {
     const summary = summaryHeight(day);
     const top = allDayHeight + summary;
-    const viewport = Math.max(0, available - top);
+    const remaining = Math.max(0, bodyHeight - top);
+    // A long chore list must leave a touchable part of the clock underneath.
+    const viewport = remaining - Math.min(44, remaining / 2);
     const measured = choreHeight(day);
     const chores = Math.min(viewport, measured ?? 0);
     return { day, summary, chores, measurementViewport: measured === undefined ? viewport : 0, height: top + chores };

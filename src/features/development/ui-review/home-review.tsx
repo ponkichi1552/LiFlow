@@ -9,6 +9,7 @@ import { SettingsHeader } from '../../../components/settings-header';
 import { SettingsGroup } from '../../../components/settings-controls';
 import { WasteOccurrenceCard } from '../../../components/waste-occurrence-card';
 import { HistoryRecordRow } from '../../../components/history-record-row';
+import { homeCompletionLabel } from '../../../domain/scheduling/date-display';
 import { TaskCheckboxRow } from '../../../components/task-checkbox-row';
 import type { ChoreDefinition } from '../../../domain/chores/types';
 import { groupChores } from '../../../domain/chores/chore-groups';
@@ -181,13 +182,13 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
       const last = listRows[index + 1]?.kind !== item.kind;
       if (!shared) return <View style={homeChoreListCorners(listRows[index - 1]?.kind !== item.kind, last)}>
         <TaskCheckboxRow chore={chore} source="personal" home completed={completed} seasonalWork={seasonalWork} overdue={item.kind === 'expired'}
-          lastInList={last}
+          completedOnLabel={homeCompletionLabel(row.row.legacyOwnerDate ?? row.row.completedDate, homeReviewToday)} lastInList={last}
           urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: suggestedDate, windowStart, windowEnd }, homeReviewToday)}
           executionWindow={windowStart && windowEnd ? { start: windowStart, end: windowEnd } : undefined}
           onOpen={() => setPanel(chore)} onToggle={entryId ? () => complete(entryId, !completed) : undefined} />
       </View>;
       return <V2PrivateTaskCard row={row.row} busy={false} home mixedSources={mixedSources} run={runLocal} onOpen={() => setPanel(chore)}
-        homeDate={item.kind === 'today' ? homeReviewToday : undefined} showHomeSource={showSource} overdue={item.kind === 'expired'}
+        homeDate={homeReviewToday} showHomeSource={showSource} overdue={item.kind === 'expired'}
         feedback={{ values: noPending, supports: () => Boolean(entryId), request: (_key, value) => Boolean(entryId && complete(entryId, value)),
           run: (_key, _completed, work) => runLocal(work) }} />;
     }

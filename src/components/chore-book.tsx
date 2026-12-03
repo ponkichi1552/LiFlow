@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FlatList, Platform, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import type { ListViewToken, ViewProps } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import Animated, { ReduceMotion, SlideInLeft, SlideInRight, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -11,6 +11,7 @@ import { groupChores } from '../domain/chores/chore-groups';
 import { choreFamilies, type PresentedChore } from '../domain/chores/chore-presentation';
 import { BackButton, navigationHeaderMetrics, palette, typography } from './planner-ui';
 import { ChoreCategoryRail } from './chore-category-rail';
+import { ChoreContents } from './chore-contents';
 import { Chevron } from './chevron';
 import { plannerColorsForScheme } from './planner-theme';
 import { finishStartupDisplay } from '../platform/diagnostics/startup-splash';
@@ -45,8 +46,9 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   bottomPadding?: number;
 }) {
   const scheme = useColorScheme(); const colors = plannerColorsForScheme(scheme);
+  const { width, fontScale } = useWindowDimensions();
+  const narrowIndex = showCategory && (width < 420 || fontScale > 1.3);
   const { documentTransition } = useLocalSearchParams<{ documentTransition?: string }>();
-  const [categoryInset, setCategoryInset] = useState(36);
   const groups = useMemo(() => chapterGroups ?? groupChores(chores), [chapterGroups, chores]);
   const displayCategories = useMemo(() => new Map(groups.flatMap(([name, rows]) => rows.map(row => [row.id, name] as const))), [groups]);
   const latestCategories = useRef(displayCategories);
@@ -125,8 +127,8 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
     publishPosition(position.update({ chapters: ordered.map(chore => ({ id: chore.id,
       estimate: splitIds.has(chore.id) && !expandedSplits.has(chore.id) ? 48 : collapseSplits ? 420 : 640 })),
     startId: startId ?? '', gap: collapseSplits ? 0 : chapterGap,
-    padding: (hasCategory ? categoryInset : 8) + documentBottomPadding }));
-  }, [position, publishPosition, ordered, splitIds, expandedSplits, collapseSplits, startId, hasCategory, categoryInset, documentBottomPadding]);
+    padding: 8 + documentBottomPadding }));
+  }, [position, publishPosition, ordered, splitIds, expandedSplits, collapseSplits, startId, documentBottomPadding]);
   const jump = useCallback((id: string) => {
     const index = latest.current.findIndex(row => row.id === id);
     setExpandedSplits(current => current.has(id) ? current : new Set(current).add(id));
@@ -195,7 +197,7 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
         CellRendererComponent={ChoreCell} maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         bounces={start > 0} overScrollMode="never"
         removeClippedSubviews={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} contentContainerStyle={[styles.content, !showIndex && styles.withoutIndex, collapseSplits && styles.settingsContent, { paddingTop: hasCategory ? categoryInset : 8, paddingBottom: documentBottomPadding }]} ListHeaderComponent={header ? <>{header}</> : undefined}
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} contentContainerStyle={[styles.content, narrowIndex && styles.withNarrowIndex, !showIndex && styles.withoutIndex, collapseSplits && styles.settingsContent, { paddingBottom: documentBottomPadding }]} ListHeaderComponent={header ? <>{header}</> : undefined}
         ListFooterComponent={footer ? <>{footer}</> : undefined}
         onViewableItemsChanged={visible} viewabilityConfig={{ itemVisiblePercentThreshold: 0 }}
         onTouchStart={event => {
@@ -266,7 +268,7 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
             {!split || expanded ? renderChore(item, { hideHeading: split }) : null}
           </View>;
         }} />
-  ), [listEpoch, missingStart, ordered, start, collapseSplits, hasCategory, showIndex, categoryInset, documentBottomPadding, header, visible,
+  ), [listEpoch, missingStart, ordered, start, collapseSplits, showIndex, narrowIndex, documentBottomPadding, header, visible,
     prependEarlier, position, publishPosition, beginScroll, endScroll, splitIds, expandedSplits, colors.border, renderChore, toggleSplit, measureChapter, renderBatchSize, itemLabel, cardChapters, footer]);
   const document = <>
     {banner}
@@ -276,15 +278,15 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
         {titleAccessory ? <View style={styles.captionAccessory}>{typeof titleAccessory === 'function' ? titleAccessory(ordered.find(chore => chore.id === visibleId)) : titleAccessory}</View> : null}
       </View>
     </View>
+    {hasCategory ? <View style={styles.categoryLane}>
+      <View style={[styles.categoryBadge, { borderColor: colors.border, backgroundColor: colors.elevated }]}>
+        <Text accessibilityRole="header" style={styles.category}>{visibleCategory}</Text>
+      </View>
+      {showIndex && ordered.length > 1 ? <ChoreContents groups={railGroups} category={visibleCategory} selectedId={visibleId} onSelect={jump} /> : null}
+    </View> : null}
     <Animated.View entering={documentTransition === 'left' ? enterFromLeft : documentTransition === 'right' ? enterFromRight : undefined} style={styles.document}>
-      {hasCategory ? <View pointerEvents="none" style={styles.categoryOverlay}><View style={styles.categoryLane}>
-        <View style={[styles.categoryBadge, { borderColor: colors.border, backgroundColor: colors.elevated }]} onLayout={event => {
-          const height = event.nativeEvent.layout.height;
-          if (Number.isFinite(height) && height > 0) setCategoryInset(Math.ceil(height) + 8);
-        }}><Text accessibilityRole="header" numberOfLines={1} style={styles.category}>{visibleCategory}</Text></View>
-      </View></View> : null}
       {chapterList}
-      {showIndex ? <ChoreCategoryRail groups={railGroups} category={visibleCategory} selectedId={visibleId} onSelect={jump} onScrubChange={onScrubChange} itemLabel={itemLabel} /> : null}
+      {showIndex ? <ChoreCategoryRail groups={railGroups} category={visibleCategory} selectedId={visibleId} onSelect={jump} onScrubChange={onScrubChange} itemLabel={itemLabel} narrow={narrowIndex} /> : null}
       <ChoreScrollIndicator progress={indicatorProgress} fraction={indicatorFraction} opacity={indicatorOpacity} />
     </Animated.View>
   </>;
@@ -296,16 +298,15 @@ const styles = StyleSheet.create({
   captionTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }, captionAccessory: { flexShrink: 0 },
   captionTitleSlot: { position: 'absolute', left: 84, right: 84, top: 0, bottom: 0, justifyContent: 'center' },
   captionTitle: { ...typography.body, color: palette.ink, fontWeight: '700', textAlign: 'center' }, caption: { ...typography.caption, color: palette.muted },
-  categoryOverlay: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, alignItems: 'center' },
-  categoryLane: { width: '100%', maxWidth: 820, paddingLeft: 13, paddingRight: 42, alignItems: 'flex-start' },
-  content: { paddingLeft: 16, paddingRight: 42, paddingTop: 32, paddingBottom: 20, gap: chapterGap, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  withoutIndex: { paddingRight: 16 },
+  categoryLane: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', maxWidth: 820, alignSelf: 'center', paddingLeft: 13, paddingRight: 4 },
+  content: { paddingLeft: 16, paddingRight: 42, paddingTop: 8, paddingBottom: 20, gap: chapterGap, maxWidth: 820, width: '100%', alignSelf: 'center' },
+  withNarrowIndex: { paddingRight: 30 }, withoutIndex: { paddingRight: 16 },
   chapter: { gap: 12, paddingBottom: 18, borderBottomWidth: 1, borderBottomColor: palette.border },
   cardChapter: { paddingBottom: 0, borderBottomWidth: 0 },
   settingsContent: { gap: 0 }, settingsChapter: { paddingTop: 0, paddingBottom: 30, borderBottomWidth: 0 }, splitChapter: { paddingTop: 0, paddingBottom: 0, borderBottomWidth: 1 },
   expandedSplitChapter: { borderBottomWidth: 0, paddingBottom: 30 },
   afterSplitGroup: { paddingTop: 18 },
-  categoryBadge: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, maxWidth: '100%' },
+  categoryBadge: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, flexShrink: 1 },
   category: { ...typography.caption, color: palette.muted, fontWeight: '600', paddingHorizontal: 6, paddingVertical: 3 },
   splitHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   splitTitle: { ...typography.body, color: palette.ink, fontWeight: '600', flex: 1 },

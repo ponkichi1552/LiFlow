@@ -5,7 +5,6 @@ import type { ChoreDefinition, ChoreScheduleEntry } from '@/domain/chores/types'
 import { choreOccurrenceName } from '../domain/chores/occurrence-name';
 import { CalendarEventPreviewTitle } from '../features/calendar/month-event-title';
 import { palette, typography } from '@/components/planner-ui';
-import { GroupIcon, PersonIcon } from './group-icon';
 import { Chevron } from './chevron';
 import { formatJapaneseDate } from '../domain/scheduling/local-date';
 import { formatNumericDate } from '../domain/scheduling/date-display';
@@ -14,13 +13,13 @@ import { usePlannerBorderStyles } from './use-planner-border-styles';
 import { homePanelBackgroundColor, plannerColorsForScheme } from './planner-theme';
 
 export function TaskCheckboxRow({ chore, completed = false, deemphasized = false, source, urgent = false, overdue = false,
-  onToggle, onOpen, onChangeDate, home = false, immediateCheckbox = false, compact = false, narrowCalendar, provisional = false, mixedSources = false, detail, detailsExpanded, lastInList = false, contextLabel, action, footer, executionWindow, seasonalWork, calendarTimeLabel, homeSourceLabel }: {
+  onToggle, onOpen, onChangeDate, home = false, immediateCheckbox = false, compact = false, narrowCalendar, provisional = false, mixedSources = false, detail, detailsExpanded, lastInList = false, contextLabel, action, footer, executionWindow, seasonalWork, calendarTimeLabel, homeSourceLabel, completedOnLabel }: {
   chore: ChoreDefinition; completed?: boolean; deemphasized?: boolean; source?: 'personal' | 'shared' | 'instructed';
   urgent?: boolean; overdue?: boolean; onToggle?: () => boolean | void | Promise<void>; onOpen: () => void; onChangeDate?: () => void; home?: boolean; immediateCheckbox?: boolean; compact?: boolean; provisional?: boolean; mixedSources?: boolean;
   executionWindow?: { start: LocalDate; end: LocalDate };
   seasonalWork?: ChoreScheduleEntry['seasonalWork'];
   detail?: string; detailsExpanded?: boolean; lastInList?: boolean; contextLabel?: string; action?: ReactNode; footer?: ReactNode;
-  calendarTimeLabel?: string; narrowCalendar?: 'three' | 'week'; homeSourceLabel?: '個人' | '共有';
+  calendarTimeLabel?: string; narrowCalendar?: 'three' | 'week'; homeSourceLabel?: '個人' | '共有'; completedOnLabel?: string;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
   const colors = plannerColorsForScheme(useColorScheme());
@@ -52,9 +51,9 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     : undefined;
   const sourceLabel = source === 'shared' || source === 'instructed' ? '共有の家事' : source === 'personal' && mixedSources ? '個人の家事' : undefined;
   const homeTiming = executionWindow && period ? calendarPeriodLabel(executionWindow.start, executionWindow.end) : deadline ?? (nearDeadline ? '期限間近' : '');
-  const homeMetadata = (!overdue && detail && homeTiming
-    ? [detail, homeTiming]
-    : [minutes, !overdue && homeTiming, !overdue && detail]).filter(Boolean).join(' · ');
+  const completionInfo = home && completed ? completedOnLabel ?? (!onToggle ? '完了済み' : undefined) : undefined;
+  const timingDetails = !overdue && detail && homeTiming ? [detail, homeTiming] : [minutes, !overdue && homeTiming, !overdue && detail];
+  const homeMetadata = [completionInfo, ...timingDetails].filter(Boolean).join(' · ');
   const showHomeMetadata = Boolean(homeMetadata || mixedSources && sourceLabel);
   const checkedStyle = { borderColor: colors.accentControl, backgroundColor: colors.accentControl };
   const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`${actionName}を${completed ? '未完了に戻す' : '完了'}`}
@@ -97,19 +96,17 @@ export function TaskCheckboxRow({ chore, completed = false, deemphasized = false
     {home && !lastInList ? <View pointerEvents="none" aria-hidden style={styles.listDivider} /> : null}
     {/* Siblings keep the full row opener and checkbox as independent accessible actions. */}
     <Pressable accessibilityRole="button" accessibilityLabel={`${actionName}の説明を開く`}
-      accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', minutes, !overdue && (period ? `実施期間は${period}です` : deadline), home && nearDeadline ? '期限間近' : '', home && !overdue && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
+      accessibilityHint={[source === 'shared' || source === 'instructed' ? '共有の家事です' : source === 'personal' && mixedSources ? '個人の家事です' : '', completionInfo, minutes, !overdue && (period ? `実施期間は${period}です` : deadline), home && nearDeadline ? '期限間近' : '', home && !overdue && detail, '手順や道具を確認します'].filter(Boolean).join('。')}
       accessibilityState={detailsExpanded === undefined ? undefined : { expanded: detailsExpanded }} onPress={onOpen}
       style={({ pressed }) => [StyleSheet.absoluteFill, styles.openArea, home && styles.listOpenArea, pressed && styles.pressed]} />
     <View pointerEvents="box-none" style={[styles.content, home && styles.listContent]}>
-    {home ? checkbox : null}
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.copy}>
+    {home && onToggle ? checkbox : null}
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.copy, home && !onToggle && styles.homeCopyWithoutCheck]}>
       <Text numberOfLines={home ? (showHomeMetadata ? 1 : 2) : undefined}
-        style={[styles.name, home && styles.homeName, deemphasized && !completed && styles.deemphasizedText, completed && styles.completedText,
+        style={[styles.name, home && styles.homeName, deemphasized && !completed && styles.deemphasizedText, !home && completed && styles.completedText,
           home && (deemphasized || completed) && styles.homeSupportingText]}>{name}</Text>
       {home ? showHomeMetadata ? <View style={styles.metadata}>
-        {mixedSources && sourceLabel ? <View testID={`chore-source-${source === 'personal' ? 'personal' : 'shared'}`} style={styles.sourceIcon}>
-          {source === 'personal' ? <PersonIcon size={16} /> : <GroupIcon size={18} />}
-        </View> : null}
+        {mixedSources && sourceLabel ? <Text style={[styles.category, styles.homeSupportingText]}>{source === 'personal' ? '個人' : '共有'}</Text> : null}
         {homeMetadata ? <Text numberOfLines={1} style={[styles.category, styles.homeSupportingText, nearDeadline && styles.urgentText]}>{homeMetadata}</Text> : null}
       </View> : null : source || urgent || chore.category || period ? <View style={styles.metadata}><Text style={[styles.category, completed && styles.completedCategory]}>{[
         source === 'instructed' ? '共有・日時指定' : source === 'shared' ? '共有' : source === 'personal' && mixedSources ? '個人' : '',
@@ -150,7 +147,7 @@ const baseStyles = StyleSheet.create({
   urgentRow: { borderLeftWidth: 3, borderLeftColor: palette.gold }, urgentText: { color: palette.gold },
   deemphasizedRow: { backgroundColor: palette.elevated, borderColor: palette.border },
   copy: { flex: 1, minWidth: 0, gap: 2, minHeight: 44, justifyContent: 'center' }, metadata: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
-  sourceIcon: { minHeight: typography.caption.lineHeight, justifyContent: 'center', flexShrink: 0 },
+  homeCopyWithoutCheck: { marginStart: 40 },
   name: { ...typography.subheading, color: palette.ink, fontWeight: '600' },
   homeName: { ...typography.body, fontWeight: '500' }, category: { ...typography.caption, color: palette.muted, flexShrink: 1 },
   homeSupportingText: { color: palette.early },

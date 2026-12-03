@@ -1,9 +1,11 @@
 import type { ChoreDefinition } from './types';
 import { builtInChoreCatalogEntry, HOUSEHOLD_CARE_IDS } from './catalog.ts';
 import { PERSONAL_CHORE_CATALOG, personalChoreRecipe } from './personal-catalog.ts';
+import { ON_DEMAND_HOUSEHOLD_CATALOG } from './on-demand-household-catalog.ts';
 
-export const choreCategoryOrder = ['部屋・玄関', '浴室・トイレ', 'キッチン', '洗濯・寝具', '窓・ベランダ', '家電・設備', '点検・衛生'] as const;
-type Category = typeof choreCategoryOrder[number];
+const regularCategoryOrder = ['部屋・玄関', '浴室・トイレ', 'キッチン', '洗濯・寝具', '窓・ベランダ', '家電・設備', '点検・衛生'] as const;
+type Category = typeof regularCategoryOrder[number];
+export const choreCategoryOrder: readonly string[] = [...new Set([...regularCategoryOrder, ...ON_DEMAND_HOUSEHOLD_CATALOG.map(recipe => recipe.category)])];
 export type PresentedChore = Pick<ChoreDefinition, 'category' | 'archived'>
   & Partial<Pick<ChoreDefinition, 'id' | 'personalRecipeId' | 'applianceId' | 'applianceCareSource'>>;
 

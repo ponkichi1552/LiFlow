@@ -100,8 +100,10 @@ for (const platform of ['ios', 'android']) {
       assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, gesture(7, -120)), false);
       assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, { ...gesture(100, 0), numberActiveTouches: 2 }), false);
       for (const [dx, x] of [[100, 195], [-100, 195], [100, 12], [-100, 378]]) {
-        assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, gesture(dx, 4, x)), true, mode);
-        root.props.onPanResponderRelease(null, gesture(dx, 4, x));
+        const captured = { ...gesture(dx, 4, x), moveX: x + dx, moveY: 254 };
+        assert.equal(root.props.onMoveShouldSetPanResponderCapture(null, captured), true, mode);
+        // A single fast native move can cross the whole threshold before grant resets dx and dy.
+        root.props.onPanResponderRelease({ nativeEvent: { pageX: x + dx, pageY: 254 } }, gesture(0, 0, x + dx));
       }
       root.props.onPanResponderRelease(null, gesture(20, 0));
       assert.deepEqual(tabs, ['home', 'chores', 'home', 'chores'], mode);

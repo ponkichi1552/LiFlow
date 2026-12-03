@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createCompletionIntents } from '../src/features/planner/completion-intents.ts';
+import { sharedChoreRecordTargets } from '../src/features/planner/shared-chore-record-targets.ts';
 import { captureCompletionTarget, completionIntentDigest, prepareCompletionRequest } from '../src/features/planner/completion-command.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { CALENDAR_HELP_SEEN_KEY } from '../src/features/calendar/help-store.ts';
@@ -245,12 +246,11 @@ for (const platform of ['ios', 'android']) {
   });
 }
 
-test('iOS home records an allowed substitution for an overdue one-time shared chore', async () => {
+test('iOS home omits another members overdue chore while authorized substitution preserves the original assignment', async () => {
   const fixture = await sharedFixture();
   const owner = await fixture.device();
   const member = await fixture.device('member', fixture.member);
   let screen;
-  let runtime;
   try {
     const initial = seeds();
     Object.assign(initial[0].payload.configuration, { allowSubstitution: false, showCompletionStatus: false });
@@ -273,10 +273,16 @@ test('iOS home records an allowed substitution for an overdue one-time shared ch
     const mountHome = model => screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform: 'ios',
       effectDependencies: true, focusDependencies: true, effect: callback => callback(), layoutEffect: callback => callback(),
       props: { purpose: 'workspace', view: 'home', lifecycleManaged: true, initialDisplay: { session, model }, loadSession: async () => session,
-        sharedCompletion: runtime, onBack() {}, onConfiguration() {}, onHistory() {} } });
-    screen = mountHome(await session.readModel());
+        onBack() {}, onConfiguration() {}, onHistory() {} } });
+    const before = await session.readModel();
+    assert.equal(sharedChoreRecordTargets(before, ref.anchorDate).get('floor').status, '代行・承認が必要');
+    screen = mountHome(before);
     await screen.flush();
-    assert.equal(checkbox(screen).props.accessibilityState.disabled, true, 'a disallowed substitute cannot complete a chore with the quick check');
+    const assertOtherWorkHidden = () => {
+      assert.ok(!screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'));
+      assert.doesNotMatch(screen.text(), /期限を過ぎた家事/u);
+    };
+    assertOtherWorkHidden();
     screen.unmount();
     screen = undefined;
     const admin = createV2GroupController(owner.repository, { now, makeId: () => 'allow-substitution', sync: async () => {} });
@@ -287,22 +293,14 @@ test('iOS home records an allowed substitution for an overdue one-time shared ch
       .find(({ round, subject }) => round.anchorDate === ref.anchorDate && subject.showExpiredOnHome);
     assert.deepEqual(round.assigneeIds, ['owner']);
     assert.equal(subject.completed, false);
-    runtime = runtimeFixture({ at: now, apply: intent => controller.actions.setCompletedIntent({ id: intent.id, digest: completionIntentDigest('shared-ui', intent) },
-      intent.target.ref, intent.completed, { createdAt: intent.createdAt, expectedAssigneeIds: intent.target.expectedAssigneeIds,
-        observedCompletionIds: intent.target.observedCompletionIds, precedingCompletionIntentIds: intent.target.precedingCompletionIntentIds }) });
-    await runtime.queue.activate();
     screen = mountHome(model);
     await screen.flush();
-    assert.match(screen.text(), /期限を過ぎた家事/u);
-    assert.equal(checkbox(screen).props.accessibilityState.disabled, false);
-    checkbox(screen).props.onPress();
-    screen.render();
-    assert.equal(checkbox(screen).props.accessibilityState.checked, true, 'the acting member sees immediate feedback even with completion status hidden');
-    runtime.release();
-    await runtime.queue.settled();
-    await screen.flush();
+    assertOtherWorkHidden();
+    const substitute = sharedChoreRecordTargets(model, ref.anchorDate).get('floor');
+    assert.equal(substitute.status, '代行');
+    await controller.actions.complete(substitute.target.ref, { expectedAssigneeIds: substitute.target.expectedAssigneeIds });
     const record = (await session.readModel()).plan.history.find(entry => entry.choreId === 'floor');
     assert.deepEqual([record.anchorDate, record.performerUserId, record.acceptance], [ref.anchorDate, 'member', 'accepted']);
     assert.deepEqual(record.originalAssigneeIds, ['owner']);
-  } finally { runtime?.release(); await runtime?.queue.settled(); screen?.unmount(); owner.connection.close(); member.connection.close(); }
+  } finally { screen?.unmount(); owner.connection.close(); member.connection.close(); }
 });

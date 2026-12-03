@@ -24,7 +24,7 @@ async function initialContext() {
 }
 
 async function reachWasteStep(screen) {
-  await screen.press('基本を全解除'); await screen.press('次へ'); await screen.press('ゴミ収集日');
+  await screen.press('基本を全解除'); await screen.press('家事はあとで選ぶ'); await screen.press('ゴミ収集日');
   assert.ok(screen.text().includes('ゴミ収集日'), 'optional waste settings remain reachable before setup ends');
 }
 
@@ -217,8 +217,11 @@ test('feature screen contract: verified appliance analysis auto-saves maker inte
         return withUploadedManual(basis, request.manual);
       }).mocks,
     });
+    assert.match(screen.text(), /送信は同意後.*新しい解析の受付時に1回分/u);
     await screen.press('取扱説明書PDFを選ぶ'); await screen.flush();
-    await screen.press('解析内容を確認'); await screen.press('送信に同意して解析');
+    await screen.press('解析内容を確認');
+    assert.equal(sent, undefined, 'picking the file and reading the consent sheet must not submit the PDF');
+    await screen.press('送信に同意して解析');
     for (let n = 0; n < 10 && !screen.text().includes('解析結果を保存しました'); n++) await screen.flush();
     assert.equal(sent.identifyFromManual, true);
     const saved = await repository.loadPlannerSnapshot(h.database, today);

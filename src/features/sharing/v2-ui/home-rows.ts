@@ -9,7 +9,7 @@ import { homeSummary } from '../../planner/home-summary.ts';
 import { v2CalendarProjection } from './calendar-projection.ts';
 import { v2HomeUpcomingRows, type V2HomeUpcomingRow } from './home-upcoming.ts';
 import type { V2PrivateOverlayState } from './private-overlay';
-import { createV2RoundVisibility } from './round-visibility.ts';
+import { createV2RoundVisibility, v2IsHomeSubject } from './round-visibility.ts';
 import { orderTaskRows } from './task-order.ts';
 
 export function buildHomeRows(
@@ -18,10 +18,10 @@ export function buildHomeRows(
 ) {
   const asOfDate = model.plan.range.asOfDate;
   const recommendations = new Map(personal.recommendations.map(entry => [entry.subjectOccurrenceId, entry]));
-  const entries = model.plan.occurrences.flatMap((round) => round.subjects.filter((subject) => subject.required && (subject.subjectUserId === null || subject.subjectUserId === model.viewerUserId)).map((subject) => ({ round, subject })));
+  const entries = model.plan.occurrences.flatMap((round) => round.subjects.filter((subject) => subject.required && v2IsHomeSubject(model.viewerUserId, round, subject)).map((subject) => ({ round, subject })));
   const range = homeUpcomingRange(asOfDate, weekScope);
   const allUpcomingDates = { from: addDays(asOfDate, 1), through: homeUpcomingRange(asOfDate, 'next').through };
-  const projection = v2CalendarProjection(model, personal, completionValues, false, { from: asOfDate, through: allUpcomingDates.through }, { includeLateCompletionDates: false });
+  const projection = v2CalendarProjection(model, personal, completionValues, false, { from: asOfDate, through: allUpcomingDates.through }, { forHome: true });
   const today = projection.byDate.get(asOfDate) ?? [];
   const visibility = createV2RoundVisibility(model);
   const choreById = new Map(model.plan.chores.map(chore => [chore.id, chore]));

@@ -40,7 +40,7 @@ export function ChoreReview({ scenario, onExit }: { scenario: string; onExit(): 
   const saveAttempted = useRef(false);
   const pendingDisplay = useRef<{ changed: ReadonlySet<string>; enabled: boolean } | null>(null);
   const displayAttempts = useRef(0);
-  const listState = useChoreLibraryState(scenario === 'library-match' ? '洗濯' : scenario === 'library-no-match' ? 'ハンダ付け' : '');
+  const listState = useChoreLibraryState(scenario === 'library-match' ? '洗濯' : scenario === 'library-no-match' ? 'ハンダ付け' : '', guideId);
   const triviaState = useTriviaLibraryState(scenario === 'trivia-no-match' ? 'ハンダ付け' : '');
   const header = (title: string, back = onExit, backLabel = 'UI確認用データ一覧へ戻る') =>
     <SettingsHeader title={title} onBack={back} backAccessibilityLabel={backLabel} />;
@@ -48,7 +48,7 @@ export function ChoreReview({ scenario, onExit }: { scenario: string; onExit(): 
     retry={async () => setReadFailed(false)} />;
   const openGuide = guideId ? chores.find(chore => chore.id === guideId) : undefined;
   const guide = openGuide ? <Page header={header('家事の説明', () => setGuideId(undefined), '家事一覧に戻る')}>
-    <ChoreGuide chore={openGuide} mode="balanced" />
+    <ChoreGuide chore={openGuide} lookup={listState.lookup?.id === openGuide.id ? listState.lookup.target : undefined} mode="balanced" />
   </Page> : null;
   const list = toggles ? <Page header={header('家事ごとの設定')}>
     <ChoreToggleList chores={chores} expanded={expanded} setExpanded={setExpanded} onOpen={setGuideId}

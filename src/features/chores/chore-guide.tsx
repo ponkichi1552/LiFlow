@@ -7,6 +7,7 @@ import { ChoreMeta } from '../../components/chore-meta';
 import { ProcedureStep } from '../../components/procedure-step';
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { hasChoreScheduleSettings } from '../../domain/chores/cycle-policy';
+import type { LaundryLookup } from './guide-search';
 import { LaundryCareReference } from './laundry-care-reference';
 import { practicalGuideForChore } from './practical-guide-content';
 import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from './practical-guide-copy';
@@ -39,13 +40,13 @@ function GuideSteps({ steps }: { steps: readonly string[] }) {
   ))}</View>;
 }
 
-export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReason }: { chore: ChoreDefinition; mode: import('@/domain/chores/types').FrequencyMode; procedureAction?: ReactNode; cadenceLabel?: string; dayReason?: string }) {
+export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReason, lookup }: { chore: ChoreDefinition; lookup?: LaundryLookup; mode: import('@/domain/chores/types').FrequencyMode; procedureAction?: ReactNode; cadenceLabel?: string; dayReason?: string }) {
   const scheduleAction = hasChoreScheduleSettings(chore) ? procedureAction : undefined;
   const groupedGuide = groupedGuideFor(chore);
   if (groupedGuide) return <>
     <ScreenHeading title={groupedGuide.title} />
     {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
-    {groupedGuide.laundry ? <LaundryCareReference /> : null}
+    {groupedGuide.laundry ? <LaundryCareReference lookup={lookup} /> : null}
     {groupedGuide.sections.map(({ title, lines }) => <View key={title} style={styles.section}>
       <SectionHeading title={title} level="subsection" />
       <GuideBullets lines={lines} />
@@ -68,6 +69,7 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReas
   const conditionLabel = chore.requiresCycleSelection && !chore.userIntervalDays ? scheduleNotes : undefined;
   const moveCautionsFirst = !emergency && guide?.showCautionsFirst && cautions.length > 0;
   const urgentNotice = emergency ?? (moveCautionsFirst ? { title: '注意事項', steps: cautions } : undefined);
+  const laundryReference = guide?.laundry ? <View style={styles.references}><LaundryCareReference key={chore.id} lookup={lookup} /></View> : null;
   return (
     <>
       <ScreenHeading title={chore.name} />
@@ -75,6 +77,7 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReas
         <Text accessibilityRole="header" style={styles.cautionHeading}>{urgentNotice.title}</Text>
         <GuideBullets lines={urgentNotice.steps} />
       </View> : null}
+      {lookup ? laundryReference : null}
       <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel ?? conditionLabel} />
       {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
       {scheduleNotes && scheduleNotes !== (cadenceLabel ?? conditionLabel) ? <Text style={styles.notes}>{scheduleNotes}</Text> : null}
@@ -98,7 +101,7 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReas
         <GuideBullets lines={cautions} />
       </View> : null}
       {showButtonShank ? <ButtonShankFigure /> : null}
-      {guide?.laundry ? <View style={styles.references}><LaundryCareReference key={chore.id} /></View> : null}
+      {!lookup ? laundryReference : null}
       {guide?.tips.length || trivia.length ? <View style={styles.supplementPanel}>
         {guide?.tips.length ? <View style={styles.supplementSection}>
           <Text accessibilityRole="header" style={styles.supplementHeading}>判断のポイント</Text>

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { commonChoreLinks, parseSharedMirrorEntryId } from '../src/features/planner/common-chore-links.ts';
+import { legacyHomeChores } from '../src/features/planner/home-presentation.ts';
 import { registerSharedRepositoryAdapter } from '../src/platform/storage/shared-repository-adapter.ts';
 import { localDateFromDate, addDays } from '../src/domain/scheduling/local-date.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
@@ -18,6 +19,20 @@ import { createSharedPlannerRepository } from '../src/platform/storage/shared-pl
 import { v2CommonCompletionSource } from '../src/features/sharing/v2-ui/common-chore-history.ts';
 import { createCommonChoreHistoryBridge } from '../src/features/planner/common-chore-history-bridge.ts';
 const repository = await import('../src/platform/storage/repository.ts');
+test('legacy shared home keeps open and current member chores without treating unresolved assignments as open', () => {
+  const chores = ['open', 'mine', 'pair', 'other', 'conflict', 'departed', 'remaining-member'].map(id => ({ id }));
+  const snapshot = { chores, assignments: [
+    { choreId: 'mine', memberIds: ['me'] }, { choreId: 'other', memberIds: ['other'] },
+    { choreId: 'pair', memberIds: ['other', 'me'] }, { choreId: 'remaining-member', memberIds: ['me'] },
+  ], sharing: { issues: [
+    { entityType: 'assignment', entityId: 'conflict', kind: 'conflict' },
+    { entityType: 'assignment', entityId: 'departed', kind: 'orphanAssignment' },
+    { entityType: 'assignment', entityId: 'remaining-member', kind: 'orphanAssignment' },
+  ] } };
+  assert.deepEqual(legacyHomeChores(snapshot, 'me').map(chore => chore.id), ['open', 'mine', 'pair', 'remaining-member']);
+  assert.deepEqual(legacyHomeChores(snapshot, null).map(chore => chore.id), ['open']);
+  assert.equal(legacyHomeChores({ ...snapshot, sharing: undefined }, 'me'), chores);
+});
 const now = new Date(); const today = localDateFromDate(now);
 async function fixture() {
   const h = createDatabase(); await repository.initializeLocalDatabase(h.database); await installFrozenSchedulerFixture(h.database);
@@ -231,7 +246,7 @@ for (const platform of ['ios', 'android']) test(`${platform} common home uses on
 });
 
 function allHosts(items) { return items.flatMap(node => typeof node === 'object' && node ? [node, ...allHosts(node.children ?? [])] : []); }
-for (const platform of ['ios', 'android']) test(`${platform} home list has a leading independent check a full row opener blue disclosure and legible person icons`, async () => {
+for (const platform of ['ios', 'android']) test(`${platform} home rows identify mixed sources in text and keep permitted checks independent of their guide`, async () => {
   const h = await fixture(); let opened = 0, checked = 0;
   try {
     const props = { chore: h.personal, home: true, mixedSources: true, source: 'personal', onOpen: () => opened++, onToggle: () => checked++ };
@@ -241,11 +256,13 @@ for (const platform of ['ios', 'android']) test(`${platform} home list has a lea
     assert.equal(allHosts(opener.children).some(node => node.props.accessibilityRole === 'checkbox'), false);
     await check.props.onPress(); assert.equal(checked, 1); assert.equal(opened, 0);
     await screen.press(`${h.personal.name}の説明を開く`); assert.equal(opened, 1); assert.equal(checked, 1);
-    assert.equal(screen.text().includes('手順を見る'), false); assert.equal(screen.text().includes('個人'), false);
-    const icons = () => allHosts(screen.render()).filter(node => node.type === 'SymbolView');
-    assert.ok(icons().some(node => node.props.name.ios === 'person.fill'));
+    assert.equal(screen.text().includes('手順を見る'), false); assert.match(screen.text(), /個人/u);
     props.source = 'shared'; screen.render();
-    assert.ok(icons().some(node => node.props.name.ios === 'person.3.fill'));
+    assert.match(screen.text(), /共有/u);
+    Object.assign(props, { mixedSources: false, onToggle: undefined }); screen.render();
+    assert.doesNotMatch(screen.text(), /共有/u);
+    assert.ok(!screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'));
+    await screen.press(`${h.personal.name}の説明を開く`); assert.equal(opened, 2);
     const stroke = allHosts(screen.render()).find(node => Array.isArray(node.props.style) && node.props.style.some(style => style?.borderRightWidth === 2));
     assert.equal(stroke.props.style.find(style => style?.borderColor).borderColor, plannerLightColors.accentControl);
     Object.assign(props, { urgent: true, executionWindow: { start: '2026-12-28', end: '2026-12-30' } });

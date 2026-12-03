@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { buildHomeRows } from '../src/features/sharing/v2-ui/home-rows.ts';
+import { v2CalendarProjection } from '../src/features/sharing/v2-ui/calendar-projection.ts';
 import { homeReviewData, homeReviewScenarios, homeReviewViewer } from '../src/features/development/ui-review/home-review-data.ts';
 import { addDays } from '../src/domain/scheduling/local-date.ts';
 import { sharedLocalDate } from '../src/features/sharing/group-clock.ts';
@@ -11,6 +12,50 @@ function home(scenario, scope = 'current', expanded = false, order = 'heavy') {
   const fixture = homeReviewData(scenario);
   return { ...fixture, rows: buildHomeRows(fixture.model, fixture.personal, fixture.overlay, scope, order, new Map(), expanded) };
 }
+
+test('home counts only personal, assigned and open work across all sections, even for an admin who can substitute', () => {
+  const { model, personal, overlay } = homeReviewData('assignments');
+  const today = model.plan.range.asOfDate;
+  model.adminUserId = model.viewerUserId;
+  model.plan.policy.allowSubstitution = true;
+  const other = model.plan.occurrences.find(round => round.assigneeIds.length === 1 && !round.assigneeIds.includes(model.viewerUserId));
+  const calendar = v2CalendarProjection(model, personal);
+  assert.ok(calendar.byDate.get(today).some(row => row.round.id === other.id));
+  const project = () => buildHomeRows(model, personal, overlay, 'current', 'heavy', new Map(), true, true, true);
+  const all = project();
+  assert.equal(all.total, 5);
+  assert.equal(all.done, 0);
+  assert.ok(!all.listRows.some(row => row.item?.round?.id === other.id));
+  assert.ok(all.listRows.some(row => row.item?.round?.assigneeIds.length === 0));
+  assert.ok(all.listRows.some(row => row.item?.round?.assigneeIds.includes(model.viewerUserId)));
+  assert.ok(all.listRows.some(row => row.item?.subject?.subjectUserId === model.viewerUserId));
+  const open = model.plan.occurrences.find(round => round.assigneeIds.length === 0);
+  open.needsAssignment = true;
+  assert.equal(project().total, 4, 'a missing assignment requiring review is not an open chore');
+  const pending = { ...other, anchorDate: addDays(today, -2), subjects: [{ ...other.subjects[0], automaticBacklog: 'pending' }] };
+  const later = { ...other, id: 'later-for-me', anchorDate: today, assigneeIds: [model.viewerUserId],
+    subjects: [{ ...other.subjects[0], id: 'later-for-me', automaticBacklog: 'later', suggestedDate: addDays(today, 1),
+      executionWindowStart: today, executionWindowEnd: addDays(today, 1) }] };
+  const waiting = { ...model, plan: { ...model.plan, occurrences: [pending, later] } };
+  assert.equal(buildHomeRows(waiting, personal, undefined, 'current', 'heavy', new Map(), true).listRows
+    .some(row => row.item?.source === 'shared'), false, 'a later slot cannot point the quick check at another persons pending round');
+  for (const scenario of ['completed', 'upcoming', 'overdue']) {
+    const f = homeReviewData(scenario);
+    const others = new Set(f.model.plan.occurrences.map(round => {
+      round.assigneeIds = ['review-minato'];
+      round.subjects = round.subjects.map(subject => ({ ...subject, assigneeIds: ['review-minato'], subjectUserId: null }));
+      return round.choreId;
+    }));
+    for (const scope of ['current', 'next']) {
+      const rows = buildHomeRows(f.model, f.personal, f.overlay, scope, 'heavy', new Map(), true, true, true);
+      assert.ok(rows.listRows.some(row => row.item?.source === 'personal') || scope === 'next' && !rows.total);
+      assert.ok(!rows.listRows.some(row => others.has(row.item?.round?.choreId)));
+      assert.equal(rows.total, rows.listRows.filter(row => row.kind === 'today').length);
+      assert.equal(rows.done, rows.listRows.filter(row => row.kind === 'today' && row.item.row.completed).length);
+      assert.equal(rows.expiredCount, rows.listRows.filter(row => row.kind === 'expired').length);
+    }
+  }
+});
 
 test('the home recording flow uses named categories and a second tap cancels the same pending completion', async t => {
   const day = '2026-12-02';
@@ -207,7 +252,7 @@ test('home review data exercises distinct source, period, completion and empty s
   const upcoming = home('upcoming');
   assert.equal(upcoming.rows.total, 0);
   const dates = view => view.rows.listRows.filter(row => row.kind === 'upcomingDate').map(row => row.date);
-  assert.deepEqual(dates(upcoming), ['2026-12-31', '2027-01-01', '2027-01-03']);
+  assert.deepEqual(dates(upcoming), ['2026-12-31', '2027-01-03']);
   assert.deepEqual(dates(home('upcoming', 'next')), ['2027-01-04', '2027-01-06', '2027-01-09']);
   assert.equal(home('completed').rows.summary.percent, 100);
   assert.equal(home('empty').rows.summary.showProgress, false);
@@ -244,12 +289,6 @@ const checkbox = (screen, label) => {
   assert.ok(found, label);
   return found;
 };
-function sourceIcons(nodes) {
-  return nodes.flatMap(node => typeof node === 'string' ? [] : [
-    ...(node.props.testID?.startsWith('chore-source-') ? [node.props.testID] : []),
-    ...sourceIcons(node.children ?? []),
-  ]);
-}
 for (const platform of ['ios', 'android']) {
   test(`${platform} fixture claims, completion, overdue undo and weekly switches stay within one home review session`, async t => {
     const screen = device(platform, 'mixed');
@@ -257,8 +296,9 @@ for (const platform of ['ios', 'android']) {
     assert.match(screen.text(), /4件中1件/);
     checkbox(screen, '洗面台の清掃（個人）を完了');
     checkbox(screen, '洗面台の清掃（共有）を完了');
-    assert.deepEqual([...new Set(sourceIcons(screen.render()))].sort(), ['chore-source-personal', 'chore-source-shared']);
-    assert.doesNotMatch(screen.text(), /個人 ·|共有 ·|あおい/u);
+    assert.match(screen.text(), /洗面台の清掃個人/u);
+    assert.match(screen.text(), /洗面台の清掃共有/u);
+    assert.doesNotMatch(screen.text(), /あおい/u);
     await screen.press('担う');
     assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '担う'));
     await screen.press('担当を外す');
@@ -333,7 +373,8 @@ test('the home review omits repeated overdue dates and keeps the month when reco
   await shared.press('期限を過ぎた家事（2件）を開く');
   assert.doesNotMatch(shared.text(), /期限 12\/27/u);
   assert.match(upcoming.text(), /31日（木）のおすすめ/u);
-  assert.match(upcoming.text(), /1月1日（金）のおすすめ/u);
+  assert.match(upcoming.text(), /1月3日（日）のおすすめ/u);
+  assert.doesNotMatch(upcoming.text(), /1月1日（金）のおすすめ/u);
   await upcoming.press('来週');
   assert.match(upcoming.text(), /1月4日（月）のおすすめ/u);
 });
@@ -360,7 +401,7 @@ test('home weather can be turned off and on without changing the chores', async 
   row().props.onPress();
   await screen.flush();
   assert.ok(details());
-  assert.match(screen.text(), /天気予報/u);
+  assert.match(screen.text(), /12月30日（水）の天気/u);
   const hourStrip = () => screen.nodes().find(node => node.props.testID === 'weather-hour-strip');
   assert.match(hourStrip().props.accessibilityLabel, /12月30日.*の時間別予報/u);
   const hour = screen.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith('13:00'));
@@ -409,11 +450,11 @@ test('shared home review can complete personal setup and returns to the same sha
   t.after(() => screen.unmount());
   assert.match(screen.text(), /今日の共有家事はありません/u);
   await screen.press('個人の家事を設定');
-  screen.button('次へ');
+  screen.button('家事はあとで選ぶ');
   await screen.press('ホームに戻る');
   screen.button('個人の家事を設定');
   await screen.press('個人の家事を設定');
-  await screen.press('次へ');
+  await screen.press('家事はあとで選ぶ');
   await screen.press('設定して始める');
   assert.match(screen.text(), /ひより荘（サンプル）/u);
   assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '個人の家事を設定'), false);
@@ -451,8 +492,9 @@ test('shared review rows keep actionable conditions and independent per-member s
   t.after(() => screen.unmount());
   assert.doesNotMatch(screen.text(), /再実施の目安|先に必要な家事/u);
   assert.doesNotMatch(screen.text(), /実施記録の確認・承認待ち|引き受けが重なっています|担当が競合しています|以前の担当指定|日時の確認が必要/u);
-  assert.deepEqual(sourceIcons(screen.render()), []);
-  assert.equal(checkbox(screen, 'ごみ箱の清掃を完了').props.disabled, true);
+  assert.doesNotMatch(screen.text(), /個人|共有/u);
+  screen.button('ごみ箱の清掃の説明を開く');
+  assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === 'ごみ箱の清掃を完了'));
   const more = screen.nodes().find(node => node.props.accessibilityLabel?.startsWith('今日の家事の残り'));
   await screen.press(more.props.accessibilityLabel);
   const list = screen.nodes().find(node => node.type === 'FlatList');
@@ -476,7 +518,7 @@ test('shared review rows keep actionable conditions and independent per-member s
     .every(row => row.item.subject.subjectUserId === null || row.item.subject.subjectUserId === homeReviewViewer));
   const done = device('android', 'completed');
   t.after(() => done.unmount());
-  assert.equal(checkbox(done, '窓まわりの清掃を未完了に戻す').props.disabled, true);
+  assert.doesNotMatch(done.text(), /窓まわりの清掃/u);
 });
 
 test('reading a chore guide retains the position in a long review list', async t => {

@@ -112,10 +112,10 @@ function createRailControl() {
 }
 
 /** Long category marks and short chore marks navigate one continuous document. */
-export function ChoreCategoryRail({ groups, category, selectedId, onSelect, onScrubChange, itemLabel = '家事' }: {
+export function ChoreCategoryRail({ groups, category, selectedId, onSelect, onScrubChange, itemLabel = '家事', narrow = false }: {
   groups: readonly { name: string; chores: readonly { id: string; name: string }[] }[];
   category: string; selectedId?: string; onSelect(id: string): void; onScrubChange(active: boolean): void;
-  itemLabel?: string;
+  itemLabel?: string; narrow?: boolean;
 }) {
   const [preview, setPreview] = useState<RailPreview>(null); const { width } = useWindowDimensions();
   const [window, setWindow] = useState<RailWindow>({ start: 0, count: 24 });
@@ -128,7 +128,7 @@ export function ChoreCategoryRail({ groups, category, selectedId, onSelect, onSc
   useLayoutEffect(() => { control.update({ targets, selectedId: selectedId ?? '', onSelect, onScrubChange, onPreview: setPreview, onWindow: setWindow }); }, [control, targets, selectedId, onSelect, onScrubChange]);
   // Keep readable spacing. Holding either edge scrolls this small window through the full catalog.
   const visible = targets.slice(window.start, window.start + window.count);
-  return <View ref={attach} onLayout={control.layout} style={styles.rail} {...control.panHandlers}
+  return <View ref={attach} onLayout={control.layout} style={[styles.rail, narrow && styles.narrow]} {...control.panHandlers}
     accessible accessibilityRole="adjustable" accessibilityLabel={`${itemLabel}の見出しを移動`}
     accessibilityHint={`上下になぞると個々の${itemLabel}へ移動します。上下のスワイプでも前後の${itemLabel}へ移動できます。`}
     accessibilityValue={{ text: targets.find(target => target.kind === 'chore' && target.id === selectedId)?.name ?? category }}
@@ -150,6 +150,7 @@ export function ChoreCategoryRail({ groups, category, selectedId, onSelect, onSc
 }
 const styles = StyleSheet.create({
   rail: { position: 'absolute', right: 0, top: '12%', bottom: '12%', width: 40 },
+  narrow: { width: 28 },
   marks: { position: 'absolute', top: 8, bottom: 8, left: 0, right: 0 },
   target: { position: 'absolute', marginTop: -8, height: 16, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
   bar: { height: 3, width: 13, backgroundColor: palette.inputBorder, borderRadius: 2 }, short: { height: 2, width: 6 },

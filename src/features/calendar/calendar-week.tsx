@@ -18,10 +18,10 @@ const timePadding = 9;
 const clockLineHeight = 14;
 
 /** The month calendar's seven columns, extended vertically by appointment time. */
-export function CalendarWeek({ date, rangeStart, height, bottomClearance = 0, currentDay, currentMinute, defaultMinute, endMinute = timelineDayMinutes, dragging, activeDay, hourHeight,
+export function CalendarWeek({ date, rangeStart, height, currentDay, currentMinute, defaultMinute, endMinute = timelineDayMinutes, dragging, activeDay, hourHeight,
   timelineColumns, simultaneousWith, renderHeading, layoutPanels, renderChores, renderSummary, renderDay, onChangeWeek, onReady, onScroll }: {
   date: LocalDate; height: number; currentMinute: number | null; defaultMinute: number; dragging: boolean; activeDay: LocalDate | null; hourHeight: number;
-  rangeStart?: LocalDate; currentDay?: LocalDate; endMinute?: number; bottomClearance?: number;
+  rangeStart?: LocalDate; currentDay?: LocalDate; endMinute?: number;
   simultaneousWith?: ReturnType<typeof usePanGesture>;
   timelineColumns: ReadonlyMap<LocalDate, { groups: readonly (readonly TimelineEntry[])[] }>;
   renderHeading(day: LocalDate): ReactNode;
@@ -66,16 +66,17 @@ export function CalendarWeek({ date, rangeStart, height, bottomClearance = 0, cu
       const preserveClock = !requested && Boolean(positioned.current && rangeStart);
       positioned.current = start;
       if (preserveClock) return;
-      const pane = columns.find(column => column.day === date);
-      const paneHeight = pane?.height ?? 0;
-      let y = calendarTimelineOffset(requested?.minute ?? currentMinute ?? defaultMinute, viewportHeight, paneHeight, timePadding, hourHeight);
-      if (!requested && currentDay === date && currentMinute !== null && defaultMinute > currentMinute) {
-        const firstPane = columns.find(column => timelineColumns.get(column.day)?.groups.some(group => group.some(entry => entry.start === defaultMinute)));
-        const available = viewportHeight - bottomClearance;
-        const firstTop = defaultMinute / 60 * hourHeight + timePadding + calendarTimelineInset(firstPane?.height ?? 0, y, hourHeight) - y;
-        const span = (defaultMinute - currentMinute) / 60 * hourHeight;
-        if (firstPane && firstTop + hourHeight / 2 > available && span + hourHeight <= available - Math.max(paneHeight, firstPane.height)) {
-          y = Math.max(y, calendarTimelineOffset((currentMinute + defaultMinute) / 2, available, paneHeight, timePadding, hourHeight));
+      const firstPane = columns.find(column => timelineColumns.get(column.day)?.groups.some(group => group.some(entry => entry.start === defaultMinute)));
+      const selectedPane = requested ? columns.find(column => column.day === date) : firstPane;
+      const minuteToShow = requested ? requested.minute ?? currentMinute ?? defaultMinute : defaultMinute;
+      let y = calendarTimelineOffset(minuteToShow, viewportHeight, selectedPane?.height ?? 0, timePadding, hourHeight);
+      if (!requested && firstPane && currentMinute !== null) {
+        const nowHeight = columns.find(column => column.day === currentDay)?.height ?? 0;
+        const nowTop = currentMinute / 60 * hourHeight + timePadding + calendarTimelineInset(nowHeight, y, hourHeight) - y;
+        const span = Math.abs(currentMinute - defaultMinute) / 60 * hourHeight;
+        const panelHeight = Math.max(firstPane.height, nowHeight);
+        if ((nowTop < nowHeight || nowTop + hourHeight / 2 > viewportHeight) && span + hourHeight <= viewportHeight - panelHeight) {
+          y = calendarTimelineOffset((currentMinute + defaultMinute) / 2, viewportHeight, panelHeight, timePadding, hourHeight);
         }
       }
       vertical.current?.scrollTo({ y, animated: false });
@@ -124,7 +125,7 @@ const baseStyles = StyleSheet.create({
   headerRow: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
   headingColumn: { flex: 1, minWidth: 0 }, columns: { flexDirection: 'row' },
   column: { flex: 1, minWidth: 0, borderRightWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
-  vertical: { flex: 1, minHeight: 0 }, timeContent: { paddingTop: timePadding, paddingBottom: 76 },
+  vertical: { flex: 1, minHeight: 0 }, timeContent: { paddingTop: timePadding },
   rule: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: palette.border },
   clockRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center' },
   clockRule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.border },

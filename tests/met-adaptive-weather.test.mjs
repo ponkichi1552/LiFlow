@@ -437,6 +437,26 @@ test('weekly home forecast uses Japanese dates and preserves gaps at local noon'
   assert.equal(result.next, Date.parse('2026-11-06T15:00:00Z'));
   assert.equal(homeWeeklyForecastAt(cache(value), start + 73 * HOUR), null);
 });
+test('the forecast date picker is for choosing days and the home preview keeps available chances', t => {
+  const days = [
+    { date: '2026-11-05', condition: '晴れ' },
+    { date: '2026-11-06', condition: 'くもり', probability: 0 },
+    { date: '2026-11-07', condition: '雨', probability: 50 },
+  ];
+  const home = screenHarness('src/features/weather/home-forecast-row.tsx', { exportName: 'ForecastDays', props: { days } });
+  t.after(() => home.unmount());
+  assert.equal(home.nodes().filter(node => node.type === 'Text' && node.props.children === '0%').length, 1);
+  assert.equal(home.nodes().filter(node => node.type === 'Text' && node.props.children === '50%').length, 1);
+  const selected = [];
+  const detail = screenHarness('src/features/weather/home-forecast-row.tsx', { exportName: 'ForecastDays',
+    props: { days, onSelect: day => selected.push(day) } });
+  t.after(() => detail.unmount());
+  assert.doesNotMatch(detail.text(), /[%％]/u);
+  const rainDay = detail.nodes().find(node => node.props.accessibilityLabel === '11月7日（土）、雨');
+  assert.ok(rainDay);
+  rainDay.props.onPress();
+  assert.deepEqual(selected, ['2026-11-07']);
+});
 test('the home forecast preference can retrieve weather without laundry and leaves adaptive plans unchanged', async t => {
   const h = await fixture(t, false);
   const before = await h.snapshot(); const plans = h.plans();
@@ -1017,12 +1037,14 @@ test('weather detail reaches the sixteenth supplied day and switches temperature
     const node = id => ui.nodes().find(row => row.props.testID === id);
     const strip = node('weather-date-strip');
     assert.equal(strip.props.horizontal, true);
+    assert.match(ui.text(), /11月5日（木）の天気/u);
     const moves = [];
     strip.props.ref.current = { scrollTo: value => moves.push(value.x) };
     strip.props.onLayout({ nativeEvent: { layout: { width: 320 } } });
     const lastDate = ui.nodes().find(row => row.props.accessibilityLabel?.startsWith('11月20日'));
     assert.ok(lastDate);
     await ui.press(lastDate.props.accessibilityLabel);
+    assert.match(ui.text(), /11月20日（金）の天気/u);
     assert.ok(moves.some(x => x > 0));
     await ui.press('09:00、16度');
     const air = node('weather-plot-air_temperature');

@@ -77,6 +77,9 @@ export function ManualUploadInput({ onChange, onPickingChange, disabled = false,
           .catch(cause => setError(cause instanceof ManualSelectionError ? cause.message : 'PDFを読み込めませんでした。'))
           .finally(() => { picking.current = false; onPickingChange?.(false); setBusy(false); });
       }} />
-    {!selectedName && !failure ? <Text style={[typography.caption, { color: palette.muted }]}>6MiB・100ページ以内</Text> : null}
+    {!selectedName && !failure ? <View style={{ gap: 4 }}>
+      <Text style={[typography.caption, { color: palette.muted }]}>6MiB・100ページ以内</Text>
+      <Text style={[typography.caption, { color: palette.muted }]}>PDFの送信は同意後です。新しい解析の受付時に1回分を使います。</Text>
+    </View> : null}
   </View>;
 }

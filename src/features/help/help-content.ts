@@ -12,6 +12,7 @@ export type HelpGroup = typeof HELP_GROUPS[number];
 export interface HelpSection {
   group: HelpGroup;
   title: string;
+  legacyTitle?: string;
   paragraphs: readonly string[];
   keywords?: string;
   settings?: { title: string; section: 'chores' | 'calendar' | 'account' };
@@ -65,7 +66,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     '端末を替える前に、参加中の端末から新しい端末を招待・承認してください。',
   ] },
   { group: '共有と家電', title: '家電の登録とお手入れ', keywords: '説明書 取説 PDF AI 解析 失敗 再試行 回数 同意 追加できない', paragraphs: [
-    '家電は一覧から開けます。追加ボタンがない場合は、PDFから登録できません。',
+    '追加ボタンがない場合は、PDFから家電を登録できません。iPhone・Androidでは「端末の説明書を開く」でPDFを読めます。',
     '追加ボタンでPDFを選び、送信内容を確認して解析を開始します。ログインと通信が必要です。',
     '一覧で「解析中」や「通信の回復待ち」を確認できます。解析が終わると「結果を確認」から開けます。',
   ] },
@@ -77,8 +78,10 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     '「アカウント・連携」でGoogleを接続し、家事の同期と個人予定の同期をそれぞれ選びます。',
     '反映を急ぐときは「今すぐ同期」を押します。接続を解除しても、すでにGoogle Tasksにある家事は残ります。',
   ] },
-  { group: '設定と連携', title: '別の端末と同期する', keywords: '機種変更 引き継ぎ 端末追加 接続コード 暗号化', paragraphs: [
-    '「アカウント・連携」の「生活リズムの端末間同期」で始めます。設定済みの端末から接続コードを共有し、新しい端末で「端末を追加」を選びます。',
-    '同じアカウントでログインし、同期を終えるまで両方の端末を通信できる状態で開いておきます。端末を替える前に新しい端末で受信を確認してください。',
+  { group: '設定と連携', title: '別の端末と同期する', legacyTitle: '端末間同期', keywords: '機種変更 引き継ぎ 端末追加 接続コード 暗号化', paragraphs: [
+    '最初の端末では「アカウント・連携」の「生活リズムの端末間同期」で「初めて設定」→「同期を設定する」と進みます。',
+    '設定済みの端末で「接続コードを共有」を押します。コードは10分間有効で、1台だけに使えます。',
+    '新しい端末では同じアカウントで「端末を追加」を選び、コードを貼り付けます。元の端末での追加承認は不要です。',
+    '新しい端末で受信を確認するまで、両方の端末を通信できる状態で開いておきます。',
   ] },
 ];

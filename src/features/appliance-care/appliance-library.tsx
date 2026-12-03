@@ -1,6 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { router, useNavigation } from 'expo-router';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Chevron } from '../../components/chevron';
 import { GroupIcon, PersonIcon } from '../../components/group-icon';
 import { AppButton, ScreenHeading, palette, typography } from '../../components/planner-ui';
@@ -14,13 +14,44 @@ export interface ApplianceLibraryItem {
   copyGroupId?: string;
 }
 
+function DeviceManualAction() {
+  const [status, setStatus] = useState<'idle' | 'opening' | 'failed'>('idle');
+  const active = useRef<object | null>(null);
+  useFocusEffect(useCallback(() => {
+    setStatus('idle');
+    return () => { active.current = null; };
+  }, []));
+  const open = async () => {
+    if (active.current) return;
+    const attempt = {};
+    active.current = attempt;
+    const isCurrent = () => active.current === attempt;
+    setStatus('opening');
+    try {
+      const { openDeviceManual } = await import('../../platform/appliance-care/manual-viewer');
+      await openDeviceManual(isCurrent);
+      if (isCurrent()) setStatus('idle');
+    } catch {
+      if (isCurrent()) setStatus('failed');
+    } finally {
+      if (isCurrent()) active.current = null;
+    }
+  };
+  return <>
+    {status === 'failed' ? <Text accessibilityRole="alert" style={baseStyles.previewError}>PDFを開けませんでした。端末で読めるPDFと閲覧アプリを確認してください。</Text> : null}
+    <AppButton variant="quiet" compact title={status === 'opening' ? 'PDFを開いています…' : '端末の説明書を開く'}
+      disabled={status === 'opening'} onPress={open} />
+  </>;
+}
+
 /** One add flow. A joined group receives the same saved appliance, not another paid analysis. */
-export function ApplianceLibrary({ items, joined = false, personalReady = true, showPersonalUnavailable = true, sharedReady = true, busy = false, hasAnalysis = false, analysisPending = false, analysisAvailable = true, header, footer, onOpen, onAdd }: {
+export function ApplianceLibrary({ items, joined = false, personalReady = true, showPersonalUnavailable = true, sharedReady = true, busy = false, hasAnalysis = false, analysisPending = false, analysisAvailable = true, allowDeviceManual = false, header, footer, onOpen, onAdd }: {
   items: ApplianceLibraryItem[]; joined?: boolean; personalReady?: boolean; showPersonalUnavailable?: boolean; sharedReady?: boolean; busy?: boolean;
-  hasAnalysis?: boolean; analysisPending?: boolean; analysisAvailable?: boolean; header?: ReactNode; footer?: ReactNode;
+  hasAnalysis?: boolean; analysisPending?: boolean; analysisAvailable?: boolean; allowDeviceManual?: boolean; header?: ReactNode; footer?: ReactNode;
   onOpen: (source: ApplianceAudience, id: string) => void; onAdd: (source: ApplianceAudience) => void;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
+  const deviceCanPick = allowDeviceManual && (Platform.OS === 'ios' || Platform.OS === 'android');
   const empty = personalReady && sharedReady && !items.length && !hasAnalysis && !analysisPending;
   const hasBothSources = joined && items.some(item => item.source === 'shared') && items.some(item => item.source === 'personal');
   const continuing = useRef(false);
@@ -57,13 +88,14 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
         <Chevron />
       </Pressable>; }}
       ListFooterComponent={footer ? <>{footer}</> : undefined} />
-    {analysisAvailable ? <View style={styles.add}>
-      <AppButton title={joined ? '共有家電を追加' : '家電を追加'} disabled={busy} onPress={() => {
+    {deviceCanPick || analysisAvailable ? <View style={styles.add}>
+      {deviceCanPick ? <DeviceManualAction /> : null}
+      {analysisAvailable ? <AppButton title={joined ? '共有家電を追加' : '家電を追加'} disabled={busy} onPress={() => {
         if (continuing.current || busy) return;
         continuing.current = true;
         try { onAdd(joined ? 'shared' : 'personal'); }
         catch (cause) { continuing.current = false; throw cause; }
-      }} />
+      }} /> : null}
     </View> : null}
   </View>;
 }
@@ -75,5 +107,6 @@ const baseStyles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0, gap: 4 }, name: { ...typography.control, fontWeight: '600', color: palette.ink },
   body: { ...typography.body, color: palette.ink }, caption: { ...typography.caption, color: palette.muted, flexShrink: 1 }, pressed: { opacity: 0.75 },
   empty: { gap: 6, paddingVertical: 12 },
-  add: { padding: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
+  add: { padding: 12, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
+  previewError: { ...typography.caption, color: palette.warning },
 });

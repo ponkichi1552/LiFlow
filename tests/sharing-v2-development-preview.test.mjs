@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { createV2DevelopmentPreview } from '../src/features/sharing/development/v2-preview-session.ts';
+import { standardSharedChores } from '../src/features/sharing/v2/standard-catalog.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
 const screenFile = 'src/features/sharing/development/v2-preview-screen.tsx';
@@ -102,8 +103,9 @@ test('v2 development fixture uses a fresh synthetic scope and real signed SQLite
   try {
     assert.ok(opened.userId.startsWith('qa-v2-owner-')); assert.ok(opened.groupId.startsWith('qa-v2-')); assert.notEqual(opened.userId, 'owner');
     let model = await preview.readModel();
-    assert.equal(model.plan.chores.length, 79);
-    assert.equal(model.plan.chores.filter((chore) => chore.enabled).length, 3);
+    assert.deepEqual(model.plan.chores.map(chore => chore.id).sort(), standardSharedChores(opened.groupId).map(chore => chore.id).sort());
+    assert.deepEqual(model.plan.chores.filter(chore => chore.enabled).map(chore => chore.id).sort(),
+      ['001', '002', '004'].map(id => `${opened.groupId}.liflow-catalog-6.${id}`));
     assert.equal(h.connection.prepare('SELECT count(*) AS n FROM sharing_v2_server_receipts').get().n, 0);
     const round = model.plan.occurrences.find((entry) => entry.anchorDate === model.plan.range.asOfDate && entry.configuration.policy.completion === 'one');
     const ref = { choreId: round.choreId, anchorDate: round.anchorDate, ruleVersion: round.ruleVersion, subjectUserId: null };

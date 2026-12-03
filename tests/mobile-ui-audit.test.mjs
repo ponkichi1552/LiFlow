@@ -329,7 +329,7 @@ test('onboarding finish cannot initialize twice and a failed save keeps selectio
         calls.push(input);
         if (calls.length === 1) await pending.promise;
       } } } });
-    await screen.press('基本を全解除'); await screen.press('次へ');
+    await screen.press('基本を全解除'); await screen.press('家事はあとで選ぶ');
     const finish = screen.button('設定して始める'); finish.props.onPress(); finish.props.onPress(); await screen.flush();
     assert.equal(calls.length, 1); assert.equal(completed, 0);
     pending.reject(new Error('初期設定の保存失敗')); await screen.flush(); assert.ok(screen.text().includes('初回設定を保存できませんでした'));

@@ -18,7 +18,7 @@ const searchIndex = HELP_SECTIONS.map(section => ({
 
 export default function HelpScreen() {
   const { section } = useLocalSearchParams<{ section?: string }>();
-  const selected = HELP_SECTIONS.find(item => item.title === section);
+  const selected = section ? HELP_SECTIONS.find(item => item.title === section || item.legacyTitle === section) : undefined;
   return <HelpContents key={selected?.title} selected={selected} />;
 }
 

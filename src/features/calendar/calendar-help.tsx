@@ -30,7 +30,8 @@ export function CalendarHelp({ onClose, onShow, measureTargets, view = 'month' }
     { target: movableView ? targets.event ?? targets.calendar : targets.mode, title: '予定を長押しして移動',
       body: !movableView ? '月や日表示では、編集できる予定を長押しして動かせます。' : view === 'month' ? '編集できる予定を長押しして別の日に移せます。時刻はそのままです。' : '時間軸で編集できる予定を長押しすると、日付や時刻を変えられます。',
       detail: view === 'month' ? '移動後は「元に戻す」で取り消せます。' : '終日予定の日付は月表示で移せます。' },
-    { target: targets.mode, title: '表示を切り替える', body: '月・1日・2日・3日・7日・リストを選べます。', detail: '7日は横スワイプで1日ずつ、期間の左右の矢印で7日ずつ送れます。' },
+    { target: targets.mode, title: '表示を切り替える', body: '月・1日・2日・3日・7日・リストを選べます。',
+      detail: view === 'month' ? '月表示の詳しさは「すっきり」「標準」「詳しく」から選べます。' : '7日は横スワイプで1日ずつ、期間の左右の矢印で7日ずつ送れます。' },
     { target: targets.search, title: '予定・家事を探す', body: '虫眼鏡から検索し、結果を押すとその日付へ移動します。', detail: '隣の？から、この案内をいつでも開けます。' },
   ];
   const current = steps[step], safe = { width, height, top: insets.top, bottom: insets.bottom };

@@ -22,6 +22,22 @@ function removePreviewFile(file: File) {
   try { if (file.exists) file.delete(); } catch { /* The cache sweep can finish cleanup. */ }
 }
 
+async function previewPdf(file: File, title: string, isCurrent: () => boolean) {
+  if (!isCurrent()) return;
+  if (!await file.canPreview({ mimeType: 'application/pdf' })) throw new Error('この端末でPDFを開けません。PDFを表示できるアプリを確認してください。');
+  if (isCurrent()) await file.preview({ mimeType: 'application/pdf', title });
+}
+
+export async function openDeviceManual(isCurrent: () => boolean): Promise<void> {
+  const { getDocumentAsync } = await import('expo-document-picker');
+  if (!isCurrent()) return;
+  const selection = await getDocumentAsync({ type: 'application/pdf', multiple: false, copyToCacheDirectory: false });
+  if (selection.canceled || !isCurrent()) return;
+  const { uri, name } = selection.assets[0];
+  if (!/^(?:file|content):\/\//iu.test(uri)) throw new Error('端末で読めるPDFを選んでください。');
+  await previewPdf(new File(uri), name, isCurrent);
+}
+
 /** The native viewer receives only verified local bytes. Keep the cache file alive while it is open. */
 export async function showManualPdf(bytes: Uint8Array, digest: string, title: string, isCurrent: () => boolean): Promise<void> {
   if (!isCurrent()) return;
@@ -44,10 +60,7 @@ export async function showManualPdf(bytes: Uint8Array, digest: string, title: st
     });
     prepared.set(name, pending);
   }
-  const file = await pending;
-  if (!isCurrent()) return;
-  if (!await file.canPreview({ mimeType: 'application/pdf' })) throw new Error('この端末でPDFを開けません。PDFを表示できるアプリを確認してください。');
-  if (isCurrent()) await file.preview({ mimeType: 'application/pdf', title });
+  await previewPdf(await pending, title, isCurrent);
 }
 
 export type ManualPagePreviewFile = { uri: string; close(): void };

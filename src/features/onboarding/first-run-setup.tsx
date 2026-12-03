@@ -448,7 +448,7 @@ export function FirstRunSetupForm({ snapshot, onComplete, loadError, persist, in
           {optional === 'waste' ? <SettingsAction title={wasteStatus === 'saving' ? '保存中…' : wasteStatus === 'ready' ? editingWaste ? '変更を保存して戻る' : '収集日を追加して戻る' : '設定を続ける'}
             intent="primary" onPress={() => void finishWaste()} disabled={saving || wasteStatus === 'saving'} />
             : optional ? <SettingsAction title={optional === 'weather' ? leaveWeatherLabel : '設定を続ける'} intent="primary" onPress={() => go(1)} disabled={saving} />
-            : step === 0 ? <SettingsAction title="次へ" intent="primary" onPress={() => go(1)} disabled={saving} />
+            : step === 0 ? <SettingsAction title={selectedCount === 0 ? '家事はあとで選ぶ' : '次へ'} intent="primary" onPress={() => go(1)} disabled={saving} />
               : <SettingsAction title={saving ? '設定中…' : '設定して始める'} intent="primary" onPress={() => void saveSetup()} disabled={saving} />}
         </View>
       </View>

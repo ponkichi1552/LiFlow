@@ -1,9 +1,11 @@
 import type { GuideSchedule } from '../../planner/scheduled-day-reason';
 import { v2MemberLabels } from './member-labels';
-import { createV2RoundVisibility } from './round-visibility';
+import { createV2RoundVisibility, v2CanShowCompletion } from './round-visibility';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppButton, palette, typography } from '@/components/planner-ui';
 import { TaskCheckboxRow } from '@/components/task-checkbox-row';
+import { homeCompletionLabel } from '../../../domain/scheduling/date-display';
+import { sharedLocalDate } from '../group-clock';
 import { formatJapaneseDate } from '@/domain/scheduling/local-date';
 import type { LocalDate } from '@/domain/shared/types';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
@@ -63,6 +65,13 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
   const schedules = relatedWork.filter((record) => record.active && record.schedule).map((record) => record.schedule!);
   const recordedWindow = subject.completed && schedules.length && schedules.every((schedule) => schedule.windowStart === schedules[0].windowStart && schedule.windowEnd === schedules[0].windowEnd) ? schedules[0] : null;
   const displayCompleted = (showStatus || feedback?.values.has(key) === true) && displayedValue;
+  const showRecordedDay = home && displayCompleted && subject.completed && showStatus;
+  const completedIds = showRecordedDay ? new Set(subject.completionOperationIds) : undefined;
+  const recordedWork = completedIds?.size ? relatedWork.find(record => completedIds.has(record.operationId)
+    && record.active && record.outcome === 'completed' && record.acceptance === 'accepted' && v2CanShowCompletion(model, record)) : undefined;
+  const retainedDay = showRecordedDay && (owns || admin || model.plan.policy?.showCompletionStatus || subject.retainedCompletion?.recorderUserIds.includes(viewer))
+    ? subject.retainedCompletion?.completedDate : undefined;
+  const completedDay = recordedWork ? sharedLocalDate(new Date(recordedWork.performedAt), model.plan.timeZone) : retainedDay;
   const recommendedDate = recommendation?.date ?? subject.suggestedDate;
   const assignmentPending = model.assignmentRequests.some((request) => !request.cancelled && request.proposal.occurrenceId === round.id && request.proposal.requesterUserId === viewer
     && ['pendingDelivery', 'awaiting'].includes(request.kind));
@@ -103,7 +112,7 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
       </View>
     </View> : undefined;
   return <TaskCheckboxRow chore={{ ...chore, householdId: '', category }} completed={displayCompleted} home={home} compact={compact} narrowCalendar={narrowCalendar} mixedSources={mixedSources}
-      detail={homeDetail}
+      detail={homeDetail} completedOnLabel={homeCompletionLabel(completedDay, model.plan.range.asOfDate)}
       homeSourceLabel={showHomeSource ? '共有' : undefined} overdue={overdue && formal.kind !== 'manual'}
       calendarTimeLabel={showCalendarTime && formal.kind === 'manual' && formal.mode === 'fixed' && formal.target.precision === 'interval'
         ? calendarChoreTimeLabel({ start: Date.parse(formal.target.start), end: Date.parse(formal.target.end) }, model.plan.timeZone) : undefined}

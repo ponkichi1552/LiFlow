@@ -51,6 +51,7 @@ for (const platform of ['ios', 'android']) test(`${platform} first run finishes 
   choreRows()[0].props.onPress(); await ui.flush();
   assert.equal(selection().filter(Boolean).length, 1);
   assert.match(ui.text(), /1件を選択中/u);
+  assert.ok(ui.button('次へ'));
   assert.equal(ui.button(clear).props.disabled, false);
   assert.equal(ui.button(selectAll).props.disabled, false);
   await ui.press(selectAll);
@@ -63,7 +64,12 @@ for (const platform of ['ios', 'android']) test(`${platform} first run finishes 
   await ui.press('戻る');
   assert.equal(step().now, 1);
   assert.deepEqual(selection(), partialSelection);
-  await ui.press(clear); await ui.press('次へ');
+  await ui.press(clear);
+  await ui.press('家事はあとで選ぶ');
+  assert.equal(step().now, step().max);
+  await ui.press('戻る');
+  assert.ok(selection().every(checked => !checked));
+  await ui.press('家事はあとで選ぶ');
   const sundaySelected = ui.button('日曜').props.accessibilityState.selected;
   await ui.press('日曜');
   assert.equal(ui.button('日曜').props.accessibilityState.selected, !sundaySelected);
