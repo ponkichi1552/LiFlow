@@ -209,7 +209,14 @@ test('live protocol migration preserves approved users original settings and und
     const a = await open(f.a, targets[0].database); await a.synchronizer.sync({ force: true, budgetMs: 120000 });
     const b = await open(f.b, targets[1].database); await b.synchronizer.sync({ force: true, budgetMs: 120000 });
     const range = { from: '2026-10-30', through: '2026-11-30', asOfDate: '2026-10-30' };
-    const first = await a.controller.readModel(range), second = await b.controller.readModel(range);
+    const first = await a.controller.readModel(range);
+    // Opening an upgraded group queues the owner's catalogue updates. Deliver them before comparing devices.
+    const sent = await a.synchronizer.sync({ force: true, budgetMs: 120000 });
+    assert.equal(sent.complete, true);
+    assert.equal(sent.pending, 0);
+    const received = await b.synchronizer.sync({ force: true, budgetMs: 120000 });
+    assert.equal(received.complete, true);
+    const second = await b.controller.readModel(range);
     assert.deepEqual(first.plan.chores, second.plan.chores); assert.deepEqual(first.legacyHistory, second.legacyHistory);
     assert.equal(first.legacyHistory.length, 1); assert.equal(first.legacyHistory[0].active, false);
     assert.equal(first.plan.chores.find(chore => chore.id === choreId).load, 'heavy');

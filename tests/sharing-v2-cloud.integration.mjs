@@ -38,7 +38,7 @@ import { createSharedJoinRequest } from '../src/features/sharing/invitations.ts'
 import { createV2PersonalCopyStore } from '../src/platform/storage/sharing-v2-personal-copy.ts';
 import { createV2CompletionNoticeStore } from '../src/platform/storage/sharing-v2-completion-notices.ts';
 import { newEventDraft } from '../src/features/calendar/events.ts';
-import { expectedSharedChoreCount, expectedSharedBootstrapFactCount } from './helpers/shared-bootstrap-expectations.mjs';
+import { expectedSharedRecipeIds, expectedSharedChoreCount, expectedSharedBootstrapFactCount } from './helpers/shared-bootstrap-expectations.mjs';
 import { projectCalendarEvents, calendarEventsInTimeZone } from '../src/domain/calendar/events.ts';
 import { projectSharedCalendarRecords } from '../src/features/calendar/shared-events.ts';
 import { privateFixture } from './helpers/sharing-v2-private-fixture.mjs';
@@ -236,7 +236,8 @@ test('v2 workspace sessions restore real encrypted bootstrap and offline edits a
     const member = await createV2WorkspaceSession(memberDeps); await member.synchronizer.sync({ force: true });
     const range = { from: anchorDate, through: addLocalDays(anchorDate, 14), asOfDate: anchorDate };
     const initial = await member.controller.readModel(range); assert.equal(initial.plan.policy.kind, 'roommates');
-    assert.equal(initial.plan.chores.length, expectedSharedChoreCount); assert.equal(initial.plan.occurrences.length, 0);
+    assert.deepEqual(initial.plan.chores.map(chore => chore.id).sort(), expectedSharedRecipeIds.map(id => `${groupId}.${id}`).sort());
+    assert.equal(initial.plan.occurrences.length, 0);
     const privateData = await privateFixture();
     try {
       const source = { ...await readPersonalChoreCopySource(privateData.database), scope: 'personal', ownerUserId: 'owner' };

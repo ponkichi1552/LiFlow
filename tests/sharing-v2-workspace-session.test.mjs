@@ -7,7 +7,7 @@ import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { createDeviceIdentity } from '../src/features/sharing/crypto.ts';
 import { createSharedRoster, upgradeSharedRoster } from '../src/features/sharing/roster.ts';
 import { createV2WorkspaceSession } from '../src/features/sharing/v2/workspace-session.ts';
-import { listSharingOutbox, loadSharedFacts } from '../src/platform/storage/sharing-ledger.ts';
+import { loadSharedFacts, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 import { migrateLocalDatabase } from '../src/platform/storage/migrations.ts';
 
 async function fixture(version = 2) {
@@ -34,7 +34,7 @@ test('v2 workspace creation restores one disabled catalog and explicit family or
       assert.ok(before.every((fact) => fact.operation.schemaVersion === 2 && fact.authorSignature));
       await createV2WorkspaceSession({ ...f.options, creationKind: kind, now: () => Date.parse('2026-10-28T01:00:00Z') });
       assert.deepEqual(await loadSharedFacts(f.database, 'v2-session'), before);
-      assert.equal((await listSharingOutbox(f.database, 'v2-session')).length, expectedSharedBootstrapFactCount);
+      assert.equal((await readSharingCheckpoint(f.database, 'v2-session')).pendingCount, expectedSharedBootstrapFactCount);
       assert.equal(f.connection.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
     } finally { f.connection.close(); }
   }
@@ -83,7 +83,7 @@ test('v2 workspace reads and edits stop after an account change while committed 
     await assert.rejects(session.repository.commit([{ operationId: 'never-saved', entityType: 'chore', entityId: 'new', operationType: 'patch', payload: { name: '変更' } }]), /account changed/u);
     await assert.rejects(async () => session.synchronizer.verifyMembership(f.record.anchor), /account changed/u);
     assert.deepEqual(await loadSharedFacts(f.database, 'v2-session'), before);
-    assert.equal((await listSharingOutbox(f.database, 'v2-session')).length, expectedSharedBootstrapFactCount);
+    assert.equal((await readSharingCheckpoint(f.database, 'v2-session')).pendingCount, expectedSharedBootstrapFactCount);
   } finally { f.connection.close(); }
 });
 test('an empty authenticated commit does not announce another local edit or schedule an endless synchronization loop', async () => {
@@ -92,7 +92,7 @@ test('an empty authenticated commit does not announce another local edit or sche
     const session = await createV2WorkspaceSession(f.options); const notifications = f.commits();
     assert.deepEqual(await session.repository.commitCurrent(async () => []), []);
     assert.equal(f.commits(), notifications);
-    assert.equal((await listSharingOutbox(f.database, 'v2-session')).length, expectedSharedBootstrapFactCount);
+    assert.equal((await readSharingCheckpoint(f.database, 'v2-session')).pendingCount, expectedSharedBootstrapFactCount);
   } finally { f.connection.close(); }
 });
 

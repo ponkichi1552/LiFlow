@@ -19,8 +19,16 @@ function controller(device) {
   return createV2GroupController(device.repository, { makeId: () => `${device.options.userId}-catalog-${++id}`, now, sync: async () => {} });
 }
 async function receive(device, facts) {
-  const checkpoint = await readSharingCheckpoint(device.database, groupId);
-  await applyReceivedSharedFacts(device.database, groupId, facts, String(facts.length), device.repository.project, checkpoint.cursor, now().getTime(), device.repository.evidenceForServerReceipts(receiptsFor(facts)));
+  let checkpoint = await readSharingCheckpoint(device.database, groupId);
+  while (checkpoint.sequence < facts.length) {
+    const page = facts.slice(checkpoint.sequence, checkpoint.sequence + 100);
+    const next = checkpoint.sequence + page.length;
+    const evidence = device.repository.evidenceForServerReceipts(receiptsFor(page));
+    await applyReceivedSharedFacts(device.database, groupId, page, String(next), device.repository.project,
+      checkpoint.cursor, now().getTime(), evidence);
+    checkpoint = await readSharingCheckpoint(device.database, groupId);
+    assert.equal(checkpoint.sequence, next);
+  }
 }
 
 test('fresh shared groups use exactly the personal bundled recipes without reading or sharing private state', async t => {
