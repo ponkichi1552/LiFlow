@@ -342,3 +342,28 @@ for (const platform of ['ios', 'android']) test(`${platform} the joined applianc
     assert.deepEqual(await listSharingOutbox(f.device.database, groupId), before); assert.equal(f.requests().length, 0);
   } finally { f.close(); }
 });
+
+test('a shared detail rename preserves identity, care, permissions and later review on another device', async t => {
+  const f = await setup();
+  t.after(() => f.close());
+  const saved = await f.seed();
+  const before = (await f.read(saved.applianceId)).appliances.detail;
+  const { screen } = await f.mount('ios', 'appliance', saved.applianceId);
+  await screen.press('呼び名を編集');
+  await screen.change('家電の呼び名', '  客間の掃除機  ');
+  await screen.press('呼び名を保存');
+  await settle(screen, () => screen.text().includes('客間の掃除機'));
+  const renamed = (await f.read(saved.applianceId)).appliances.detail;
+  assert.deepEqual(renamed.appliance, { ...before.appliance, displayName: '客間の掃除機', updatedAt: renamed.appliance.updatedAt });
+  assert.deepEqual(renamed.chores, before.chores);
+  assert.equal(f.requests().length, 0);
+  const rereview = selection => f.c.actions.reviewAppliance({ reviewed: true, selection, result: applianceResult(), addTaskNames: [] });
+  await assert.rejects(rereview(before.row.selection));
+  await rereview(renamed.row.selection);
+  const member = await f.base.device('member', f.base.member);
+  t.after(() => member.connection.close());
+  await receive(member, await loadSharedFacts(f.device.database, groupId));
+  const received = await controller(member).readModel(range, { appliances: true, applianceId: saved.applianceId });
+  assert.equal(received.appliances.detail.appliance.displayName, '客間の掃除機');
+  assert.equal(received.appliances.detail.appliance.householdId, 'shared:' + groupId);
+});

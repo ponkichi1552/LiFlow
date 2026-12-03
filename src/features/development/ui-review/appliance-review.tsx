@@ -6,6 +6,7 @@ import { SettingsCheckbox } from '@/components/settings-checkbox';
 import { SettingsGroup } from '@/components/settings-controls';
 import { SettingsHeader } from '@/components/settings-header';
 import { MaintenanceTaskCard } from '@/features/appliance-care/appliance-detail-content';
+import { ApplianceNicknameEditor } from '@/features/appliance-care/appliance-nickname-editor';
 import { ApplianceCycleEditor } from '@/features/appliance-care/appliance-cycle-editor';
 import { ApplianceLibrary, type ApplianceLibraryItem } from '@/features/appliance-care/appliance-library';
 import { ApplianceTaskBook } from '@/features/appliance-care/appliance-task-book';
@@ -14,6 +15,7 @@ import type { AnalysisWorkSummary } from '@/features/appliance-care/analysis-wor
 import { automaticApplianceTasks, defaultApplianceCycles } from '@/features/appliance-care/auto-save-policy';
 import type { ApplianceCareAnalysisDraft, ApplianceCareTaskDraft } from '@/features/appliance-care/contracts';
 import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } from '@/features/appliance-care/display-name';
+import { applianceDisplayNameForNickname, applianceNickname } from '@/features/appliance-care/appliance-nickname';
 import { ManualAnalysisControls } from '@/features/appliance-care/manual-analysis-form';
 import { SharedApplianceDelete } from '@/features/appliance-care/shared-appliance-delete';
 import { toApplianceCareChore } from '@/features/appliance-care/to-chore-definition';
@@ -92,6 +94,7 @@ const dense = ['東棟の休憩室', '西棟の給湯室', '別館の受付', '�
 export const applianceReviewScenarios = [
   { id: 'library', label: '家電一覧・個人とグループ' },
   { id: 'empty', label: '家電一覧・未登録' },
+  { id: 'empty-pdf-only', label: '家電一覧・PDF閲覧のみ' },
   { id: 'dense-library', label: '家電一覧・16台' },
   { id: 'partial', label: '家電一覧・個人分が未取得' },
   { id: 'single', label: 'お手入れ1項目・周期の変更あり' },
@@ -108,9 +111,10 @@ export const applianceReviewScenarios = [
   { id: 'manual-status-error', label: '解析状況を読み込めない' },
 ] as const;
 
-type Panel = { view: 'library' } | { view: 'detail' | 'review'; appliance: SampleAppliance }
-  | { view: 'manual'; appliance: SampleAppliance; failed?: boolean; reanalysis?: boolean }
-  | { view: 'analysis-waiting'; appliance: SampleAppliance };
+const unreadableName = '見本_文字が読み取れない説明書.pdf';
+type Panel = { view: 'library' } | { view: 'detail' | 'review'; appliance: SampleAppliance; workId?: string }
+  | { view: 'manual'; appliance: SampleAppliance; failedFilename?: string; workId?: string; reanalysis?: boolean }
+  | { view: 'analysis-waiting'; work: AnalysisWorkSummary };
 const library: Panel = { view: 'library' };
 const missingModel = { ...fan, id: 'qa-unknown-model', modelNumber: null, analysis: { ...fan.analysis, model: null } };
 const pendingWork: AnalysisWorkSummary = { id: 'qa-work', filename: 'サーキュレーターの取扱説明書.pdf', state: 'pending' };
@@ -122,7 +126,7 @@ function startingPanels(scenario: string): Panel[] {
     case 'review': return [library, { view: 'review', appliance: humidifier }];
     case 'personal-review': return [library, { view: 'review', appliance: { ...humidifier, source: 'personal' } }];
     case 'manual-add': return [library, { view: 'manual', appliance: { ...humidifier, source: 'personal' } }];
-    case 'manual-error': return [library, { view: 'manual', appliance: humidifier, failed: true }];
+    case 'manual-error': return [library, { view: 'manual', appliance: humidifier, failedFilename: unreadableName }];
     default: return [library];
   }
 }
@@ -143,7 +147,7 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
   });
   const [statusError, setStatusError] = useState(scenario === 'manual-status-error');
   const [items, setItems] = useState<SampleAppliance[]>(() => {
-    if (scenario === 'empty') return [];
+    if (scenario === 'empty' || scenario === 'empty-pdf-only') return [];
     if (scenario === 'dense-library') return dense;
     if (scenario === 'partial') return mixed.filter(item => item.source === 'shared');
     if (scenario === 'personal-review') return [fan, kettle, { ...humidifier, source: 'personal' }];
@@ -162,12 +166,12 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
     return current.some(matches) ? current.map(other => matches(other) ? item : other) : [...current, item];
   });
   const openWork = (item: AnalysisWorkSummary) => {
-    if (item.state === 'pending') open({ view: 'analysis-waiting', appliance: missingModel });
-    else if (item.state === 'failed') open({ view: 'manual', appliance: missingModel, failed: true });
+    if (item.state === 'pending') open({ view: 'analysis-waiting', work: item });
+    else if (item.state === 'failed') open({ view: 'manual', appliance: missingModel, failedFilename: item.filename ?? '取扱説明書PDF', workId: item.id });
     else {
       const saved = items.find(value => value.id === missingModel.id) ?? missingModel;
       remember(saved);
-      open({ view: 'review', appliance: saved });
+      open({ view: 'review', appliance: saved, workId: item.id });
     }
   };
   if (panel.view === 'library') return <View style={styles.root}>
@@ -176,7 +180,8 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
     header={<AnalysisWorkRows items={work ? [work] : []} showScope={items.some(item => item.source === 'shared')}
       onRetry={statusError ? () => { setStatusError(false); setWork(pendingWork); } : undefined}
       onOpen={openWork} />}
-    joined={scenario !== 'empty' && scenario !== 'personal-review'}
+    analysisAvailable={scenario !== 'empty-pdf-only'} allowDeviceManual={scenario === 'empty-pdf-only'}
+    joined={scenario !== 'empty' && scenario !== 'empty-pdf-only' && scenario !== 'personal-review'}
     onOpen={(source, id) => {
       const item = items.find(row => row.source === source && row.id === id);
       if (item) open({ view: item.needsReview ? 'review' : 'detail', appliance: item });
@@ -186,9 +191,9 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
   if (panel.view === 'analysis-waiting') return <View style={styles.root}>
     <NavigationHeader><SettingsHeader title="家電を追加" onBack={back} backAccessibilityLabel="家電一覧へ戻る" /></NavigationHeader>
     <ScrollView contentContainerStyle={styles.form}>
-      <ManualAnalysisControls hasManual canAnalyze={false} disabled filename={work?.filename} phase="analyzing" onManual={() => {}} onAnalyze={() => {}} />
+      <ManualAnalysisControls hasManual canAnalyze={false} disabled filename={panel.work.filename} phase="analyzing" onManual={() => {}} onAnalyze={() => {}} />
       <AppButton title="確認用データの解析を完了" variant="quiet" onPress={() => {
-        setWork(current => current ? { ...current, state: 'ready' } : current);
+        setWork(current => current?.id === panel.work.id ? { ...current, state: 'ready' } : current);
         setPanels([library]);
       }} />
     </ScrollView>
@@ -196,12 +201,13 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
   const appliance = panel.view === 'detail'
     ? items.find(row => row.source === panel.appliance.source && row.id === panel.appliance.id) ?? panel.appliance
     : panel.appliance;
-  if (panel.view === 'manual') return <SampleManual appliance={appliance} failed={panel.failed} reanalysis={panel.reanalysis} onBack={back} backLabel={backLabel}
-    onAnalyzed={() => {
+  if (panel.view === 'manual') return <SampleManual appliance={appliance} failedFilename={panel.failedFilename} reanalysis={panel.reanalysis} onBack={back} backLabel={backLabel}
+    onAnalyzed={filename => {
       const result = appliance.analysis.tasks.length ? appliance : { ...appliance, analysis: { ...appliance.analysis,
         tasks: [task('水位窓を確認する', ['水位窓の目盛りが読めるか確かめる。'], { recommendedConditions: ['給水前'] })] } };
-      if (work?.id && appliance.id === missingModel.id) {
-        setWork({ ...work, state: 'ready' }); setPanels([library]); return;
+      if (panel.workId) {
+        setWork(current => current && current.id === panel.workId ? { ...current, filename, state: 'ready' } : current);
+        setPanels([library]); return;
       }
       if (result.source === 'personal') remember(result);
       setPanels(current => [...current.slice(0, -1), { view: 'review', appliance: result }]);
@@ -215,23 +221,22 @@ function ApplianceSession({ scenario, onExit }: { scenario: string; onExit?(): v
     }}
     onSave={updated => {
       remember(updated);
-      if (updated.id === missingModel.id) setWork(null);
+      if (panel.workId) setWork(current => current?.id === panel.workId ? null : current);
       setPanels([library, { view: 'detail', appliance: updated }]);
     }} />;
 }
 
-const unreadableName = '見本_文字が読み取れない説明書.pdf';
-function SampleManual({ appliance, failed = false, reanalysis = false, onBack, backLabel, onAnalyzed }: {
-  appliance: SampleAppliance; failed?: boolean; reanalysis?: boolean; onBack(): void; backLabel?: string; onAnalyzed(): void;
+function SampleManual({ appliance, failedFilename, reanalysis = false, onBack, backLabel, onAnalyzed }: {
+  appliance: SampleAppliance; failedFilename?: string; reanalysis?: boolean; onBack(): void; backLabel?: string; onAnalyzed(filename: string): void;
 }) {
   const readableName = appliance.modelNumber ? `見本_${appliance.modelNumber}_取扱説明書.pdf` : '見本_型番の記載がない取扱説明書.pdf';
-  const [filename, setFilename] = useState<string | undefined>(failed ? unreadableName : undefined);
+  const [filename, setFilename] = useState(failedFilename);
   const [choosing, setChoosing] = useState(false);
-  const [invalid, setInvalid] = useState(failed);
+  const [invalid, setInvalid] = useState(Boolean(failedFilename));
   const analyze = () => {
     if (!filename) return;
     if (filename === unreadableName) setInvalid(true);
-    else onAnalyzed();
+    else onAnalyzed(filename);
   };
   return <View style={styles.root}>
     <NavigationHeader><SettingsHeader title={reanalysis ? 'PDFを再解析' : appliance.source === 'shared' ? '共有家電を追加' : '家電を追加'} onBack={onBack} backAccessibilityLabel={backLabel} /></NavigationHeader>
@@ -281,6 +286,8 @@ function SampleBook({ appliance, reviewing, onBack, backLabel, onOpenSaved, onRe
     title={reviewing ? shared || appliance.id === missingModel.id ? '解析結果' : '周期の設定' : 'お手入れ方法'} onBack={onBack} backAccessibilityLabel={backLabel ?? (reviewing ? '戻る' : '家電一覧へ戻る')}
     header={<View style={styles.block}><Text accessibilityRole="header" style={styles.title}>{name}</Text>
       {subtitle ? <Text style={styles.note}>{subtitle}</Text> : null}
+      {!reviewing ? <ApplianceNicknameEditor shared={shared} revision={appliance.displayName} nickname={applianceNickname(appliance, appliance.displayName)}
+        onSave={async nickname => onSave({ ...appliance, displayName: applianceDisplayNameForNickname(appliance, nickname) })} /> : null}
       {onOpenSaved ? <AppButton title="お手入れ詳細を開く" accessibilityLabel="保存した家電のお手入れ詳細を開く" variant="quiet" onPress={onOpenSaved} /> : null}
       <Text style={styles.note}>{analysis.tasks.length ? `お手入れ ${analysis.tasks.length}項目` : 'お手入れ項目はありません。'}</Text>
       {reviewing && shared && analysis.tasks.length ? <Text style={styles.note}>選んだ項目は無効の共有家事として追加されます。</Text> : null}

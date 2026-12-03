@@ -85,7 +85,7 @@ function PersonalChoreGuideScreen() {
       setIsTriviaCollectionOpen(true);
     }} /></SafeAreaView>;
 
-  const guide = selectedChoreId ? <ChoreBook chores={bookChores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} chapterName={guideDisplayName} hasTabBar
+  const guide = selectedChoreId ? <ChoreBook chores={bookChores} selectedId={selectedChoreId} title="家事の説明" onBack={returnFromDetail} chapterName={guideDisplayName} pinChapterTitle hasTabBar
     renderChore={chore => <View style={{ gap: 12 }}>
       <ChoreGuide chore={chore} lookup={!returnTo && selectedChoreId === chore.id && libraryState.lookup?.id === chore.id ? libraryState.lookup.target : undefined} mode={snapshot.settings.frequencyMode} cadenceLabel={personalCadences?.[chore.id]?.label}
         dayReason={returnTo && chore.id === selectedChoreId ? personalGuideDayReason(personalCadences?.[chore.id]?.dayReason, params.scheduleId, params.scheduleDate) : undefined}

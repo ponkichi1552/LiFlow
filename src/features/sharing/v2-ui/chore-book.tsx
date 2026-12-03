@@ -55,7 +55,7 @@ export function V2ChoreBook({ model, personal, selectedId, source = 'shared', sc
     }} />;
   };
   if (isPersonal && !personal) return <View style={{ flex: 1, backgroundColor: palette.background }}><View style={{ paddingHorizontal: 18 }}><BackButton onPress={onBack} />{picker()}</View><Text style={styles.unavailable}>個人家事を読み込んでいます。</Text></View>;
-  return <ChoreBook key={selection.source} title="家事の説明" chores={chores} selectedId={selection.id} onBack={onBack} chapterName={guideDisplayName} hasTabBar={hasTabBar}
+  return <ChoreBook key={selection.source} title="家事の説明" chores={chores} selectedId={selection.id} onBack={onBack} chapterName={guideDisplayName} pinChapterTitle hasTabBar={hasTabBar}
     titleAccessory={picker}
     renderChore={chore => {
       const id = chore.id;

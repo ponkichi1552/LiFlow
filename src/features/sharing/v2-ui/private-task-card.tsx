@@ -27,7 +27,7 @@ export function V2PrivateTaskNotice({ overlay, sharedTimeZone }: { overlay?: V2P
 }
 
 /** The shared actions object is deliberately absent. Only the captured personal source accepts this checkbox. */
-export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = row.date, home = false, homeDate, compact = false, narrowCalendar, mixedSources = false, showCalendarTime = false, timeZone = 'Asia/Tokyo', onOpen, showHomeSource, overdue = false }: { row: V2PrivateTaskRow; source?: V2PrivateTaskSource; busy: boolean; feedback?: CompletionFeedback; today?: LocalDate; home?: boolean; homeDate?: LocalDate; compact?: boolean; narrowCalendar?: 'three' | 'week'; mixedSources?: boolean; showCalendarTime?: boolean; timeZone?: string; showHomeSource?: boolean; overdue?: boolean;
+export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = row.date, home = false, homeDate, compact = false, narrowCalendar, mixedSources = false, showCalendarTime = false, timeZone = 'Asia/Tokyo', onOpen, showHomeSource, overdue = false, homeRainNotice }: { row: V2PrivateTaskRow; source?: V2PrivateTaskSource; busy: boolean; feedback?: CompletionFeedback; today?: LocalDate; home?: boolean; homeDate?: LocalDate; compact?: boolean; narrowCalendar?: 'three' | 'week'; mixedSources?: boolean; showCalendarTime?: boolean; timeZone?: string; showHomeSource?: boolean; overdue?: boolean; homeRainNotice?: string;
   onOpen?: (schedule?: GuideSchedule) => void; run: (work: () => Promise<unknown>) => Promise<void> }) {
   const [open, setOpen] = useState(false); const chore = row.chore;
   const completed = feedback?.values.get(row.key) ?? row.completed;
@@ -37,7 +37,7 @@ export function V2PrivateTaskCard({ row, source, busy, run, feedback, today = ro
       detail={homeDate && row.graceDays === 3 && !overdue && row.date !== homeDate ? formatNumericDate(row.date, row.date.slice(0, 4) !== homeDate.slice(0, 4)) : undefined}
       calendarTimeLabel={showCalendarTime ? calendarChoreTimeLabel(row.calendarTime, timeZone) : undefined}
       provisional={row.provisional} contextLabel={row.calendarTimeIssue ? '時刻を確認' : row.provisional ? '次回の仮予定' : undefined}
-      seasonalWork={row.seasonalWork} overdue={overdue}
+      seasonalWork={row.seasonalWork} overdue={overdue} homeRainNotice={homeRainNotice}
       executionWindow={row.windowStart && row.windowEnd ? { start: row.windowStart, end: row.windowEnd } : undefined}
       urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: row.suggestedDate, windowStart: row.windowStart, windowEnd: row.windowEnd }, today)}
       onOpen={() => {

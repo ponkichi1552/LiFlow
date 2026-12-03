@@ -10,8 +10,8 @@ import { SettingsHeader } from './settings-header';
 type Chapter = { id: string; name: string };
 type Category = { name: string; chores: readonly Chapter[] };
 
-export function ChoreContents({ groups, category, selectedId, onSelect }: {
-  groups: readonly Category[]; category: string; selectedId?: string; onSelect(id: string): void;
+export function ChoreContents({ groups, category, selectedId, onSelect, itemLabel }: {
+  groups: readonly Category[]; itemLabel: string; category: string; selectedId?: string; onSelect(id: string): void;
 }) {
   const [open, setOpen] = useState(false);
   const colors = plannerColorsForScheme(useColorScheme());
@@ -22,7 +22,7 @@ export function ChoreContents({ groups, category, selectedId, onSelect }: {
     : groups[0]?.chores ?? [];
 
   return <>
-    <AppButton title="目次" accessibilityLabel="家事の目次を開く" compact variant="quiet" onPress={() => setOpen(true)} />
+    <AppButton title="目次" accessibilityLabel={`${itemLabel}の目次を開く`} compact variant="quiet" onPress={() => setOpen(true)} />
     {open ? <Modal visible presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} allowSwipeDismissal onRequestClose={close}>
       <SafeAreaProvider>
         <SafeAreaView style={[styles.sheet, { backgroundColor: colors.background }]} accessibilityViewIsModal>

@@ -51,7 +51,7 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture();
     try {
       const owner = await ui(f, 'owner', platform);
-      await owner.screen.press('代替日時を提案…'); await owner.screen.change('実施日', '2026-11-01');
+      await owner.screen.press('代替日時を提案…'); await owner.screen.change('予定日', '2026-11-01');
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await owner.screen.press('代替案を送らず戻る'); assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
       await owner.screen.press('代替日時を提案…'); await owner.screen.press('この日時を代替案として送る'); await f.deliver(f.owner);
@@ -81,10 +81,10 @@ for (const platform of ['ios', 'android']) {
   test(`${platform} v2 an incoming answer disables the old request editor and retains its input until explicit review`, async () => {
     const f = await decisionFixture();
     try {
-      const { screen, update } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('実施日', '2026-11-01');
+      const { screen, update } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('予定日', '2026-11-01');
       await f.a.actions.decide(f.request.operationId, 'counteroffer', { precision: 'date', date: '2026-11-02' }); await update();
       assert.ok(screen.text().includes('現在の状態：'));
-      assert.equal(screen.nodes().find((node) => node.props.accessibilityLabel === '実施日').props.value, '2026-11-01');
+      assert.equal(screen.nodes().find((node) => node.props.accessibilityLabel === '予定日').props.value, '2026-11-01');
       assert.equal(screen.button('この日時を代替案として送る').props.disabled, true);
       await screen.press('最新の申請内容を表示'); assert.ok(screen.text().includes('回答を端末に保存しています'));
       assert.equal(screen.nodes().some((node) => node.type === 'TextInput'), false);
@@ -94,7 +94,7 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture();
     try {
       const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…');
-      const field = screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === '実施日');
+      const field = screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === '予定日');
       field.props.onChangeText('2026-11-01'); await screen.button('この日時を代替案として送る').props.onPress(); await screen.flush();
       const decision = (await f.owner.repository.readState()).assessment.view.ofType('requestDecision')[0];
       assert.deepEqual(decision.payload.target, { precision: 'date', date: '2026-11-01' });
@@ -105,7 +105,7 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture({ fixed: true, timeZone: 'America/New_York' });
     try {
       const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…');
-      for (const [label, value] of [['実施日', '2026-11-01'], ['開始時刻', '01:30'], ['終了日', '2026-11-01'], ['終了時刻', '01:45']]) await screen.change(label, value);
+      for (const [label, value] of [['予定日', '2026-11-01'], ['開始時刻', '01:30'], ['終了日', '2026-11-01'], ['終了時刻', '01:45']]) await screen.change(label, value);
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await screen.press('この日時を代替案として送る');
       assert.ok(screen.text().includes('どの時刻か'));
@@ -192,7 +192,7 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture({ intervalDays: 3, anchorDate: '2026-10-24' });
     try {
       await f.a.actions.complete({ ...ref, anchorDate: '2026-10-24' }); await f.deliver(f.owner);
-      const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('実施日', '2026-10-28');
+      const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('予定日', '2026-10-28');
       const before = (await listSharingOutbox(f.owner.database, groupId)).length;
       await screen.press('この日時を代替案として送る'); assert.ok(screen.text().includes('最近実施されています'));
       assert.equal((await listSharingOutbox(f.owner.database, groupId)).length, before);
@@ -222,9 +222,9 @@ for (const platform of ['ios', 'android']) {
     const f = await decisionFixture({ intervalDays: 3, anchorDate: '2026-10-24' });
     try {
       await f.a.actions.complete({ ...ref, anchorDate: '2026-10-24' }); await f.deliver(f.owner);
-      const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('実施日', '2026-10-28');
+      const { screen } = await ui(f, 'owner', platform); await screen.press('代替日時を提案…'); await screen.change('予定日', '2026-10-28');
       await screen.press('この日時を代替案として送る'); const confirm = screen.button('確認して回答を保存');
-      const input = screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === '実施日');
+      const input = screen.nodes().find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === '予定日');
       input.props.onChangeText('2026-10-29'); await confirm.props.onPress(); await screen.flush();
       assert.equal((await f.owner.repository.readState()).assessment.view.ofType('requestDecision').length, 0);
       await screen.press('この日時を代替案として送る'); assert.ok(screen.text().includes('最近実施されています'));

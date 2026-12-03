@@ -27,7 +27,7 @@ export function V2ApplianceLibrary({ viewerUserId, groupId, appliances, personal
     ...groupRows.map(row => ({ ...row, source: 'shared' as const })),
   ];
   const analysis = useAnalysisWorkList(personalDatabase, viewerUserId, groupId);
-  return <ApplianceLibrary joined allowDeviceManual={allowDeviceManual} items={items} personalReady={Boolean(personal)} showPersonalUnavailable={showPersonalUnavailable} sharedReady={Boolean(appliances)}
+  return <ApplianceLibrary key={JSON.stringify([viewerUserId, groupId])} joined allowDeviceManual={allowDeviceManual} items={items} personalReady={Boolean(personal)} showPersonalUnavailable={showPersonalUnavailable} sharedReady={Boolean(appliances)}
     busy={busy} hasAnalysis={analysis.items.length > 0 || Boolean(analysis.failed)} analysisPending={analysis.pending} analysisAvailable={applianceAnalysisConfigured()}
     header={<>{header}<AnalysisWorkRows items={analysis.items} showScope onRetry={analysis.failed ? analysis.retry : undefined}
       onOpen={item => (item.groupId ? onReview : onPersonalReview)?.(item.applianceId, item.id)} /></>}

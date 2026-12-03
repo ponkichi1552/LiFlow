@@ -311,7 +311,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     return () => clearTimeout(timer);
   }, [month, choreThrough, busy, monthLoaded, onMonth]);
   const showMonth = view === 'month';
-  useEffect(() => () => setMonthChores(null), [showMonth]);
+  useEffect(() => () => setMonthChores(null), [view, visibleStart]);
   const monthWindow = useMemo(() => createCalendarMonthWindow(), []);
   const range = view === 'list' ? { from: date, through: addDays(date, agendaLength) }
     : { from: calendarMonth(month, -1), through: addDays(calendarMonth(month, 2), -1) };
@@ -747,7 +747,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const compactDays = view === 'week' ? weekDays : view === 'three' ? dayList : null;
   const isSummaryExpanded = (day: LocalDate) => expanded.has(day);
   const isVisibleChoreDay = (day: LocalDate) => {
-    if (!isSummaryExpanded(day) || !showChores(day)) return false;
+    if (view === 'week' || !isSummaryExpanded(day) || !showChores(day)) return false;
     const info = props.dayInfo(day);
     return !info.loaded || info.partial || (info.total ?? info.pending ?? 0) > 0;
   };
@@ -769,23 +769,23 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     const summary = choreSummary(day, cachedInfo);
     if (!summary) return null;
     const { info, count, status } = summary;
+    const label = status ?? `${count}件、未完了${info.pending ?? count}件${info.partial ? '、一部未取得' : ''}`;
+    if (view === 'week') return <MonthChoreCount day={day} active={monthChores?.day === day} label={label} onOpen={setMonthChores}
+      style={({ pressed }) => [styles.weekSummary, { minHeight: choreSummaryHeight },
+        (pressed || monthChores?.day === day) && styles.compactSummarySelected]}>
+      <Text numberOfLines={status || weekSummaryStacked ? 2 : 1} adjustsFontSizeToFit minimumFontScale={.85} style={styles.weekSummaryText}>
+        {status ?? <>{weekSummaryStacked ? '家事\n' : '家事 '}<Text style={styles.weekSummaryCount}>{count}</Text>件{info.partial ? '+' : ''}</>}
+      </Text>
+      <SymbolView name={{ ios: 'chevron.right', android: 'keyboard_arrow_right' }} size={9} tintColor={palette.accent} />
+    </MonthChoreCount>;
     const open = isSummaryExpanded(day);
-    const weekly = view === 'week';
     return <Pressable accessibilityRole="button" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の家事を${open ? '閉じる' : '開く'}`} accessibilityState={{ expanded: open }}
-      accessibilityValue={{ text: status ?? `${count}件、未完了${info.pending ?? count}件` }} onPress={() => toggleSummary(day)} style={({ pressed }) => [
-        weekly ? styles.weekSummary : styles.summary, { minHeight: choreSummaryHeight },
-        open && styles.compactSummarySelected,
+      accessibilityValue={{ text: label }} onPress={() => toggleSummary(day)} style={({ pressed }) => [
+        styles.summary, { minHeight: choreSummaryHeight }, open && styles.compactSummarySelected,
         pressed && { backgroundColor: open ? pressColors.tinted : palette.accentSoft },
       ]}>
-      {weekly ? <>
-        <Text numberOfLines={status || weekSummaryStacked ? 2 : 1} adjustsFontSizeToFit minimumFontScale={.9} style={styles.weekSummaryText}>
-          {status ?? <>{weekSummaryStacked ? '家事\n' : '家事 '}<Text style={styles.weekSummaryCount}>{count}</Text></>}
-        </Text>
-        <SymbolView name={{ ios: open ? 'chevron.up' : 'chevron.down', android: open ? 'keyboard_arrow_up' : 'keyboard_arrow_down' }} size={9} tintColor={palette.accent} />
-      </> : <>
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={styles.summaryTitle}>{status ?? `家事 ${count}件`}{!status && info.minutes && (view === 'day' || view === 'list') ? <Text style={styles.caption}> · 約{info.minutes}分</Text> : null}</Text>
-        <Chevron direction={open ? 'up' : 'down'} />
-      </>}
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.8} style={styles.summaryTitle}>{status ?? `家事 ${count}件`}{!status && info.minutes && (view === 'day' || view === 'list') ? <Text style={styles.caption}> · 約{info.minutes}分</Text> : null}</Text>
+      <Chevron direction={open ? 'up' : 'down'} />
     </Pressable>;
   };
   const summaryDetails = (day: LocalDate) => isVisibleChoreDay(day) ? <View style={styles.choreList}>{props.renderChores(day, view)}</View> : null;
@@ -1117,11 +1117,6 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       onHeight={measured => {
         if (measured > 0) setChoreContentHeights(before => before[key] === measured ? before : { ...before, [key]: measured });
       }}>
-      {view === 'week' ? <Pressable accessibilityRole="button" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の家事を1日表示で見る`}
-        onPress={() => { chooseView('day'); chooseDate(day); }}
-        style={({ pressed }) => [styles.weekOpenDay, pressed && styles.accentPressed]}>
-        <Text numberOfLines={2} style={styles.weekOpenDayText}>1日表示</Text>
-      </Pressable> : null}
       {props.renderChores(day, view)}
     </CalendarChoreScroll>;
   };
@@ -1251,7 +1246,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   const modeLabel = view === 'month' ? '月' : view === 'year' ? '年' : CALENDAR_DETAIL_LABELS[view];
   const Search = preview ? CalendarSearchContent : CalendarSearch;
   const yearBody = <CalendarYear initialYear={year} today={today} editorOpen={Boolean(activeEditor)} onMonth={next => navigateMonth(next)} onYear={setYear} onReady={yearReady} />;
-  const monthChoreInfo = showMonth && monthChores ? dayInfo(monthChores.day) : null;
+  const monthChoreInfo = monthChores && (showMonth || view === 'week' && showChores(monthChores.day)) ? dayInfo(monthChores.day) : null;
   const monthChoreCount = monthChoreInfo?.total ?? monthChoreInfo?.pending ?? 0;
   let monthChoreStatus: string | undefined;
   if (monthChoreInfo && (!monthChoreInfo.loaded || monthChoreInfo.partial)) {
@@ -1403,7 +1398,8 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     }} onSelect={destination => {
       setSearchOpen(false);
       const openChoreList = Boolean(destination.choreKey && hideDayChores && display.detail !== 'list');
-      const detail = openChoreList ? 'list' : display.detail;
+      const openChoreDay = Boolean(destination.choreKey && !destination.timedChoreId && display.detail === 'week');
+      const detail = openChoreList ? 'list' : openChoreDay ? 'day' : display.detail;
       if (destination.choreKey) {
         setSearchFocus({ ...destination, eventId: destination.timedChoreId ?? null, anchorDate: destination.date });
         if (!destination.timedChoreId || detail === 'list') setExpanded(before => new Set([...before].filter(day => day !== destination.date).concat(destination.date)));
@@ -1412,7 +1408,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       searchFocusTimer.current = setTimeout(() => setSearchFocus(null), 2500);
       preferred.current = Number(destination.date.slice(-2));
       if (date === destination.date && view === detail && timelineView) positioned.current = '';
-      else navigateMonth(calendarMonth(destination.date), preferred.current, detail, next => setView(next, !openChoreList));
+      else navigateMonth(calendarMonth(destination.date), preferred.current, detail, next => setView(next, !openChoreList && !openChoreDay));
       searchPosition.current = detail === 'list' ? null : destination;
       clearTimeout(todayTimer.current); todayTimer.current = setTimeout(() => recenter.current(), 0);
     }} /> : null}
@@ -1493,7 +1489,6 @@ const baseStyles = StyleSheet.create({
   weekDate: { minHeight: 30, minWidth: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   weekSummary: { flexDirection: 'row', gap: 1, justifyContent: 'center', alignItems: 'center' }, weekSummaryText: { fontSize: 12, lineHeight: 16, color: palette.ink, textAlign: 'center', flexShrink: 1 },
   weekSummaryCount: { fontWeight: '700', fontVariant: ['tabular-nums'] },
-  weekOpenDay: { minHeight: 36, justifyContent: 'center', alignItems: 'center' }, weekOpenDayText: { ...typography.small, textAlign: 'center', color: palette.accent, fontWeight: '600' },
   compactTimedEvent: { borderRadius: 4 },
   stackedTimedEvent: { borderLeftWidth: 0, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
   timedEventDuration: { position: 'absolute', left: 0, width: 3, borderLeftWidth: 3 },

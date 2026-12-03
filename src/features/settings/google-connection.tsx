@@ -18,7 +18,8 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
   const scope = useRef({ database, active: true });
   const [account, setAccount] = useState<GoogleSyncConnection | null>(null);
   const [savedCalendar, setSavedCalendar] = useState<{ database: SQLiteDatabase; enabled: boolean } | null>(null);
-  const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState<Error | null>(null);
+  const configurationMissing = error?.name === 'GoogleOAuthConfigurationError';
   useLayoutEffect(() => {
     const current = { database, active: true };
     scope.current = current;
@@ -46,7 +47,7 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
         if (current && id === version.current) {
           setAccount(null);
           setError(cause instanceof Error && cause.name === 'GoogleOAuthConfigurationError'
-            ? cause.message : 'Googleとの接続を確認できませんでした。');
+            ? cause : new Error('Googleとの接続を確認できませんでした。'));
         }
       }
       finally { if (current && id === version.current) setLoading(false); }
@@ -67,7 +68,7 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
     };
   }, [database]);
   const reconnect = async () => {
-    if (running.current || operation && !operation.acquire()) return null;
+    if (configurationMissing || running.current || operation && !operation.acquire()) return null;
     const current = scope.current;
     const isCurrent = () => alive.current && current.active && current === scope.current;
     running.current = true; ++version.current; setBusy(true); setError(null);
@@ -85,7 +86,7 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
         setAccount(null);
         if (!(cause instanceof Error && cause.name === 'GoogleAuthorizationCancelledError')) {
           setError(cause instanceof Error && cause.name === 'GoogleOAuthConfigurationError'
-            ? cause.message : 'Googleとの接続を完了できませんでした。権限を確認して再接続してください。');
+            ? cause : new Error('Googleとの接続を完了できませんでした。権限を確認して再接続してください。'));
         }
       }
       return null;
@@ -105,8 +106,8 @@ export function GoogleConnectionProvider({ database, children }: PropsWithChildr
       {account ? <View style={{ gap: 4 }}><Text style={{ ...typography.body, color: palette.ink }}>{account.label}</Text>
         {ready ? <SettingsStatus>Googleと接続済み</SettingsStatus> : null}</View> : null}
       {!ready ? <SettingsAction intent="primary" placement="page" compact={false} title={busy ? 'Googleと接続中…' : loading ? 'Googleの接続を確認中…' : account || previouslyConnected ? 'Googleに再接続' : 'Googleと接続'}
-        disabled={busy || loading || operation?.busy === true} onPress={() => void reconnect()} /> : null}
-      {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error}</Text> : null}
+        disabled={configurationMissing || busy || loading || operation?.busy === true} onPress={() => void reconnect()} /> : null}
+      {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error.message}</Text> : null}
     </View>
     {children}
   </GoogleConnectionContext.Provider>;

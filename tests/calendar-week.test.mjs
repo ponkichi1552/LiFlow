@@ -155,7 +155,7 @@ for (const platform of ['ios', 'android']) test(`${platform} day and week appoin
   assert.deepEqual(times, [opening], 'closing the meeting preserves the week scroll position');
 });
 
-for (const platform of ['ios', 'android']) test(`${platform} an expanded weekly chore can open its full-width day and retain the other expanded dates on return`, async t => {
+for (const platform of ['ios', 'android']) test(`${platform} weekly chore counts open the month-style list for only the selected date`, async t => {
   const next = addDays(day, 1);
   const selected = [];
   const label = value => formatJapaneseDate(value, { year: true });
@@ -166,16 +166,19 @@ for (const platform of ['ios', 'android']) test(`${platform} an expanded weekly 
     } });
   t.after(() => ui.unmount());
   await selectCalendarView(ui, '7日表示');
-  await ui.press(`${label(day)}の家事を開く`);
-  await ui.press(`${label(next)}の家事を開く`);
-  await layoutCalendarChores(ui, next, 396);
-  await ui.press(`${label(next)}の家事を1日表示で見る`);
-  assert.equal(selected.at(-1), next);
-  assert.equal(ui.button('カレンダーの表示を選択').props.accessibilityValue.text, '1日');
-  assert.equal(ui.button(`${label(next)}の家事を閉じる`).props.accessibilityState.expanded, true);
-  assert.ok(ui.text().includes(`家事一覧 ${next} day`));
-  await selectCalendarView(ui, '7日表示');
-  for (const date of [day, next]) assert.equal(ui.button(`${label(date)}の家事を閉じる`).props.accessibilityState.expanded, true);
+  const count = date => `${label(date)}の家事一覧`;
+  await ui.press(count(next));
+  assert.ok(ui.button('家事一覧を閉じる'));
+  assert.ok(ui.text().includes(`家事一覧 ${next} month`));
+  assert.ok(!ui.text().includes(`家事一覧 ${day} month`));
+  assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-fixed-chores'), false);
+  assert.deepEqual(selected, []);
+  await ui.press('家事一覧を閉じる');
+  assert.equal(ui.button(count(next)).props.accessibilityState.expanded, false);
+  await ui.press(count(day));
+  assert.ok(ui.text().includes(`家事一覧 ${day} month`));
+  await ui.press('家事一覧を閉じる');
+  assert.equal(ui.button('カレンダーの表示を選択').props.accessibilityValue.text, '7日');
 });
 
 for (const platform of ['ios', 'android']) test(`${platform} overlapping appointments keep their real duration and each of three simultaneous labels can be opened`, async t => {
@@ -379,7 +382,7 @@ for (const platform of ['ios', 'android']) test(`${platform} a dense cluster kee
   for (const entry of parts) assert.ok(ui.button(`${entry.title}を編集`));
 });
 
-for (const platform of ['ios', 'android']) test(`${platform} three and seven day calendars keep opened chores in their day column outside the timeline`, async t => {
+for (const platform of ['ios', 'android']) test(`${platform} three day calendars keep opened chores in their day column outside the timeline`, async t => {
   const next = addDays(day, 1); const name = 'エアコンのフィルターと吹き出し口の掃除';
   const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
     layoutEffect: effect => effect(), props: { today: day, timeZone: 'Asia/Tokyo', local: binding(),
@@ -394,53 +397,50 @@ for (const platform of ['ios', 'android']) test(`${platform} three and seven day
     const closedColumn = ui.nodes().find(node => node.props.testID === `calendar-chore-column:${closed}`);
     assert.ok(!closedColumn || !descendants(closedColumn).includes(`${name} ${closed}`));
   };
-  for (const [mode, timeline] of [['3日表示', 'calendar-timeline'], ['7日表示', 'calendar-week-time-scroll']]) {
-    await selectCalendarView(ui, mode);
-    const divider = date => ui.nodes().find(node => node.props.testID === `calendar-chore-divider:${date}`);
-    assert.equal(divider(day).props.pointerEvents, 'none');
-    assert.ok(divider(next));
-    const empty = addDays(day, 2);
-    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === label(empty, 'を開く')), false);
-    if (mode === '7日表示') assert.equal(divider(empty).props.style.at(-1).top, divider(day).props.style.at(-1).top);
-    else assert.equal(divider(empty), undefined);
-    await ui.press(label(day, 'を開く'));
-    await layoutCalendarChores(ui, day, 4 * 44);
-    const pane = find(ui, 'calendar-fixed-chores');
-    assert.equal(descendants(find(ui, timeline)).some(node => node === pane), false);
-    assert.equal(descendants(pane).filter(node => node.props?.accessibilityLabel?.endsWith('の家事一覧')).length, 1);
-    checkColumn(day, next);
-    await ui.press(label(next, 'を開く'));
-    await layoutCalendarChores(ui, next, 44);
-    assert.ok(ui.text().includes(`${name} ${day}`));
-    assert.ok(ui.text().includes(`${name} ${next}`));
-    assert.equal(ui.button(label(day, 'を閉じる')).props.accessibilityState.expanded, true);
-    const list = date => ui.nodes().find(node => node.props.accessibilityLabel === label(date, '一覧'));
-    list(day).props.onContentSizeChange(105, 4 * 44);
-    await ui.flush();
-    assert.equal(list(day).props.showsVerticalScrollIndicator, false, 'four rows fit when the day still has room for the timeline');
-    assert.equal(list(day).props.scrollEnabled, false, 'a fully visible list does not scroll into empty space');
-    list(day).props.onContentSizeChange(105, 660);
-    list(next).props.onContentSizeChange(105, 44);
-    await ui.flush();
-    assert.ok(divider(day), 'the boundary stays visible while that day is open');
-    assert.equal(list(day).props.scrollEnabled, true);
-    assert.equal(list(day).props.bounces, false, 'a fling past the final chore keeps the list visible');
-    assert.equal(list(day).props.showsVerticalScrollIndicator, true);
-    assert.equal(list(next).props.showsVerticalScrollIndicator, false);
-    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel?.startsWith(label(day, '一覧の'))), false);
-    const visibleChoreHeight = () => Object.assign({}, ...find(ui, `calendar-chore-column:${day}`).props.style.flat().filter(Boolean)).height;
-    const viewport = find(ui, 'calendar-viewport');
-    const oldChoreHeight = visibleChoreHeight();
-    viewport.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
-    await ui.flush();
-    assert.ok(visibleChoreHeight() < oldChoreHeight, 'a smaller content viewport caps a long chore list above the controls');
-    viewport.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
-    await ui.flush();
-    await ui.press(label(next, 'を閉じる'));
-    checkColumn(day, next);
-    await ui.press(label(day, 'を閉じる'));
-    assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-fixed-chores'), false);
-  }
+  await selectCalendarView(ui, '3日表示');
+  const divider = date => ui.nodes().find(node => node.props.testID === `calendar-chore-divider:${date}`);
+  assert.equal(divider(day).props.pointerEvents, 'none');
+  assert.ok(divider(next));
+  const empty = addDays(day, 2);
+  assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === label(empty, 'を開く')), false);
+  assert.equal(divider(empty), undefined);
+  await ui.press(label(day, 'を開く'));
+  await layoutCalendarChores(ui, day, 4 * 44);
+  const pane = find(ui, 'calendar-fixed-chores');
+  assert.equal(descendants(find(ui, 'calendar-timeline')).some(node => node === pane), false);
+  assert.equal(descendants(pane).filter(node => node.props?.accessibilityLabel?.endsWith('の家事一覧')).length, 1);
+  checkColumn(day, next);
+  await ui.press(label(next, 'を開く'));
+  await layoutCalendarChores(ui, next, 44);
+  assert.ok(ui.text().includes(`${name} ${day}`));
+  assert.ok(ui.text().includes(`${name} ${next}`));
+  assert.equal(ui.button(label(day, 'を閉じる')).props.accessibilityState.expanded, true);
+  const list = date => ui.nodes().find(node => node.props.accessibilityLabel === label(date, '一覧'));
+  list(day).props.onContentSizeChange(105, 4 * 44);
+  await ui.flush();
+  assert.equal(list(day).props.showsVerticalScrollIndicator, false, 'four rows fit when the day still has room for the timeline');
+  assert.equal(list(day).props.scrollEnabled, false, 'a fully visible list does not scroll into empty space');
+  list(day).props.onContentSizeChange(105, 660);
+  list(next).props.onContentSizeChange(105, 44);
+  await ui.flush();
+  assert.ok(divider(day), 'the boundary stays visible while that day is open');
+  assert.equal(list(day).props.scrollEnabled, true);
+  assert.equal(list(day).props.bounces, false, 'a fling past the final chore keeps the list visible');
+  assert.equal(list(day).props.showsVerticalScrollIndicator, true);
+  assert.equal(list(next).props.showsVerticalScrollIndicator, false);
+  assert.equal(ui.nodes().some(node => node.props.accessibilityLabel?.startsWith(label(day, '一覧の'))), false);
+  const visibleChoreHeight = () => Object.assign({}, ...find(ui, `calendar-chore-column:${day}`).props.style.flat().filter(Boolean)).height;
+  const viewport = find(ui, 'calendar-viewport');
+  const oldChoreHeight = visibleChoreHeight();
+  viewport.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+  await ui.flush();
+  assert.ok(visibleChoreHeight() < oldChoreHeight, 'a smaller content viewport caps a long chore list above the controls');
+  viewport.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
+  await ui.flush();
+  await ui.press(label(next, 'を閉じる'));
+  checkColumn(day, next);
+  await ui.press(label(day, 'を閉じる'));
+  assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-fixed-chores'), false);
 });
 for (const platform of ['ios', 'android']) test(`${platform} one and two day timelines recover readable names beside a long appointment`, async t => {
   const rows = [
@@ -717,17 +717,22 @@ for (const platform of ['ios', 'android']) test(`${platform} compact multi-day a
     const leftStart = titleStart('家族の旅行');
     const singleStart = titleStart(rows[1].title);
     for (const date of [middle, day, right]) {
-      await openOrClose(date, true);
+      if (mode === '7日表示') {
+        await ui.press(`${formatJapaneseDate(date, { year: true })}の家事一覧`);
+        assert.ok(ui.text().includes(`${date}の家事`));
+        await ui.press('家事一覧を閉じる');
+      }
+      else await openOrClose(date, true);
       assert.equal(titleStart('家族の旅行'), leftStart);
       assert.equal(titleStart(rows[1].title), singleStart);
       assert.equal(bar().left, original.left);
       assert.equal(bar().width, original.width);
     }
-    for (const date of [day, middle, right]) await openOrClose(date, false);
+    if (mode === '3日表示') for (const date of [day, middle, right]) await openOrClose(date, false);
   }
 });
 
-for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows align across dates and each chore list expands independently`, async t => {
+for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows and clock stay aligned when a chore list opens`, async t => {
   const middle = addDays(day, 1), right = addDays(day, 2), empty = addDays(day, 3), adjacent = addDays(day, -1);
   const dates = [adjacent, day, middle, right, empty];
   const rows = [
@@ -754,29 +759,20 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly all-day rows
   const before = insets();
   assert.ok(before[0] > 0);
   assert.deepEqual(before, dates.map(() => before[0]), 'dates with different all-day events or no chores share the same clock origin');
-  const label = date => `${formatJapaneseDate(date, { year: true })}の家事`;
-  assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === `${label(adjacent)}を開く`), false);
+  const label = date => `${formatJapaneseDate(date, { year: true })}の家事一覧`;
+  assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === label(adjacent)), false);
   const allDayBand = find(ui, 'calendar-fixed-all-day');
-  assert.equal(before[4], style(allDayBand).height + style(ui.button(`${label(empty)}を開く`)).minHeight);
-  await ui.press(`${label(day)}を開く`);
-  const body = () => find(ui, `calendar-chore-column:${day}`);
-  assert.deepEqual(insets(), before, 'the time grid does not move while the native chore height is unknown');
-  assert.equal(body().props.pointerEvents, 'none', 'an unmeasured pane cannot intercept the visible timeline');
-  await layoutCalendarChores(ui, day, 396);
-  assert.equal(style(body()).top, before[1], 'the all-day band stays above the opened chores');
-  assert.equal(insets()[1], before[1] + style(body()).height);
-  assert.ok(insets()[1] > before[1]);
-  assert.deepEqual([insets()[0], ...insets().slice(2)], [before[0], ...before.slice(2)]);
-  assert.equal(style(band()).left, bar.left);
-  assert.equal(style(band()).width, bar.width);
-  assert.equal(titleStart(), title);
-
-  await ui.press(`${label(empty)}を開く`);
-  await layoutCalendarChores(ui, empty, 396);
-  const emptyChores = find(ui, `calendar-chore-column:${empty}`);
-  assert.equal(style(emptyChores).top, before[4], 'a day without all-day events shares the all-day band before its own chores toggle');
-  assert.equal(insets()[4], before[4] + style(emptyChores).height);
-  await ui.press(`${label(empty)}を閉じる`);
+  assert.equal(before[4], style(allDayBand).height + style(ui.button(label(empty))).minHeight);
+  for (const date of [day, empty]) {
+    await ui.press(label(date));
+    assert.ok(ui.text().includes(`${date}の家事`));
+    await ui.press('家事一覧を閉じる');
+    assert.deepEqual(insets(), before, 'opening a chore list preserves the complete time grid');
+    assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-fixed-chores'), false);
+    assert.equal(style(band()).left, bar.left);
+    assert.equal(style(band()).width, bar.width);
+    assert.equal(titleStart(), title);
+  }
   await ui.press('深夜便を編集');
   assert.equal(opened.at(-1).value.startMinute, 5);
   await ui.press('閉じる');
@@ -800,9 +796,9 @@ for (const platform of ['ios', 'android']) test(`${platform} a weekly timed drag
   t.after(() => ui.unmount());
   await selectCalendarView(ui, '7日表示');
   find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 350 } } });
-  const label = `${formatJapaneseDate(day, { year: true })}の家事`;
-  await ui.press(`${label}を開く`);
-  await layoutCalendarChores(ui, day, 176);
+  const label = `${formatJapaneseDate(day, { year: true })}の家事一覧`;
+  await ui.press(label);
+  await ui.press('家事一覧を閉じる');
   const surface = () => find(ui, `calendar-movable-night:${source}`);
   const timeColumn = find(ui, `calendar-week-time:${day}`);
   const hourHeight = timeColumn.children[1].props.style.at(-1).top;
@@ -817,9 +813,9 @@ for (const platform of ['ios', 'android']) test(`${platform} a weekly timed drag
   const gesture = { dx: 0, dy: 0, numberActiveTouches: 1 };
   const point = dy => ({ nativeEvent: { pageX: 160, pageY: 10 + dy } });
   await begin();
-  surface().props.onPanResponderRelease(point(0), gesture);
+  surface().props.onPanResponderRelease(point(-hourHeight), gesture);
   await ui.flush();
-  assert.equal(writes.length, 0, 'a drop on the chores panel must never round into a hidden midnight slot');
+  assert.equal(writes.length, 0, 'a drop above the timeline must never round into a hidden midnight slot');
   await begin();
   const inset = date => Object.assign({}, ...find(ui, `calendar-week-time:${date}`).props.style.flat(Infinity).filter(Boolean)).transform[0].translateY;
   const move = point(inset(day) - inset(source) + hourHeight / 6);
@@ -1022,6 +1018,6 @@ for (const [platform, ...testNames] of [
     assert.equal(ui.button('会議を編集').props.onLongPress, undefined);
     await ui.press('時刻付き家事を編集'); assert.equal(opened, 1);
     assert.equal(ui.button('時刻付き家事を編集').props.onLongPress, undefined);
-    await ui.press('2026年11月10日の家事を開く'); assert.match(ui.text(), /家事:2026-11-10/u);
+    await ui.press('2026年11月10日の家事一覧'); assert.match(ui.text(), /家事:2026-11-10/u);
   });
 }

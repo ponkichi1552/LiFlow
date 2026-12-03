@@ -5,6 +5,7 @@ import type { EntityId } from '../../domain/shared/types';
 import type { ApprovedApplianceCareTask, ApplianceCareProductIdentity } from './to-chore-definition';
 import { applianceCareChoreName, toApplianceCareChore } from './to-chore-definition.ts';
 import { applianceDisplayName } from './display-name.ts';
+import { applianceNickname } from './appliance-nickname.ts';
 
 export function effectiveApplianceIntervalDays(
   manufacturerIntervalDays?: number,
@@ -110,7 +111,7 @@ export function planReviewedApplianceSave(options: {
   householdId: string; applianceId: string; now: string;
   product: Omit<ApplianceCareProductIdentity, 'applianceId'>;
   analysis: ApplianceCareAnalysisDraft; approvedTasks: readonly ApprovedApplianceCareTask[];
-  existingAppliance?: Pick<Appliance, 'manufacturer' | 'productName' | 'modelNumber' | 'createdAt'> & { manualDigest?: string | null };
+  existingAppliance?: Pick<Appliance, 'manufacturer' | 'productName' | 'modelNumber' | 'createdAt'> & { displayName?: string; category?: string | null; manualDigest?: string | null };
   allChores: readonly ChoreDefinition[]; newChoreId: (taskName: string) => string;
 }) {
   const { approvedTasks, allChores, applianceId, existingAppliance: existing } = options;
@@ -126,7 +127,7 @@ export function planReviewedApplianceSave(options: {
   }
   const appliance: Appliance = { id: applianceId, householdId: options.householdId, manufacturer: product.manufacturer,
     productName: product.productName, modelNumber: product.modelNumber, category: product.category ?? undefined,
-    displayName: applianceDisplayName(product), officialProductUrl: product.officialProductUrl, officialManualUrl: product.manualUrl,
+    displayName: (existing && applianceNickname(existing, existing.displayName)) || applianceDisplayName(product), officialProductUrl: product.officialProductUrl, officialManualUrl: product.manualUrl,
     analysis, createdAt: existing?.createdAt ?? options.now, updatedAt: options.now };
   const previous = allChores.filter((chore) => chore.applianceId === applianceId || (!chore.applianceId && product.manufacturer && product.productName && product.modelNumber
     && chore.applianceCareSource?.manufacturer === product.manufacturer && chore.applianceCareSource.productName === product.productName

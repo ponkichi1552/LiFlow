@@ -88,7 +88,7 @@ test('Home and Calendar open the same saved round explanation while library and 
 
   const calendar = screenHarness('src/app/(tabs)/explore.tsx', options);
   await openCalendarDay(calendar, scheduledDate);
-  await calendar.press(chore.name + 'の今回の日付を変更');
+  await calendar.press(chore.name + 'の予定日を変更');
   const edit = routes.pop();
   assert.equal(edit.pathname, '/calendar-chore-date');
   assert.deepEqual(edit.params, { choreId: chore.id, entryId: plan.id });
@@ -143,7 +143,7 @@ test('the shared home guide and calendar editor explain the applicable date inst
     ...props, month: range.from, selectedDate: date, onMonth() {}, onSelectDate() {}, onDate: (...args) => { toEdit = args; }, onRound() {},
   } });
   await openCalendarDay(calendar, date);
-  await calendar.press('床を掃除するの今回の日付を変更');
+  await calendar.press('床を掃除するの予定日を変更');
   assert.deepEqual(toEdit, [round.id, subject.id, date, anchorDate]);
   const editor = screenHarness('src/features/sharing/v2-ui/date-form.tsx', { exportName: 'V2DateForm', props: { ...props, initialDate: toEdit[2] } });
   await editor.press('日程の理由');

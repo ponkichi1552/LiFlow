@@ -226,7 +226,7 @@ for (const platform of ['ios', 'android']) {
       const day = screen.nodes().find((node) => node.props.accessibilityLabel?.startsWith('2026年10月12日') && /共有家事1件/u.test(node.props.accessibilityLabel));
       assert.ok(day);
       await openCalendarDay(screen, '2026-10-12');
-      await screen.press('過去の家事の今回の日付を変更');
+      await screen.press('過去の家事の予定日を変更');
       const changedDate = navigation.at(-1); assert.equal(changedDate[1].pathname, '/development/sharing-v2-preview/date');
       assert.equal(changedDate[1].params.anchorDate, '2026-10-12');
       assert.equal(screen.nodes().filter(node => node.props.accessibilityRole === 'checkbox').length, 0);
@@ -346,7 +346,7 @@ for (const platform of ['ios', 'android']) {
       assert.equal(navigation[0][1].pathname, '/development/sharing-v2-preview/date');
       assert.deepEqual(navigation[0][1].params, { occurrenceId: round.id, subjectId: round.subjects[0].id });
       cleanup(); ({ screen, leave } = await openRoute(f.preview, platform, 'date', params, navigation, '日時の指定・変更')); cleanup = leave;
-      await screen.change('実施日', '2026-10-28'); await screen.press('日時変更を保存');
+      await screen.change('予定日', '2026-10-28'); await screen.press('日時変更を保存');
       for (let i = 0; i < 30 && !screen.text().includes('日時指定を端末に保存'); i++) await screen.flush();
       assert.ok(screen.text().includes('日時指定を端末に保存')); const next = await f.preview.readModel();
       assert.deepEqual(next.plan.occurrences.find((r) => r.id === round.id).subjects[0].formalDate.target, { precision: 'date', date: '2026-10-28' });

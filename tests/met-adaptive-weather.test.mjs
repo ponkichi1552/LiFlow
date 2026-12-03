@@ -11,7 +11,7 @@ import { parseDetailedMetForecast, retainMetForecastDay, validDetailedMetForecas
 import { retainJmaForecastDay, selectJmaForecast } from '../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
 const { MetServerForecastProvider, weatherPlanningIntervals } = await import('../src/features/weather/met-server-provider.ts');
-const { dailyWeatherAt, detailedForecastDaysAt, homeForecastAt, homeForecastDetailsAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
+const { dailyWeatherAt, detailedForecastDaysAt, homeForecastAt, homeForecastDetailsAt, homeLaundryRainAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
 const { forecastMetricAxes, forecastRainSummary, forecastTemperatureSummary, hourlyForecastSeries, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, weatherLineRuns, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
 const { personalChoreUsesWeather } = await import('../src/features/weather/chore-weather.ts');
 const { searchJapaneseMunicipalities, municipalityWeatherLocation } = await import('../src/features/weather/municipality-search.ts');
@@ -116,6 +116,84 @@ function dragDay(scroll, dx) {
   scroll.onScroll(scrollOffset(x));
   scroll.onScrollEndDrag(scrollOffset(x));
   scroll.onMomentumScrollEnd(scrollOffset(x));
+}
+
+function hourStripControls(ui) {
+  const strip = ui.nodes().find(node => node.props.testID === 'weather-hour-strip');
+  const gesture = strip.props.simultaneousWith;
+  const end = 1180;
+  strip.props.onLayout({ nativeEvent: { layout: { width: 320 } } });
+  strip.props.onContentSizeChange(1500, 72);
+  return {
+    strip, gesture, end,
+    scrollTo(x) { strip.props.onScroll(scrollOffset(x)); },
+    start(numberOfTouches = 1) {
+      if (numberOfTouches === 1) gesture.onBegin({ absoluteX: 200, absoluteY: 100 });
+      gesture.onTouchesDown({ numberOfTouches });
+    },
+    release(dx = -80, dy = 0, canceled = false) {
+      gesture.onDeactivate({ absoluteX: 200 + dx, absoluteY: 100 + dy, translationX: 0, translationY: 0, canceled });
+    },
+  };
+}
+
+for (const platform of ['ios', 'android']) {
+  test(`${platform} the forecast hour strip shares midnight data and turns to 00:00 only on a further swipe from the end`, async t => {
+    const midnight = Date.parse('2026-11-06T00:00:00+09:00');
+    const weather = forecast(undefined, i => i === 15);
+    weather.points = [{ time: midnight - HOUR, details: { air_temperature: 17, apparent_air_temperature: 16 } },
+      { time: midnight, details: { air_temperature: 13, apparent_air_temperature: 10 } }];
+    const ui = screenHarness('src/features/weather/weather-forecast-screen.tsx', { exportName: 'WeatherForecastScreen', platform,
+      props: { cache: cache(weather), now: start, region: '新宿区', onBack() {} } });
+    t.after(() => ui.unmount());
+    const hour = prefix => ui.nodes().find(node => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.startsWith(prefix));
+    const plot = metric => ui.nodes().find(node => node.props.testID === 'weather-plot-' + metric).props.accessibilityValue.text;
+    const atEnd = () => { const c = hourStripControls(ui); c.scrollTo(c.end); return c; };
+    const controls = hourStripControls(ui);
+    const moves = [];
+    controls.strip.props.ref.current = { scrollTo: value => moves.push(value) };
+    const closingLabel = hour('24:00').props.accessibilityLabel;
+    assert.match(closingLabel, /24:00、雨、13度/u);
+    await ui.press(closingLabel);
+    hour('24:00').props.onLayout({ nativeEvent: { layout: { x: 1440, width: 60 } } });
+    assert.deepEqual(moves.at(-1), { x: controls.end, animated: false }, 'revealing the time leaves earlier hours visible to the left');
+    assert.equal(plot('air_temperature'), '24:00、13℃');
+    assert.equal(plot('precipitationAmount'), '24:00、予報なし', 'the next day’s one-hour accumulation stays on the next day');
+    await ui.press('体感温度');
+    assert.match(hour('24:00').props.accessibilityLabel, /体感温度10度/u);
+    assert.equal(plot('apparent_air_temperature'), '24:00、10℃');
+    await ui.press(hour('23:00').props.accessibilityLabel);
+    controls.scrollTo(100); controls.start(); controls.scrollTo(controls.end); controls.release(-310);
+    controls.start(); controls.release(-12);
+    controls.start(); controls.release(-40, 70);
+    controls.start(); controls.release(90);
+    controls.start(); controls.release(-90, 0, true);
+    controls.start(); controls.start(2); controls.release(-90);
+    await ui.flush();
+    assert.match(ui.text(), /11月5日（木）の天気/u);
+    assert.equal(plot('apparent_air_temperature'), '23:00、16℃');
+    controls.start(); controls.release(); controls.release();
+    await ui.flush();
+    assert.match(ui.text(), /11月6日（金）の天気/u);
+    assert.equal(hour('00:00').props.accessibilityState.selected, true);
+    assert.equal(hour('00:00').props.accessibilityLabel, '00:00、雨、体感温度10度');
+    assert.equal(plot('precipitationAmount'), '00:00〜01:00、1 mm');
+
+    const action = hour('24:00').props;
+    assert.ok(action.accessibilityActions.some(item => item.name === 'nextDay'));
+    action.onAccessibilityAction({ nativeEvent: { actionName: 'nextDay' } });
+    await ui.flush();
+    assert.match(ui.text(), /11月7日（土）の天気/u);
+    assert.equal(hour('00:00').props.accessibilityState.selected, true);
+    const lastDay = detailedForecastDaysAt(cache(weather), start).days.at(-1).date;
+    await ui.press(hour('11月' + Number(lastDay.slice(-2)) + '日').props.accessibilityLabel);
+    const last = atEnd();
+    assert.equal(last.gesture.enabled, false);
+    assert.equal(hour('24:00'), undefined, 'no reading exists at the far boundary of this forecast');
+    last.start(); last.release(); await ui.flush();
+    assert.match(last.strip.props.accessibilityLabel, new RegExp('11月' + Number(lastDay.slice(-2)) + '日'));
+    assert.match(ui.text(), new RegExp('11月' + Number(lastDay.slice(-2)) + '日.*の天気'));
+  });
 }
 
 test('weather swipes turn one day from a forecast panel while keeping it at the same reading position', async t => {
@@ -240,6 +318,12 @@ test('weather detail slides only for a selected new date, in its direction, and 
       offset.set(0);
     }
     assert.match(node('weather-plot-apparent_air_temperature').props.accessibilityValue.text, /^10:00、/u);
+    const hours = hourStripControls(ui);
+    hours.scrollTo(hours.end); hours.start(); hours.release();
+    await ui.flush();
+    assert.match(ui.text(), /11月6日（金）の天気/u);
+    assert.match(node('weather-plot-apparent_air_temperature').props.accessibilityValue.text, /^00:00、/u);
+    assert.deepEqual(transitions.slice(4), reduced ? [] : [[16, 0, 'system']], 'advancing from the hour strip uses the same single forward animation');
   }
 });
 
@@ -383,6 +467,42 @@ test('home forecast uses the shortest current interval and never substitutes pas
   assert.deepEqual(homeForecastAt(cached, start + HOUR)?.forecast, { condition: '雨', probability: null, night: false });
   assert.equal(homeForecastAt(cached, start + 6 * HOUR)?.forecast, null);
   assert.equal(homeForecastAt(cached, start + 73 * HOUR), null);
+});
+test('the laundry rain notice uses the start of the hourly rain window in Japanese time', () => {
+  const cached = cache(forecast('2026-11-05', index => index >= 6 && index < 8 || index === 15));
+  assert.deepEqual(homeLaundryRainAt(cached, start + HOUR), { date: '2026-11-05', text: '15時ごろから雨予報', next: start + 6 * HOUR });
+  assert.equal(homeLaundryRainAt(cached, start + 6 * HOUR), null, 'ongoing and tomorrow rain do not become a new rain start today');
+  cached.metAvailable = false;
+  cached.openMeteo = { regionId: cached.regionId, issued: start, checked: start, from: start, values: [],
+    details: { issued: start, checked: start, from: start, length: 6,
+      series: { precipitationMm: [0, 0, 0, 0, 0, 0.5] }, conditions: 'sssssr' } };
+  assert.deepEqual(homeLaundryRainAt(cached, start + HOUR), { date: '2026-11-05', text: '13時ごろから雨予報', next: start + 4 * HOUR });
+  assert.equal(homeLaundryRainAt(cached, start + 7 * HOUR), null, 'expired forecasts are not used');
+});
+test('home shows the rain time only for its scheduled, unfinished outdoor laundry', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: start + HOUR });
+  const date = '2026-11-05';
+  const h = createDatabase(); t.after(() => h.connection.close());
+  await repository.initializeLocalDatabase(h.database);
+  const base = await repository.loadPlannerSnapshot(h.database, date);
+  const names = ['洗濯', '室内干しの洗濯', '洗濯機のお手入れ', 'シーツの洗濯', 'タオルの洗濯'];
+  const chores = names.map((name, i) => ({ ...base.chores[0], id: `chore-${i}`, enabled: true, name,
+    laundryDryingPreference: i === 1 ? 'indoors' : undefined }));
+  const entries = chores.map((chore, i) => ({ id: `entry-${i}`, choreId: chore.id, householdId: chore.householdId,
+    suggestedDate: i === 4 ? addDays(date, 1) : date, cycleBaseDate: date, windowStart: date, windowEnd: addDays(date, 1),
+    assignedMemberIds: [], status: 'inWindow' }));
+  const snapshot = { ...base, today: date, chores, scheduleEntries: entries, completions: [{ id: 'done', choreId: chores[3].id,
+    scheduleEntryId: entries[3].id, householdId: chores[3].householdId, outcome: 'completed', scheduledDate: date, completedLocalDate: date,
+    completedAt: new Date(start).toISOString() }], settings: { ...base.settings, setupCompleted: true, weatherLocation: location } };
+  publishRegionalWeatherCache(h.database, cache(forecast(date, index => index === 6)));
+  const screen = screenHarness('src/app/(tabs)/index.tsx', { database: h.database, snapshot: () => snapshot, mocks: {
+    'expo-sqlite/kv-store': { __esModule: true, default: { getItemSync: key => key === 'liflow.home.show-weather.v1' ? 'week' : null } },
+  } });
+  t.after(() => screen.unmount());
+  const notice = '15時ごろから雨予報';
+  assert.equal(screen.text().split(notice).length - 1, 1);
+  assert.ok(screen.button('洗濯の説明を開く').props.accessibilityHint.includes(notice));
+  for (const name of names.slice(1)) assert.ok(!screen.button(name + 'の説明を開く').props.accessibilityHint.includes(notice));
 });
 test('home weather decoration uses current forecast periods and stops when they expire', () => {
   const now = Date.parse('2026-11-05T21:00:00+09:00');
@@ -666,7 +786,7 @@ test('temperature axes use readable steps and do not exaggerate constant or tiny
   assert.deepEqual(temperatureAxis(14, 14).ticks, [16, 14, 12]);
 });
 
-test('a forecast line can end at the next real midnight without including the next day in the hour strip or period totals', () => {
+test('a forecast line can end at the next real midnight without including the next day in period totals', () => {
   const now = start;
   const midnight = Date.parse('2026-11-06T00:00:00+09:00');
   const weather = cache(forecast(), now);
@@ -1046,6 +1166,11 @@ test('weather detail reaches the sixteenth supplied day and switches temperature
     await ui.press(lastDate.props.accessibilityLabel);
     assert.match(ui.text(), /11月20日（金）の天気/u);
     assert.ok(moves.some(x => x > 0));
+    const closing = ui.button('24:00、16度');
+    assert.equal(closing.props.accessibilityActions, undefined, 'a real boundary value on the final day has no next-day action');
+    await ui.press('24:00、16度');
+    assert.equal(node('weather-plot-air_temperature').props.accessibilityValue.text, '24:00、16℃');
+    assert.equal(hourStripControls(ui).gesture.enabled, false);
     await ui.press('09:00、16度');
     const air = node('weather-plot-air_temperature');
     assert.equal(air.props.accessibilityValue.text, '09:00、16℃');

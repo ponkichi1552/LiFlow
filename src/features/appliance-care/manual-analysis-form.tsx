@@ -59,7 +59,11 @@ export function ManualAnalysisControls({ retained, hasManual, filename, disabled
       </Text>
     </View>
     {phase === 'analyzing' ? <Text style={[typography.caption, { color: palette.muted }]}>家電一覧で状況を確認できます。</Text> : null}
-  </View> : unavailable ? <Text style={[typography.body, { color: palette.muted }]}>{reviewing ? filename ?? '保存済みの取扱説明書' : 'この環境ではPDFを解析できません。'}</Text>
+  </View> : unavailable ? <View style={{ gap: 8 }}>
+    {filename || reviewing ? <Text style={[typography.body, { color: palette.ink }]}>{filename ?? '保存済みの取扱説明書'}</Text> : null}
+    {invalidManual ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{invalidManual}</Text> : null}
+    {!reviewing ? <Text style={[typography.body, { color: palette.muted }]}>この環境ではPDFを解析できません。</Text> : null}
+  </View>
     : <ManualUploadInput retained={retained} selected={hasManual} filename={filename} disabled={inputDisabled}
     needsReplacement={Boolean(invalidManual)} analysisError={invalidManual} onPickingChange={onPickingChange} onChange={onManual} />;
 

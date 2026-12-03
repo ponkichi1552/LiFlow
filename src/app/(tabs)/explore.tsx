@@ -13,7 +13,7 @@ import type { LocalDate } from '@/domain/shared/types';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { useTaskCompletion } from '@/hooks/use-task-completion';
 import { PlannerCalendar } from '@/features/calendar/planner-calendar';
-import { MonthChoreNames } from '@/features/calendar/month-chore-popover';
+import { MonthChoreRows } from '@/features/calendar/month-chore-popover';
 import type { CalendarView } from '@/features/calendar/display-store';
 import { useLocalCalendar } from '@/features/calendar/use-local-calendar';
 import { personalCalendarTasks } from '@/features/calendar/personal-projection';
@@ -97,9 +97,9 @@ function PersonalCalendarScreen() {
       notice={error || completion.error ? <View style={styles.notice}><Text accessibilityRole="alert" style={styles.error}>{completion.error ?? error}</Text><AppButton title={completion.recoveryLabel ?? '表示を再読込'} variant="quiet" compact disabled={completion.pending.size > 0 || completion.reading} onPress={() => void completion.retryRead()} /></View> : null}
       renderChores={(date, view) => {
         const tasks = rowsFor(date); const previews = tentativeFor(date);
-        if (view === 'month') return <MonthChoreNames rows={[
-          ...tasks.map(task => ({ key: dateTaskKey(task), name: chores.get(task.choreId)?.name ?? '家事' })),
-          ...previews.map(row => ({ key: row.entry.id, name: row.chore.name })),
+        if (view === 'month') return <MonthChoreRows rows={[
+          ...tasks.map(task => ({ key: dateTaskKey(task), name: chores.get(task.choreId)?.name ?? '家事', completed: task.completed })),
+          ...previews.map(row => ({ key: row.entry.id, name: row.chore.name, completed: false })),
         ]} />;
         return <View style={styles.tasks}>{tasks.map(task => renderTask(task, date, view))}{previews.map(row => <TaskCheckboxRow key={row.entry.id} compact narrowCalendar={view === 'three' || view === 'week' ? view : undefined} provisional chore={row.chore} contextLabel="次回の仮予定" onOpen={() => open(row.chore.id)} executionWindow={{ start: row.entry.windowStart, end: row.entry.windowEnd }} />)}
           {!tasks.length && !previews.length ? <Text style={styles.caption}>この日の家事はありません。</Text> : null}</View>;

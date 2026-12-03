@@ -12,6 +12,8 @@ import { choreCadenceLabel, registeredChoreCycleDays } from '../../domain/chores
 import type { ApplianceCareReviewContext, ApplianceTaskCycleChange } from '@/platform/storage/repository';
 import { isRenderableApplianceAnalysis } from './analysis-validation';
 import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } from './display-name';
+import { applianceNickname } from './appliance-nickname';
+import { ApplianceNicknameEditor } from './appliance-nickname-editor';
 import { ApplianceTaskBook } from './appliance-task-book';
 import { manualModelPageLabel } from './manual-model-pages';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -20,13 +22,14 @@ import { manualEvidencePages } from './manual-page-evidence';
 import { ApplianceCycleEditor } from './appliance-cycle-editor';
 import { applianceTaskCadenceKey, findApplianceTaskChore } from './persistence-policy';
 
-export function ApplianceDetailContent({ context, returnTo, error, database, owner = null, onSaveCycle, onReload }: {
+export function ApplianceDetailContent({ context, returnTo, error, database, owner = null, onSaveCycle, onSaveNickname, onReload }: {
   context: ApplianceCareReviewContext;
   returnTo?: '/manual' | '/chores';
   error?: string;
   database?: SQLiteDatabase;
   owner?: string | null;
   onSaveCycle?(change: ApplianceTaskCycleChange): Promise<void>;
+  onSaveNickname?(nickname: string): Promise<void>;
   onReload?(): void;
 }) {
   const { appliance, chores, frequencyMode = 'balanced' } = context;
@@ -53,6 +56,7 @@ export function ApplianceDetailContent({ context, returnTo, error, database, own
         {error ? <Text style={styles.invalidLink}>{error}</Text> : null}
         <Text accessibilityRole="header" style={styles.modelTitle}>{primaryName}</Text>
         {secondaryName ? <Text style={styles.note}>{secondaryName}</Text> : null}
+        {onSaveNickname ? <ApplianceNicknameEditor nickname={applianceNickname(appliance, appliance.displayName)} revision={appliance.updatedAt} onSave={onSaveNickname} /> : null}
         {modelPage ? <Text style={styles.note}>{modelPage}</Text> : null}
         {manual ? <ApplianceManualAction {...manual} /> : null}
         <Text style={styles.note}>お手入れ {appliance.analysis.tasks.length}項目</Text>

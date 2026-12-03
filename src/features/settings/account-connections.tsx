@@ -13,11 +13,12 @@ import type { PrivateCalendarPairingReference, PrivateCalendarPairingRequest } f
 import type { HouseholdPlannerSettings as PlannerSettings } from '../../domain/chores/types';
 import type { Weekday } from '../../domain/shared/types';
 import { SettingsList } from './settings-navigation';
+import { AccountPersonalGoogleTasks, type PersonalTasksProps } from './personal-google-tasks-settings';
 import { GoogleConnectionProvider } from './google-connection';
 
 export function AccountConnections({ database, settings, personalTasks, calendarOptions, onTasksOpen }: {
   database: SQLiteDatabase; settings: Pick<PlannerSettings, 'restDays' | 'heavyDailyLimit' | 'normalDailyLimit'>;
-  personalTasks: ReactNode; calendarOptions: ReactNode; onTasksOpen(): void;
+  personalTasks: Omit<PersonalTasksProps, 'shared' | 'calendarOptions'>; calendarOptions(connected: boolean): ReactNode; onTasksOpen(): void;
 }) {
   const workspace = useContext(WorkspaceContext);
   const shared = workspace?.active?.protocol === 2 && workspace.active.userId === workspace.userId;
@@ -27,12 +28,12 @@ export function AccountConnections({ database, settings, personalTasks, calendar
   return <GoogleConnectionProvider key={scope} database={database}><SettingsList>
     <SettingsGroup title="Googleカレンダー">
       <PersonalGoogleCalendarSettings database={database} embedded />
-      {!shared ? calendarOptions : null}
       {shared ? <AccountSharedGoogleCalendar /> : null}
       {workspace?.userId ? <AccountCalendarSource userId={workspace.userId} /> : null}
     </SettingsGroup>
     <SettingsGroup title="Google Tasks">
-      {personalTasks}{shared ? <AccountSharedGoogleTasks /> : null}
+      <AccountPersonalGoogleTasks {...personalTasks} shared={shared} calendarOptions={shared ? undefined : calendarOptions} />
+      {shared ? <AccountSharedGoogleTasks /> : null}
     </SettingsGroup>
     {workspace?.userId ? <SettingsGroup title="生活リズムの端末間同期">
       <AccountDeviceSync key={workspace.userId} userId={workspace.userId} settings={settings} />

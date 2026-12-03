@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { SettingsCheckbox } from '../../components/settings-checkbox';
 import { SettingsAction, SettingsStatus } from '../../components/settings-controls';
@@ -5,10 +6,12 @@ import { palette, typography } from '../../components/planner-ui';
 import type { GoogleSyncState } from '../google-sync/contracts';
 import { useGoogleConnection } from './google-connection';
 
-export function AccountPersonalGoogleTasks({ state, busy, loaded, error, shared, onToggle, onSync }: {
+export interface PersonalTasksProps {
   state: GoogleSyncState | null; busy: boolean; loaded: boolean; error?: string | null; shared: boolean;
   onToggle(enabled: boolean, selectedSubject?: string): void; onSync(): void;
-}) {
+  calendarOptions?(connected: boolean): ReactNode;
+}
+export function AccountPersonalGoogleTasks({ state, busy, loaded, error, shared, onToggle, onSync, calendarOptions }: PersonalTasksProps) {
   const connection = useGoogleConnection();
   const enabled = state?.enabled === true && !state.disconnected;
   const connected = connection?.ready && connection.account?.subject === state?.accountSubject;
@@ -19,6 +22,7 @@ export function AccountPersonalGoogleTasks({ state, busy, loaded, error, shared,
       description={!enabled && connection?.ready ? '家事名・予定日・完了状態をGoogle Tasksへ送ります。' : undefined}
       value={enabled} disabled={disabled || !connection?.ready && !enabled}
       onValueChange={value => onToggle(value, value ? connection?.account?.subject : state?.accountSubject)} />
+    {calendarOptions?.(!needsReconnect && !connection?.busy)}
     {enabled && !needsReconnect && ['syncing', 'retryPending', 'error'].includes(state.status) ? <SettingsStatus>{state.status === 'syncing' ? '同期中…'
       : state.status === 'retryPending' ? '再試行待ち' : state.status === 'error' ? '同期エラー' : '有効'}</SettingsStatus> : null}
     {enabled && (!needsReconnect || connection?.ready) ? <SettingsAction intent={needsReconnect ? 'normal' : 'auxiliary'} placement="panel"

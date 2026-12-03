@@ -112,6 +112,9 @@ for (const platform of ['ios', 'android']) test(`${platform} laundry search open
   const params = {};
   const ui = screenHarness('src/app/(tabs)/guide.tsx', {
     platform, params,
+    // This route usually stubs the native book. Resolve its actual component to exercise the scroll callback.
+    transformSource: (path, source) => path.endsWith('/(tabs)/guide.tsx')
+      ? source.replace("'@/components/chore-book'", "'../../components/chore-book'") : source,
     snapshot: () => ({ household: { id: 'lookup-test' }, chores, settings: { frequencyMode: 'balanced' } }),
     mocks: { '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children } },
   });
@@ -142,6 +145,18 @@ for (const platform of ['ios', 'android']) test(`${platform} laundry search open
   await ui.press('洗濯の説明を開く');
   assert.equal(ui.button('素材別の洗い方・しまい方を開く').props.accessibilityState.expanded, false);
   assert.equal(ui.button('洗濯表示の見方を開く').props.accessibilityState.expanded, false);
+  const list = () => ui.nodes().find(node => node.type === 'FlatList');
+  const pinnedNames = () => {
+    const inDocument = new Set(ui.nodes(list().children));
+    return ui.nodes().filter(node => node.props.accessibilityRole === 'header' && !inDocument.has(node))
+      .map(node => node.children.join(''));
+  };
+  assert.ok(pinnedNames().includes('洗濯'));
+  const next = list().props.data[1];
+  list().props.onViewableItemsChanged({ viewableItems: [{ isViewable: true, item: next }] });
+  ui.render();
+  assert.ok(pinnedNames().includes(guideDisplayName(next)));
+  assert.ok(!pinnedNames().includes('洗濯'));
 });
 
 test('shared library opens a material for the selected audience and keeps the personal and shared guides independent', async t => {
@@ -164,6 +179,10 @@ test('shared library opens a material for the selected audience and keeps the pe
   await ui.change(label, 'しるく');
   await ui.press('洗濯の説明を開く');
   assert.equal(props.guideSource, 'shared');
+  const chapters = ui.nodes().find(node => node.type === 'FlatList');
+  const insideChapters = ui.nodes(chapters.children);
+  assert.ok(ui.nodes().some(node => node.props.accessibilityRole === 'header' && node.children.join('') === '洗濯'
+    && !insideChapters.includes(node)));
   assert.equal(ui.button('素材別の洗い方・しまい方を閉じる').props.accessibilityState.expanded, true);
   ui.nodes().find(node => node.props.accessibilityLabel === '個人用の家事説明').props.onPress();
   await ui.flush();
@@ -171,4 +190,40 @@ test('shared library opens a material for the selected audience and keeps the pe
   await ui.press('戻る');
   assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === label).props.value, 'しるく');
   assert.ok(ui.button('洗濯の説明を開く'));
+});
+
+test('every grouped recipe keeps a same-ID custom tip searchable, while withdrawn stock tips stay withdrawn', async () => {
+  const { guideSearchText } = await import('../src/features/chores/guide-search.ts');
+  const { viewedGuideTriviaEntries } = await import('../src/features/chores/practical-guide-copy.ts');
+  const grouped = createPersonalChoreDefinitions('test').filter(chore => groupedGuideFor(chore));
+  let examples = 0;
+  for (const chore of grouped) {
+    const visibleIds = new Set(viewedGuideTriviaEntries(chore).map(tip => tip.id));
+    for (const tip of chore.trivia ?? []) for (const field of ['title', 'body']) {
+      const custom = 'この家専用の確認事項' + examples++;
+      const changed = { ...chore, trivia: chore.trivia.map(row => row === tip ? { ...tip, [field]: custom } : row) };
+      assert.equal(groupedGuideFor(changed), undefined, chore.id + ' ' + field);
+      assert.equal(guideSearchText(changed).includes(custom), field === 'body' || visibleIds.has(tip.id), tip.id);
+      assert.ok(groupGuideEntries([chore, changed]).includes(changed));
+    }
+  }
+  assert.ok(examples > 0);
+});
+
+test('a reader can find and open a saved tip from the chore library', async t => {
+  const chores = createPersonalChoreDefinitions('test');
+  const original = chores.find(chore => chore.id === 'liflow-catalog-6.001');
+  const custom = '玄関に置いた専用の布を使う';
+  const changed = { ...original, trivia: original.trivia.map((tip, i) => i === 0 ? { ...tip, body: custom } : tip) };
+  let opened;
+  const library = screenHarness('src/features/chores/chore-library.tsx', { exportName: 'ChoreLibrary',
+    props: { chores: chores.map(chore => chore === original ? changed : chore), onOpen: id => { opened = id; } } });
+  t.after(() => library.unmount());
+  await library.change('家事、素材、困りごとを検索', custom);
+  await library.press(changed.name + 'の説明を開く');
+  assert.equal(opened, changed.id);
+  const detail = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide',
+    props: { chore: changed, mode: 'balanced' } });
+  t.after(() => detail.unmount());
+  assert.ok(detail.text().includes(custom));
 });

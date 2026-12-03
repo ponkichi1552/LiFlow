@@ -121,7 +121,7 @@ test('discarded and replaced analysis PDFs are removed only after their last loc
   const target = {};
   const oldManual = syntheticManual();
   const newManual = { ...oldManual, base64: syntheticPdf(2).toString('base64') };
-  const begin = (account, id, manual) => work.begin({ owner: account, id, target, baseUrl, request: { identifyFromManual: true, manual } });
+  const begin = (account, id, manual, filename) => work.begin({ owner: account, id, target, baseUrl, filename, request: { identifyFromManual: true, manual } });
   const count = () => connection.prepare('SELECT count(*) AS n FROM appliance_manual_documents').get().n;
 
   await assert.rejects(work.begin({ owner, id: 'wrong-pdf', target: { applianceId: 'unidentified-appliance' }, baseUrl,
@@ -130,11 +130,19 @@ test('discarded and replaced analysis PDFs are removed only after their last loc
   assert.equal(count(), 0, 'a different PDF does not leave a stored input or pending paid job');
   assert.deepEqual(await work.list(owner), []);
 
-  await begin(owner, 'old', oldManual);
+  const originalName = 'サーキュレーターの取扱説明書.pdf';
+  const replacementName = 'サーキュレーター改訂版.pdf';
+  await begin(owner, 'old', oldManual, originalName);
   await work.remove(owner, 'old');
   assert.equal((await work.read(owner, target)).state, 'pending');
   await work.finish(owner, 'old', output);
-  await begin(owner, 'new', newManual);
+  const [failed] = await work.list(owner);
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.filename, originalName);
+  assert.equal((await work.read(owner, target, failed.id)).filename, failed.filename);
+  await begin(owner, 'new', newManual, replacementName);
+  assert.equal(await work.read(owner, target, failed.id), null);
+  assert.equal((await work.read(owner, target, 'new')).filename, replacementName);
   assert.equal(count(), 1, 'replacement releases an unreferenced old document');
   const { manualDigest } = await work.read(owner, target);
   await begin(other, 'second', newManual);

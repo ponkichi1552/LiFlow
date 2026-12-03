@@ -32,10 +32,11 @@ function connections(platform, group = true, signedIn = true) {
   let personalCalendarRenders = 0; let taskOpenings = 0;
   const screen = screenHarness('src/features/settings/account-connections.tsx', { exportName: 'AccountConnections', platform,
     effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(),
-    props: { database: {}, settings: { restDays: [6, 7], heavyDailyLimit: 1, normalDailyLimit: 2 }, personalTasks: text('PERSONAL_TASKS'),
-      calendarOptions: text('CALENDAR_AVAILABILITY'), onTasksOpen: () => taskOpenings++ }, navigate: (...value) => moves.push(value), mocks: {
+    props: { database: {}, settings: { restDays: [6, 7], heavyDailyLimit: 1, normalDailyLimit: 2 }, personalTasks: { state: null, busy: false, loaded: true, onToggle() {}, onSync() {} },
+      calendarOptions: () => text('CALENDAR_AVAILABILITY'), onTasksOpen: () => taskOpenings++ }, navigate: (...value) => moves.push(value), mocks: {
       '@/contexts/workspace-context': { WorkspaceContext: context },
       '../../platform/google-tasks/google-sign-in-gateway': { readGoogleSyncConnection: async () => ({ subject: 'subject', label: 'TEST_GOOGLE', authorized: true }) },
+      './personal-google-tasks-settings': { AccountPersonalGoogleTasks: ({ calendarOptions }) => [text('PERSONAL_TASKS'), calendarOptions?.(true)] },
       '../calendar/personal-google-settings': { PersonalGoogleCalendarSettings: () => {
         personalCalendarRenders++;
         return text('PERSONAL_CALENDAR');
@@ -108,7 +109,7 @@ for (const platform of ['ios', 'android']) {
     assert.equal(h.screen.nodes().some(node => node.props.accessibilityRole === 'header' && node.props.children === '端末間同期'), false);
     assert.doesNotMatch(h.screen.text(), /共有家事|共有予定をGoogle/u); assert.deepEqual(h.calls, []);
     assert.equal(h.privateLoads.length, 0);
-    assert.match(h.screen.text(), /CALENDAR_AVAILABILITY/u); assert.equal(h.sourceLoads.length, 0);
+    assert.match(h.screen.text(), /PERSONAL_CALENDAR.*Google Tasks.*PERSONAL_TASKS.*CALENDAR_AVAILABILITY/u); assert.equal(h.sourceLoads.length, 0);
   });
 
   test(`${platform} account device sync opens locally and rejects a stale owner before protected reads`, async t => {

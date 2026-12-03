@@ -74,6 +74,34 @@ export type HomeForecastDay = { date: LocalDate; condition: string | null; proba
 export type ForecastPeriod = { start: number; end: number; condition: string | null; probability: number | null; amount: number | null; night: boolean };
 
 const startOfForecastDay = (date: LocalDate) => Date.parse(`${date}T00:00:00+09:00`);
+
+export function homeLaundryRainAt(cache: RegionalWeatherCache, now: number) {
+  const { met, openMeteoDetails, expires } = weatherDisplaySources(cache, now);
+  if (!met && !openMeteoDetails) return null;
+  const date = homeWeatherDate(now);
+  const currentHour = Math.floor(now / HOUR) * HOUR;
+  const end = startOfForecastDay(addDays(date, 1));
+  const metHours = new Map((met?.intervals ?? []).filter(interval => interval.start >= currentHour && interval.start < end
+    && interval.end - interval.start === HOUR && conditionLabel(interval.symbol) !== null).map(interval => [interval.start, interval.symbol]));
+  const rainAt = (hour: number) => {
+    const symbol = metHours.get(hour);
+    // The Open-Meteo rain condition at the ending timestamp describes the preceding hour.
+    if (symbol) return symbol.includes('rain');
+    const condition = openMeteoDetails && openMeteoConditionAt(openMeteoDetails, hour + HOUR);
+    return condition ? condition === '雨' : undefined;
+  };
+  let previous = rainAt(currentHour);
+  for (let hour = currentHour + HOUR; hour < end; hour += HOUR) {
+    const rain = rainAt(hour);
+    if (rain && previous !== true) {
+      const localHour = (hour - startOfForecastDay(date)) / HOUR;
+      return { date, text: previous === false ? `${localHour}時ごろから雨予報` : `${localHour}時台に雨予報`, next: Math.min(hour, expires) };
+    }
+    previous = rain;
+  }
+  return null;
+}
+
 export function jmaRainForDay(cache: RegionalWeatherCache, date: LocalDate, now: number) {
   const today = homeWeatherDate(now);
   if (date < today) return [];

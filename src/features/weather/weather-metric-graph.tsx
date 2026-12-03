@@ -72,7 +72,7 @@ export function MetricGraph({ metric, samples, axis, day, time, forecastTimes, i
   const period = sample?.end === undefined ? clock(time) : `${clock(sample.time)}〜${clock(sample.end)}`;
   const intervalMetric = plotted.every(point => point.end !== undefined);
   const ranges = metric === 'wind_speed' ? windRangeBands(plotted) : [];
-  const selectable = forecastTimes.filter(stamp => stamp < dayEnd);
+  const selectable = forecastTimes.filter(stamp => stamp <= dayEnd);
   const selectAt = (offset: number) => {
     if (!plotWidth.current || !selectable.length) return;
     const stamp = dayStart + ((offset / plotWidth.current * 300 - 4) / 292) * 86_400_000;

@@ -33,8 +33,8 @@ export function ChoreDateFields({ date, timed, displayTimeZone, disabled = false
     {timed.timeZone !== displayTimeZone ? <Text style={[typography.caption, { color: colors.muted }]}>地域：{timed.timeZone}</Text> : null}
   </SettingsPanel>;
   if (!date) return null;
-  if (Platform.OS !== 'ios') return <CalendarField label="今回の実施日" date={date} minute={0} mode="date" disabled={disabled} onDate={onDateChange} />;
-  return <DateTimePicker accessibilityLabel="今回の実施日" value={parseLocalDate(date)} mode="date" display="spinner" locale="ja-JP" timeZoneName="UTC"
+  if (Platform.OS !== 'ios') return <CalendarField label="今回の予定日" date={date} minute={0} mode="date" disabled={disabled} onDate={onDateChange} />;
+  return <DateTimePicker accessibilityLabel="今回の予定日" value={parseLocalDate(date)} mode="date" display="spinner" locale="ja-JP" timeZoneName="UTC"
     themeVariant={scheme === 'dark' ? 'dark' : 'light'} textColor={colors.ink} accentColor={colors.accent} disabled={disabled} style={styles.picker}
     onValueChange={(_event, value) => { if (!disabled && value && Number.isFinite(value.getTime())) onDateChange(value.toISOString().slice(0, 10) as LocalDate); }} />;
 }

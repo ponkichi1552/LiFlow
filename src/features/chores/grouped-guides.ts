@@ -1,3 +1,4 @@
+import { bundledGuideTrivia } from './practical-guide-copy.ts';
 import { presentedChoreRecipe } from '../../domain/chores/chore-presentation.ts';
 import type { ChoreDefinition } from '../../domain/chores/types.ts';
 
@@ -122,7 +123,15 @@ export function groupedGuideFor(chore: ChoreDefinition) {
     const saved = chore[field];
     return saved?.length === recipe[field].length && saved.every((line, index) => line === recipe[field][index]);
   });
-  if (!unchanged || chore.trivia?.some(article => !recipe.trivia.some(item => item.id === article.id))) return undefined;
+  if (!unchanged) return undefined;
+  for (const article of chore.trivia ?? []) {
+    const original = recipe.trivia.find(item => item.id === article.id);
+    if (!original) return undefined;
+    // Older definitions may retain the complete source line without a separate title.
+    if (!article.title && article.body === original.body) continue;
+    const expected = bundledGuideTrivia(original);
+    if (article.title !== expected.title || article.body !== expected.body) return undefined;
+  }
   return guide;
 }
 

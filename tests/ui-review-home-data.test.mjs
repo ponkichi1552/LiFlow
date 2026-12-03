@@ -298,25 +298,22 @@ for (const platform of ['ios', 'android']) {
     const screen = device(platform, 'mixed');
     t.after(() => screen.unmount());
     assert.match(screen.text(), /4件中1件/);
+    assert.match(screen.text(), /今週のおすすめはありません。/u);
     checkbox(screen, '洗面台の清掃（個人）を完了');
     checkbox(screen, '洗面台の清掃（共有）を完了');
-    const decorativeNodes = screen.nodes().filter(node => node.props.accessibilityElementsHidden)
-      .flatMap(node => screen.nodes(node.children));
-    assert.ok(decorativeNodes.some(node => node.props.testID === 'chore-source-personal'));
-    assert.ok(decorativeNodes.some(node => node.props.testID === 'chore-source-shared'));
-    assert.doesNotMatch(screen.text(), /洗面台の清掃(?:個人|共有)/u);
+    const sourceLabels = () => screen.nodes().filter(node => node.props.accessibilityElementsHidden)
+      .flatMap(node => screen.nodes(node.children))
+      .filter(node => node.type === 'Text' && ['個人', '共有'].includes(node.children.join('')))
+      .map(node => node.children.join('')).sort();
+    assert.deepEqual(sourceLabels(), ['個人', '共有']);
     assert.doesNotMatch(screen.text(), /あおい/u);
-    for (const [label, source] of [['個人', 'personal'], ['共有', 'shared']]) {
-      const sourceIconCount = () => screen.nodes().filter(node => node.props.accessibilityElementsHidden)
-        .flatMap(node => screen.nodes(node.children))
-        .filter(node => node.props.testID === `chore-source-${source}`).length;
-      const pendingIcons = sourceIconCount();
+    for (const label of ['個人', '共有']) {
       checkbox(screen, `洗面台の清掃（${label}）を完了`).props.onPress();
       await screen.flush();
-      assert.equal(sourceIconCount(), pendingIcons - 1);
+      assert.deepEqual(sourceLabels(), ['個人', '共有']);
       checkbox(screen, `洗面台の清掃（${label}）を未完了に戻す`).props.onPress();
       await screen.flush();
-      assert.equal(sourceIconCount(), pendingIcons);
+      assert.deepEqual(sourceLabels(), ['個人', '共有']);
     }
     await screen.press('担う');
     assert.ok(!screen.nodes().some(node => node.props.accessibilityLabel === '担う'));
@@ -419,6 +416,8 @@ test('home keeps the chore list visible when weather reschedules laundry or cann
     assert.doesNotMatch(screen.text(), /予報を取得できませんでした|合わせて洗濯予定を調整しました|Weather data/u);
   }
   assert.match(adjusted.text(), /31日（木）のおすすめ.*衣類・タオルの洗濯/u);
+  assert.match(adjusted.button('キッチンマットの洗濯の説明を開く').props.accessibilityHint, /15時ごろから雨予報/u);
+  assert.doesNotMatch(adjusted.button('衣類・タオルの洗濯の説明を開く').props.accessibilityHint, /雨予報/u);
   checkbox(unavailable, '衣類・タオルの洗濯を完了');
 });
 
@@ -647,7 +646,11 @@ for (const platform of ['ios', 'android']) test(`${platform} shared home and mon
     await calendar.press('家事一覧を閉じる');
     return names;
   };
-  assert.equal((await popoverNames(early)).filter(name => name === chore.name).length, 1);
+  const earlyRows = await popoverNames(early);
+  assert.equal(earlyRows.filter(name => name === chore.name).length, 1);
+  assert.ok(earlyRows.includes('完了'));
   assert.equal((await popoverNames(today)).includes(chore.name), false);
-  assert.equal((await popoverNames(next)).filter(name => name === chore.name).length, 1);
+  const nextRows = await popoverNames(next);
+  assert.equal(nextRows.filter(name => name === chore.name).length, 1);
+  assert.ok(nextRows.includes('未完了'));
 });

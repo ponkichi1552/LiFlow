@@ -146,6 +146,12 @@ for (const platform of ['ios', 'android']) test(`${platform} calendar settings h
       const items = ui.nodes([popup]);
       const labels = items.filter(node => node.type === 'Text').map(textContent);
       for (const name of names) assert.equal(labels.filter(text => text === name).length, 1);
+      const rowLabels = items.filter(node => node.props.accessible).map(node => node.props.accessibilityLabel);
+      const source = open === shared ? '、個人' : '';
+      assert.ok(rowLabels.includes(`個人の洗濯${source}、未完了`));
+      assert.ok(rowLabels.includes(`完了した掃除${source}、完了`));
+      assert.ok(labels.includes('未完了'));
+      assert.ok(labels.includes('完了'));
       assert.equal(labels.includes('共有'), open === shared);
       assert.equal(labels.includes('個人'), open === shared);
       assert.ok(labels.includes('10月27日（火）の家事'));

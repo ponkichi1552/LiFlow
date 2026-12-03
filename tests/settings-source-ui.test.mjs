@@ -375,6 +375,7 @@ for (const platform of ['ios', 'android']) test(`${platform} early settings adds
   const settle = async () => { for (let i = 0; i < 12; i++) { cleanups.push(...effects.splice(0).map(effect => effect())); await screen.flush(); } };
   await settle();
   focus();
+  assert.match(screen.text(), /負荷ごとの上限.*重い家事.*件\/日.*普通の家事.*件\/日.*1日の家事時間の上限/u);
   await screen.press('2026/11/04 休日以外'); await settle();
   const dateLimit = () => screen.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === '2026-11-04の家事時間上限');
   assert.ok(dateLimit(), 'the selected day exposes its own settings');
@@ -460,8 +461,11 @@ test('chore rows show their execution period without an early badge or source-sp
   for (const home of [true, false]) for (const completed of [false, true]) {
     const screen = screenHarness('src/components/task-checkbox-row.tsx', { exportName: 'TaskCheckboxRow', props: {
       chore: { name: '洗濯', category: '洗濯', estimatedMinutes: 30 }, executionWindow: { start: '2026-10-28', end: '2026-11-01' }, home, completed, onOpen() {}, onToggle() {} } });
-    assert.equal(screen.text().includes('推奨日前'), false); assert.match(screen.text(), home ? /10\/28.*11\/1/u : /10月28日.*11月1日/u);
-    assert.ok(screen.nodes().some(node => /10月28日.*11月1日/u.test(node.props.accessibilityHint ?? '')), 'spoken hints retain the full date range');
+    assert.equal(screen.text().includes('推奨日前'), false);
+    if (home && completed) assert.doesNotMatch(screen.text(), /10\/28|11\/1/u);
+    else assert.match(screen.text(), home ? /10\/28.*11\/1/u : /10月28日.*11月1日/u);
+    const speaksWindow = screen.nodes().some(node => /10月28日.*11月1日/u.test(node.props.accessibilityHint ?? ''));
+    assert.equal(speaksWindow, !(home && completed));
     assert.equal(Boolean(screen.nodes().find(node => node.props.accessibilityRole === 'button').props.accessibilityHint?.includes('推奨日前')), false);
   }
 });

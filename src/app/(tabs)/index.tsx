@@ -22,7 +22,8 @@ import { homeSummary } from '@/features/planner/home-summary';
 import { HomeHeader, HomeHeaderFrame, homeChoreListCorners, HomeLinks, HomeRecordChore, HomeMoreChores, LoadSortButton, HomeEmptyChores, HomeProgress, HomeWasteLabels, HomeWeekSwitcher, HomeUpcomingDate, HomeExpiredHeading, CompletionToast } from '@/components/home-ui';
 import { useHomeDisplay } from '@/hooks/use-home-display';
 import { WorkspaceContext } from '@/contexts/workspace-context';
-import { HOME_CHORE_PREVIEW_LIMIT, homeUpcomingTasks, homeUpcomingRange, homeTaskRows, legacyHomeChores, orderHomeTaskRows, isHomeTaskExpired, type HomeTaskRow, type HomeWeekScope } from '@/features/planner/home-presentation';
+import { choreOccurrenceName } from '@/domain/chores/occurrence-name';
+import { HOME_CHORE_PREVIEW_LIMIT, homeChoreTitlesWithMultipleSources, homeEmptyRecommendations, homeUpcomingTasks, homeUpcomingRange, homeTaskRows, legacyHomeChores, orderHomeTaskRows, isHomeTaskExpired, type HomeTaskRow, type HomeWeekScope } from '@/features/planner/home-presentation';
 import { isTaskUrgent } from '@/domain/scheduling/task-priority';
 import { commonChoreLinks } from '@/features/planner/common-chore-links';
 import { useCommonChoreHistory } from '@/hooks/use-common-chore-history';
@@ -182,13 +183,15 @@ function PersonalHomeScreen() {
   const needsChoreSetup = !sources.some(scope => scope.snapshot.chores.some(chore => chore.enabled && !chore.archived));
   const groupName = workspace?.active ? workspace.group?.displayName ?? snapshot.household.name : snapshot.household.name;
   const onRecord = () => router.push('/record-chore');
-  const renderTask = (row: HomeTaskRow, index: number, last: boolean, overdue = false, sectionDate = today) => {
+  const renderTask = (row: HomeTaskRow, index: number, last: boolean, showSource: boolean, overdue = false, sectionDate = today) => {
     const { task, chore, source } = row;
     const differentDay = !overdue && sectionDate === today && row.today !== today;
     return <HomeMotionRow key={row.key} index={index}>
       <TaskCheckboxRow chore={chore} home lastInList={last} completed={task.completed} source={source} mixedSources={mixedSources} overdue={overdue}
+        homeRainNotice={sectionDate === today && task.suggestedDate === row.today && forecast.rainNotice?.date === row.today ? forecast.rainNotice.text : undefined}
         seasonalWork={task.entry?.seasonalWork ?? task.completion?.seasonalWork}
-        contextLabel={combined ? source === 'personal' ? '個人' : groupName : undefined}
+        homeSourceLabel={showSource ? source === 'personal' ? '個人' : '共有' : undefined}
+        contextLabel={combined && !showSource ? source === 'personal' ? '個人' : groupName : undefined}
         detail={differentDay ? formatNumericDate(row.today, row.today.slice(0, 4) !== today.slice(0, 4)) : undefined}
         executionWindow={task.entry ? { start: task.entry.windowStart, end: task.entry.windowEnd } : task.completion?.scheduledWindowStart && task.completion?.scheduledWindowEnd ? { start: task.completion.scheduledWindowStart, end: task.completion.scheduledWindowEnd } : undefined}
         urgent={isTaskUrgent({ completed: task.completed, load: chore.load, recommendedDate: task.suggestedDate, windowStart: task.entry?.windowStart ?? task.completion?.scheduledWindowStart, windowEnd: task.entry?.windowEnd ?? task.completion?.scheduledWindowEnd }, row.today)}
@@ -198,13 +201,18 @@ function PersonalHomeScreen() {
     </HomeMotionRow>;
   };
 
-  const renderSection = (rows: readonly HomeTaskRow[], remaining: number, expanded: boolean, onToggle: () => void, overdue = false) => <>
-    <View style={taskListStyle}>{rows.slice(0, HOME_CHORE_PREVIEW_LIMIT).map((row, index, visible) =>
-      renderTask(row, index, index === visible.length - 1, overdue))}</View>
-    {remaining > 0 ? <HomeMoreChores count={remaining} expanded={expanded} section={overdue ? '期限を過ぎた家事' : '今日の家事'} onToggle={onToggle} /> : null}
-    {remaining > 0 && expanded ? <View style={taskListStyle}>{rows.slice(HOME_CHORE_PREVIEW_LIMIT).map((row, index) =>
-      renderTask(row, index + HOME_CHORE_PREVIEW_LIMIT, index === remaining - 1, overdue))}</View> : null}
-  </>;
+  const titleFor = ({ chore, task }: HomeTaskRow) => choreOccurrenceName(chore.name, task.entry?.seasonalWork ?? task.completion?.seasonalWork);
+  const renderSection = (rows: readonly HomeTaskRow[], remaining: number, expanded: boolean, onToggle: () => void, overdue = false) => {
+    const preview = rows.slice(0, HOME_CHORE_PREVIEW_LIMIT);
+    const duplicates = homeChoreTitlesWithMultipleSources(expanded ? rows : preview, titleFor);
+    return <>
+      <View style={taskListStyle}>{preview.map((row, index) =>
+        renderTask(row, index, index === preview.length - 1, duplicates.has(titleFor(row)), overdue))}</View>
+      {remaining > 0 ? <HomeMoreChores count={remaining} expanded={expanded} section={overdue ? '期限を過ぎた家事' : '今日の家事'} onToggle={onToggle} /> : null}
+      {remaining > 0 && expanded ? <View style={taskListStyle}>{rows.slice(HOME_CHORE_PREVIEW_LIMIT).map((row, index) =>
+        renderTask(row, index + HOME_CHORE_PREVIEW_LIMIT, index === remaining - 1, duplicates.has(titleFor(row)), overdue))}</View> : null}
+    </>;
+  };
 
   return (
     <PersonalHomeFrame today={today} workspaceName={snapshot.sharing ? groupName : undefined} backdrop={forecast.backdrop}
@@ -239,13 +247,15 @@ function PersonalHomeScreen() {
       {forecast.week ? <HomeWeeklyForecast {...forecast.week} showUnavailable onOpen={() => router.push('/weather-forecast')} /> : null}
       {showUpcoming ? <HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /> : null}
 
-      {upcomingByDate.length ? upcomingByDate.map(([date, entries]) => (
-        <View key={date} style={styles.dayGroup}>
+      {upcomingByDate.length ? upcomingByDate.map(([date, entries]) => {
+        const duplicates = homeChoreTitlesWithMultipleSources(entries, titleFor);
+        return <View key={date} style={styles.dayGroup}>
           <HomeUpcomingDate date={date} today={today} />
-          <View style={taskListStyle}>{entries.map((row, index) => renderTask(row, index, index === entries.length - 1, false, date))}</View>
-        </View>
-      )) : showUpcoming && upcomingKnown ? (
-        <Text style={[styles.emptyBody, styles.emptyWeek]}>{weekScope === 'current' ? '今週の残りの家事はありません。' : '来週の家事はありません。'}</Text>
+          <View style={taskListStyle}>{entries.map((row, index) =>
+            renderTask(row, index, index === entries.length - 1, duplicates.has(titleFor(row)), false, date))}</View>
+        </View>;
+      }) : showUpcoming && upcomingKnown ? (
+        <Text style={[styles.emptyBody, styles.emptyWeek]}>{homeEmptyRecommendations(weekScope)}</Text>
       ) : null}
 
       <HomeLinks onHistory={() => router.push('/history')} onWaste={() => router.push('/waste')} />

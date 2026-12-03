@@ -274,7 +274,7 @@ for (const platform of ['ios', 'android']) {
     await ui.press('家事を追加'); await ui.change('追加する既存の家事を検索', '床を掃除する'); await ui.press('床を掃除するを選択');
     assert.ok(ui.nodes().some(node => node.props.accessibilityLabel === '予定を保存'));
     assert.equal(ui.nodes().filter(node => node.type === 'Modal').length, 1);
-    assert.equal(ui.text().includes('家事の日付変更'), false); assert.equal(ui.text().includes('追加する家事の名前'), false);
+    assert.equal(ui.text().includes('予定日を変更'), false); assert.equal(ui.text().includes('追加する家事の名前'), false);
     assert.deepEqual(navigations, []);
     await ui.press('予定の編集を閉じる'); assert.deepEqual(navigations, []);
     assert.equal((await readLocalCalendar(h.database)).events.length, 0);
@@ -419,7 +419,7 @@ for (const platform of ['ios', 'android']) {
       props: { model, round, subject, actions: controller.actions, busy: false, run: work => work(), initialDate: '2026-10-28', onSaved: () => returned.push('calendar') } });
     t.after(() => ui.unmount());
     await flush(ui);
-    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '変更後の実施日を選択'), true);
+    assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '変更後の予定日を選択'), true);
     assert.equal(ui.nodes().some(node => node.props.accessibilityLabel === '無期限'), false);
     await ui.press('この日に変更'); await flush(ui); assert.deepEqual(returned, ['calendar']);
     const state = await d.repository.readState();

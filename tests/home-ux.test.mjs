@@ -117,7 +117,7 @@ test('weather background persists independently of the forecast row and can retu
   assert.equal(createHomeBackgroundStore(storage).getSnapshot(), 'standard');
 });
 
-test('upcoming home shows each occurrence once on its recommendation and preserves distinct cycles and recorded completion', async () => {
+test('upcoming home shows distinct pending cycles once and removes a recorded completion', async () => {
   const h = createDatabase();
   try {
     await repository.initializeLocalDatabase(h.database);
@@ -125,10 +125,10 @@ test('upcoming home shows each occurrence once on its recommendation and preserv
     const entries = [row('a', { choreId: chore.id, suggestedDate: addDays(today, 2), windowEnd: addDays(today, 5) }),
       row('b', { choreId: chore.id, suggestedDate: addDays(today, 5), windowEnd: addDays(today, 8) })];
     const record = done(entries[0]); const before = JSON.stringify(entries);
-    const selected = homeUpcomingTasks([...entries, entries[0]], [record], addDays(today, 1), addDays(today, 6), [chore]);
-    assert.deepEqual(selected.map(item => item.id), ['a', 'b']); assert.equal(selected[0].completed, true);
+    const selected = homeUpcomingTasks([...entries, entries[0]], [], addDays(today, 1), addDays(today, 6), [chore]);
+    assert.deepEqual(selected.map(item => item.id), ['a', 'b']);
     assert.equal(selected[0].entry.windowEnd, addDays(today, 5)); assert.equal(JSON.stringify(entries), before);
-    assert.equal(homeUpcomingTasks([], [record], addDays(today, 1), addDays(today, 6), [chore])[0].completion.id, record.id, 'recalculation cannot hide an already recorded future completion');
+    assert.deepEqual(homeUpcomingTasks(entries, [record], addDays(today, 1), addDays(today, 6), [chore]).map(item => item.id), ['b']);
     assert.equal(homeUpcomingTasks(entries, [], today, addDays(today, 1), [chore]).length, 0, 'availability alone does not duplicate the same occurrence on another day');
     for (const patch of [{ enabled: false }, { archived: true }, { householdId: 'foreign' }])
       assert.equal(homeUpcomingTasks(entries, [], today, addDays(today, 8), [{ ...chore, ...patch }]).length, 0);

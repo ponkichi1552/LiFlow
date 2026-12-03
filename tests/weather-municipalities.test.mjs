@@ -4,10 +4,66 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createDatabase } from './helpers/sqlite.mjs';
+import { screenHarness } from './helpers/screen-harness.mjs';
 const search = await import('../src/features/weather/municipality-search.ts');
 const { clothingRegionFor } = await import('../src/domain/scheduling/adaptive/seasonal.ts');
 const repository = await import('../src/platform/storage/repository.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
+
+for (const platform of ['ios', 'android']) {
+  test(`${platform} forecast location search keeps the displayed city separate from a fresh search and changes only after a choice`, async t => {
+    const home = search.searchJapaneseMunicipalities('新宿区')[0];
+    const other = search.searchJapaneseMunicipalities('横浜市')[0];
+    const settings = { weatherLocation: search.municipalityWeatherLocation(home, home.name) };
+    const reads = [];
+    const now = Date.parse('2026-12-04T10:00:00+09:00');
+    const ui = screenHarness('src/app/weather-forecast.tsx', { platform,
+      personalData: () => ({ snapshot: { settings } }),
+      mocks: {
+        '@/features/weather/home-forecast-row': { useHomeForecast: () => ({ now, cache: null }) },
+        '@/features/weather/use-selected-forecast': { useSelectedForecast: (_db, place, persist) => {
+          reads.push([place.id, persist]); return { now, cache: null, loading: false };
+        } },
+        '@/features/weather/use-municipality-suggestions': { useMunicipalitySuggestions: (query, enabled) => {
+          const candidates = enabled ? search.searchJapaneseMunicipalities(query) : [];
+          return { candidates, status: query.trim().length < 2 ? 'idle' : candidates.length ? 'results' : 'empty' };
+        } },
+      },
+    });
+    t.after(() => ui.unmount());
+    const fieldLabel = '予報を見る市区町村';
+    const field = () => ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === fieldLabel);
+    const open = candidate => ui.press('市区町村を検索、現在の表示は' + search.weatherRegionLabel(candidate.label));
+    await open(home);
+    assert.equal(field().props.value, '');
+    assert.equal(field().props.autoFocus, true);
+    assert.match(ui.text(), /東京都 新宿区/u);
+    assert.doesNotMatch(ui.text(), /市区町村が見つかりません/u);
+    await ui.change(fieldLabel, 'zzzzzzz');
+    assert.match(ui.text(), /市区町村が見つかりません/u);
+    await ui.press('検索語を消去');
+    assert.equal(field().props.value, '');
+    assert.doesNotMatch(ui.text(), /市区町村が見つかりません/u);
+    await ui.change(fieldLabel, '横浜');
+    ui.button('神奈川県 横浜市');
+    await ui.press('キャンセル');
+    assert.equal(field(), undefined);
+    assert.ok(reads.every(([id, persist]) => id === home.id && persist));
+    await open(home);
+    assert.equal(field().props.value, '');
+    await ui.change(fieldLabel, '横浜');
+    await ui.press('神奈川県 横浜市');
+    assert.equal(field(), undefined);
+    assert.deepEqual(reads.at(-1), [other.id, false]);
+    await open(other);
+    assert.equal(field().props.value, '');
+    assert.match(ui.text(), /神奈川県 横浜市/u);
+    await ui.change(fieldLabel, '新宿区');
+    await ui.press('東京都 新宿区');
+    assert.deepEqual(reads.at(-1), [home.id, true]);
+    assert.equal(settings.weatherLocation.municipalityId, home.id);
+  });
+}
 
 test('bundled Japanese municipality index is pinned complete and uses four-decimal public representative points', () => {
   const raw = readFileSync(new URL('../server/appliance-care-api/src/weather/municipalities-data.json', import.meta.url));

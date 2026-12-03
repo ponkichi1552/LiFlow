@@ -88,7 +88,7 @@ const samples: Record<Scenario, readonly Sample[]> = {
       recipe: 10 + index, ...(index % 2 ? { shared: 'each' } : {}), done: index % 6 === 0,
     }))],
   birthday: [{ recipe: 6, shared: 'open' }, { recipe: 24, done: true }],
-  weather: [{ recipe: 7, day: 1 }, { recipe: 8, day: 2 }, { recipe: 24 }],
+  weather: [{ recipe: 7, day: 1 }, { recipe: 8, day: 2 }, { recipe: 24 }, { recipe: 17 }],
   'weather-unavailable': [{ recipe: 7 }, { recipe: 24 }],
   'weather-rain': [{ recipe: 1 }, { recipe: 2 }, { recipe: 7, done: true }, { recipe: 24, done: true }],
   'weather-clear-night': [{ recipe: 1 }, { recipe: 2 }, { recipe: 7, done: true }, { recipe: 24, done: true }],

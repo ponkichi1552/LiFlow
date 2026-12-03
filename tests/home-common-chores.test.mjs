@@ -246,7 +246,7 @@ for (const platform of ['ios', 'android']) test(`${platform} common home uses on
 });
 
 function allHosts(items) { return items.flatMap(node => typeof node === 'object' && node ? [node, ...allHosts(node.children ?? [])] : []); }
-for (const platform of ['ios', 'android']) test(`${platform} home rows identify mixed sources in text and keep permitted checks independent of their guide`, async () => {
+for (const platform of ['ios', 'android']) test(`${platform} home rows preserve source icons for unique tasks and keep permitted checks independent of their guide`, async () => {
   const h = await fixture(); let opened = 0, checked = 0;
   try {
     const props = { chore: h.personal, home: true, mixedSources: true, source: 'personal', onOpen: () => opened++, onToggle: () => checked++ };
@@ -256,11 +256,16 @@ for (const platform of ['ios', 'android']) test(`${platform} home rows identify 
     assert.equal(allHosts(opener.children).some(node => node.props.accessibilityRole === 'checkbox'), false);
     await check.props.onPress(); assert.equal(checked, 1); assert.equal(opened, 0);
     await screen.press(`${h.personal.name}の説明を開く`); assert.equal(opened, 1); assert.equal(checked, 1);
-    assert.equal(screen.text().includes('手順を見る'), false); assert.match(screen.text(), /個人/u);
+    const sourceIcon = source => allHosts(screen.render()).some(node => node.props.testID === `chore-source-${source}`);
+    assert.equal(screen.text().includes('手順を見る'), false);
+    assert.doesNotMatch(screen.text(), /個人/u);
+    assert.ok(sourceIcon('personal'));
     props.source = 'shared'; screen.render();
-    assert.match(screen.text(), /共有/u);
+    assert.doesNotMatch(screen.text(), /共有/u);
+    assert.ok(sourceIcon('shared'));
     Object.assign(props, { mixedSources: false, onToggle: undefined }); screen.render();
     assert.doesNotMatch(screen.text(), /共有/u);
+    assert.ok(!sourceIcon('shared'));
     assert.ok(!screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'));
     await screen.press(`${h.personal.name}の説明を開く`); assert.equal(opened, 2);
     const stroke = allHosts(screen.render()).find(node => Array.isArray(node.props.style) && node.props.style.some(style => style?.borderRightWidth === 2));

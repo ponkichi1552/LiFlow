@@ -44,7 +44,7 @@ for (const platform of ['ios', 'android']) {
           movePersonalChoreDate: () => new Promise(resolve => { release = resolve; }) },
       } });
     t.after(() => screen.unmount()); await screen.flush();
-    screen.button('今回の実施日を保存').props.onPress();
+    screen.button('今回の予定日を保存').props.onPress();
     swipeRight(screen); assert.deepEqual(nav, []);
     await screen.flush(); swipeRight(screen); assert.deepEqual(nav, []);
     release(); await screen.flush(); assert.deepEqual(nav, ['back']);

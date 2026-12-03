@@ -99,12 +99,12 @@ function ChoreDateEditor({ params }: { params: { choreId: string; entryId: strin
   };
   return <View collapsable={false} style={{ backgroundColor: colors.surface }}>
     <Stack.Screen options={{ gestureEnabled: !busy }} />
-    <View style={styles.header}><CalendarSheetHeader title={timed ? '日時を変更' : '実施日を変更'} onClose={() => router.back()} closeLabel="家事の日付変更を閉じる"
-      onSave={() => void save()} saveLabel={timed ? '今回の日時を保存' : '今回の実施日を保存'} busy={busy} saveDisabled={!canSave} /></View>
+    <View style={styles.header}><CalendarSheetHeader title={timed ? '予定日時を変更' : '予定日を変更'} onClose={() => router.back()} closeLabel="家事の日付変更を閉じる"
+      onSave={() => void save()} saveLabel={timed ? '今回の予定日時を保存' : '今回の予定日を保存'} busy={busy} saveDisabled={!canSave} /></View>
     <ScrollView style={styles.body} contentContainerStyle={styles.content}>
       <Text accessibilityRole="header" style={[styles.name, { color: colors.ink }]}>{captured?.definition.name ?? data.snapshot?.chores.find(row => row.id === params.choreId)?.name ?? '家事'}</Text>
       {readState === 'loading' ? <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.muted }]}>家事を読み込み中…</Text> : null}
-      {readState === 'ready' && reviewDate && captured?.date ? <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.muted }]}>現在の実施日 {formatJapaneseDate(captured.date)}{captured.calendarTiming && !captured.calendarTiming.allDay ? ` ${minuteLabel(captured.calendarTiming.startMinute)}〜${minuteLabel(captured.calendarTiming.endMinute)}` : ''}</Text> : null}
+      {readState === 'ready' && reviewDate && captured?.date ? <Text accessibilityLiveRegion="polite" style={[styles.message, { color: colors.muted }]}>現在の予定日 {formatJapaneseDate(captured.date)}{captured.calendarTiming && !captured.calendarTiming.allDay ? ` ${minuteLabel(captured.calendarTiming.startMinute)}〜${minuteLabel(captured.calendarTiming.endMinute)}` : ''}</Text> : null}
       <ChoreDateFields date={selected} timed={timed} displayTimeZone={displayTimeZone} disabled={fieldDisabled} onDateChange={setDate}
         onTimedChange={update => setTimed(before => before && update(before))} />
       {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}

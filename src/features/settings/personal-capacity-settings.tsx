@@ -53,7 +53,7 @@ function CapacityForm({ source, today, restDays, limits, onDraftChange, onBlocke
   const raw = snapshot.raw; const selectedDay = raw.days.find(day => day.date === selectedDate);
   const colors = plannerColorsForScheme(useColorScheme());
   return render(<View style={styles.section}>
-    {limits ? <><Text style={styles.heading}>1日の家事件数の上限</Text><SettingsPanel>{limits}</SettingsPanel></> : null}
+    {limits ? <><Text accessibilityRole="header" style={styles.heading}>負荷ごとの上限</Text><SettingsPanel>{limits}</SettingsPanel></> : null}
     <Text style={styles.heading}>1日の家事時間の上限</Text>
     <SettingsPanel>{kinds.map(kind => <View key={kind.id} style={[styles.row, { borderTopColor: colors.border }]}>
       <Text style={styles.label}>{kind.label}</Text>

@@ -331,3 +331,38 @@ test('repository saves and retrieves appliance snapshots, separates no-cycle tas
     connection.close();
   }
 });
+
+test('a scoped personal nickname survives PDF review, rejects stale or other-owner edits and can return to the product name', async t => {
+  const { database, connection } = createDatabase();
+  t.after(() => connection.close());
+  await repository.initializeLocalDatabase(database);
+  const identity = product('扇風機', 'QA-F1');
+  const manual = syntheticManual();
+  const result = withUploadedManual({ analysis: analysis(identity.modelNumber,
+    [task('外側を拭く', 7, identity.manualUrl, '布で拭く')], '2026-10-24T01:00:00.000Z') }, manual);
+  const save = expected => repository.saveReviewedApplianceCare(database, { ...identity, applianceId: 'fan-1', manualUrl: result.officialSources.manualUrl },
+    result.analysis, result.analysis.tasks.map(task => ({ task })), manual, expected, 'owner');
+  await save(null);
+  const get = () => repository.loadApplianceCareReviewContext(database, 'fan-1', 'owner');
+  const before = await get();
+  const rename = (revision, nickname, viewer, guard = () => {}) => repository.renamePersonalAppliance(database, 'fan-1', revision, nickname, viewer, guard);
+  await assert.rejects(rename(before.appliance.updatedAt, '別居室', 'other'), ApplianceTaskCycleConflict);
+  await assert.rejects(rename(before.appliance.updatedAt, '別居室', null), ApplianceTaskCycleConflict);
+  let checks = 0;
+  await assert.rejects(rename(before.appliance.updatedAt, '持ち越さない呼び名', 'owner', () => {
+    if (++checks === 2) throw new Error('viewer changed');
+  }), /viewer changed/);
+  assert.deepEqual((await get()).appliance, before.appliance);
+  const updated = await rename(before.appliance.updatedAt, '  書斎の扇風機  ', 'owner');
+  await assert.rejects(rename(before.appliance.updatedAt, '古い画面', 'owner'), ApplianceTaskCycleConflict);
+  const named = await get();
+  assert.deepEqual(named.appliance, { ...before.appliance, ...updated, displayName: '書斎の扇風機' });
+  assert.deepEqual(named.chores, before.chores);
+  assert.equal(await repository.loadApplianceCareReviewContext(database, 'fan-1', 'other'), null);
+  await save(updated.updatedAt);
+  const reanalyzed = await get();
+  assert.equal(reanalyzed.appliance.displayName, '書斎の扇風機');
+  assert.equal(reanalyzed.appliance.localOwnerUid, 'owner');
+  await rename(reanalyzed.appliance.updatedAt, '', 'owner');
+  assert.equal((await get()).appliance.displayName, before.appliance.displayName);
+});

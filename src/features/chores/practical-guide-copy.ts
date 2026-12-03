@@ -88,6 +88,13 @@ export function viewedGuideTips(chore: GuideChore, tips: GuideTips): GuideTips {
   });
 }
 
+/** Personal recipes store a title and body on one line. Earlier definitions may still use that line verbatim. */
+export function bundledGuideTrivia(item: { title?: string; body: string }) {
+  if (item.title !== undefined) return { title: item.title, body: item.body };
+  const parts = /^([^：:]+)[：:]\s*([\s\S]*)$/u.exec(item.body);
+  return { title: parts?.[1] ?? '', body: parts?.[2] ?? item.body };
+}
+
 function viewedGuideTrivia(chore: GuideChore, trivia: ChoreTrivia, recipeId?: string): ChoreTrivia | undefined {
   const edits = recipeId ? revisions[recipeId]?.trivia : undefined;
   const titled = trivia.title ? edits?.find(([before]) => before === `${trivia.title}：${trivia.body}`) : undefined;
@@ -102,14 +109,19 @@ function viewedGuideTrivia(chore: GuideChore, trivia: ChoreTrivia, recipeId?: st
 
 /** Presentation additions also appear on existing installations without rewriting saved work. */
 export function viewedGuideTriviaEntries(chore: GuideChore & Pick<ChoreDefinition, 'trivia'>): ChoreTrivia[] {
-  const recipeId = recipeFor(chore)?.id;
+  const recipe = recipeFor(chore);
+  const recipeId = recipe?.id;
   const review = recipeId ? editorial[recipeId] : undefined;
   const entries = (chore.trivia ?? []).flatMap((item, index) => {
     const revised = viewedGuideTrivia(chore, item, recipeId);
     if (!revised) return [];
     const edit = review?.trivia?.[item.id];
     const article = edit && (edit[0].includes(item.body) || edit[0].includes(revised.body)) ? edit[1] : revised;
-    return article ? [{ ...article, id: item.id || String(index) }] : [];
+    if (!article) return [];
+    const bundled = article !== revised && recipe?.trivia?.find(source => source.id === item.id);
+    const editedTitle = bundled && item.title !== bundledGuideTrivia(bundled).title
+      && (item.title || item.body !== bundled.body);
+    return [{ ...article, id: item.id || String(index), title: editedTitle ? item.title : article.title }];
   });
   const addition = review?.addition;
   if (addition && !entries.some(item => item.id === addition.id)) entries.push(addition);

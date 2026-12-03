@@ -48,10 +48,10 @@ export default function PersonalChoreDateRoute() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '日付を保存できませんでした。'); }
     finally { lock.current = false; setBusy(false); }
   };
-  if (!data.snapshot) return <PlannerLoadState onEdgeBack={onBack} header={<SettingsHeader title="家事の日付変更" onBack={onBack} />} message="家事を読み込んでいます。" error={data.error} retry={data.refresh} />;
-  return <NavigationSwipeSurface onPrevious={onBack} enabled={!busy}><Page header={<SettingsHeader title="家事の日付変更" onBack={onBack} backDisabled={busy} action={{ title: '保存', accessibilityLabel: '今回の実施日を保存', onPress: () => void save(), disabled: busy || !captured || !selected || !entry }} />}>
+  if (!data.snapshot) return <PlannerLoadState onEdgeBack={onBack} header={<SettingsHeader title="予定日を変更" onBack={onBack} />} message="家事を読み込んでいます。" error={data.error} retry={data.refresh} />;
+  return <NavigationSwipeSurface onPrevious={onBack} enabled={!busy}><Page header={<SettingsHeader title="予定日を変更" onBack={onBack} backDisabled={busy} action={{ title: '保存', accessibilityLabel: '今回の予定日を保存', onPress: () => void save(), disabled: busy || !captured || !selected || !entry }} />}>
     <Text style={{ ...typography.title, color: colors.ink }}>{captured?.definition.name ?? data.snapshot.chores.find(row => row.id === params.choreId)?.name ?? '家事'}</Text>
-    {selected ? <SettingsPanel><View style={{ padding: 12 }}><CalendarField label="今回の実施日" date={selected} minute={0} mode="date" disabled={busy} onDate={setDate} borderless /></View></SettingsPanel> : null}
+    {selected ? <SettingsPanel><View style={{ padding: 12 }}><CalendarField label="今回の予定日" date={selected} minute={0} mode="date" disabled={busy} onDate={setDate} borderless /></View></SettingsPanel> : null}
     {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: colors.warning }}>{error}</Text> : null}
   </Page></NavigationSwipeSurface>;
 }

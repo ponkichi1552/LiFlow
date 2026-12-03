@@ -21,7 +21,7 @@ import { V2PrivateTaskCard } from './private-task-card';
 import { createV2WasteCalendarProjector } from '../v2/calendar-waste-policy.ts';
 import type { V2WasteOccurrence as V2WasteEntry } from '../v2/waste-state';
 import { PlannerCalendar } from '../../calendar/planner-calendar';
-import { MonthChoreNames } from '../../calendar/month-chore-popover';
+import { MonthChoreRows } from '../../calendar/month-chore-popover';
 import type { CalendarDayInfo, PlannerCalendarProps } from '../../calendar/planner-calendar';
 import type { LocalCalendarBinding } from '../../calendar/use-local-calendar';
 import { calendarChoreDisplayThrough } from '../../calendar/chore-display-range';
@@ -194,8 +194,11 @@ export function V2Calendar({ model, personal, privateOverlay: privateValue, priv
     wasteLabelsForDate={date => wasteForDate(date).filter(entry => entry.hidden !== true).map(entry => entry.occurrence.label)}
     renderChores={(date, view) => {
       const entries = entriesFor(date);
-      if (view === 'month') return <MonthChoreNames rows={entries.map(item => ({ key: item.key, source: item.source,
-        name: item.source === 'personal' ? item.row.chore.name : chores.get(item.entry.round.choreId)?.name ?? '共有家事' }))} />;
+      if (view === 'month') return <MonthChoreRows rows={entries.map(item => ({ key: item.key, source: item.source,
+        name: item.source === 'personal' ? item.row.chore.name : chores.get(item.entry.round.choreId)?.name ?? '共有家事',
+        completed: item.source === 'personal' ? completionValues.get(item.key) ?? item.row.completed
+          : visible(item.entry.round, item.entry.subject).showStatus ? item.entry.completed : undefined,
+      }))} />;
       const mixedSources = entries.some(item => item.source === 'personal') && entries.some(item => item.source === 'shared');
       const narrowCalendar = view === 'three' || view === 'week' ? view : undefined;
       return <View testID="calendar-chore-list">

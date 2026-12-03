@@ -183,6 +183,39 @@ test('Google connection cannot open duplicate authorization flows and retries af
   } finally { h.connection.close(); }
 });
 
+for (const platform of ['ios', 'android']) test(`${platform} account settings keep Calendar availability beside the Tasks switch and honor its prerequisites`, async t => {
+  const h = await fixture(); t.after(() => h.connection.close());
+  const subject = 'synthetic-owner', changes = [], foreground = [];
+  await repository.saveGoogleSyncState(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID, accountSubject: subject,
+    enabled: true, status: 'idle', retryCount: 0, updatedAt: new Date().toISOString() });
+  let currentSubject = 'other-synthetic-owner';
+  const screen = settingsScreen('account', { ...h.options, platform, appStateListener: fn => foreground.push(fn), mocks: {
+    ...settingsMocks,
+    '@/features/google-sync/google-oauth-config': { getGoogleSyncOAuthConfig: () => ({ configured: true }) },
+    '@/platform/google-tasks/google-sign-in-gateway': {
+      readGoogleSyncConnection: async () => ({ subject: currentSubject, label: 'TEST', authorized: true }),
+      hasGoogleTasksSession: async expected => expected === currentSubject, getCurrentGoogleSubject: async () => currentSubject,
+    },
+    '@/features/google-sync/calendar-settings': { configureGoogleCalendarAvailability: async (_db, value) => { changes.push(value); return true; } },
+    '@/features/google-sync/coordinator': { configurePersonalGoogleTaskSync, syncGoogleTasks: async () => ({ kind: 'success' }) },
+    '@/features/google-sync/background-task': { unregisterGoogleSyncBackgroundTask: async () => {} },
+  } });
+  t.after(() => screen.unmount());
+  const settle = async () => { for (let i = 0; i < 8; i++) await screen.flush(); };
+  const toggle = label => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === label);
+  const availability = () => toggle('カレンダーの空き時間を家事配分に使う');
+  await settle();
+  assert.match(screen.text(), /Google Tasks家事の同期✓?カレンダーの空き時間を家事配分に使う/u);
+  assert.equal(availability().props.accessibilityState.disabled, true);
+  availability().props.onPress(); assert.deepEqual(changes, []);
+  currentSubject = subject; foreground.forEach(fn => fn('active')); await settle();
+  assert.equal(availability().props.accessibilityState.disabled, false);
+  availability().props.onPress(); await settle(); assert.deepEqual(changes, [true]);
+  toggle('Google Tasksの自動同期').props.onPress(); await settle();
+  assert.equal(availability().props.accessibilityState.disabled, true);
+  availability().props.onPress(); assert.deepEqual(changes, [true]);
+});
+
 test('connected Google settings serialize sync, pause, calendar permissions and disconnect without deleting remote tasks', async () => {
   const h = await fixture();
   try {

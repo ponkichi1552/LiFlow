@@ -43,6 +43,12 @@ test('billing recovery shows the verified access and routes to one appropriate a
     Object.assign(props, { phase, entitlement, pending });
     screen.render();
     assert.match(screen.text(), expected);
+    if (entitlement?.status === 'grace') {
+      const until = new Date(entitlement.expiresAt).toLocaleString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+      const title = screen.nodes().find(node => node.props.accessibilityRole === 'header' && node.props.children === `${until}まで利用できます`);
+      assert.ok(title);
+      assert.ok(screen.text().indexOf(until) < screen.text().indexOf('猶予期間中'));
+    }
     missing(screen, '月額プランを購入');
     await screen.press(action);
   }

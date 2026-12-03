@@ -65,7 +65,6 @@ import { AccountSignOut, GoogleAccountSwitch } from '@/features/settings/google-
 import { AccountConnections } from '@/features/settings/account-connections';
 import { AccountDeletionScreen } from '@/features/settings/account-deletion-screen';
 import { accountDeletionEnabled } from '@/platform/sharing/account-deletion-config';
-import { AccountPersonalGoogleTasks } from '@/features/settings/personal-google-tasks-settings';
 import { AccountOperationContext } from '@/features/settings/account-operation';
 import { HomeWeatherModeSetting } from '@/features/weather/home-forecast-row';
 import { AppearanceControls, SettingsHeader, SettingsList, SettingsNavigationScreen, SettingsRow, SettingsSection, returnFromSettings, settingsCategory, settingsTitles, type SettingsCategory } from '@/features/settings/settings-navigation';
@@ -579,25 +578,24 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
     finally { endOperation('notifications'); setNotificationUpdating(false); }
   };
 
-  const calendarAvailabilityForm = googleSection && !snapshot.sharing ? <View style={{ gap: 12 }}>
-            <SettingsCheckbox label={section === 'account' ? '空き時間を家事配分に使う' : 'Googleカレンダーの予定を家事日調整に使う'}
-              description={!googleSyncState?.enabled ? 'Google Tasksの「家事の同期」をオンにすると使えます。' : section !== 'account' ? 'メインカレンダーの空き時間だけを使います。' : undefined}
-              accessibilityLabel="Googleカレンダーの予定を家事日調整に使う"
-              value={Boolean(calendarAvailabilityState?.enabled)} disabled={googleBusy || !googleSyncState?.enabled}
-              onValueChange={value => void toggleCalendarAvailability(value)} />
-            {calendarAvailabilityState?.enabled && calendarAvailabilityState.status === 'retryPending' ? <SettingsStatus>同期待ち</SettingsStatus> : null}
-            {calendarAvailabilityState?.status === 'permissionRequired' ? (
-              <SettingsAction title="カレンダーへのアクセスを許可" intent="auxiliary" placement="panel" onPress={() => void toggleCalendarAvailability(true)} disabled={googleBusy || !googleSyncState?.enabled} />
-            ) : null}
-            {calendarAvailabilityState?.lastErrorCode === 'calendar_api_not_enabled' ? (
-              <Text style={styles.error}>空き時間を取得できません。</Text>
-            ) : null}
-            {calendarAvailabilityMessage ? <Text style={styles.hint}>{calendarAvailabilityMessage}</Text> : null}
-
-  </View> : null;
-  const googleTasksForm = !googleSection ? null : section === 'account' ? <AccountPersonalGoogleTasks state={googleSyncState} shared={v2} loaded={googleLoadStatus === 'ready'} busy={googleBusy}
-    error={googleLoadStatus === 'error' ? '連携設定を読み込めませんでした。' : googleMessage?.kind === 'error' ? googleMessage.text : null}
-    onToggle={(value, subject) => void toggleGoogleSync(value, subject)} onSync={() => void syncGoogleNow()} /> : <View style={{ gap: 12 }}>
+  const calendarAvailabilityForm = (connected: boolean) => {
+    if (!googleSection || snapshot.sharing) return null;
+    const unavailable = !connected || !googleOAuthConfigured || !googleSyncState?.enabled || googleSyncState.disconnected || googleLoadStatus !== 'ready' || googleBusy;
+    const label = section === 'account' ? 'カレンダーの空き時間を家事配分に使う' : 'Googleカレンダーの予定を家事日調整に使う';
+    return <View style={{ gap: 12 }}>
+      <SettingsCheckbox label={label}
+        description={section === 'tasks' ? 'メインカレンダーの空き時間だけを使います。' : !googleSyncState?.enabled ? '「家事の同期」が必要です。' : undefined}
+        value={Boolean(calendarAvailabilityState?.enabled)} disabled={unavailable}
+        onValueChange={value => void toggleCalendarAvailability(value)} />
+      {calendarAvailabilityState?.enabled && calendarAvailabilityState.status === 'retryPending' ? <SettingsStatus>同期待ち</SettingsStatus> : null}
+      {calendarAvailabilityState?.status === 'permissionRequired' ? (
+        <SettingsAction title="カレンダーへのアクセスを許可" intent="auxiliary" placement="panel" onPress={() => void toggleCalendarAvailability(true)} disabled={unavailable} />
+      ) : null}
+      {calendarAvailabilityState?.lastErrorCode === 'calendar_api_not_enabled' ? <Text style={styles.error}>空き時間を取得できません。</Text> : null}
+      {calendarAvailabilityMessage ? <Text style={styles.hint}>{calendarAvailabilityMessage}</Text> : null}
+    </View>;
+  };
+  const googleTasksForm = section !== 'tasks' ? null : <View style={{ gap: 12 }}>
         <FeatureStatus
           title="Google Tasks"
           status={googleLoadStatus === 'loading' ? '確認中…' : googleLoadStatus === 'error' ? '連携設定を読み込めませんでした' : googleConnected ? '接続済み' : googleSyncState?.enabled ? '再認証が必要' : googleOAuthConfigured ? '未接続' : 'OAuth設定待ち'}
@@ -619,7 +617,7 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
               status={googleSyncState?.enabled ? googleSyncStatusLabel(googleSyncState.status) : '一時停止'}
               detail={googleSyncState?.status === 'idle' ? undefined : `最終同期：${formatSyncTimestamp(googleSyncState?.lastSuccessfulSyncAt)}`}
             />
-            {calendarAvailabilityForm}
+            {calendarAvailabilityForm(googleConnected)}
             <View style={styles.googleActions}>
               <SettingsAction intent={googleSyncState?.status === 'authRequired' ? 'normal' : 'auxiliary'} placement="page" title={googleBusy ? '同期中…' : googleSyncState?.status === 'authRequired' ? '再接続して同期' : '今すぐ同期'} onPress={() => void syncGoogleNow()} disabled={googleBusy || !googleSyncState?.enabled} />
               <SettingsAction intent="destructive" title="接続解除" onPress={() => void disconnectGoogle()} disabled={googleBusy} />
@@ -736,7 +734,10 @@ function SettingsContent({ section = 'rhythm', snapshot, loadError, refresh, dat
       <SettingsSection section={section} id="birthdays">{() => <BirthdaySettings database={database} today={snapshot.today} timeZone={snapshot.timeZone} embedded={section === 'general'} />}</SettingsSection>
       <SettingsSection section={section} id="credits">{() => <DataCredits inline />}</SettingsSection>
       <SettingsSection section={section} id="account">{() => <AccountOperationContext.Provider value={{ busy: googleBusy, acquire: accountActions.acquire, release: accountActions.release }}>
-          <AccountConnections database={database} settings={snapshot.settings} personalTasks={googleTasksForm} calendarOptions={calendarAvailabilityForm}
+          <AccountConnections database={database} settings={snapshot.settings} calendarOptions={calendarAvailabilityForm}
+            personalTasks={{ state: googleSyncState, loaded: googleLoadStatus === 'ready', busy: googleBusy,
+              error: googleLoadStatus === 'error' ? '連携設定を読み込めませんでした。' : googleMessage?.kind === 'error' ? googleMessage.text : null,
+              onToggle: (value, subject) => void toggleGoogleSync(value, subject), onSync: () => void syncGoogleNow() }}
             onTasksOpen={openAccountTasks} />
           {subscriptionRequired ? <SettingsList><SettingsRow title="月額契約" onPress={() => void autosave.navigate(() => router.push('/subscription'))} /></SettingsList> : null}
           <View style={{ gap: 8, marginTop: 16 }}><GoogleAccountSwitch {...accountActions} /><AccountSignOut {...accountActions} />
@@ -765,7 +766,7 @@ function Counter({ value, onChange, maximum, label }: {
         accessibilityRole="button" accessibilityLabel={`${label}を減らす`} accessibilityState={{ disabled: value <= 1 }}>
         <Text style={[styles.counterButton, { color: value <= 1 ? colors.disabled : colors.accent }]}>−</Text>
       </Pressable>
-      <Text style={styles.counterValue}>{value}<Text style={styles.counterUnit}> 件</Text></Text>
+      <Text style={styles.counterValue}>{value}<Text style={styles.counterUnit}> 件/日</Text></Text>
       <Pressable onPress={() => onChange(Math.min(maximum, value + 1))} disabled={value >= maximum}
         accessibilityRole="button" accessibilityLabel={`${label}を増やす`} accessibilityState={{ disabled: value >= maximum }}>
         <Text style={[styles.counterButton, { color: value >= maximum ? colors.disabled : colors.accent }]}>＋</Text>

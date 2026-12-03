@@ -39,7 +39,7 @@ for (const platform of ['ios', 'android']) {
     });
     t.after(() => screen.unmount());
     const title = '端末の説明書を開く';
-    assert.match(screen.text(), /端末の説明書を開く.*登録した家電はありません/u);
+    assert.match(screen.text(), /端末の説明書を開く.*登録した家電はありません。.*PDFの閲覧のみ可能です。/u);
     assert.doesNotMatch(screen.text(), /PDFから家電を追加できません/u);
     const press = screen.button(title).props.onPress;
     await Promise.all([press(), press()]); await screen.flush();
@@ -131,6 +131,31 @@ test('unavailable PDF analysis leaves saved appliances visible', async t => {
   assert.ok(saved);
   await screen.press(saved.props.accessibilityLabel);
   assert.deepEqual(calls, [['personal', 'saved']]);
+});
+
+test('the local-PDF-only hint is limited to the empty native library with analysis unavailable', t => {
+  const base = { items: [], analysisAvailable: false, allowDeviceManual: true, onOpen() {}, onAdd() {} };
+  for (const variation of [{ analysisAvailable: true }, { items: [{ id: 'saved', source: 'personal', displayName: '扇風機' }] },
+    { hasAnalysis: true }, { analysisPending: true }, { personalReady: false }, { allowDeviceManual: false }]) {
+    const screen = screenHarness('src/features/appliance-care/appliance-library.tsx', {
+      exportName: 'ApplianceLibrary', platform: 'ios', props: { ...base, ...variation },
+    });
+    t.after(() => screen.unmount());
+    assert.doesNotMatch(screen.text(), /PDFの閲覧のみ/u);
+  }
+});
+
+test('a failed saved PDF remains identifiable when the analysis service is unavailable', t => {
+  const name = 'サーキュレーターの取扱説明書.pdf';
+  const screen = screenHarness('src/features/appliance-care/manual-analysis-form.tsx', {
+    exportName: 'ManualAnalysisControls', props: { retained: true, hasManual: false, filename: name, unavailable: true,
+      disabled: false, canAnalyze: false, invalidManual: '文字を読み取れませんでした。',
+      onAnalyze: () => assert.fail('unavailable analysis'), onManual: () => assert.fail('unavailable picker') },
+  });
+  t.after(() => screen.unmount());
+  assert.ok(screen.text().includes(name));
+  assert.match(screen.text(), /文字を読み取れませんでした。.*この環境ではPDFを解析できません/u);
+  assert.throws(() => screen.button('解析内容を確認'), /missing button/);
 });
 
 test('unconfigured empty personal and shared libraries open appliance help without prompting a PDF or retry', async () => {
@@ -287,4 +312,62 @@ test('the appliance analysis list reads the committed WAL view during a planner 
     assert.equal(rows[0].state, 'pending');
   } finally { clearTimeout(deadline); finish(); await write; }
   assert.equal((await deviceAnalysisWork(database).list('owner'))[0].state, 'ready');
+});
+
+test('the actual appliance library combines scope and room, product or model terms and opens the matching ID', async t => {
+  const calls = [];
+  const fan = { productName: '卓上ファン', category: 'fan', manufacturer: '見本', modelNumber: 'FAN-01' };
+  const items = [
+    { ...fan, id: 'overlap', source: 'personal', displayName: '書斎の扇風機' },
+    { ...fan, id: 'overlap', source: 'shared', displayName: '客間の扇風機' },
+    { ...fan, id: 'guest', source: 'personal', displayName: '客間の扇風機' },
+  ];
+  const props = { items, joined: true, onAdd() {}, onOpen: (...args) => calls.push(args) };
+  const screen = screenHarness('src/features/appliance-care/appliance-library.tsx', { exportName: 'ApplianceLibrary', props });
+  t.after(() => screen.unmount());
+  const ids = () => screen.nodes().find(node => node.type === 'FlatList').props.data.map(item => [item.source, item.id]);
+  await screen.change('家電を検索', '客間　ＦＡＮ-０１');
+  assert.deepEqual(ids(), [['shared', 'overlap'], ['personal', 'guest']]);
+  await screen.press('共有');
+  assert.deepEqual(ids(), [['shared', 'overlap']]);
+  const row = screen.nodes().find(node => node.props.accessibilityLabel?.includes('のお手入れを開く'));
+  await screen.press(row.props.accessibilityLabel);
+  assert.deepEqual(calls, [['shared', 'overlap']]);
+  await screen.change('家電を検索', '書斎');
+  assert.match(screen.text(), /一致する家電はありません/u);
+  assert.doesNotMatch(screen.text(), /登録した家電はありません/u);
+  await screen.press('個人');
+  assert.deepEqual(ids(), [['personal', 'overlap']]);
+  await screen.press('検索語を消去');
+  await screen.press('すべて');
+  assert.equal(ids().length, 3);
+  props.items = items.slice(0, 1);
+  screen.render();
+  assert.throws(() => screen.button('共有'), /missing button/);
+  assert.equal(screen.nodes().some(node => node.props.accessibilityLabel === '家電を検索'), false);
+});
+
+test('the personal detail route saves the room nickname to the same appliance shown by the normal library', async t => {
+  const repo = await import('../src/platform/storage/repository.ts');
+  const { applianceResult } = await import('./helpers/sharing-v2-appliance.mjs');
+  const { database, connection } = createDatabase();
+  t.after(() => connection.close());
+  await repo.initializeLocalDatabase(database);
+  const { product, analysis, officialSources } = applianceResult();
+  await repo.saveReviewedApplianceCare(database, { ...product, applianceId: 'my-cleaner', manualUrl: officialSources.manualUrl },
+    analysis, [], undefined, null, 'owner');
+  let focus;
+  const screen = screenHarness('src/app/(tabs)/manual/appliances/[id]/index.tsx', {
+    database, params: { id: 'my-cleaner', returnTo: '/manual' }, focusEffect: callback => { focus = callback; },
+    mocks: { '@/hooks/use-workspace': { useWorkspace: () => ({ userId: 'owner' }) }, '@/platform/storage/repository': repo },
+  });
+  const cleanup = focus();
+  t.after(() => { cleanup(); screen.unmount(); });
+  await screen.flush();
+  await screen.press('呼び名を編集');
+  await screen.change('家電の呼び名', '階段下の掃除機');
+  await screen.press('呼び名を保存');
+  assert.match(screen.text(), /階段下の掃除機/u);
+  assert.deepEqual((await readPersonalApplianceLibrary(database, 'owner')).map(item => [item.id, item.displayName]), [['my-cleaner', '階段下の掃除機']]);
+  assert.deepEqual(await readPersonalApplianceLibrary(database, 'other'), []);
 });

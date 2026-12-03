@@ -30,7 +30,7 @@ function ChoreCell({ children, style, onLayout, onFocusCapture }: Pick<ViewProps
 
 /** A continuous, virtualized document. The header and category rail never scroll away. */
 export function ChoreBook<T extends PresentedChore & { id: string; name: string } = ChoreDefinition>({ chores, selectedId, renderChore, onBack, header, title, titleAccessory, hasTabBar = false, banner, collapseSplits = false, beforeCollapse,
-  chapterGroups, chapterName, showCategory = true, showIndex = true, embedded = false, cardChapters = false, itemLabel = '家事', backAccessibilityLabel, backDisabled = false, renderBatchSize = 2, footer, bottomPadding }: {
+  chapterGroups, chapterName, pinChapterTitle = false, showCategory = true, showIndex = true, embedded = false, cardChapters = false, itemLabel = '家事', backAccessibilityLabel, backDisabled = false, renderBatchSize = 2, footer, bottomPadding }: {
   chores: readonly T[]; selectedId?: string; title: string; header?: ReactNode;
   titleAccessory?: ReactNode | ((chore: T | undefined) => ReactNode);
   renderChore(chore: T, options?: { hideHeading: boolean }): ReactNode; onBack(): void;
@@ -41,6 +41,7 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
   /** Non-chore documents provide their reviewed order instead of catalog grouping. */
   chapterGroups?: readonly (readonly [string, readonly T[]])[];
   chapterName?(chore: T): string;
+  pinChapterTitle?: boolean;
   showCategory?: boolean; showIndex?: boolean; embedded?: boolean; cardChapters?: boolean; itemLabel?: string; backAccessibilityLabel?: string; backDisabled?: boolean; renderBatchSize?: number;
   footer?: ReactNode;
   bottomPadding?: number;
@@ -270,19 +271,29 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
         }} />
   ), [listEpoch, missingStart, ordered, start, collapseSplits, showIndex, narrowIndex, documentBottomPadding, header, visible,
     prependEarlier, position, publishPosition, beginScroll, endScroll, splitIds, expandedSplits, colors.border, renderChore, toggleSplit, measureChapter, renderBatchSize, itemLabel, cardChapters, footer]);
+  const visibleChapter = !missingStart && (pinChapterTitle || typeof titleAccessory === 'function')
+    ? ordered.find(chore => chore.id === visibleId) : undefined;
+  const heading = pinChapterTitle && visibleChapter ? (chapterName?.(visibleChapter) ?? visibleChapter.name) : title;
+  const contents = showIndex && !missingStart && ordered.length > 1
+    ? <ChoreContents groups={railGroups} category={visibleCategory} selectedId={visibleId} onSelect={jump} itemLabel={itemLabel} /> : null;
+  const accessory = typeof titleAccessory === 'function' ? titleAccessory(visibleChapter) : titleAccessory;
+  const headerAction = accessory ?? (!showCategory ? contents : null);
   const document = <>
     {banner}
     <View style={styles.captionBar}>
-      <View style={styles.captionTop}><BackButton onPress={onBack} accessibilityLabel={backAccessibilityLabel} disabled={backDisabled} />
-        <View pointerEvents="none" style={styles.captionTitleSlot}><Text numberOfLines={1} style={styles.captionTitle}>{title}</Text></View>
-        {titleAccessory ? <View style={styles.captionAccessory}>{typeof titleAccessory === 'function' ? titleAccessory(ordered.find(chore => chore.id === visibleId)) : titleAccessory}</View> : null}
+      <View style={[styles.captionTop, pinChapterTitle && { minHeight: Math.max(44, Math.ceil(typography.body.lineHeight * fontScale * 2)) }]}>
+        <BackButton onPress={onBack} accessibilityLabel={backAccessibilityLabel} disabled={backDisabled} />
+        <View pointerEvents="none" style={[styles.captionTitleSlot, pinChapterTitle && !!accessory && styles.captionWithAudience]}>
+          <Text accessibilityRole={pinChapterTitle ? 'header' : undefined} numberOfLines={pinChapterTitle ? 2 : 1} style={styles.captionTitle}>{heading}</Text>
+        </View>
+        {headerAction ? <View style={styles.captionAccessory}>{headerAction}</View> : null}
       </View>
     </View>
     {hasCategory ? <View style={styles.categoryLane}>
       <View style={[styles.categoryBadge, { borderColor: colors.border, backgroundColor: colors.elevated }]}>
         <Text accessibilityRole="header" style={styles.category}>{visibleCategory}</Text>
       </View>
-      {showIndex && ordered.length > 1 ? <ChoreContents groups={railGroups} category={visibleCategory} selectedId={visibleId} onSelect={jump} /> : null}
+      {contents}
     </View> : null}
     <Animated.View entering={documentTransition === 'left' ? enterFromLeft : documentTransition === 'right' ? enterFromRight : undefined} style={styles.document}>
       {chapterList}
@@ -295,9 +306,12 @@ export function ChoreBook<T extends PresentedChore & { id: string; name: string 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.background }, document: { flex: 1 },
   captionBar: { ...navigationHeaderMetrics, minHeight: 52, paddingVertical: 4 },
-  captionTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }, captionAccessory: { flexShrink: 0 },
+  captionTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  captionAccessory: { flexShrink: 0 },
   captionTitleSlot: { position: 'absolute', left: 84, right: 84, top: 0, bottom: 0, justifyContent: 'center' },
-  captionTitle: { ...typography.body, color: palette.ink, fontWeight: '700', textAlign: 'center' }, caption: { ...typography.caption, color: palette.muted },
+  captionWithAudience: { right: 94 },
+  captionTitle: { ...typography.body, color: palette.ink, fontWeight: '700', textAlign: 'center' },
+  caption: { ...typography.caption, color: palette.muted },
   categoryLane: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', maxWidth: 820, alignSelf: 'center', paddingLeft: 13, paddingRight: 4 },
   content: { paddingLeft: 16, paddingRight: 42, paddingTop: 8, paddingBottom: 20, gap: chapterGap, maxWidth: 820, width: '100%', alignSelf: 'center' },
   withNarrowIndex: { paddingRight: 30 }, withoutIndex: { paddingRight: 16 },

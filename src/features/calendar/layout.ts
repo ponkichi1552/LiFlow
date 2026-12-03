@@ -1,10 +1,9 @@
-import { addDays, daysBetween, weekdayOf } from '../../domain/scheduling/local-date.ts';
+import { addDays, weekdayOf } from '../../domain/scheduling/local-date.ts';
 import type { LocalDate } from '../../domain/shared/types.ts';
 import type { CalendarOccurrence } from './events.ts';
 import { v2WallTimeCandidates } from '../sharing/v2/local-time.ts';
 
 export const weekStart = (date: LocalDate) => addDays(date, -(weekdayOf(date) % 7));
-export function weekIndex(anchor: LocalDate, date: LocalDate) { return Math.floor(daysBetween(anchor, weekStart(date)) / 7); }
 function minimumHeap<T>(compare: (left: T, right: T) => number) {
   const values: T[] = [];
   return {

@@ -236,7 +236,7 @@ for (const platform of ['ios', 'android']) {
       feedback: { values: new Map(), supports: () => true, request: () => { requested++; } }, source: { setCompleted: () => { throw new Error('must not save'); } },
     } });
     assert.equal(screen.nodes().some(node => node.props.accessibilityRole === 'checkbox'), false);
-    assert.equal(screen.nodes().some(node => node.props.accessibilityLabel?.includes('今回の日付を変更')), false);
+    assert.equal(screen.nodes().some(node => node.props.accessibilityLabel?.includes('予定日を変更')), false);
     assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === 'annual（次回の仮予定）の説明を開く'));
     assert.equal(requested, 0);
     screen.unmount();

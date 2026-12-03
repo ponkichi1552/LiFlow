@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import { GestureDetector, GestureHandlerRootView, ScrollView as GestureScrollView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, ReduceMotion, useAnimatedRef, useAnimatedStyle, useReducedMotion, useScrollOffset, useSharedValue, withTiming } from 'react-native-reanimated';
 import { AppButton, Page, palette, typography } from '../../components/planner-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
@@ -30,6 +31,19 @@ const HOUR = 3_600_000;
 const daySlideDistance = 16;
 type ForecastDaysResult = ReturnType<typeof detailedForecastDaysAt>;
 type ScrollAnchor = { day: LocalDate; id: string; top: number; offset: number };
+type ForecastHour = { time: number; reading?: ForecastReading; condition?: ForecastReading['intervals'][number] };
+
+function forecastHours(date: LocalDate, readings: readonly ForecastReading[]): ForecastHour[] {
+  const start = Date.parse(`${date}T00:00:00+09:00`);
+  const byTime = new Map(readings.map(reading => [reading.time, reading]));
+  const conditions = readings.flatMap(reading => reading.intervals.filter(interval => interval.condition))
+    .sort((a, b) => Number(Boolean(a.officialFallback)) - Number(Boolean(b.officialFallback))
+      || a.end - a.start - (b.end - b.start) || b.start - a.start);
+  return Array.from({ length: 24 }, (_, index) => {
+    const time = start + index * HOUR;
+    return { time, reading: byTime.get(time), condition: conditions.find(interval => interval.start <= time && time < interval.end) };
+  });
+}
 
 function timeLabel(value: number, date: LocalDate, periodEnd = false) {
   const clock = pinnedClockAt(value, 'Asia/Tokyo');
@@ -92,8 +106,9 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
     }}>
     <View testID="home-forecast-details" style={styles.content} onLayout={event => { layout.current.contentTop = event.nativeEvent.layout.y; }}>
       {onRegionChange && query !== null ? <>
+        {regionLabel ? <Text accessibilityRole="header" style={styles.region}><Text style={styles.muted}>表示中　</Text>{regionLabel}</Text> : null}
         <View style={styles.searchRow}>
-          <SearchField value={query} onChangeText={setQuery} autoFocus selectTextOnFocus accessibilityLabel="予報を見る市区町村"
+          <SearchField value={query} onChangeText={setQuery} autoFocus accessibilityLabel="予報を見る市区町村"
             placeholder="市区町村を検索" style={styles.search} />
           <AppButton title="キャンセル" variant="quiet" compact fitTitle onPress={() => {
             Keyboard.dismiss();
@@ -106,7 +121,7 @@ export function WeatherForecastScreen({ cache, now, region, loading = false, onR
         }} />
         {currentResults && suggestions.status === 'empty' ? <Text style={styles.muted}>市区町村が見つかりません。</Text> : null}
       </> : onRegionChange ? <Pressable accessibilityRole="button" accessibilityLabel={regionLabel ? `市区町村を検索、現在の表示は${regionLabel}` : '市区町村を検索'}
-        onPress={() => setQuery(regionLabel)} style={({ pressed }) => [styles.regionButton, pressed && { backgroundColor: colors.accentSoft }]}>
+        onPress={() => setQuery('')} style={({ pressed }) => [styles.regionButton, pressed && { backgroundColor: colors.accentSoft }]}>
         <Text style={styles.region}>{regionLabel || '市区町村を検索'}</Text>
         <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={18} tintColor={colors.accent} aria-hidden />
       </Pressable> : regionLabel ? <Text accessibilityRole="header" style={styles.region}>{regionLabel}</Text> : null}
@@ -148,40 +163,43 @@ const ForecastContent = memo(function ForecastContent({ cache, now, loading, day
   const daily = useMemo(() => cache ? dailyWeatherAt(cache, day, now) : null, [cache, day, now]);
   const { forecastByDay, axes } = useMemo(() => {
     const dates = week?.days.map(item => item.date) ?? [today];
-    const forecastByDay = new Map(dates.map(date => {
+    const dailyReadings = dates.map(date => {
       const chartReadings = cache ? weatherDetailsAt(cache, date, now, {
         includeClosingPoint: true, preferHourlyTemperature: true, hourlyPresentation: true,
       }) : [];
       const last = chartReadings.at(-1);
       const closingPoint = last?.time === Date.parse(`${addDays(date, 1)}T00:00:00+09:00`) ? last : undefined;
       const readings = closingPoint ? chartReadings.slice(0, -1) : chartReadings;
-      const allSamples = metricSeries(readings, closingPoint);
-      const dayStart = Date.parse(`${date}T00:00:00+09:00`);
-      const forecastTimes = Array.from({ length: 24 }, (_, index) => dayStart + index * HOUR);
-      return [date, { date, readings, series: hourlyForecastSeries(allSamples), dailyRain: forecastRainSummary(allSamples, date, now), forecastTimes }];
+      return { date, readings, hours: forecastHours(date, readings), closingPoint };
+    });
+    const forecastByDay = new Map(dailyReadings.map(({ date, readings, hours, closingPoint }, index) => {
+      // Tomorrow may use a different hourly source. Both labels describe the same instant.
+      const midnight = dailyReadings[index + 1]?.hours[0] ?? (closingPoint ? { time: closingPoint.time, reading: closingPoint } : undefined);
+      const displayHours = midnight ? [...hours, midnight] : hours;
+      const allSamples = metricSeries(readings, midnight?.reading);
+      return [date, { date, readings, hours: displayHours, series: hourlyForecastSeries(allSamples),
+        dailyRain: forecastRainSummary(allSamples, date, now), forecastTimes: displayHours.map(hour => hour.time) }];
     }));
     return { forecastByDay, axes: forecastMetricAxes(forecastByDay.values()) };
   }, [cache, now, today, week]);
-  const { readings, series, forecastTimes, dailyRain: rain } = forecastByDay.get(day)!;
+  const { readings, hours, series, forecastTimes, dailyRain: rain } = forecastByDay.get(day)!;
   const temperatures = forecastTemperatureSummary(series.get('air_temperature'), day) ?? daily;
   const hasDailyMetrics = temperatures?.high !== undefined || temperatures?.low !== undefined || rain !== undefined;
   const currentTime = day === today
     ? forecastTimes.findLast(time => time <= now)
     : undefined;
-  const selectedTime = clockSelection?.day === day ? clockSelection.time : currentTime ?? (readings.length ? forecastTimes[0] : undefined);
+  const selectedTime = clockSelection?.day === day && forecastTimes.includes(clockSelection.time) ? clockSelection.time : currentTime ?? (readings.length ? forecastTimes[0] : undefined);
   const selectTime = (time: number) => setClockSelection({ day, time });
-  const selectDay = (next: LocalDate, visibleSections?: ReadonlySet<string>) => {
+  const selectDay = (next: LocalDate, visibleSections?: ReadonlySet<string>, minute = selectedTime === undefined ? undefined : pinnedClockAt(selectedTime, 'Asia/Tokyo').minute) => {
     if (next === day) return;
     requestedSlide.current = { day: next, direction: next > day ? 1 : -1 };
-    if (selectedTime !== undefined) {
-      const { minute } = pinnedClockAt(selectedTime, 'Asia/Tokyo');
+    if (minute !== undefined) {
       setClockSelection({ day: next, time: Date.parse(`${next}T00:00:00+09:00`) + minute * 60_000 });
     }
     onSelectDay(next, visibleSections);
   };
   const hasTemperature = temperatureOptions.some(option => series.has(option.id));
-  const hasHourStrip = readings.length > 0 && (readings.length > 1 || readings[0].time !== selectedTime)
-    && (hasTemperature || readings.some(reading => reading.intervals.some(interval => interval.condition)));
+  const hasHourStrip = readings.length > 0 && (hasTemperature || hours.some(hour => hour.condition));
   const moreMetrics = weatherMetricGroups.flatMap(group => [...group.metrics])
     .filter(metric => !chartMetrics.includes(metric) && metric !== 'apparent_air_temperature' && series.has(metric));
   const graph = (id: string) => {
@@ -232,9 +250,11 @@ const ForecastContent = memo(function ForecastContent({ cache, now, loading, day
   const next = addDays(day, 1);
   const hasPrevious = Boolean(days?.some(item => item.date === previous));
   const hasNext = Boolean(days?.some(item => item.date === next));
-  const turnDay = (direction: number) => {
+  const turnDay = (direction: number, minute?: number) => {
     if (direction < 0 ? hasPrevious : hasNext) {
-      selectDay(direction < 0 ? previous : next, new Set(panels.flatMap(([id, content]) => content ? [id] : [])));
+      const visible = new Set(panels.flatMap(([id, content]) => content ? [id] : []));
+      if (hasHourStrip) visible.add('hours');
+      selectDay(direction < 0 ? previous : next, visible, minute);
     }
   };
   return <View style={[styles.content, styles.dayContent]} onLayout={onLayout} testID="weather-day-content">
@@ -246,7 +266,10 @@ const ForecastContent = memo(function ForecastContent({ cache, now, loading, day
         </DaySwipePanel>}
       </Animated.View> : null}
       {id === 'air_temperature' && hasHourStrip && selectedTime !== undefined
-        ? <Animated.View style={[styles.dayPanel, slide]}><HourStrip key={day} day={day} temperatureMetric={temperatureMetric} readings={readings} forecastTimes={forecastTimes} selected={selectedTime} onSelect={selectTime} /></Animated.View> : null}
+        ? <Animated.View style={[styles.dayPanel, slide]} onLayout={event => onSectionLayout('hours', day, event)}>
+          <HourStrip key={day} day={day} temperatureMetric={temperatureMetric} hours={hours} selected={selectedTime}
+            onSelect={selectTime} onNext={hasNext ? () => turnDay(1, 0) : undefined} />
+        </Animated.View> : null}
     </Fragment>)}
   </View>;
 });
@@ -304,37 +327,57 @@ function DaySwipePanel({ id, children, hasPrevious, hasNext, onTurn }: {
   </ScrollView>;
 }
 
-function HourStrip({ day, readings, temperatureMetric, forecastTimes, selected, onSelect }: {
-  day: LocalDate; temperatureMetric: TemperatureMetric; readings: readonly ForecastReading[]; forecastTimes: readonly number[]; selected: number; onSelect(value: number): void;
+function HourStrip({ day, hours, temperatureMetric, selected, onSelect, onNext }: {
+  day: LocalDate; temperatureMetric: TemperatureMetric; hours: readonly ForecastHour[]; selected: number; onSelect(value: number): void; onNext?(): void;
 }) {
   const colors = plannerColorsForScheme(useColorScheme());
-  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const strip = useRef<ComponentRef<typeof GestureScrollView>>(null);
   const positions = useRef(new Map<number, { x: number; width: number }>());
-  const viewport = useRef({ offset: 0, width: 0 });
+  const viewport = useRef({ offset: 0, width: 0, contentWidth: 0 });
+  const swipe = useRef({ fromEnd: false, x: 0, y: 0 });
+  const nextDaySwipe = usePanGesture({
+    enabled: Boolean(onNext), activeOffsetX: -16, failOffsetY: [-14, 14], maxPointers: 1,
+    enableTrackpadTwoFingerGesture: true, runOnJS: true,
+    onBegin: ({ absoluteX, absoluteY }) => {
+      const { offset, width, contentWidth } = viewport.current;
+      swipe.current = { fromEnd: width > 0 && contentWidth > 0 && offset + width >= contentWidth - 2, x: absoluteX, y: absoluteY };
+    },
+    onTouchesDown: event => { if (event.numberOfTouches !== 1) swipe.current.fromEnd = false; },
+    onDeactivate: event => {
+      const { fromEnd, x, y } = swipe.current;
+      swipe.current.fromEnd = false;
+      // Android may reset translation to zero on the move that activates the gesture.
+      const distance = x - event.absoluteX;
+      if (fromEnd && !event.canceled && distance >= 36 && distance >= Math.abs(y - event.absoluteY) * 1.4) onNext?.();
+    },
+    onFinalize: () => { swipe.current.fromEnd = false; },
+  });
   const revealSelection = useCallback(() => {
     const position = positions.current.get(selected);
-    const { offset, width } = viewport.current;
-    if (!position || !width || position.x >= offset && position.x + position.width <= offset + width) return;
-    strip.current?.scrollTo({ x: Math.max(0, position.x - (width - position.width) / 2), animated: false });
+    const { offset, width, contentWidth } = viewport.current;
+    if (!position || !width || !contentWidth || position.x >= offset && position.x + position.width <= offset + width) return;
+    const x = Math.min(contentWidth - width, position.x - (width - position.width) / 2);
+    strip.current?.scrollTo({ x: Math.max(0, x), animated: false });
   }, [selected]);
   useEffect(revealSelection, [revealSelection]);
-  const conditions = useMemo(() => readings.flatMap(reading => reading.intervals.filter(interval => interval.condition))
-    .sort((a, b) => Number(Boolean(a.officialFallback)) - Number(Boolean(b.officialFallback))
-      || a.end - a.start - (b.end - b.start) || b.start - a.start), [readings]);
-  const readingsByTime = useMemo(() => new Map(readings.map(reading => [reading.time, reading])), [readings]);
-  return <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled"
+  return <GestureHandlerRootView style={styles.hourStrip}><GestureDetector gesture={nextDaySwipe} touchAction="auto"><View collapsable={false}>
+    <GestureScrollView ref={strip} simultaneousWith={nextDaySwipe} disallowInterruption={false} horizontal directionalLockEnabled
+    bounces={false} overScrollMode="never" showsHorizontalScrollIndicator keyboardShouldPersistTaps="handled"
     onLayout={event => { viewport.current.width = event.nativeEvent.layout.width; revealSelection(); }}
-    onScroll={event => { viewport.current.offset = event.nativeEvent.contentOffset.x; }} scrollEventThrottle={32}
+    onContentSizeChange={width => { viewport.current.contentWidth = width; revealSelection(); }}
+    onScroll={event => { viewport.current.offset = event.nativeEvent.contentOffset.x; }} scrollEventThrottle={16}
     testID="weather-hour-strip" accessibilityLabel={`${formatJapaneseDate(day, { weekday: true })}の時間別予報`} contentContainerStyle={styles.hours}>
-    {forecastTimes.map(stamp => {
-      const condition = conditions.find(interval => interval.start <= stamp && stamp < interval.end);
+    {hours.map(({ time: stamp, reading, condition }, index) => {
       const weather = condition?.condition ?? null;
       const active = stamp === selected;
-      const time = timeLabel(stamp, day);
-      const temperature = readingsByTime.get(stamp)?.details?.[temperatureMetric];
+      const midnight = index === 24;
+      const time = midnight ? '24:00' : timeLabel(stamp, day);
+      const temperature = reading?.details?.[temperatureMetric];
       const span = condition && condition.end - condition.start > 3_600_000
         ? `、${timeLabel(condition.start, day)}〜${timeLabel(condition.end, day, true)}の予報` : '';
       return <Pressable key={stamp} accessibilityRole="button" accessibilityState={{ selected: active }}
+        accessibilityActions={midnight && onNext ? [{ name: 'nextDay', label: '翌日の0時を表示' }] : undefined}
+        onAccessibilityAction={midnight && onNext ? event => { if (event.nativeEvent.actionName === 'nextDay') onNext(); } : undefined}
         accessibilityLabel={`${time}${weather ? `、${weather}${span}` : ''}${temperature !== undefined ? `、${temperatureMetric === 'apparent_air_temperature' ? '体感温度' : ''}${temperature}度` : ''}${temperature === undefined && !weather ? '、予報なし' : ''}`}
         onLayout={event => {
           positions.current.set(stamp, event.nativeEvent.layout);
@@ -347,7 +390,7 @@ function HourStrip({ day, readings, temperatureMetric, forecastTimes, selected, 
         {temperature !== undefined ? <Text style={styles.value}>{temperature}°</Text> : null}
       </Pressable>;
     })}
-  </ScrollView>;
+  </GestureScrollView></View></GestureDetector></GestureHandlerRootView>;
 }
 
 function MetricChoices({ metrics, day, time, series, selected, renderGraph, onSelect }: {
@@ -398,6 +441,7 @@ const styles = StyleSheet.create({
   muted: { ...typography.caption, color: palette.muted },
   value: { ...typography.label, color: palette.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
   hours: { gap: 4, paddingBottom: 6 },
+  hourStrip: { flexGrow: 0 },
   hour: { borderRadius: 9, minWidth: 55, minHeight: 72, alignItems: 'center', paddingVertical: 5, paddingHorizontal: 4, gap: 4 },
   supplemental: { gap: 8 },
   supplementalHeading: { ...typography.subheading, fontWeight: '600' },

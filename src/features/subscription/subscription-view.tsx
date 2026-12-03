@@ -55,16 +55,19 @@ export function SubscriptionView(props: SubscriptionViewProps) {
   const canSubscribe = status === 'offer' || status === 'expired' || status === 'revoked';
   const manage = ['active', 'grace', 'hold', 'pending'].includes(status);
   const storeName = (entitlement?.store ?? (Platform.OS === 'ios' ? 'apple' : 'google')) === 'apple' ? 'App Store' : 'Google Play';
-  const date = entitlement?.expiresAt ? new Date(entitlement.expiresAt).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' }) : undefined;
+  const date = entitlement?.expiresAt ? new Date(entitlement.expiresAt).toLocaleString('ja-JP', {
+    year: 'numeric', month: 'long', day: 'numeric',
+    ...(status === 'grace' ? { hour: '2-digit', minute: '2-digit', hour12: false } as const : {}),
+  }) : undefined;
   const statusTitle = {
-    offer: 'LiFlow 個人プラン', signedOut: 'LiFlow 個人プラン', active: '契約中', grace: '支払いの猶予期間中',
+    offer: 'LiFlow 個人プラン', signedOut: 'LiFlow 個人プラン', active: '契約中', grace: date ? `${date}まで利用できます` : '支払いの猶予期間中',
     expired: '契約の期限切れ', revoked: '契約の取り消し', hold: '支払い方法の確認が必要です',
     pending: '支払いの確認待ち', recheck: '契約の再確認が必要です', checking: '契約を確認中…',
   }[status];
   const statusDetail = {
     offer: null, signedOut: null,
     active: date ? `${entitlement?.autoRenew ? '次回更新日' : '利用期限'}　${date}` : null,
-    grace: date ? `${date}までは引き続き利用できます。` : null,
+    grace: date ? '支払いの猶予期間中です。' : null,
     expired: date ? `${date}に利用期間が終了しました。` : null,
     revoked: '購入元のストアで契約が取り消されました。',
     hold: `${storeName}で支払い方法を更新してください。`,
@@ -84,7 +87,7 @@ export function SubscriptionView(props: SubscriptionViewProps) {
     <View style={styles.plan}>
       <View style={styles.summary}>
         {!planNameIsTitle ? <Text style={styles.planLabel}>LiFlow 個人プラン</Text> : null}
-        <Text accessibilityRole="header" style={[styles.title, (status === 'hold' || status === 'grace') && styles.warning]}>{statusTitle}</Text>
+        <Text accessibilityRole="header" style={[styles.title, status === 'hold' && styles.warning]}>{statusTitle}</Text>
         {statusDetail ? <Text style={styles.detail}>{statusDetail}</Text> : null}
         {priceShown ? <Text style={styles.price}>{price}<Text style={styles.period}> / 月</Text></Text> : null}
         {canSubscribe || !signedIn ? <Text style={styles.body}>家事・予定・家電のお手入れを管理・共有</Text> : null}

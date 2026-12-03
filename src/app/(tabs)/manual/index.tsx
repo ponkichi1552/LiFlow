@@ -24,7 +24,7 @@ function PersonalManualScreen() {
   const hasAnalysis = analysis.items.length > 0 || Boolean(analysis.failed);
   const openAnalysis = (applianceId?: string, workId?: string) => router.push({ pathname: '/manual/appliance-care', params: { applianceId, ...(workId ? { workId } : {}), returnTo: '/manual' } });
   return <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: palette.background }} onLayout={finishStartupDisplay}>
-    <ApplianceLibrary allowDeviceManual items={library?.items ?? []} personalReady={library?.items !== undefined} showPersonalUnavailable={false}
+    <ApplianceLibrary key={JSON.stringify(userId ?? null)} allowDeviceManual items={library?.items ?? []} personalReady={library?.items !== undefined} showPersonalUnavailable={false}
       hasAnalysis={hasAnalysis} analysisPending={analysis.pending} analysisAvailable={applianceAnalysisConfigured()}
       header={<>{library?.failed ? <>
         <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>家電一覧を更新できませんでした。</Text>

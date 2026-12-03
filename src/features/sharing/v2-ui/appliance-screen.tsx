@@ -6,6 +6,7 @@ import { FlatList, KeyboardAvoidingView, Platform, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton, Card, NavigationHeader, palette, SectionHeading, typography } from '../../../components/planner-ui';
 import type { Appliance, ApplianceCareTaskDraft } from '../../appliance-care/contracts';
+import { ApplianceNicknameEditor } from '../../appliance-care/appliance-nickname-editor';
 import { ApplianceTaskBook } from '../../appliance-care/appliance-task-book';
 import type { UploadedManualInput, ProductVerifiedResponse } from '../../appliance-care/api-contracts';
 import { ManualAnalysisForm } from '../../appliance-care/manual-analysis-form';
@@ -16,6 +17,7 @@ import { applianceReanalysisOptions } from '../../appliance-care/analysis-work';
 import { useAnalysisListOnTabReturn } from '../../appliance-care/use-analysis-list-on-tab-return';
 import { MaintenanceTaskCard } from '../../appliance-care/appliance-detail-content';
 import { applianceDisplayName, appliancePrimaryName, applianceSecondaryLabel } from '../../appliance-care/display-name';
+import { applianceDisplayNameForNickname, applianceNickname } from '../../appliance-care/appliance-nickname';
 import { manualModelPageLabel } from '../../appliance-care/manual-model-pages';
 import { deviceAnalysisWork } from '../../../platform/storage/analysis-work';
 import type { V2GroupController, V2GroupScreenModel } from '../v2/controller';
@@ -202,6 +204,19 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
   const identity = product && analysis ? <View style={{ gap: 6 }}>
     <Text accessibilityRole="header" style={[typography.subheading, { color: palette.ink, fontWeight: '700' }]}>{primaryName}</Text>
     {secondaryName ? <Text style={caption}>{secondaryName}</Text> : null}
+    {mode === 'appliance' && detail?.appliance ? <ApplianceNicknameEditor shared disabled={locked} revision={detail.row.revision}
+      nickname={applianceNickname(detail.appliance, detail.appliance.displayName)} onSave={async nickname => {
+        if (working.current || locked) throw new Error('家電の更新が終わってから保存してください。');
+        working.current = true;
+        try {
+          const current = detail.appliance!;
+          const outcome = await perform(() => actions.reviewAppliance({ reviewed: true, selection: detail.row.selection,
+            result: responseFor(current), addTaskNames: [], reviewedDisplayName: applianceDisplayNameForNickname(current, nickname) }));
+          if (!outcome.committed) throw outcome.error ?? new Error('共有の呼び名を保存できませんでした。');
+          setDisplayFailed(false);
+          setPendingRead(!outcome.refreshed);
+        } finally { working.current = false; }
+      }} /> : null}
     {modelPage ? <Text style={caption}>{modelPage}</Text> : null}
     <Text style={caption}>{analysis.tasks.length ? `お手入れ ${analysis.tasks.length}項目` : 'お手入れ項目はありません。'}</Text>
     {mode === 'applianceReview' && !saved && analysis.tasks.length ? <Text style={caption}>選んだ家事はグループに追加されます。予定にはまだ入りません。</Text> : null}

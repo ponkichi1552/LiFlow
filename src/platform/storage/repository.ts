@@ -53,6 +53,7 @@ import type { UploadedManualInput } from '@/features/appliance-care/api-contract
 import { removeUnreferencedApplianceManualInside, storeApplianceManualInside } from './appliance-manual-storage';
 import { canReadLocalAppliance, type LocalAppliance } from './appliance-access.ts';
 import { applianceDisplayName } from '@/features/appliance-care/display-name';
+import { applianceDisplayNameForNickname } from '@/features/appliance-care/appliance-nickname';
 import { toApplianceCareChore, type ApprovedApplianceCareTask, type ApplianceCareProductIdentity } from '@/features/appliance-care/to-chore-definition';
 import { ApplianceTaskCycleConflict, applianceTaskCadenceKey, findApplianceTaskChore, planReviewedApplianceSave } from '@/features/appliance-care/persistence-policy';
 import { isRenderableApplianceAnalysis } from '@/features/appliance-care/analysis-validation';
@@ -1495,8 +1496,8 @@ async function saveReviewedApplianceCareImpl(
   await ensureLocalHouseholdImpl(database);
   const applianceId = product.applianceId ?? createId('appliance');
   return withAdaptiveOwnerTransaction(database, async () => {
-    const existing = await database.getFirstAsync<{ created_at: string; updated_at: string; manufacturer: string; product_name: string; model_number: string; local_owner_uid: string | null; manual_digest: string | null }>(
-      `SELECT created_at,updated_at,manufacturer,product_name,model_number,local_owner_uid,
+    const existing = await database.getFirstAsync<{ created_at: string; updated_at: string; manufacturer: string; product_name: string; model_number: string; display_name: string; category: string | null; local_owner_uid: string | null; manual_digest: string | null }>(
+      `SELECT created_at,updated_at,manufacturer,product_name,model_number,display_name,category,local_owner_uid,
         CASE WHEN json_valid(analysis_json) THEN json_extract(analysis_json,'$.manualSource.sha256') END AS manual_digest
         FROM appliances WHERE id=? AND household_id=?`, applianceId, LOCAL_HOUSEHOLD_ID);
     if (existing && !canReadLocalAppliance(existing.local_owner_uid, owner)
@@ -1507,7 +1508,7 @@ async function saveReviewedApplianceCareImpl(
     const latestVersion = Date.parse(existing?.updated_at ?? '');
     const now = new Date(Math.max(Date.now(), Number.isFinite(latestVersion) ? latestVersion + 1 : 0)).toISOString();
     const plan = planReviewedApplianceSave({ householdId: LOCAL_HOUSEHOLD_ID, applianceId, now, product, analysis, approvedTasks,
-      ...(existing ? { existingAppliance: { createdAt: existing.created_at, manufacturer: existing.manufacturer || null,
+      ...(existing ? { existingAppliance: { createdAt: existing.created_at, displayName: existing.display_name, category: existing.category, manufacturer: existing.manufacturer || null,
         productName: existing.product_name || null, modelNumber: existing.model_number || null, manualDigest: existing.manual_digest } } : {}),
       allChores: rows.map((row) => ({ ...JSON.parse(row.definition_json) as ChoreDefinition, id: row.id, enabled: Boolean(row.enabled) })),
       newChoreId: () => createId('appliance-care') });
@@ -1537,6 +1538,26 @@ async function saveReviewedApplianceCareImpl(
     }
     await synchronizeAdaptiveRepositoryInside(database);
     return plan.result;
+  });
+}
+
+async function renamePersonalApplianceImpl(database: SQLiteDatabase, id: string, expectedUpdatedAt: string, nickname: string,
+  viewer: string | null, assertViewer: () => void) {
+  await assertPersonalPlannerDatabase(database);
+  return withIsolatedSqliteTransaction(database, async transaction => {
+    assertViewer();
+    const row = await transaction.getFirstAsync<Pick<ApplianceRow, 'manufacturer' | 'product_name' | 'model_number' | 'category'>>(
+      'SELECT manufacturer, product_name, model_number, category FROM appliances WHERE household_id=? AND id=? AND updated_at=? AND (local_owner_uid IS NULL OR local_owner_uid=?)',
+      LOCAL_HOUSEHOLD_ID, id, expectedUpdatedAt, viewer);
+    if (!row) throw new ApplianceTaskCycleConflict('家電が更新されました。一覧から開き直してください。');
+    const displayName = applianceDisplayNameForNickname({ manufacturer: row.manufacturer || null,
+      productName: row.product_name || null, modelNumber: row.model_number || null, category: row.category }, nickname);
+    const previousTime = Date.parse(expectedUpdatedAt);
+    const updatedAt = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0)).toISOString();
+    await transaction.runAsync('UPDATE appliances SET display_name=?, updated_at=? WHERE household_id=? AND id=?',
+      displayName, updatedAt, LOCAL_HOUSEHOLD_ID, id);
+    assertViewer();
+    return { displayName, updatedAt };
   });
 }
 
@@ -3106,6 +3127,7 @@ export const registerPersonalCalendarChore = serializePlannerOperation(registerP
 export const updateChoreSettings = serializeDatabaseOperation(updateChoreSettingsImpl, 'updateChoreSettings');
 export const resetAllChoreSchedules = serializeDatabaseOperation(resetAllChoreSchedulesImpl);
 export const saveReviewedApplianceCare = serializePlannerOperation(saveReviewedApplianceCareImpl, 'saveReviewedApplianceCare');
+export const renamePersonalAppliance = serializeDatabaseOperation(renamePersonalApplianceImpl);
 export const setApplianceTaskCycle = serializePlannerOperation(setApplianceTaskCycleImpl);
 export const saveReviewedApplianceCycles = serializePlannerOperation(saveReviewedApplianceCyclesImpl);
 export const setChoreEnabled = serializePlannerOperation(setChoreEnabledImpl, 'setChoreEnabled');

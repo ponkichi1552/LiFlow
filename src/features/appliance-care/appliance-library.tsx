@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SearchField } from '../../components/search-field';
+import { SettingsSegments } from '../../components/settings-controls';
 import { Chevron } from '../../components/chevron';
 import { GroupIcon, PersonIcon } from '../../components/group-icon';
 import { AppButton, ScreenHeading, palette, typography } from '../../components/planner-ui';
@@ -13,6 +15,9 @@ export interface ApplianceLibraryItem {
   category?: string; productName?: string | null; analysis?: { tasks?: readonly { name?: unknown }[] };
   copyGroupId?: string;
 }
+
+const sourceOptions = [{ id: 'all', label: 'すべて' }, { id: 'personal', label: '個人' }, { id: 'shared', label: '共有' }] as const;
+const normalizeSearch = (value: string) => value.normalize('NFKC').trim().toLowerCase();
 
 function DeviceManualAction({ prominent = false }: { prominent?: boolean }) {
   const [status, setStatus] = useState<'idle' | 'opening' | 'failed'>('idle');
@@ -55,6 +60,22 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
   const empty = personalReady && sharedReady && !items.length && !hasAnalysis && !analysisPending;
   const manualNearTitle = deviceCanPick && !analysisAvailable;
   const hasBothSources = joined && items.some(item => item.source === 'shared') && items.some(item => item.source === 'personal');
+  const [source, setSource] = useState<ApplianceAudience | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const searchable = items.length > 1;
+  const activeSource = hasBothSources ? source : 'all';
+  const searchText = searchable ? normalizeSearch(query) : '';
+  const visibleItems = useMemo(() => {
+    if (!searchText && activeSource === 'all') return items;
+    const terms = searchText ? searchText.split(/\s+/u) : [];
+    return items.filter(item => {
+      if (activeSource !== 'all' && item.source !== activeSource) return false;
+      if (!terms.length) return true;
+      const text = normalizeSearch([item.displayName, appliancePrimaryName(item, item.displayName),
+        item.productName, item.manufacturer, item.modelNumber].filter(Boolean).join(' '));
+      return terms.every(term => text.includes(term));
+    });
+  }, [items, searchText, activeSource]);
   const continuing = useRef(false);
   const navigation = useNavigation();
   useEffect(() => navigation.addListener('focus', () => { continuing.current = false; }), [navigation]);
@@ -65,7 +86,7 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
     catch (cause) { continuing.current = false; throw cause; }
   }} /> : null;
   return <View style={styles.root}>
-    <FlatList data={items} keyExtractor={item => `${item.source}:${item.id}`} initialNumToRender={10}
+    <FlatList data={visibleItems} keyboardShouldPersistTaps="handled" keyExtractor={item => `${item.source}:${item.id}`} initialNumToRender={10}
       contentContainerStyle={styles.list}
       ListHeaderComponent={<View style={styles.heading}>
         <View style={styles.titleRow}><ScreenHeading title="家電一覧" />
@@ -77,11 +98,13 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
         {header}
         {!personalReady && showPersonalUnavailable ? <Text accessibilityLiveRegion="polite" style={styles.caption}>個人の家電は未取得です。</Text> : null}
         {!analysisAvailable && !empty && (items.length || hasAnalysis) ? <Text style={styles.caption}>{items.length ? 'PDFからの追加は利用できません。登録済みの家電は開けます。' : 'このアプリではPDFから家電を追加できません。'}</Text> : null}
+        {hasBothSources ? <SettingsSegments<ApplianceAudience | 'all'> options={sourceOptions} value={activeSource} onValueChange={setSource} fullWidth /> : null}
+        {searchable ? <SearchField value={query} onChangeText={setQuery} accessibilityLabel="家電を検索" placeholder="名前・置き場所・型番で検索" /> : null}
       </View>}
       ListEmptyComponent={empty ? <View style={styles.empty}>
         <Text style={manualNearTitle ? styles.caption : styles.body}>登録した家電はありません。</Text>
-        {!analysisAvailable && !manualNearTitle ? <Text style={styles.caption}>このアプリではPDFから家電を追加できません。</Text> : null}
-      </View> : undefined}
+        {!analysisAvailable ? <Text style={styles.caption}>{manualNearTitle ? 'この環境ではPDFの閲覧のみ可能です。' : 'このアプリではPDFから家電を追加できません。'}</Text> : null}
+      </View> : searchText ? <Text accessibilityLiveRegion="polite" style={styles.caption}>一致する家電はありません。</Text> : undefined}
       renderItem={({ item }) => {
         const primary = appliancePrimaryName(item, item.displayName);
         const savedLabel = applianceSecondaryLabel(primary, [item.displayName]);

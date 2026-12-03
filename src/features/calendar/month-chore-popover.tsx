@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 
@@ -15,13 +15,13 @@ export interface MonthChoreAnchor {
   touch?: { x: number; y: number };
 }
 
-export function MonthChoreCount({ day, label, active, children, onOpen }: {
-  day: LocalDate; label: string; active: boolean; children: ReactNode; onOpen(anchor: MonthChoreAnchor): void;
+export function MonthChoreCount({ day, label, active, children, onOpen, style }: {
+  day: LocalDate; label: string; active: boolean; children: ReactNode; onOpen(anchor: MonthChoreAnchor): void; style?: PressableProps['style'];
 }) {
   const host = useRef<ComponentRef<typeof View>>(null);
   return <Pressable ref={host} accessibilityRole="button" accessibilityLabel={`${formatJapaneseDate(day, { year: true })}の家事一覧`}
     accessibilityValue={{ text: label }} accessibilityState={{ expanded: active }} hitSlop={{ top: 2, bottom: 2 }}
-    style={({ pressed }) => [baseStyles.count, (active || pressed) && baseStyles.countActive]} onPress={event => {
+    style={style ?? (({ pressed }) => [baseStyles.count, (active || pressed) && baseStyles.countActive])} onPress={event => {
       const touch = event?.nativeEvent;
       onOpen({ day, host: host.current ?? undefined, touch: touch && Number.isFinite(touch.pageX) && Number.isFinite(touch.pageY) ? { x: touch.pageX, y: touch.pageY } : undefined });
     }}>{children}</Pressable>;
@@ -45,13 +45,23 @@ export function monthChorePlacement(width: number, height: number, insets: { lef
     opensBelow, arrowX: Math.max(10, Math.min(cardWidth - 18, targetX - left - 4)) };
 }
 
-export function MonthChoreNames({ rows }: { rows: readonly { key: string; name: string; source?: 'personal' | 'shared' }[] }) {
+export function MonthChoreRows({ rows }: {
+  rows: readonly { key: string; name: string; source?: 'personal' | 'shared'; completed?: boolean }[];
+}) {
   const styles = usePlannerBorderStyles(baseStyles);
   const mixed = rows.some(row => row.source === 'personal') && rows.some(row => row.source === 'shared');
-  return <>{rows.map((row, index) => <View key={row.key} style={[styles.row, index > 0 && styles.divider]}>
-    <Text style={styles.name}>{row.name}</Text>
-    {mixed ? <Text style={styles.source}>{row.source === 'shared' ? '共有' : '個人'}</Text> : null}
-  </View>)}</>;
+  return <>{rows.map((row, index) => {
+    const source = mixed && row.source ? (row.source === 'shared' ? '共有' : '個人') : undefined;
+    const status = row.completed === undefined ? undefined : (row.completed ? '完了' : '未完了');
+    return <View key={row.key} accessible accessibilityLabel={[row.name, source, status].filter(Boolean).join('、')}
+      style={[styles.row, index > 0 && styles.divider]}>
+      <View style={styles.rowDescription}>
+        <Text style={styles.name}>{row.name}</Text>
+        {source ? <Text style={styles.source}>{source}</Text> : null}
+      </View>
+      {status ? <Text style={[styles.rowStatus, row.completed && styles.completedStatus]}>{status}</Text> : null}
+    </View>;
+  })}</>;
 }
 
 export function MonthChorePopover({ anchor, count, status, children, onClose }: {
@@ -120,6 +130,9 @@ const baseStyles = StyleSheet.create({
   close: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, pressed: { backgroundColor: palette.accentSoft },
   scroll: { flexShrink: 1 }, content: { paddingHorizontal: 12, paddingVertical: 2 },
   row: { minHeight: 36, paddingVertical: 7, alignItems: 'center', flexDirection: 'row', gap: 8 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.border }, name: { ...typography.label, color: palette.ink, flex: 1 },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
+  rowDescription: { flex: 1, minWidth: 0, gap: 2 }, name: { ...typography.label, color: palette.ink },
+  rowStatus: { ...typography.caption, color: palette.muted, flexShrink: 0 },
+  completedStatus: { color: palette.accent, fontWeight: '600' },
   source: { ...typography.caption, color: palette.muted }, status: { ...typography.caption, color: palette.muted, paddingVertical: 8 },
 });

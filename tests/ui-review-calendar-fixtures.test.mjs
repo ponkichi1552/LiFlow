@@ -8,7 +8,7 @@ const make = (scenario, options) => screenHarness(filename, { exportName: 'Calen
 const controls = (ui, label) => ui.nodes().filter(node => node.props.accessibilityLabel === label);
 const sourceHints = (ui, label) => controls(ui, label).map(node => node.props.accessibilityHint);
 const descendants = node => (node.children ?? []).flatMap(child => typeof child === 'object' ? [child, ...descendants(child)] : []);
-const mirror = '洗面所の鏡を拭くの今回の日付を変更';
+const mirror = '洗面所の鏡を拭くの予定日を変更';
 const filter = 'リビングと寝室のエアコンのフィルターと吹き出し口を順番に掃除する';
 
 for (const platform of ['ios', 'android']) test(`${platform} adjacent overnight chore rounds keep separate dates and preview their full title when it fits`, async t => {
@@ -93,14 +93,14 @@ for (const scenario of ['three', 'week']) test(`${scenario} uses the selected da
   assert.equal(dateColor(23), birthdaySelected);
 });
 
-for (const scenario of ['three', 'week']) test(`${scenario} review opens mixed-source chores and reschedules only the selected fixture occurrence`, async t => {
-  const ui = make(scenario);
+test('three review opens mixed-source chores and reschedules only the selected fixture occurrence', async t => {
+  const ui = make('three');
   t.after(() => ui.unmount());
   assert.equal(ui.button('2026年11月23日の家事を閉じる').props.accessibilityState.expanded, true);
   await layoutCalendarChores(ui, '2026-11-23');
   assert.deepEqual(sourceHints(ui, mirror).map(hint => hint.split('。')[0]).sort(), ['個人の家事', '共有の家事']);
 
-  const edit = `${filter}の今回の日付を変更`;
+  const edit = `${filter}の予定日を変更`;
   const contents = descendants(ui.button(edit));
   const texts = contents.filter(node => node.type === 'Text');
   const measurement = texts.find(node => node.props.onTextLayout);
@@ -124,7 +124,7 @@ for (const scenario of ['three', 'week']) test(`${scenario} review opens mixed-s
   await ui.press('2026年11月25日の家事を閉じる');
   await ui.press(edit);
   await ui.press('2026/11/24を選択');
-  await ui.press('今回の実施日を保存');
+  await ui.press('今回の予定日を保存');
   assert.equal(controls(ui, edit).length, 0);
   await ui.press('2026年11月24日の家事を開く');
   await layoutCalendarChores(ui, '2026-11-24', 264);
@@ -132,10 +132,27 @@ for (const scenario of ['three', 'week']) test(`${scenario} review opens mixed-s
   await ui.press('2026年11月24日の家事を閉じる');
   assert.equal(controls(ui, edit).length, 0);
 
-  const fresh = make(scenario);
+  const fresh = make('three');
   t.after(() => fresh.unmount());
   await layoutCalendarChores(fresh, '2026-11-23');
   assert.equal(controls(fresh, edit).length, 1);
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} week review shows the full chore names and completion status in a date popover`, async t => {
+  const ui = make('week', { platform });
+  t.after(() => ui.unmount());
+  const label = '2026年11月23日の家事一覧';
+  assert.equal(ui.button(label).props.accessibilityState.expanded, false);
+  assert.match(ui.button(label).props.accessibilityValue.text, /9件/);
+  await ui.press(label);
+  assert.ok(ui.text().includes(filter));
+  const names = ui.nodes().map(node => node.props.accessibilityLabel).filter(Boolean);
+  assert.ok(names.includes('洗面所の鏡を拭く、個人、未完了'));
+  assert.ok(names.includes('洗面所の鏡を拭く、共有、未完了'));
+  assert.ok(names.some(name => name.endsWith('、完了')));
+  assert.equal(ui.nodes().some(node => node.props.testID === 'calendar-fixed-chores'), false);
+  await ui.press('家事一覧を閉じる');
+  assert.ok(!ui.text().includes(filter));
 });
 
 for (const platform of ['ios', 'android']) test(`${platform} the personal fixture uses the app date controls and applies only the saved sample change`, async t => {
@@ -144,20 +161,20 @@ for (const platform of ['ios', 'android']) test(`${platform} the personal fixtur
   const timed = make('overlap', { platform });
   t.after(() => { ui.unmount(); timed.unmount(); });
   await layoutCalendarChores(ui, '2026-11-23');
-  const changeDate = '洗濯物を畳んで明日の着替えをそろえるの今回の日付を変更';
+  const changeDate = '洗濯物を畳んで明日の着替えをそろえるの予定日を変更';
   await ui.press(changeDate);
-  assert.equal(ui.button('今回の実施日を保存').props.disabled, true);
+  assert.equal(ui.button('今回の予定日を保存').props.disabled, true);
   const newDate = new Date('2026-11-26T00:00:00Z');
   if (platform === 'ios') {
     const wheel = ui.nodes().find(node => node.type === 'DateTimePicker');
     assert.equal(wheel.props.display, 'spinner');
     wheel.props.onValueChange({}, newDate);
   } else {
-    await ui.press('今回の実施日を選択');
+    await ui.press('今回の予定日を選択');
     picker.onValueChange({}, newDate);
   }
   await ui.flush();
-  await ui.press('今回の実施日を保存');
+  await ui.press('今回の予定日を保存');
   assert.equal(controls(ui, changeDate).length, 0);
 
   await timed.press('洗濯乾燥機のフィルターを確認するを編集');
@@ -165,7 +182,7 @@ for (const platform of ['ios', 'android']) test(`${platform} the personal fixtur
   for (const field of ['開始日', '開始時刻', '終了日', '終了時刻']) timed.button(`${field}を選択`);
   assert.match(timed.text(), /23:45/u);
   assert.match(timed.text(), /00:05/u);
-  assert.equal(timed.button('今回の日時を保存').props.disabled, true);
+  assert.equal(timed.button('今回の予定日時を保存').props.disabled, true);
 });
 
 test('calendar review searches fixture memos, inspects personal and shared events, and keeps device preferences isolated', async t => {

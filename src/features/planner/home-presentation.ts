@@ -11,8 +11,26 @@ import type { LoadOrder } from '../../domain/scheduling/task-priority';
 export interface HomeTaskRow {
   key: string; source: 'personal' | 'shared'; task: DateTask; chore: ChoreDefinition; today: LocalDate;
 }
+export function homeChoreTitlesWithMultipleSources<Row extends Pick<HomeTaskRow, 'source'>>(
+  rows: readonly Row[], nameFor: (row: Row) => string | undefined,
+) {
+  const firstSources = new Map<string, HomeTaskRow['source']>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    const name = nameFor(row);
+    if (!name) continue;
+    const firstSource = firstSources.get(name);
+    if (firstSource === undefined) firstSources.set(name, row.source);
+    else if (firstSource !== row.source) duplicates.add(name);
+  }
+  return duplicates;
+}
 export const HOME_CHORE_PREVIEW_LIMIT = 7;
 export type HomeWeekScope = 'current' | 'next';
+export function homeEmptyRecommendations(scope: HomeWeekScope, sharedOnly = false) {
+  const week = scope === 'current' ? '今週' : '来週';
+  return `${week}の${sharedOnly ? '共有家事の' : ''}おすすめはありません。`;
+}
 
 export function legacyHomeChores(snapshot: PlannerSnapshot, viewer: string | null | undefined) {
   if (!snapshot.sharing) return snapshot.chores;

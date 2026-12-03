@@ -15,7 +15,7 @@ import { useHomeBackground, useHomeWeatherDisplay } from '../../hooks/use-home-d
 import { peekRegionalWeather, readRegionalWeatherForDisplay, subscribeRegionalWeatherCache } from '../../platform/storage/regional-weather';
 import type { PlannerSnapshot } from '../../platform/storage/repository';
 import { resolveWeatherMunicipality } from './municipality-search';
-import { detailedForecastDaysAt, homeForecastAt, homeWeatherDate, homeWeeklyForecastAt, type HomeForecastDay } from './home-forecast';
+import { detailedForecastDaysAt, homeForecastAt, homeLaundryRainAt, homeWeatherDate, homeWeeklyForecastAt, type HomeForecastDay } from './home-forecast';
 import { weatherDisplaySources, type RegionalWeatherCache } from './met-server-provider';
 import { japanWeatherDayStart } from '../../../server/appliance-care-api/src/weather/forecast-details.mjs';
 import type { HomeWeatherMode } from '../planner/home-display-store';
@@ -142,10 +142,12 @@ export function useHomeForecastPresentation(cache: RegionalWeatherCache | null, 
   const current = useMemo(() => cache && readsCurrent ? homeForecastAt(cache, now) : null, [cache, readsCurrent, now]);
   const week = useMemo(() => cache && mode === 'week'
     ? (calendar ? detailedForecastDaysAt : homeWeeklyForecastAt)(cache, now) : null, [cache, mode, now, calendar]);
-  const next = Math.min(current?.next ?? Infinity, week?.next ?? Infinity);
+  const rainNotice = useMemo(() => !calendar && mode !== 'off' && cache ? homeLaundryRainAt(cache, now) : null, [calendar, mode, cache, now]);
+  const next = Math.min(current?.next ?? Infinity, week?.next ?? Infinity, rainNotice?.next ?? Infinity);
   return {
     today: mode === 'today' && current?.forecast ? { region, date: homeWeatherDate(now), ...current.forecast } : null,
     week: week ? { days: week.days } : null,
+    rainNotice,
     backdrop: weatherBackdrop ? current?.backdrop ?? null : null,
     cache, now, region, next: Number.isFinite(next) ? next : undefined,
   };

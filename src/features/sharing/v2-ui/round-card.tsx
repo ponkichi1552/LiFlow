@@ -16,14 +16,14 @@ import type { CompletionFeedback } from './completion-feedback';
 import { v2BacklogTarget } from './backlog-target';
 import { calendarChoreTimeLabel } from '../../calendar/chore-time-label';
 
-export function V2RoundCard({ model, round: displayedRound, subject: displayedSubject, actions, busy, run, onOpen, onDate, onAssignment, onPast, onAssignmentRequest, showActions = false, recommendation: displayedRecommendation, feedback, home = false, homeDate = model.plan.range.asOfDate, compact = false, narrowCalendar, mixedSources = false, showCalendarTime = false, showHomeSource = false, overdue = false }: {
+export function V2RoundCard({ model, round: displayedRound, subject: displayedSubject, actions, busy, run, onOpen, onDate, onAssignment, onPast, onAssignmentRequest, showActions = false, recommendation: displayedRecommendation, feedback, home = false, homeDate = model.plan.range.asOfDate, compact = false, narrowCalendar, mixedSources = false, showCalendarTime = false, showHomeSource = false, overdue = false, homeRainNotice }: {
   model: V2GroupScreenModel; round: V2PlannedOccurrence; subject: V2SubjectPlan;
   actions: Pick<V2GroupController['actions'], 'complete' | 'undoMany' | 'claim' | 'releaseClaim' | 'requestAssignment'>; busy: boolean;
   run: (work: () => Promise<unknown>) => Promise<void>; onOpen: (schedule?: GuideSchedule) => void; onDate?: () => void; onAssignment?: () => void;
   onPast?: () => void; onAssignmentRequest?: () => void; showActions?: boolean;
   recommendation?: V2Recommendation;
   feedback?: CompletionFeedback;
-  home?: boolean; homeDate?: LocalDate; compact?: boolean; narrowCalendar?: 'three' | 'week'; mixedSources?: boolean; showCalendarTime?: boolean; showHomeSource?: boolean; overdue?: boolean;
+  home?: boolean; homeDate?: LocalDate; compact?: boolean; narrowCalendar?: 'three' | 'week'; mixedSources?: boolean; showCalendarTime?: boolean; showHomeSource?: boolean; overdue?: boolean; homeRainNotice?: string;
 }) {
   const { round, subject } = showActions ? { round: displayedRound, subject: displayedSubject } : v2BacklogTarget(model.plan.occurrences, displayedRound, displayedSubject, model.plan.range.asOfDate);
   const recommendation = subject.id === displayedSubject.id ? displayedRecommendation : undefined;
@@ -80,7 +80,7 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
     ? `${homeTarget || '今日'}まで` : homeTarget;
   const footer = showActions || showCooldown || showManualDate || showSourceRegion ?
     <View style={styles.details}>
-      {showActions || showManualDate ? <Text style={styles.date}>{formal.kind === 'manual' ? `${formal.mode === 'fixed' ? '固定日時' : formal.mode === 'deadline' ? '期限' : '実施日'}：${v2TargetLabel(formal.target, formal.timeZone)}`
+      {showActions || showManualDate ? <Text style={styles.date}>{formal.kind === 'manual' ? `${formal.mode === 'fixed' ? '固定日時' : formal.mode === 'deadline' ? '期限' : '予定日'}：${v2TargetLabel(formal.target, formal.timeZone)}`
         : `${recommendation ? '推奨日' : '基準日'}：${formatJapaneseDate(recommendation?.date ?? subject.suggestedDate, { weekday: true })}`}</Text> : null}
       {showSourceRegion && formal.kind === 'manual' ? <Text style={styles.caption}>指定時の地域：{formal.timeZone}。カレンダーの時刻付き予定は現在の地域で表示します。</Text> : null}
       {showActions && (!displayCompleted || recordedWindow) ? <Text style={styles.caption}>{displayCompleted ? '実施時点の期間' : '実施できる期間'}：
@@ -104,6 +104,7 @@ export function V2RoundCard({ model, round: displayedRound, subject: displayedSu
     </View> : undefined;
   return <TaskCheckboxRow chore={{ ...chore, householdId: '', category }} completed={displayCompleted} home={home} compact={compact} narrowCalendar={narrowCalendar} mixedSources={mixedSources}
       detail={homeDetail} homeSourceLabel={showHomeSource ? '共有' : undefined} overdue={overdue && formal.kind !== 'manual'}
+      homeRainNotice={showStatus && !overdue ? homeRainNotice : undefined}
       calendarTimeLabel={showCalendarTime && formal.kind === 'manual' && formal.mode === 'fixed' && formal.target.precision === 'interval'
         ? calendarChoreTimeLabel({ start: Date.parse(formal.target.start), end: Date.parse(formal.target.end) }, model.plan.timeZone) : undefined}
       footer={footer}

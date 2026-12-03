@@ -2,7 +2,7 @@ import { visibleLocalAppliances } from '../../../platform/storage/appliance-acce
 import { V2ChoreSettingsBook } from './chore-settings-book';
 import { ChoreLibraryPane, useChoreLibraryState } from '../../chores/chore-library';
 import { buildHomeRows } from './home-rows';
-import { HOME_CHORE_PREVIEW_LIMIT, type HomeWeekScope } from '../../planner/home-presentation';
+import { homeEmptyRecommendations, HOME_CHORE_PREVIEW_LIMIT, type HomeWeekScope } from '../../planner/home-presentation';
 import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentProps } from 'react';
 import { router, useFocusEffect } from 'expo-router';
@@ -535,7 +535,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
     const subject = round?.subjects.find((entry) => entry.id === subjectId) ?? (view === 'assignment' ? round?.subjects[0] : undefined);
     const chore = round ? model.plan.chores.find((entry) => entry.id === round.choreId) : undefined;
     return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}><V2FormScrollView contentContainerStyle={styles.page} header={view === 'date' && calendarRegistrationDate(targetDate)
-      ? <SettingsHeader title="家事の日付変更" onBack={onBack} /> : <BackButton onPress={onBack} />}>
+      ? <SettingsHeader title="予定日を変更" onBack={onBack} /> : <BackButton onPress={onBack} />}>
       {notice}
       {round && subject ? <><ScreenHeading title={model.plan.chores.find((entry) => entry.id === round.choreId)?.name ?? '共有家事'} />
         {view === 'assignment' ? <V2AssignmentForm model={model} round={round} actions={controller.actions} busy={busy} run={run} />
@@ -561,7 +561,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
   const hasEmptyToday = listRows.some(row => row.kind === 'emptyToday');
   const sort = total > 1 || expiredCount > 1 ? <LoadSortButton order={display.order} onPress={display.toggle} /> : undefined;
   const onRecord = purpose === 'workspace' ? () => router.push('/record-chore') : undefined;
-  const card = (round: V2PlannedOccurrence, subject: V2SubjectPlan, showHomeSource: boolean | undefined, overdue: boolean, homeDate?: LocalDate) => <V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} home homeDate={homeDate} mixedSources={mixedSources} showHomeSource={showHomeSource} overdue={overdue}
+  const card = (round: V2PlannedOccurrence, subject: V2SubjectPlan, showHomeSource: boolean | undefined, overdue: boolean, homeDate?: LocalDate, homeRainNotice?: string) => <V2RoundCard model={model} round={round} subject={subject} actions={controller.actions} busy={busy} run={run} feedback={feedback} home homeDate={homeDate} mixedSources={mixedSources} showHomeSource={showHomeSource} overdue={overdue} homeRainNotice={homeRainNotice}
     recommendation={recommendations.get(subject.id)}
     onOpen={(...schedule) => onGuide ? onGuide(round.choreId, 'shared', ...schedule) : onRound ? onRound(round.id, subject.id) : onConfiguration(round.choreId)} />;
   const beforeUpcoming = <>
@@ -582,14 +582,17 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
       section="期限を過ぎた家事" onToggle={() => setMoreExpired(value => !value)} />;
     if (item.kind === 'upcomingDate') return <HomeUpcomingDate date={item.date} today={model.plan.range.asOfDate} />;
     if (item.kind === 'emptyToday') return <HomeEmptyChores message={sharedOnly ? '今日の共有家事はありません。' : '今日の家事はありません。'} action={personalSetup} />;
-    if (item.kind === 'emptyWeek') return <Text style={[styles.caption, styles.emptyWeek]}>{weekScope === 'current' ? '今週の残りの' : '来週の'}{sharedOnly ? '共有家事' : '家事'}はありません。</Text>;
+    if (item.kind === 'emptyWeek') return <Text style={[styles.caption, styles.emptyWeek]}>{homeEmptyRecommendations(weekScope, sharedOnly)}</Text>;
     if (!('item' in item)) return null;
     const row = item.item;
-    const showSource = item.kind === 'today' && item.showSource;
+    const showSource = item.showSource;
+    const homeDay = row.source === 'personal' ? row.row.date : model.plan.range.asOfDate;
+    const scheduledDay = row.source === 'personal' ? row.row.suggestedDate : recommendations.get(row.subject.id)?.date ?? row.subject.suggestedDate;
+    const rainNotice = item.kind === 'today' && scheduledDay === homeDay && forecast.rainNotice?.date === homeDay ? forecast.rainNotice.text : undefined;
     if (row.source === 'personal') return <V2PrivateTaskCard row={row.row} onOpen={onGuide ? (...schedule) => onGuide(row.row.chore.id, 'personal', ...schedule) : undefined} source={session.privateTasks} busy={busy} run={run} feedback={feedback} home mixedSources={mixedSources}
-      homeDate={model.plan.range.asOfDate}
+      homeDate={model.plan.range.asOfDate} homeRainNotice={rainNotice}
       showHomeSource={showSource} overdue={item.kind === 'expired'} />;
-    return card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined);
+    return card(row.round, row.subject, showSource, item.kind === 'expired', item.kind === 'upcoming' && item.item.source === 'shared' ? item.item.date : undefined, rainNotice);
   };
   return <V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
     <HomeHeaderFrame workspaceName={groupName} atScreenTop={purpose === 'workspace'} forecastBackdrop={forecast.backdrop}><HomeHeader today={model.plan.range.asOfDate} birthdayDate={privateOverlay?.status === 'ready' ? privateOverlay.today : personalGuide?.snapshot.today} workspaceName={groupName} onGroup={onManage ?? onBack}

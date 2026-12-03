@@ -1,10 +1,11 @@
+import { choreOccurrenceName } from '../../../domain/chores/occurrence-name.ts';
 import { addDays } from '../../../domain/scheduling/local-date.ts';
 import type { LocalDate } from '../../../domain/shared/types';
 import type { LoadOrder, TaskPriority } from '../../../domain/scheduling/task-priority';
 import type { V2GroupScreenModel } from '../v2/controller';
 import type { V2PersonalPlan } from '../v2/personal-plan';
 import { sharedLocalDate } from '../group-clock.ts';
-import { HOME_CHORE_PREVIEW_LIMIT, homeUpcomingRange, isHomeTaskExpired, type HomeWeekScope } from '../../planner/home-presentation.ts';
+import { HOME_CHORE_PREVIEW_LIMIT, homeChoreTitlesWithMultipleSources, homeUpcomingRange, isHomeTaskExpired, type HomeWeekScope } from '../../planner/home-presentation.ts';
 import { homeSummary } from '../../planner/home-summary.ts';
 import { v2CalendarProjection } from './calendar-projection.ts';
 import { v2HomeUpcomingRows, type V2HomeUpcomingRow } from './home-upcoming.ts';
@@ -53,8 +54,8 @@ export function buildHomeRows(
     item.row.windowEnd, privateOverlay?.status === 'ready' ? privateOverlay.today : asOfDate));
   const expiredKeys = new Set([...sharedExpired, ...privateExpired].map(item => item.key));
   const homeRows = allHomeRows.filter(item => !expiredKeys.has(item.key));
-  const sharedNames = new Set(homeRows.flatMap(row => row.source === 'shared' ? [choreById.get(row.round.choreId)?.name] : []));
-  const duplicateSourceNames = new Set(homeRows.flatMap(row => row.source === 'personal' && sharedNames.has(row.row.chore.name) ? [row.row.chore.name] : []));
+  const titleFor = (row: HomeTask | V2HomeUpcomingRow) =>
+    row.source === 'personal' ? choreOccurrenceName(row.row.chore.name, row.row.seasonalWork) : choreById.get(row.round.choreId)?.name;
   const allUpcoming = v2HomeUpcomingRows(model, projection, privateOverlay, allUpcomingDates, order, completionValues);
   const upcoming = allUpcoming.filter(group => range.from <= group.date && group.date <= range.through);
   const upcomingKnown = model.plan.range.through >= allUpcomingDates.through && privateOverlay?.status !== 'unavailable'
@@ -63,13 +64,17 @@ export function buildHomeRows(
   const expired = [...sharedExpired, ...privateExpired];
   const onlyExpired = total === 0 && expired.length > 0;
   const expiredRows = expiredExpanded || onlyExpired ? orderTaskRows(expired, model.plan.range.asOfDate, priority, order) : [];
-  type HomeListItem = { kind: 'today' | 'expired'; key: string; item: HomeTask; showSource?: boolean } | { kind: 'upcoming'; key: string; item: V2HomeUpcomingRow }
+  type HomeListItem = { kind: 'today' | 'expired'; key: string; item: HomeTask; showSource: boolean }
+    | { kind: 'upcoming'; key: string; item: V2HomeUpcomingRow; showSource: boolean }
     | { kind: 'weeks' | 'emptyToday' | 'emptyWeek' | 'expiredHeading' | 'todayMore' | 'expiredMore'; key: string } | { kind: 'upcomingDate'; key: string; date: LocalDate };
-  const todayRows = homeRows.map(item => {
-    const name = item.source === 'personal' ? item.row.chore.name : choreById.get(item.round.choreId)?.name;
-    return { kind: 'today' as const, key: `today:${item.key}`, item, showSource: name !== undefined && duplicateSourceNames.has(name) };
-  });
-  const overdueRows = expiredRows.map(item => ({ item, kind: 'expired' as const, key: `expired:${item.key}` }));
+  const labelSources = <Row extends HomeTask | V2HomeUpcomingRow>(rows: readonly Row[], expanded = true) => {
+    const duplicates = homeChoreTitlesWithMultipleSources(expanded ? rows : rows.slice(0, HOME_CHORE_PREVIEW_LIMIT), titleFor);
+    return (item: Row) => duplicates.has(titleFor(item) ?? '');
+  };
+  const showTodaySource = labelSources(homeRows, todayExpanded);
+  const showExpiredSource = labelSources(expiredRows, moreExpired);
+  const todayRows = homeRows.map(item => ({ kind: 'today' as const, key: `today:${item.key}`, item, showSource: showTodaySource(item) }));
+  const overdueRows = expiredRows.map(item => ({ item, kind: 'expired' as const, key: `expired:${item.key}`, showSource: showExpiredSource(item) }));
   const visible = (rows: HomeListItem[], expanded: boolean, kind: 'todayMore' | 'expiredMore'): HomeListItem[] => rows.length <= HOME_CHORE_PREVIEW_LIMIT ? rows : [
     ...rows.slice(0, HOME_CHORE_PREVIEW_LIMIT),
     { kind, key: kind },
@@ -81,7 +86,11 @@ export function buildHomeRows(
     ...(expired.length ? [{ kind: 'expiredHeading' as const, key: 'expiredHeading' }] : []),
     ...visible(overdueRows, moreExpired, 'expiredMore'),
     ...(allUpcoming.length ? [{ kind: 'weeks' as const, key: 'weeks' }] : []),
-    ...upcoming.flatMap(({ date, rows }): HomeListItem[] => [{ kind: 'upcomingDate', key: `date:${date}`, date }, ...rows.map(item => ({ kind: 'upcoming' as const, key: `upcoming:${item.key}`, item }))]),
+    ...upcoming.flatMap(({ date, rows }): HomeListItem[] => {
+      const showSource = labelSources(rows);
+      return [{ kind: 'upcomingDate', key: `date:${date}`, date },
+        ...rows.map(item => ({ kind: 'upcoming' as const, key: `upcoming:${item.key}`, item, showSource: showSource(item) }))];
+    }),
     ...(allUpcoming.length && !upcoming.length && upcomingKnown ? [{ kind: 'emptyWeek' as const, key: 'emptyWeek' }] : []),
   ];
   const done = homeRows.filter(item => item.source === 'personal' ? completionValues.get(item.key) ?? item.row.completed

@@ -328,6 +328,10 @@
       {
         "file": "tests/calendar-navigation-ux.test.mjs",
         "name": "month chore popover fits safe screen edges and scrolls long names with enlarged text"
+      },
+      {
+        "file": "tests/sharing-v2-calendar-ui.test.mjs",
+        "name": "v2 calendar markers follow shared-card visibility and cannot reveal another assignees hidden completion state"
       }
     ]
   },
@@ -670,7 +674,7 @@
     "tests": [
       {
         "file": "tests/calendar-week.test.mjs",
-        "name": "${platform} three and seven day calendars keep opened chores in their day column outside the timeline"
+        "name": "${platform} three day calendars keep opened chores in their day column outside the timeline"
       },
       {
         "file": "tests/calendar-week.test.mjs",
@@ -678,7 +682,7 @@
       },
       {
         "file": "tests/calendar-week.test.mjs",
-        "name": "${platform} weekly all-day rows align across dates and each chore list expands independently"
+        "name": "${platform} weekly all-day rows and clock stay aligned when a chore list opens"
       },
       {
         "file": "tests/calendar-week.test.mjs",
@@ -718,7 +722,7 @@
       },
       {
         "file": "tests/calendar-week.test.mjs",
-        "name": "${platform} an expanded weekly chore can open its full-width day and retain the other expanded dates on return"
+        "name": "${platform} weekly chore counts open the month-style list for only the selected date"
       },
       {
         "file": "tests/calendar-week.test.mjs",
@@ -2573,6 +2577,18 @@
       },
       {
         "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "${platform} the forecast hour strip shares midnight data and turns to 00:00 only on a further swipe from the end"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "the laundry rain notice uses the start of the hourly rain window in Japanese time"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "home shows the rain time only for its scheduled, unfinished outdoor laundry"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
         "name": "weather graph taps choose an hour without consuming horizontal or vertical drags"
       },
       {
@@ -3066,6 +3082,14 @@
   {
     "feature": "api-request-and-manual-stream-recovery",
     "tests": [
+      {
+        "file": "tests/analysis-stream-properties.test.mjs",
+        "name": "every byte split preserves a completed UTF-8 analysis and acknowledges the input once"
+      },
+      {
+        "file": "tests/analysis-stream-properties.test.mjs",
+        "name": "no incomplete final frame is reported as a successful analysis"
+      },
       {
         "file": "tests/reliability-server.test.mjs",
         "name": "HTTP handler rejects malformed request target without an unhandled rejection"
@@ -5920,6 +5944,10 @@
   {
     "feature": "v2-private-overlay-preserves-personal-selection-and-privacy",
     "tests": [
+      {
+        "file": "tests/private-overlay-properties.test.mjs",
+        "name": "private Home and Calendar agree with direct day selectors for generated histories and sparse windows"
+      },
       {
         "file": "tests/sharing-v2-private-overlay.test.mjs",
         "name": "private overlay follows the existing personal selectors including legacy completions, grace days and hidden chores"
@@ -9148,7 +9176,7 @@
     "tests": [
       {
         "file": "tests/home-ux.test.mjs",
-        "name": "upcoming home shows each occurrence once on its recommendation and preserves distinct cycles and recorded completion"
+        "name": "upcoming home shows distinct pending cycles once and removes a recorded completion"
       }
     ]
   },
@@ -9195,7 +9223,7 @@
       },
       {
         "file": "tests/home-common-chores.test.mjs",
-        "name": "${platform} home rows identify mixed sources in text and keep permitted checks independent of their guide"
+        "name": "${platform} home rows preserve source icons for unique tasks and keep permitted checks independent of their guide"
       }
     ]
   },

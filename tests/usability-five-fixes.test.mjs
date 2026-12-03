@@ -224,7 +224,7 @@ for (const platform of ['ios', 'android']) {
     assert.equal(ui.button('終了時刻を選択').props.accessibilityValue.text, '19:15');
     await pick('終了時刻', '2026-11-16T20:30:00Z');
     assert.deepEqual(await repo.readPersonalChoreDate(database, chore.id, entry.id), before, 'picking values is not a save');
-    const save = ui.button('今回の日時を保存'); save.props.onPress(); save.props.onPress(); await flush(ui);
+    const save = ui.button('今回の予定日時を保存'); save.props.onPress(); save.props.onPress(); await flush(ui);
     assert.equal(closed, 1); const after = await repo.loadPlannerSnapshot(database);
     assert.deepEqual(after.scheduleEntries.find(row => row.id === entry.id).calendarTime,
       choreCalendarSpan('2026-11-16', { ...originalClock, startMinute: 1140, endMinute: 1230 }));
@@ -239,11 +239,11 @@ for (const platform of ['ios', 'android']) {
       '@/features/calendar/use-local-calendar': { useLocalCalendar: () => undefined },
     } }); t.after(() => ui.unmount()); await openCalendarDay(ui, '2026-11-14'); await selectCalendarView(ui, 'リスト表示');
     assert.ok(ui.text().includes('10:00–10:15'));
-    assert.equal(ui.nodes().filter(row => row.props.accessibilityLabel === `${chore.name}の今回の日付を変更`).length, 1);
+    assert.equal(ui.nodes().filter(row => row.props.accessibilityLabel === `${chore.name}の予定日を変更`).length, 1);
     assert.ok(!ui.nodes().some(row => row.props.accessibilityRole === 'checkbox'));
     await selectCalendarView(ui, '1日表示');
     assert.ok(ui.nodes().some(row => row.props.accessibilityLabel === `${chore.name}を編集`));
-    assert.equal(ui.button(`${chore.name}の今回の日付を変更`).props.accessibilityValue, undefined);
+    assert.equal(ui.button(`${chore.name}の予定日を変更`).props.accessibilityValue, undefined);
     data.snapshot = { ...data.snapshot, timeZone: 'UTC' }; await ui.flush();
     await selectCalendarView(ui, 'リスト表示');
     assert.ok(ui.text().includes('01:00–01:15'));

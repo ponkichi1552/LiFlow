@@ -27,7 +27,7 @@ for (const platform of ['ios', 'android']) {
       onDate: (...args) => dates.push(args), onMonth() {}, onSelectDate() {},
     } }); t.after(() => ui.unmount());
     await openCalendarDay(ui, range.asOfDate);
-    for (const [operations, name, action] of [[plain, '日付だけの共有家事', 'の今回の日付を変更'], [timed, '時刻付きの共有家事', 'を編集']]) {
+    for (const [operations, name, action] of [[plain, '日付だけの共有家事', 'の予定日を変更'], [timed, '時刻付きの共有家事', 'を編集']]) {
       const choreId = operations.find(op => op.entityType === 'chore').entityId;
       const round = model.plan.occurrences.find(row => row.choreId === choreId); assert.ok(round);
       await ui.press(`${name}${action}`);
@@ -63,13 +63,13 @@ for (const platform of ['ios', 'android']) {
     const pick = async ui => {
       const date = new Date('2026-11-20T00:00:00Z');
       if (platform === 'ios') ui.nodes().find(row => row.type === 'DateTimePicker').props.onValueChange({}, date);
-      else { await ui.press('今回の実施日を選択'); picker.onValueChange({}, date); }
+      else { await ui.press('今回の予定日を選択'); picker.onValueChange({}, date); }
       await flush(ui);
     };
     let ui = open();
     try {
       await flush(ui); assert.ok(ui.text().includes(chore.name), 'the date sheet must identify the complete chore name');
-      const unchanged = ui.button('今回の実施日を保存');
+      const unchanged = ui.button('今回の予定日を保存');
       assert.equal(unchanged.props.accessibilityState?.disabled ?? unchanged.props.disabled, true);
       unchanged.props.onPress(); await flush(ui);
       assert.equal(closed, 0);
@@ -83,7 +83,7 @@ for (const platform of ['ios', 'android']) {
       await flush(ui);
       if (platform === 'ios') assert.equal(ui.nodes().find(row => row.type === 'DateTimePicker').props.value.toISOString().slice(0, 10), entry.suggestedDate);
       await pick(ui);
-      const save = ui.nodes().find(row => row.props.accessibilityLabel === '今回の実施日を保存');
+      const save = ui.nodes().find(row => row.props.accessibilityLabel === '今回の予定日を保存');
       save.props.onPress(); save.props.onPress(); await flush(ui);
       assert.equal(closed, 2, 'double taps save and close only once');
       const after = await repo.loadPlannerSnapshot(h.database);
@@ -104,7 +104,7 @@ for (const platform of ['ios', 'android']) {
         const checks = ui.nodes().filter(row => row.props.accessibilityRole === 'checkbox');
         if (compact) {
           assert.equal(checks.length, 0, 'calendar rows must not expose complete or undo controls');
-          const label = `${name}の${completed ? '説明を開く' : '今回の日付を変更'}`;
+          const label = `${name}の${completed ? '説明を開く' : '予定日を変更'}`;
           const opener = ui.nodes().find(row => row.props.accessibilityLabel === label); assert.ok(opener);
           if (completed) assert.equal(opener.props.accessibilityValue?.text, '完了済み');
           await ui.press(label); assert.equal(toggled, 0); assert.equal(changed, completed ? 0 : 1); assert.equal(opened, completed ? 1 : 0);
@@ -128,7 +128,7 @@ for (const platform of ['ios', 'android']) {
         if (compact) {
           assert.ok(!ui.nodes().some(node => node.props.accessibilityRole === 'checkbox'));
           assert.ok(!ui.nodes().some(node => node.props.accessibilityLabel === '浴室の清掃の説明を開く'));
-          await ui.press('浴室の清掃の今回の日付を変更'); assert.equal(opened, 0);
+          await ui.press('浴室の清掃の予定日を変更'); assert.equal(opened, 0);
           assert.deepEqual(navigation.at(-1)[1], { pathname: '/calendar-chore-date', params: { choreId: 'bath', entryId: 'round' } });
         } else {
           await ui.press('浴室の清掃の説明を開く'); assert.equal(opened, 1); assert.deepEqual(navigation, []);

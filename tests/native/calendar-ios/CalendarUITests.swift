@@ -287,7 +287,7 @@ import XCUIAutomation
     XCTAssertTrue(app.buttons[monday + "の家事を閉じる"].waitForExistence(timeout: 20))
     let chores = app.descendants(matching: .any).matching(identifier: "calendar-chore-column:2026-11-23").firstMatch
     XCTAssertTrue(chores.waitForExistence(timeout: 10))
-    let first = app.buttons["洗濯物を畳んで明日の着替えをそろえるの今回の日付を変更"].firstMatch
+    let first = app.buttons["洗濯物を畳んで明日の着替えをそろえるの予定日を変更"].firstMatch
     let last = app.buttons["寝具カバーの交換と洗濯の説明を開く"].firstMatch
     func visible(_ item: XCUIElement) -> Bool {
       item.isHittable && chores.frame.contains(CGPoint(x: item.frame.midX, y: item.frame.midY))
@@ -338,11 +338,14 @@ import XCUIAutomation
     XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "入力途中の予定が見つかりません")).firstMatch.exists)
 
     view(app, "7日表示")
-    XCTAssertTrue(app.buttons[monday + "の家事を閉じる"].exists)
-    tap(app, tuesday + "の家事を開く")
-    XCTAssertTrue(app.buttons[tuesday + "の家事を閉じる"].exists)
-    XCTAssertTrue(app.buttons[monday + "の家事を閉じる"].exists)
+    XCTAssertTrue(app.buttons[monday + "の家事一覧"].exists)
+    XCTAssertFalse(chores.exists)
+    tap(app, tuesday + "の家事一覧")
+    XCTAssertTrue(app.staticTexts["11月24日（火）の家事"].waitForExistence(timeout: 10))
     shot(app, "review-seven-day-chores")
+    tap(app, "家事一覧を閉じる")
+    XCTAssertTrue(app.buttons[monday + "の家事一覧"].exists)
+    XCTAssertFalse(chores.exists)
   }
 
   func testCoreScreenAppearance() throws {

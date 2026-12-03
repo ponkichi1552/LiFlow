@@ -164,8 +164,10 @@ test('appliance details virtualize long instructions and return by popping to th
     assert.ok(screen.text().includes('作業0') && !screen.text().includes('作業9'), 'do not mount every long task during navigation');
     await screen.press('一覧へ戻る');
     assert.deepEqual(calls, [['dismissTo', returnTo]], 'return must pop rather than push/replace');
-    await screen.press('作業9へ移動');
-    assert.ok(screen.text().includes('作業9'), 'the index opens the requested unmounted task');
+    await screen.press('お手入れの目次を開く');
+    await screen.press('作業9');
+    assert.equal(screen.nodes().find(node => node.type === 'FlatList').props.data[0].task.name, '作業9');
+    assert.ok(screen.text().includes('作業9'), 'the named contents entry opens the requested unmounted task');
     screen.button('一覧へ戻る');
     const analysis = screenHarness('src/app/(tabs)/manual/appliance-care.tsx', { params: { returnTo }, navigate: (...args) => calls.push(args), mocks: {
       '@/features/appliance-care/api-client': {}, '@/hooks/use-workspace': { useWorkspace: () => ({ userId: null }) },

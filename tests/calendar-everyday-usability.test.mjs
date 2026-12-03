@@ -48,13 +48,14 @@ for (const platform of ['ios', 'android']) {
     if (platform === 'ios') { ui.nodes().find(row => row.type === 'Modal').props.onDismiss(); await ui.flush(); }
     assert.equal(ui.button('時刻付きの家事を編集').props.accessibilityState.selected, true);
   });
-  test(`${platform} selecting a chore search result opens its date and chore section without opening an editor or writing data`, async () => {
+  for (const startView of ['月表示', '7日表示']) test(`${platform} selecting a chore search result opens its date and chore section without opening an editor or writing data${startView === '7日表示' ? ' from the weekly calendar' : ''}`, async () => {
     const local = { database: {}, snapshot: { events: [], exceptions: [], categories: [], drafts: [] }, loading: false, error: null, refresh: async () => {} };
     const selected = []; const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { platform, exportName: 'PlannerCalendar', props: {
       today: '2026-11-14', timeZone: 'Asia/Tokyo', local, onSelectDate: day => selected.push(day), dayInfo: () => ({ loaded: true, total: 1 }),
       renderChores: day => `CHORE:${day}`, searchChores: [{ key: 'personal:1', title: 'シンクの掃除', date: '2026-11-15', source: 'personal' }],
     } });
     try {
+      if (startView === '7日表示') await selectCalendarView(ui, startView);
       await ui.press('予定を検索する'); await ui.change('予定を検索', 'シンク'); await ui.press('シンクの掃除の検索結果を開く');
       if (platform === 'ios') { ui.nodes().find(row => row.type === 'Modal').props.onDismiss(); await ui.flush(); }
       assert.ok(selected.includes('2026-11-15')); assert.match(ui.text(), /CHORE:2026-11-15/);

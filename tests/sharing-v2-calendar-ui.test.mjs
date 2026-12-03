@@ -206,6 +206,19 @@ test('v2 calendar markers follow shared-card visibility and cannot reveal anothe
     assert.equal(v2CalendarProjection({ ...model, viewerUserId: 'member' }).counts.get(ref.anchorDate) ?? 0, 0);
     assert.equal(v2CalendarProjection({ ...model, viewerUserId: 'member' }, undefined,
       new Map([[`shared:${model.plan.occurrences[0].subjects[0].id}`, false]])).counts.get(ref.anchorDate) ?? 0, 0);
+    f.props.model = { ...model, viewerUserId: 'member' };
+    f.screen.render();
+    await f.screen.press('月表示に戻る');
+    await scrollCalendarToDate(f.screen, ref.anchorDate);
+    await f.screen.press('2026年10月27日の家事一覧');
+    for (const values of [new Map(), new Map([[`shared:${model.plan.occurrences[0].subjects[0].id}`, false]])]) {
+      f.props.feedback = { values, run: async () => {} };
+      f.screen.render();
+      const modal = f.screen.nodes().find(node => node.type === 'Modal' && node.props.transparent);
+      const rows = f.screen.nodes([modal]).filter(node => node.props.accessible);
+      assert.deepEqual(rows.map(node => node.props.accessibilityLabel), ['床を掃除する']);
+      assert.doesNotMatch(f.screen.text(), /未完了|完了/u);
+    }
   } finally { f.close(); }
 });
 
@@ -234,7 +247,7 @@ for (const platform of ['ios', 'android']) {
     const f = await setup(platform);
     try {
       const actions = () => f.screen.nodes().filter(node => node.props.accessibilityRole === 'button'
-        && /の(?:説明を開く|今回の日付を変更)$/u.test(node.props.accessibilityLabel ?? '')).map(node => node.props.accessibilityLabel);
+        && /の(?:説明を開く|予定日を変更)$/u.test(node.props.accessibilityLabel ?? '')).map(node => node.props.accessibilityLabel);
       const before = actions();
       assert.ok(before.includes('床を掃除するの説明を開く'));
       f.props.busy = true; f.screen.render();

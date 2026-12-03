@@ -63,6 +63,7 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
   const actualDateRows: NonNullable<V2PrivateOverlay['actualDateRows']> = {};
   const counts = new Map<LocalDate, number>();
   const dailyLoad: V2PrivateOverlay['dailyLoad'] = {};
+  const calendarDates: LocalDate[] = [];
   if (snapshot.settings.setupCompleted) for (const { chore, entries, completions } of buckets.values()) {
     const from = range.from < today ? range.from : today;
     const through = range.through > today ? range.through : today;
@@ -89,6 +90,10 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
       if (completion) needed.add(completion);
     }
     const relevant = completions.filter((completion) => needed.has(completion));
+    if (!entries.length && !relevant.length) continue;
+    if (!calendarDates.length) {
+      for (let date = range.from; date <= range.through; date = addDays(date, 1)) calendarDates.push(date);
+    }
     // Old receipts have no frozen civil day. Home and the recording form use the owner's region.
     const select = createDateTaskSelector(entries, relevant, [chore]);
     const selectActual = relevant.length ? createDateTaskSelector(entries, relevant, [chore],
@@ -117,9 +122,12 @@ export function projectV2PrivateTasks(input: PrivatePlannerInput, ownerUserId: s
       });
     };
     home.push(...actualRows(today, 3, calendarToday));
-    for (let date = range.from; date <= range.through; date = addDays(date, 1)) {
+    for (const date of calendarDates) {
       const selected = date === today ? calendarToday : rows(date, 0);
-      if (selected.length) byDate.set(date, [...(byDate.get(date) ?? []), ...selected]);
+      if (selected.length) {
+        const existing = byDate.get(date);
+        if (existing) existing.push(...selected); else byDate.set(date, selected);
+      }
       if (date !== today) actualRows(date, 0, selected);
     }
     for (const [date, count] of calendarPendingCountsByDate(entries, relevant)) {

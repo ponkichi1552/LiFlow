@@ -16,7 +16,7 @@ import { ChoreDateFields } from '../../calendar/chore-date-fields';
 import { calendarChoreTimeLabel } from '../../calendar/chore-time-label';
 import { INITIAL_CATEGORIES, UNCATEGORIZED_CALENDAR_CATEGORY, minuteLabel, newEventDraft, recurrenceLabel, type CalendarEvent, type CalendarOccurrence, type EventDraft } from '../../calendar/events';
 import { PlannerCalendar } from '../../calendar/planner-calendar';
-import { MonthChoreNames } from '../../calendar/month-chore-popover';
+import { MonthChoreRows } from '../../calendar/month-chore-popover';
 import type { LocalCalendarBinding } from '../../calendar/use-local-calendar';
 import { V2ChoreProcedures } from '../../sharing/v2-ui/chore-procedures';
 import { V2PrivateTaskNotice } from '../../sharing/v2-ui/private-task-card';
@@ -174,8 +174,8 @@ function ReviewDetails({ selection, close, move }: { selection: Selection; close
       (timed.startMinute !== originalTiming.startMinute || timed.endMinute !== originalTiming.endMinute || timed.endDate !== originalTiming.endDate));
     return <Modal visible transparent animationType="fade" onRequestClose={close}>
       <View style={styles.overlay}><SafeAreaView edges={['bottom']} style={styles.compactSheet} accessibilityViewIsModal>
-        <View style={styles.sheetHeader}><CalendarSheetHeader title={timed ? '日時を変更' : '実施日を変更'} closeLabel="詳細を閉じる" onClose={close}
-          saveLabel={timed ? '今回の日時を保存' : '今回の実施日を保存'} saveDisabled={!changed || Boolean(error)}
+        <View style={styles.sheetHeader}><CalendarSheetHeader title={timed ? '予定日時を変更' : '予定日を変更'} closeLabel="詳細を閉じる" onClose={close}
+          saveLabel={timed ? '今回の予定日時を保存' : '今回の予定日を保存'} saveDisabled={!changed || Boolean(error)}
           onSave={() => { if (changed && !error) move(chore.key, selected, timing); }} /></View>
         <ScrollView style={styles.compactBody} contentContainerStyle={styles.compactContent}>
           <Text accessibilityRole="header" style={styles.name}>{chore.definition.name}</Text>
@@ -194,8 +194,8 @@ function ReviewDetails({ selection, close, move }: { selection: Selection; close
     : `${dateLabel(event.startDate)} ${minuteLabel(event.startMinute)}〜${event.startDate === event.endDate ? '' : dateLabel(event.endDate) + ' '}${minuteLabel(event.endMinute)}`);
   return <Modal visible animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={close}>
     <SafeAreaView style={styles.sheet}>
-      <CalendarSheetHeader title={canMove ? '実施日を変更' : event ? '予定の詳細' : '家事の詳細'} closeLabel="詳細を閉じる" onClose={close}
-        onSave={canMove ? () => move(chore.key, date) : undefined} saveLabel="今回の実施日を保存" saveDisabled={date === chore?.date || missingTime} />
+      <CalendarSheetHeader title={canMove ? '予定日を変更' : event ? '予定の詳細' : '家事の詳細'} closeLabel="詳細を閉じる" onClose={close}
+        onSave={canMove ? () => move(chore.key, date) : undefined} saveLabel="今回の予定日を保存" saveDisabled={date === chore?.date || missingTime} />
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.name}>{event?.title ?? chore?.definition.name}</Text>
         {event ? <>
@@ -206,7 +206,7 @@ function ReviewDetails({ selection, close, move }: { selection: Selection; close
         </> : chore ? <>
           <Text style={styles.meta}>{sourceLabel(chore.source)} · {chore.definition.category}{timeLabel ? ` · ${timeLabel}` : ''}</Text>
           {missingTime ? <Text accessibilityRole="alert" style={styles.meta}>指定の時刻を使える日を選んでください。</Text> : null}
-          {canMove ? <CalendarDayPicker today={today} initialDate={chore.date} selected={value => value === date} onSelect={setDate} label="今回の実施日" />
+          {canMove ? <CalendarDayPicker today={today} initialDate={chore.date} selected={value => value === date} onSelect={setDate} label="今回の予定日" />
             : <V2ChoreProcedures chore={chore.definition} />}
         </> : null}
       </ScrollView>
@@ -261,7 +261,7 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
     <PlannerCalendar today={todayInScenario} selectedDate={boundary ? '2026-12-31' : undefined} timeZone={zone} local={local} extendedChoreDates={scheduledDates} wasteSchedules={empty ? undefined : wasteSchedules}
       hiddenWasteKeys={scenario === 'month' ? monthHiddenWasteKeys : undefined}
       notice={conflict ? <CalendarGoogleConflictNotice rows={[reviewGoogleCalendarConflict]} choose={() => setConflict(false)} /> : null}
-      preview={{ preferences, currentMinute: overlapping ? 0 : 10 * 60 + 15, initialExpandedDay: !overlapping && (initialView === 'three' || initialView === 'week') ? today : undefined,
+      preview={{ preferences, currentMinute: overlapping ? 0 : 10 * 60 + 15, initialExpandedDay: !overlapping && initialView === 'three' ? today : undefined,
         onInspectEvent: event => setSelection({ event }), onExit }} timedChores={timedChores} searchChoresIncomplete={partial}
       loadSearchChores={() => chores.map(chore => ({ key: chore.key, title: chore.definition.name, date: chore.date, source: chore.source, minute: chore.clocks?.[0] }))}
       dayInfo={date => {
@@ -270,8 +270,8 @@ function CalendarReviewSession({ scenario, onExit }: { scenario: ScenarioId; onE
         return { loaded: true, partial: partial && date === today, total: rows.length, pending: pending.length,
           minutes: pending.reduce((value, row) => value + (row.definition.estimatedMinutes ?? 0), 0) };
       }}
-      renderChores={(date, view) => view === 'month' ? <MonthChoreNames rows={(rowsByDate.get(date) ?? []).map(item => ({
-        key: item.key, name: item.definition.name, source: item.source,
+      renderChores={(date, view) => view === 'month' ? <MonthChoreRows rows={(rowsByDate.get(date) ?? []).map(item => ({
+        key: item.key, name: item.definition.name, source: item.source, completed: item.completed,
       }))} /> : <View testID="calendar-chore-list">
         {partial && date === today ? <V2PrivateTaskNotice sharedTimeZone={zone}
           overlay={{ status: 'unavailable', message: 'この日の個人家事は未取得です。' }} /> : null}

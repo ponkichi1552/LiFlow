@@ -24,18 +24,21 @@ test('account settings offer reconnection when the native session is gone and Ca
 
 test('account settings distinguish a missing iOS build configuration from a Google permission failure', async t => {
   const message = 'このアプリにはGoogle接続の設定がありません。';
+  let attempts = 0;
   const missingConfiguration = () => { throw Object.assign(new Error(message), { name: 'GoogleOAuthConfigurationError' }); };
   const screen = screenHarness('src/features/settings/google-connection.tsx', { exportName: 'GoogleConnectionProvider', platform: 'ios',
     props: { database: {} }, effectDependencies: true, effect: fn => fn(), layoutEffect: fn => fn(), mocks: {
       '../../platform/google-tasks/google-sign-in-gateway': { readGoogleSyncConnection: missingConfiguration,
-        authorizeGoogleSyncConnection: missingConfiguration },
+        authorizeGoogleSyncConnection: () => { attempts++; missingConfiguration(); } },
       '../google-sync/account-switch': { activateCurrentGoogleTaskAccount: async () => assert.fail('unconfirmed account bound') },
     } });
   t.after(() => screen.unmount());
   await settle(screen);
   assert.ok(screen.text().includes(message));
-  await screen.press('Googleと接続');
-  await settle(screen);
+  const connect = screen.button('Googleと接続');
+  assert.equal(connect.props.accessibilityState.disabled, true);
+  connect.props.onPress(); await settle(screen);
+  assert.equal(attempts, 0);
   assert.ok(screen.text().includes(message));
   assert.doesNotMatch(screen.text(), /権限を確認|接続済み/u);
 });

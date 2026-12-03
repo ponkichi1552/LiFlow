@@ -14,7 +14,7 @@ import type { ChoreDefinition } from '../../../domain/chores/types';
 import { groupChores } from '../../../domain/chores/chore-groups';
 import { planPersonalChoreSelection } from '../../planner/personal-catalog-selection';
 import { isTaskUrgent, type LoadOrder } from '../../../domain/scheduling/task-priority';
-import { HOME_CHORE_PREVIEW_LIMIT, type HomeWeekScope } from '../../planner/home-presentation';
+import { homeEmptyRecommendations, HOME_CHORE_PREVIEW_LIMIT, type HomeWeekScope } from '../../planner/home-presentation';
 import { ChoreGuide } from '../../chores/chore-guide';
 import { ChoreLibraryPane } from '../../chores/chore-library';
 import { PersonalHistoryRecord } from '../../planner/personal-history-record';
@@ -62,6 +62,7 @@ const sampleForecast: RegionalWeatherCache = {
     from: Date.parse(sampleGenerated), values: [],
     details: { issued: Date.parse(sampleGenerated), checked: sampleForecastNow,
       from: Date.parse(`${homeReviewToday}T00:00:00+09:00`), length: 193,
+      conditions: 'c'.repeat(16) + 'r' + 'c'.repeat(176),
       series: { ...sampleHourlyTemperature(0, 193), precipitationMm: Array.from({ length: 193 }, (_, hour) => hour === 16 ? 1.8 : 0) },
       later: { length: 192, series: sampleHourlyTemperature(193, 192) } },
   },
@@ -169,19 +170,20 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     if (item.kind === 'expiredHeading') return onlyExpired
       ? <SectionHeading title="期限を過ぎた家事" trailing={sortButton} />
       : <HomeExpiredHeading count={expiredCount} expanded={expanded} onToggle={() => setExpanded(value => !value)} />;
-    if (item.kind === 'emptyWeek') return <Text style={styles.muted}>{scope === 'current' ? '今週の残りの' : '来週の'}{sharedOnly ? '共有家事' : '家事'}はありません。</Text>;
+    if (item.kind === 'emptyWeek') return <Text style={styles.muted}>{homeEmptyRecommendations(scope, sharedOnly)}</Text>;
     if (item.kind === 'emptyToday') return <HomeEmptyChores
       message={noPersonalChores ? '家事が未設定' : sharedOnly ? '今日の共有家事はありません。' : '今日の家事はありません。'}
       action={noPersonalChores ? { title: '家事を選ぶ', onPress: () => setPanel('家事一覧') } : personalSetup} />;
     if (!('item' in item)) return null;
     const row = item.item;
-    const showSource = item.kind === 'today' && item.showSource;
+    const showSource = item.showSource;
     if (row.source === 'personal') {
       const { chore, completed, entryId, windowStart, windowEnd, seasonalWork, suggestedDate } = row.row;
       const last = listRows[index + 1]?.kind !== item.kind;
       if (!shared) return <View style={homeChoreListCorners(listRows[index - 1]?.kind !== item.kind, last)}>
         <TaskCheckboxRow chore={chore} source="personal" home completed={completed} seasonalWork={seasonalWork} overdue={item.kind === 'expired'}
           lastInList={last}
+          homeRainNotice={item.kind === 'today' && suggestedDate === forecast.rainNotice?.date ? forecast.rainNotice.text : undefined}
           urgent={isTaskUrgent({ completed, load: chore.load, recommendedDate: suggestedDate, windowStart, windowEnd }, homeReviewToday)}
           executionWindow={windowStart && windowEnd ? { start: windowStart, end: windowEnd } : undefined}
           onOpen={() => setPanel(chore)} onToggle={entryId ? () => complete(entryId, !completed) : undefined} />
