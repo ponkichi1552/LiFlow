@@ -9,6 +9,6 @@ export function ProcedureStep({ step, index }: { step: string; index: number }) 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   // Equal paragraph metrics + tabular, right-aligned digits share the first text baseline on both OSs.
-  number: { ...typography.body, width: 28, flexShrink: 0, textAlign: 'right', fontVariant: ['tabular-nums'], includeFontPadding: false, color: palette.accent, fontWeight: '700' },
+  number: { ...typography.body, minWidth: 28, flexShrink: 0, textAlign: 'right', fontVariant: ['tabular-nums'], includeFontPadding: false, color: palette.accent, fontWeight: '700' },
   text: { ...typography.body, flex: 1, includeFontPadding: false, color: palette.ink },
 });

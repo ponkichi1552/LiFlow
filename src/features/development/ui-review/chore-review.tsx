@@ -5,6 +5,7 @@ import { SettingsHeader } from '@/components/settings-header';
 import { createPersonalChoreDefinitions } from '@/domain/chores/personal-catalog';
 import { groupChores } from '@/domain/chores/chore-groups';
 import { ChoreGuide } from '@/features/chores/chore-guide';
+import { viewedGuideTriviaEntries } from '@/features/chores/practical-guide-copy';
 import { ChoreLibrary, ChoreLibraryPane, useChoreLibraryState } from '@/features/chores/chore-library';
 import { TriviaArticleContent, TriviaLibrary, useTriviaLibraryState } from '@/features/chores/trivia-library';
 import { ChoreToggleList } from '@/features/settings/chore-toggle-list';
@@ -25,7 +26,7 @@ export const choreReviewScenarios = [
 ] as const;
 
 const definitions = createPersonalChoreDefinitions('ui-review-chores');
-const trivia = definitions.flatMap(chore => (chore.trivia ?? []).map((item, index) => ({ id: `${chore.id}:${item.id || index}`, chore, trivia: item })));
+const trivia = definitions.flatMap(chore => viewedGuideTriviaEntries(chore).map(item => ({ id: `${chore.id}:${item.id}`, chore, trivia: item })));
 
 export function ChoreReview({ scenario, onExit }: { scenario: string; onExit(): void }) {
   const toggles = scenario.startsWith('chore-toggle');

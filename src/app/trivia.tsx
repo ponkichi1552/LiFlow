@@ -5,7 +5,7 @@ import { PlannerLoadState } from '@/components/planner-load-state';
 import { TriviaArticleContent } from '@/features/chores/trivia-library';
 import { useChoreCatalogData } from '@/features/chores/use-chore-catalog-data';
 import { WorkspaceContext } from '@/contexts/workspace-context';
-import { viewedGuideTrivia } from '@/features/chores/practical-guide-copy';
+import { viewedGuideTriviaEntries } from '@/features/chores/practical-guide-copy';
 
 /** Keep the source list mounted; native Back restores its exact search/scroll state. */
 export default function TriviaArticleScreen() {
@@ -21,9 +21,8 @@ export default function TriviaArticleScreen() {
   if (sameScope && typeof params.id === 'string') {
     for (const chore of snapshot.chores) {
       if (chore.archived || !params.id.startsWith(`${chore.id}:`)) continue;
-      const trivia = chore.trivia?.find((row, index) => `${chore.id}:${row.id || index}` === params.id);
-      const revised = trivia && viewedGuideTrivia(chore, trivia);
-      if (revised) { item = { id: params.id, chore, trivia: revised }; break; }
+      const trivia = viewedGuideTriviaEntries(chore).find(row => `${chore.id}:${row.id}` === params.id);
+      if (trivia) { item = { id: params.id, chore, trivia }; break; }
     }
   }
   return <TriviaArticleContent item={item} header={header} error={error} />;

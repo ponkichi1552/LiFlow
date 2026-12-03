@@ -9,7 +9,7 @@ import { plannerColorsForScheme } from './planner-theme';
 
 const DURATION = 140;
 
-export function AccordionSection({ title, summary, summaryError = false, expanded, onToggle, children, plain = false, listRow = false, keepMounted = false }: {
+export function AccordionSection({ title, summary, summaryError = false, expanded, onToggle, children, plain = false, listRow = false, borderless = false, keepMounted = false }: {
   title: string;
   summary?: string;
   summaryError?: boolean;
@@ -18,6 +18,7 @@ export function AccordionSection({ title, summary, summaryError = false, expande
   children: ReactNode;
   plain?: boolean;
   listRow?: boolean;
+  borderless?: boolean;
   keepMounted?: boolean;
 }) {
   const height = useSharedValue(0);
@@ -39,16 +40,16 @@ export function AccordionSection({ title, summary, summaryError = false, expande
   }, [expanded, keepMounted, retainContent]);
 
   return (
-    <Card style={[styles.card, (plain || listRow) && styles.plain, listRow && [styles.listRow, { borderBottomColor: colors.border }]]}>
+    <Card style={[styles.card, (plain || listRow || borderless) && styles.plain, listRow && [styles.listRow, { borderBottomColor: colors.border }], borderless && styles.borderless]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}を${expanded ? '閉じる' : '開く'}`}
         accessibilityValue={summary ? { text: summary } : undefined}
         accessibilityState={{ expanded }}
         onPress={onToggle}
-        style={({ pressed }) => [styles.header, plain && !listRow && { borderBottomWidth: 1, borderBottomColor: colors.border }, listRow && styles.listHeader, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.header, plain && !listRow && !borderless && { borderBottomWidth: 1, borderBottomColor: colors.border }, listRow && styles.listHeader, pressed && styles.pressed]}
       >
-        <Text style={[styles.title, plain && styles.plainTitle, listRow && styles.listTitle, summary && styles.titleWithSummary]}>{title}</Text>
+        <Text style={[styles.title, plain && styles.plainTitle, listRow && styles.listTitle, borderless && styles.borderlessTitle, summary && styles.titleWithSummary]}>{title}</Text>
         {summary ? <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.summary, summaryError && styles.summaryError]}>{summary}</Text> : null}
         <Chevron direction={expanded ? 'up' : 'down'} />
       </Pressable>
@@ -71,6 +72,8 @@ export function AccordionSection({ title, summary, summaryError = false, expande
 const styles = StyleSheet.create({
   card: { gap: 0, paddingVertical: 4, overflow: 'hidden' },
   plain: { borderWidth: 0, borderRadius: 0, paddingHorizontal: 0, backgroundColor: 'transparent' }, plainTitle: { ...typography.label, fontWeight: '600' },
+  borderless: { paddingVertical: 0 },
+  borderlessTitle: { ...typography.control, color: palette.accent, fontWeight: '600' },
   listRow: { paddingVertical: 0, borderBottomWidth: StyleSheet.hairlineWidth },
   listHeader: { minHeight: 54, paddingHorizontal: 15, paddingVertical: 11 },
   listTitle: { ...typography.body, fontWeight: '400' }, listContent: { paddingHorizontal: 15 },

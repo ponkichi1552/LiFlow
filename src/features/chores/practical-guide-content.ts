@@ -1,6 +1,6 @@
 import { builtInChoreCatalogEntry } from '../../domain/chores/catalog.ts';
 import { ON_DEMAND_HOUSEHOLD_CATALOG } from '../../domain/chores/on-demand-household-catalog.ts';
-import { viewedGuideLine } from './practical-guide-copy.ts';
+import { viewedGuideTips } from './practical-guide-copy.ts';
 import { presentedChoreRecipe } from '../../domain/chores/chore-presentation.ts';
 import type { ChoreDefinition } from '../../domain/chores/types';
 
@@ -225,7 +225,7 @@ export function practicalGuideForChore(chore: GuideChore) {
   if (chore.archived || chore.customPersonal || chore.applianceId || chore.applianceCareSource) return undefined;
   const personal = presentedChoreRecipe(chore);
   const onDemand = personal && onDemandPracticalGuides.get(personal.id);
-  if (onDemand) return { tips: onDemand.practicalTips, sources: onDemand.sources, laundry: false, leftoversPhoto: onDemand.id === 'liflow-catalog-6.086' };
+  if (onDemand) return { tips: viewedGuideTips(chore, onDemand.practicalTips), sources: onDemand.sources, laundry: false, leftoversPhoto: onDemand.id === 'liflow-catalog-6.086' };
   const shared = personal ? undefined : builtInChoreCatalogEntry(chore.id);
   const sharedCode = shared?.id.slice(-2) ?? '';
   const numbers = personal ? [Number(personal.id.slice(-3))] : sharedEntries[sharedCode] ?? [];
@@ -234,8 +234,6 @@ export function practicalGuideForChore(chore: GuideChore) {
   if (specific) guides.push(specific);
   if (!guides.length) return undefined;
   const references = [...new Set(guides.flatMap(([ids]) => ids))];
-  return { tips: guides.flatMap(([, ...tips]) => tips).flatMap(([title, body]) => {
-    const revised = viewedGuideLine(chore, 'tips', body);
-    return revised ? [[title, revised] as const] : [];
-  }), showCautionsFirst: sharedCode === '43', laundry: numbers.some(number => laundryRecipes.has(number)), sources: references.map(id => sources[id]) };
+  return { tips: viewedGuideTips(chore, guides.flatMap(([, ...tips]) => tips)),
+    showCautionsFirst: sharedCode === '43', laundry: numbers.some(number => laundryRecipes.has(number)), sources: references.map(id => sources[id]) };
 }

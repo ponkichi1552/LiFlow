@@ -15,7 +15,7 @@ import { PlannerLoadState } from '@/components/planner-load-state';
 import { SettingsHeader } from '@/components/settings-header';
 import { useChoreCatalogData } from '@/features/chores/use-chore-catalog-data';
 import { TriviaLibrary, useTriviaLibraryState } from '@/features/chores/trivia-library';
-import { viewedGuideTrivia } from '@/features/chores/practical-guide-copy';
+import { viewedGuideTriviaEntries } from '@/features/chores/practical-guide-copy';
 import { WorkspaceContext } from '@/contexts/workspace-context';
 
 export default function ChoreGuideScreen() {
@@ -55,12 +55,9 @@ function PersonalChoreGuideScreen() {
   const selectedChoreId = requestedId;
   const definitions = snapshot?.chores;
   const chores = useMemo(() => groupChores(definitions ?? []).flatMap(([, rows]) => rows), [definitions]);
-  const triviaCount = useMemo(() => chores.reduce((count, chore) => count + (chore.trivia ?? []).filter(item => viewedGuideTrivia(chore, item)).length, 0), [chores]);
+  const triviaCount = useMemo(() => chores.reduce((count, chore) => count + viewedGuideTriviaEntries(chore).length, 0), [chores]);
   const triviaItems = useMemo(() => !isTriviaCollectionOpen ? [] : chores.flatMap((chore) =>
-    (chore.trivia ?? []).flatMap((trivia, index) => {
-      const revised = viewedGuideTrivia(chore, trivia);
-      return revised ? [{ id: `${chore.id}:${trivia.id || index}`, chore, trivia: revised }] : [];
-    }),
+    viewedGuideTriviaEntries(chore).map(trivia => ({ id: `${chore.id}:${trivia.id}`, chore, trivia })),
   ), [chores, isTriviaCollectionOpen]);
 
   if (!snapshot) {

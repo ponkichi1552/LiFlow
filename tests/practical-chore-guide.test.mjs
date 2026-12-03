@@ -1,24 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHORE_CATALOG } from '../src/domain/chores/catalog.ts';
-import { PERSONAL_CHORE_CATALOG } from '../src/domain/chores/personal-catalog.ts';
+import { CHORE_CATALOG, createHouseholdChoreDefinitions } from '../src/domain/chores/catalog.ts';
+import { createPersonalChoreDefinitions, PERSONAL_CHORE_CATALOG } from '../src/domain/chores/personal-catalog.ts';
 import { practicalGuideForChore } from '../src/features/chores/practical-guide-content.ts';
+import { viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from '../src/features/chores/practical-guide-copy.ts';
+import { editorialGuideCopy } from '../src/features/chores/practical-guide-editorial-data.ts';
 import { practicalGuideSafetyCopy } from '../src/features/chores/practical-guide-safety-copy.ts';
 
 test('each active bundled chore has its own practical guidance and a reference', () => {
-  const personal = PERSONAL_CHORE_CATALOG.filter(recipe => recipe.availability === 'available');
-  const titles = new Set();
-  for (const chore of personal) {
+  const bundled = [...createPersonalChoreDefinitions('local'), ...createHouseholdChoreDefinitions('shared')];
+  assert.deepEqual(Object.keys(editorialGuideCopy).sort(), bundled.map(chore => chore.id).sort());
+  for (const chore of bundled) {
     const guide = practicalGuideForChore(chore);
-    assert.ok(guide?.tips.length, chore.name);
+    const { sections } = viewedGuideProcedure(chore);
+    assert.ok(sections.some(section => section.steps.length), chore.name);
+    assert.ok(guide?.sources.length, chore.name);
     assert.ok(guide.sources.every(([title, url]) => title && new URL(url).protocol === 'https:'), chore.name);
-    assert.ok(guide.sources.length > 0, chore.name);
-    assert.equal(titles.has(guide.tips[0][0]), false, chore.name);
-    titles.add(guide.tips[0][0]);
   }
-  for (const chore of CHORE_CATALOG) assert.ok(practicalGuideForChore(chore)?.tips.length, chore.name);
 });
 
+test('editorial copy preserves saved procedure edits and keeps shared built-in guidance readable', () => {
+  const stove = createPersonalChoreDefinitions('local').find(chore => chore.id.endsWith('.014'));
+  const steps = viewedGuideProcedure({ ...stove, id: `group.${stove.id}` }).sections;
+  assert.deepEqual(steps.map(section => section.title), ['ガスコンロ', 'IH']);
+  const custom = { ...stove, instructions: ['利用者が追加した手順'], tools: ['利用者が追加した道具'] };
+  assert.deepEqual(viewedGuideProcedure(custom).sections[0].steps, custom.instructions);
+  assert.deepEqual(viewedGuideLines(custom, 'tools', custom.tools), custom.tools);
+  const toilet = createPersonalChoreDefinitions('local').find(chore => chore.id.endsWith('.003'));
+  const before = structuredClone(toilet);
+  const article = viewedGuideTriviaEntries(toilet).find(item => item.id.endsWith('.editorial-1'));
+  assert.match(article.title, /お掃除リフト/u);
+  assert.ok(!viewedGuideTriviaEntries({ ...toilet, applianceId: 'device' }).some(item => item.id === article.id));
+  assert.deepEqual(toilet, before);
+});
 test('laundry lookup uses the bundled identity and leaves custom and manual chores alone', () => {
   const clothing = PERSONAL_CHORE_CATALOG.find(recipe => recipe.id.endsWith('.007'));
   const mat = PERSONAL_CHORE_CATALOG.find(recipe => recipe.id.endsWith('.017'));

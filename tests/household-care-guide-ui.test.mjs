@@ -4,10 +4,41 @@ import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { createHouseholdChoreDefinitions, HOUSEHOLD_CARE_IDS } from '../src/domain/chores/catalog.ts';
 import { HOUSEHOLD_CARE_GUIDE } from '../src/domain/chores/household-care-guide.ts';
-import { viewedGuideLine } from '../src/features/chores/practical-guide-copy.ts';
+import { viewedGuideLine, viewedGuideProcedure } from '../src/features/chores/practical-guide-copy.ts';
+import { practicalGuideForChore } from '../src/features/chores/practical-guide-content.ts';
 import { createPersonalChoreDefinitions } from '../src/domain/chores/personal-catalog.ts';
 
 for (const platform of ['ios', 'android']) {
+  test(`${platform} household guides omit the reported filler and put routine cautions after the numbered steps`, t => {
+    const chores = createPersonalChoreDefinitions('test');
+    const knownFiller = new Map([
+      ['002', ['浴槽、床・壁、鏡・蛇口、排水口のごみ受けを掃除します。', 'ぬれた床で滑らないようにし、浴槽のふちに乗らない。']],
+      ['003', ['換気をし、床の物をよける。', '道具を片付け、乾燥を確認して']],
+      ['007', ['たたむかハンガーに掛けて収納する。', '洗濯機が止まっていることを確認し、使用後清掃が指定された', '必要な道具', '洗濯ばさみ']],
+      ['014', ['火と電源を切り、天板や部品が冷めてから始める。']],
+      ['077', ['乾いた食器を収納する。']],
+      ['078', ['落ちない焦げや部品の分解は通常の拭き取りに含めない。']],
+    ]);
+    for (const [id, forbidden] of knownFiller) {
+      const chore = chores.find(row => row.id.endsWith(id));
+      const screen = screenHarness('src/features/chores/chore-guide.tsx', {
+        exportName: 'ChoreGuide', platform, props: { chore, mode: 'balanced' },
+      });
+      t.after(() => screen.unmount());
+      const text = screen.text();
+      for (const line of forbidden) assert.ok(!text.includes(line), line);
+      const steps = text.indexOf('家事の手順');
+      const cautions = text.indexOf('注意事項');
+      assert.ok(steps >= 0 && (cautions < 0 || cautions > steps), id);
+      if (id === '007') {
+        assert.match(text, /防水性.*脱水だけでも入れない/u);
+        assert.match(text, /食用油.*乾燥機.*発火/u);
+      }
+      if (id === '014') {
+        assert.match(text, /ガスコンロ.*バーナーキャップ.*IH.*高温注意表示/u);
+      }
+    }
+  });
   test(`${platform} opening the plumbing guide from search shows gas emergency advice before routine checks`, async t => {
     const chore = createHouseholdChoreDefinitions('test-household').find(row => row.id === 'builtin-chore-43');
     const snapshot = { household: { id: 'test-household' }, settings: { frequencyMode: 'balanced' }, chores: [chore] };
@@ -60,7 +91,7 @@ for (const platform of ['ios', 'android']) {
       const screen = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide', platform, props: { chore, mode: 'balanced' } });
       const text = screen.text();
       assert.ok(text.includes(source.name));
-      assert.ok(text.includes('判断のポイント'));
+      assert.equal(text.includes('判断のポイント'), Boolean(practicalGuideForChore(chore)?.tips.length));
       assert.ok(!text.includes('確認に使った資料'));
       assert.ok(text.includes('家事の手順'));
       assert.ok(!text.includes('詳しい手順・注意点'));
@@ -68,11 +99,13 @@ for (const platform of ['ios', 'android']) {
       assert.ok(text.includes(`目安 約${source.estimatedMinutes}分`));
       const description = viewedGuideLine(chore, 'description', source.description);
       if (description) assert.ok(text.includes(description));
-      for (const step of source.instructions) {
-        const revised = viewedGuideLine(chore, 'instructions', step);
-        if (revised) assert.ok(text.includes(revised), `${source.number} shows the reviewed instruction`);
-        else assert.ok(!text.includes(step), `${source.number} omits the removed duplicate`);
+      const { emergency, sections } = viewedGuideProcedure(chore);
+      assert.ok(sections.length > 0, source.name);
+      for (const section of [...(emergency ? [emergency] : []), ...sections]) {
+        if (section.title) assert.ok(text.includes(section.title), source.name);
+        for (const step of section.steps) assert.ok(text.includes(step), `${source.number} shows the reviewed instruction`);
       }
+      screen.unmount();
     }
   });
   test(`${platform} a cadence-free guide opens its configuration before any enable write and respects read-only access`, async () => {

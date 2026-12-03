@@ -40,14 +40,14 @@ export function LaundryCareReference() {
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
   return <>
-    <AccordionSection title="洗濯表示の見方" expanded={symbolsOpen} onToggle={() => setSymbolsOpen(open => !open)}>
+    <AccordionSection title="洗濯表示の見方" borderless expanded={symbolsOpen} onToggle={() => setSymbolsOpen(open => !open)}>
       <Text style={styles.body}>記号は温度や強さの上限です。タグの「ネット使用」「当て布」などの付記も確認します。</Text>
       {symbols.map(([kind, title, text]) => <View style={styles.symbolRow} key={kind}>
         <CareSymbol kind={kind} />
         <View style={styles.copy}><Text style={styles.label}>{title}</Text><Text style={styles.body}>{text}</Text></View>
       </View>)}
     </AccordionSection>
-    <AccordionSection title="素材別の洗い方・しまい方" expanded={materialsOpen} onToggle={() => setMaterialsOpen(open => !open)}>
+    <AccordionSection title="素材別の洗い方・しまい方" borderless expanded={materialsOpen} onToggle={() => setMaterialsOpen(open => !open)}>
       <Text style={styles.body}>素材は目安です。混紡、裏地、装飾、表面加工がある服は、その服のタグと付記を優先します。</Text>
       {materials.map(([title, text]) => <View style={styles.copy} key={title}>
         <Text style={styles.label}>{title}</Text><Text style={styles.body}>{text}</Text>

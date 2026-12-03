@@ -6,7 +6,7 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 import { applianceAnalysisScreenWork } from './helpers/appliance-analysis-work.mjs';
 import { scrollCalendarToDate, openCalendarDay } from './helpers/calendar-ui.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
-import { viewedGuideTrivia } from '../src/features/chores/practical-guide-copy.ts';
+import { viewedGuideTriviaEntries } from '../src/features/chores/practical-guide-copy.ts';
 import { plannerReadRetryDelays } from '../src/platform/storage/planner-read-retry.ts';
 import { localDateFromDate, formatJapaneseDate } from '../src/domain/scheduling/local-date.ts';
 
@@ -302,7 +302,7 @@ test('feature screen contract: chore categories, kana heading search and trivia 
     assert.ok(screen.text().includes('注意事項') && screen.text().includes('豆知識'));
     assert.ok(!screen.text().includes('手順、必要な道具、注意事項を確認できます。'), 'obsolete detail header must not return');
     await screen.press('前の画面に戻る'); await screen.change('家事、素材、困りごとを検索', '');
-    const triviaCount = h.snapshot.chores.flatMap(chore => (chore.trivia ?? []).filter(item => viewedGuideTrivia(chore, item))).length;
+    const triviaCount = h.snapshot.chores.flatMap(viewedGuideTriviaEntries).length;
     const triviaRow = list().props.data.findIndex(row => row.kind === 'trivia');
     assert.ok(triviaRow >= 0);
     list().props.onScroll({ nativeEvent: { contentOffset: { y: triviaRow * 100 } } }); await screen.flush();
@@ -311,11 +311,13 @@ test('feature screen contract: chore categories, kana heading search and trivia 
     const articles = screen.nodes().find(node => node.props.testID === 'trivia-library');
     assert.equal(articles.props.data.length, triviaCount);
     assert.ok(articles.props.data.some(item => item.trivia.id === 'qa-kitchen-tip'));
-    const heading = screen.nodes().find((node) => node.props.accessibilityRole === 'button' && node.props.accessibilityLabel?.includes('、') && node.props.accessibilityLabel !== '家事一覧に戻る');
-    assert.ok(heading); await screen.press(heading.props.accessibilityLabel);
+    const added = articles.props.data.find(item => item.trivia.id === 'liflow-catalog-6.003.editorial-1');
+    assert.ok(added);
+    await screen.change('豆知識を検索', 'お掃除リフト');
+    await screen.press(`${added.trivia.title}、${added.chore.name}`);
     const [kind, route] = routes.at(-1); assert.equal(kind, 'push'); assert.equal(route.pathname, '/trivia');
     const detail = screenHarness('src/app/trivia.tsx', { database: h.database, snapshot: () => h.snapshot, params: route.params });
-    try { assert.ok(detail.text().includes(articles.props.data[0].trivia.body)); detail.button('豆知識一覧に戻る'); } finally { detail.unmount(); }
+    try { assert.ok(detail.text().includes(added.trivia.body)); detail.button('豆知識一覧に戻る'); } finally { detail.unmount(); }
   } finally { h.connection.close(); }
 });
 

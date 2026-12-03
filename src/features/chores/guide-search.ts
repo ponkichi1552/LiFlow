@@ -2,7 +2,7 @@ import type { ChoreDefinition } from '../../domain/chores/types';
 import { normalizeSearchText } from '../../domain/search/normalized-search';
 import { laundryMaterials, laundrySymbols } from './laundry-care-reference-data';
 import { practicalGuideForChore } from './practical-guide-content';
-import { viewedGuideLine, viewedGuideTrivia } from './practical-guide-copy';
+import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from './practical-guide-copy';
 
 const laundrySearchLines = ['洗濯表示', '洗濯マーク',
   ...laundrySymbols.flatMap(([, title, body]) => [title, body]), ...laundryMaterials.flat()];
@@ -19,21 +19,15 @@ export function normalizeGuideSearch(text: string) {
 /** Search only help the reader can find in the guide, excluding internal source metadata. */
 export function guideSearchText(chore: ChoreDefinition) {
   const guide = practicalGuideForChore(chore);
-  const steps = (lines: readonly string[]) => lines.map(line => viewedGuideLine(chore, 'instructions', line)).filter(line => line.trim());
-  const sections = (chore.procedureSections ?? []).flatMap(section => {
-    const lines = steps(section.steps);
-    return lines.length ? [section.title, ...lines] : [];
-  });
+  const { emergency, sections } = viewedGuideProcedure(chore);
   return normalizeGuideSearch([
     viewedGuideLine(chore, 'description', chore.description ?? ''),
-    ...(chore.tools ?? []),
-    ...(sections.length ? sections : steps(chore.instructions ?? [])),
-    ...(chore.cautions ?? []).map(line => viewedGuideLine(chore, 'cautions', line)),
+    ...viewedGuideLines(chore, 'tools', chore.tools ?? []),
+    ...(emergency ? [emergency.title, ...emergency.steps] : []),
+    ...sections.flatMap(section => [section.title, ...section.steps]),
+    ...viewedGuideLines(chore, 'cautions', chore.cautions ?? []),
     ...(guide?.tips.flat() ?? []),
-    ...(chore.trivia ?? []).flatMap(item => {
-      const revised = viewedGuideTrivia(chore, item);
-      return revised ? [revised.title, revised.body] : [];
-    }),
+    ...viewedGuideTriviaEntries(chore).flatMap(item => [item.title, item.body]),
     ...(guide?.laundry ? laundrySearchLines : []),
   ].join('\n'));
 }
