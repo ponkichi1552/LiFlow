@@ -918,30 +918,36 @@ test('long-range weather fills missing hourly fields and closes the temperature 
 
 test('the detailed forecast requests the supplemental measurements independently of official rain', async () => {
   const now = start;
+  let clock = now;
   const midnight = Date.parse('2026-11-05T00:00:00+09:00');
   const yokohama = municipalityWeatherLocation(searchJapaneseMunicipalities('横浜市')[0], '横浜市');
   const met = { ...cache(), regionId: yokohama.municipalityId };
   const rain = { issued: now, weather: [], temperature: [],
     rain: Array.from({ length: 7 }, (_, i) => ({ code: '140000', name: '神奈川県', start: midnight + i * 24 * HOUR,
       end: midnight + (i + 1) * 24 * HOUR, probability: 0 })) };
-  const detail = { regionId: met.regionId, issued: now, checked: now, from: now, values: [],
-    details: { issued: now, checked: now, from: midnight, length: 193, series: { air_temperature: Array(193).fill(7) } } };
+  const checked = now + 1_000;
+  const detail = { regionId: met.regionId, issued: now, checked, from: now, values: [],
+    details: { issued: now, checked, from: midnight, length: 193, series: { air_temperature: Array(193).fill(7) } } };
+  const expired = { ...detail, issued: now - 8 * HOUR, checked: now - 7 * HOUR,
+    details: { ...detail.details, issued: now - 8 * HOUR, checked: now - 7 * HOUR } };
   const attempted = [];
-  const provider = new MetServerForecastProvider({ supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', now: () => now,
+  const provider = new MetServerForecastProvider({ supabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co', now: () => clock,
     fetcher: async url => {
       const path = new URL(url);
       if (path.pathname.includes('/met/')) return Response.json(met);
       if (path.pathname.endsWith('140000-weekly.json')) return Response.json(rain);
       if (path.searchParams.get('source') === 'open-meteo') {
         attempted.push(path.search);
+        clock = checked;
         return Response.json(detail);
       }
+      if (path.pathname.includes('/open-meteo/')) return Response.json(expired);
       return new Response(null, { status: 404 });
     } });
   assert.equal((await provider.refresh(yokohama, null)).openMeteo, undefined);
   const result = await provider.refresh(yokohama, null, true);
   assert.deepEqual(attempted, [`?region=${met.regionId}&source=open-meteo&details=1&rain=0`]);
-  assert.deepEqual(result.openMeteo, detail);
+  assert.deepEqual(result.openMeteo.details, detail.details);
   result.openMeteo.details.series.air_temperature[0] = -90;
   const repeated = await provider.refresh(yokohama, null, true);
   assert.equal(repeated.openMeteo.details.series.air_temperature[0], 7);

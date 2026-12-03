@@ -202,21 +202,28 @@ export class MetServerForecastProvider {
       const wantsRain = officialRainHasGap(jma, now);
       let openMeteo = cached?.openMeteo ?? null;
       if (wantsRain || includeDetails) {
-        const hasRain = (value: OpenMeteoRain) => value.values.length > 0 && value.checked <= now && openMeteoRainExpires(value) > now;
-        const hasDetails = (value: OpenMeteoRain) => value.details && value.details.checked <= now && openMeteoDetailsExpires(value.details) > now;
-        const sufficient = (value: OpenMeteoRain | null) => value && (!wantsRain || hasRain(value)) && (!includeDetails || hasDetails(value));
+        const hasRain = (value: OpenMeteoRain, at: number) => value.values.length > 0
+          && value.checked <= at && openMeteoRainExpires(value) > at;
+        const hasDetails = (value: OpenMeteoRain, at: number) => value.details
+          && value.details.checked <= at && openMeteoDetailsExpires(value.details) > at;
+        const sufficient = (value: OpenMeteoRain | null, at = this.options.now?.() ?? Date.now()) =>
+          value && (!wantsRain || hasRain(value, at)) && (!includeDetails || hasDetails(value, at));
         const adopt = (value: unknown) => {
           if (!validOpenMeteoRain(value, region.id)) return;
-          if (sufficient(value) || !openMeteo || (!hasRain(openMeteo) && hasRain(value)) || (!hasDetails(openMeteo) && hasDetails(value))) {
-            const freshDetails = hasDetails(value) ? value.details : openMeteo?.details;
-            const rain = hasRain(value) || !openMeteo ? value : openMeteo;
-            openMeteo = { ...rain, ...(freshDetails ? { details: freshDetails } : {}) };
+          // A refresh can generate a forecast after this request was sent.
+          const at = this.options.now?.() ?? Date.now();
+          const freshRain = hasRain(value, at);
+          const freshDetails = hasDetails(value, at);
+          if (sufficient(value, at) || !openMeteo || (freshRain && !hasRain(openMeteo, at)) || (freshDetails && !hasDetails(openMeteo, at))) {
+            const selectedDetails = freshDetails ? value.details : openMeteo?.details;
+            const rain = freshRain || !openMeteo ? value : openMeteo;
+            openMeteo = { ...rain, ...(selectedDetails ? { details: selectedDetails } : {}) };
           }
         };
         if (!sufficient(openMeteo)) adopt(await getJson(`${prefix}/open-meteo/${region.id}.json`));
         if (!sufficient(openMeteo)) {
           const query = new URLSearchParams({ region: region.id, source: 'open-meteo' });
-          if (includeDetails && (!openMeteo || !hasDetails(openMeteo))) query.set('details', '1');
+          if (includeDetails && (!openMeteo || !hasDetails(openMeteo, this.options.now?.() ?? Date.now()))) query.set('details', '1');
           if (!wantsRain) query.set('rain', '0');
           adopt(await getJson(`/functions/v1/weather-refresh?${query}`, 'POST'));
         }
