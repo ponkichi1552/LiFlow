@@ -70,6 +70,26 @@ test('the personal recording entry point adopts a confirmed changed cycle and Un
   assert.deepEqual(undone.plan, preChange.plan);
 });
 
+test('recording an every-other-week chore keeps its next period when an alternating fit lacks prior support', async t => {
+  const dates = ['2023-06-04', '2023-06-17', '2023-07-02', '2023-07-16', '2023-08-01', '2023-08-13'];
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], dates[0]);
+  const [{ id }] = h.definitions;
+  let receipt;
+  let previous;
+  for (const date of dates) {
+    h.clock(date);
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, date);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const [round] = (await h.snapshot()).scheduleEntries;
+  assert.equal(round.cycleBaseDate, '2023-08-27');
+  assert.equal(round.windowStart, '2023-08-25');
+  assert.equal(round.windowEnd, '2023-08-29');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, previous.plan);
+});
+
 test('a dated private record works for an unscheduled catalog chore and Undo leaves it unregistered', async t => {
   const h = await fixture(t, values => values.slice(0, 1));
   const before = await h.snapshot();

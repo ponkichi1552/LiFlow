@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const { adaptiveReferenceLimit, roundedAdaptiveDays, weightedIntervalMedian, finiteExponentialMean, fitAdaptiveModels,
   nearestMonthEnd, predictAdaptiveDate, adaptiveRepresentativeDays, chooseAdaptiveMethod } = await import('../src/domain/scheduling/adaptive/models.ts');
+const { regularChoreCandidates } = await import('../src/domain/scheduling/adaptive/regular-models.ts');
+const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const intervals = values => values.map((days, ordinal) => ({ days, ordinal }));
 function fit(values, change = {}) {
   return fitAdaptiveModels({ intervals: intervals(values), currentEpochIntervals: intervals(values), currentEpochDates: [], previousRepresentativeDays: 14, ...change });
@@ -36,6 +38,13 @@ test('adaptive alternating models retain global interval parity through a moving
   assert.equal(fit([7.1, 7.9, 7.1, 7.9]).some(value => value.method === 'alternating'), false);
   assert.equal(fit([7.1, 7.9, 7.1, 7.9], { retainingAlternating: true }).some(value => value.method === 'alternating'), true);
   assert.equal(fit([7, 21, 7]).some(value => value.method === 'alternating'), false);
+});
+test('a repeated sequence of five intervals remains eligible even when its intervals cluster around two weeks', () => {
+  const dates = ['2024-01-01'];
+  const gaps = [16, 16, 13, 13, 12];
+  for (let index = 0; index < 14; index++) dates.push(addDays(dates.at(-1), gaps[index % gaps.length]));
+  const baseline = addDays(dates.at(-1), 14);
+  assert.equal(regularChoreCandidates(dates, baseline, 2).cycle, '2024-07-29');
 });
 test('adaptive weekly candidates use only current-mode dates and choose the latest completed weekday on a weighted tie', () => {
   const model = fit([8, 7, 6], { currentEpochDates: ['2026-10-03', '2026-10-11', '2026-10-18', '2026-10-24'] }).find(value => value.method === 'weekly');

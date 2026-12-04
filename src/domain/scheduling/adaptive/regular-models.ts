@@ -33,35 +33,68 @@ function bestGap(values: number[], radius: number, baseline: number) {
   return best;
 }
 
-/** Project each recurring position from multiple prior rotations; late completions do not move the phase. */
-function cycleDate(days: number[]) {
-  let best: number | undefined;
-  let bestCost = Infinity;
-  for (const stride of [1, 2, 3, 4, 5]) {
-    const sample = days.slice(-Math.min(18, Math.max(8, 5 * stride)));
-    if (sample.length < stride * 2 + 1) continue;
-    const cycleLengths: number[] = [];
-    for (let i = stride; i < sample.length; i++) {
-      for (let j = i - stride; j >= 0; j -= stride) cycleLengths.push((sample[i] - sample[j]) * stride / (i - j));
-    }
-    const period = Math.round(median(cycleLengths));
-    if (period < stride || period > 180) continue;
-    const phases: number[] = [];
-    for (let phase = 0; phase < stride; phase++) {
-      const past: number[] = [];
-      for (let i = phase; i < sample.length; i += stride) past.push(sample[i] - Math.floor(i / stride) * period);
-      phases.push(Math.round(median(past)));
-    }
-    const predicted = (i: number) => phases[i % stride] + Math.floor(i / stride) * period;
-    const residuals = sample.map((day, index) => Math.abs(day - predicted(index)));
-    const cost = residuals.reduce((sum, error) => sum + Math.min(4, error), 0) / sample.length + 0.12 * stride;
-    const next = predicted(sample.length);
-    if (next > sample.at(-1)! && cost < 1.4 && cost < bestCost) {
-      best = next;
-      bestCost = cost;
-    }
+function projectCycle(days: number[], stride: number) {
+  const sample = days.slice(-Math.min(18, Math.max(8, 5 * stride)));
+  if (sample.length < stride * 2 + 1) return;
+  const cycleLengths: number[] = [];
+  for (let i = stride; i < sample.length; i++) {
+    for (let j = i - stride; j >= 0; j -= stride) cycleLengths.push((sample[i] - sample[j]) * stride / (i - j));
   }
-  return best;
+  const period = Math.round(median(cycleLengths));
+  if (period < stride || period > 180) return;
+  const phases: number[] = [];
+  for (let phase = 0; phase < stride; phase++) {
+    const past: number[] = [];
+    for (let i = phase; i < sample.length; i += stride) past.push(sample[i] - Math.floor(i / stride) * period);
+    phases.push(Math.round(median(past)));
+  }
+  const predicted = (i: number) => phases[i % stride] + Math.floor(i / stride) * period;
+  const residuals = sample.map((day, index) => Math.abs(day - predicted(index)));
+  const cost = residuals.reduce((sum, error) => sum + Math.min(4, error), 0) / sample.length + 0.12 * stride;
+  const day = predicted(sample.length);
+  if (day > sample.at(-1)! && cost < 1.4) return { day, cost, period };
+}
+
+function evidenceForAlternation(days: number[], stride: number, radius: number) {
+  let forecasts = 0;
+  let extraHits = 0;
+  let savedDays = 0;
+  for (let end = Math.max(stride * 2 + 1, days.length - 6); end < days.length; end++) {
+    const observed = days.slice(0, end);
+    const simpler = projectCycle(observed, 1);
+    const alternate = projectCycle(observed, stride);
+    if (!simpler || !alternate || simpler.day === alternate.day) continue;
+    const outside = (prediction: number) => Math.max(0, Math.abs(prediction - days[end]) - radius);
+    const before = outside(simpler.day);
+    const after = outside(alternate.day);
+    forecasts++;
+    extraHits += Number(after === 0) - Number(before === 0);
+    savedDays += before - after;
+  }
+  return forecasts >= 2 && extraHits > 0 && savedDays >= 0;
+}
+
+function repeatsAcrossRotations(days: number[], stride: number, period: number) {
+  if (days.length < 3 * stride) return false;
+  const recent = days.slice(-3 * stride);
+  return recent.slice(stride).every((day, index) => day - recent[index] === period);
+}
+
+/** A fitted alternating pattern has to improve earlier projections before moving a regular cycle. */
+function cycleDate(days: number[], radius: number) {
+  const simple = projectCycle(days, 1);
+  const recent = days.slice(-6);
+  const stableWeeklyMultiple = simple && radius > 0 && simple.period >= 14 && simple.period % 7 === 0
+    && recent.slice(1).every((date, index) => Math.abs(date - recent[index] - simple.period) <= radius);
+  let best = simple;
+  for (const stride of [2, 3, 4, 5]) {
+    const alternate = projectCycle(days, stride);
+    if (!alternate || best && alternate.cost >= best.cost) continue;
+    if (stableWeeklyMultiple && Math.abs(alternate.day - simple.day) > radius
+      && !repeatsAcrossRotations(days, stride, alternate.period) && !evidenceForAlternation(days, stride, radius)) continue;
+    best = alternate;
+  }
+  return best?.day;
 }
 
 function activeWeekdays(days: number[]) {
@@ -133,7 +166,7 @@ export function regularChoreCandidates(dates: readonly LocalDate[], baseline: Lo
   const add = (method: RegularMethod, day: number | undefined) => {
     if (day !== undefined && day > last && Math.abs(day - baselineDay) <= limit) result[method] = asDate(day);
   };
-  add('cycle', cycleDate(days));
+  add('cycle', cycleDate(days, radius));
   add('weekdays', activeWeekdays(days));
   add('monthly', monthlyDate(days, false));
   add('halfMonth', monthlyDate(days, true));
