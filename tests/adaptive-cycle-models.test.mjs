@@ -5,6 +5,7 @@ const { adaptiveReferenceLimit, roundedAdaptiveDays, weightedIntervalMedian, fin
   nearestMonthEnd, predictAdaptiveDate, adaptiveRepresentativeDays, chooseAdaptiveMethod } = await import('../src/domain/scheduling/adaptive/models.ts');
 const { regularChoreCandidates } = await import('../src/domain/scheduling/adaptive/regular-models.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
+const { shorterCadenceBeforeDistantMonthEnd } = await import('../src/domain/scheduling/adaptive/personal-models.ts');
 const { recommendPersonalCadence } = await import('../src/domain/scheduling/adaptive/recommendation.ts');
 const { predictChoreDate } = await import('../src/domain/scheduling/adaptive/recommendation/predict.mjs');
 const intervals = values => values.map((days, ordinal) => ({ days, ordinal }));
@@ -83,4 +84,17 @@ test('adaptive method comparisons use pairwise prior forecasts in the same epoch
   const common = scores([10, 10, 10], [1, 1, 1]);
   common.splice(1, 0, { epoch: 'epoch-a', completionId: 'no-exponential', errors: { median: 0, monthEnd: 0 } });
   assert.equal(chooseAdaptiveMethod('median', common, 'epoch-a', ['exponential', 'monthEnd']), 'exponential');
+});
+
+
+test('a fortnightly correction leaves a real month-end routine and already reached dates alone', () => {
+  const fortnightly = Array.from({ length: 13 }, (_, index) => addDays('2025-02-02', index * 14));
+  const distant = '2025-08-31';
+  assert.equal(fortnightly.at(-1), '2025-07-20');
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(fortnightly, distant, distant, '2025-07-20'), '2025-08-03');
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(fortnightly, distant, distant, '2025-08-03'), undefined);
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(fortnightly, distant, distant, '2025-08-08'), undefined);
+  const monthEnds = Array.from({ length: 14 }, (_, index) =>
+    new Date(Date.UTC(2024, index + 2, 0)).toISOString().slice(0, 10));
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(monthEnds, '2025-05-31', '2025-05-31', monthEnds.at(-1)), undefined);
 });

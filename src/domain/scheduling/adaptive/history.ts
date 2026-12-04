@@ -4,7 +4,7 @@ import type { LocalDate } from '../../shared/types';
 import { addDays, parseLocalDate } from '../local-date.ts';
 import { adaptiveReferenceLimit, adaptiveWindowRadius, chooseAdaptiveMethod, fitAdaptiveModels } from './models.ts';
 import type { AdaptiveInterval, AdaptiveMethod, AdaptiveModel } from './models';
-import { fitCadenceChange, personalAdaptiveModelIsDaily, personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate, validatePersonalCadenceReference } from './personal-models.ts';
+import { fitCadenceChange, personalAdaptiveModelIsDaily, personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate, shorterCadenceBeforeDistantMonthEnd, validatePersonalCadenceReference } from './personal-models.ts';
 import type { ExpiredPersonalCadenceRecovery, PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel, PersonalCadenceLearner, PersonalCadenceRecommender, PersonalCadenceReference } from './personal-models';
 import { regularChoreCandidates, selectRegularChoreMethod } from './regular-models.ts';
 import type { RegularCandidates, RegularScore } from './regular-models';
@@ -638,7 +638,8 @@ export function replayAdaptiveHistory(input: {
         if (completions.at(-1) === lastCompletedDate) {
           const reference = { date: regularBaseDate ?? dates[model.method]!,
             radius: adaptiveWindowRadius(personalAdaptiveNextIntervalDays(model, lastCompletedDate)) };
-          const recommendation = input.recommendCadence({ dates: predictionHistory(completions, lastPlanEvent.historyEvidenceDates),
+          const observations = predictionHistory(completions, lastPlanEvent.historyEvidenceDates);
+          const recommendation = input.recommendCadence({ dates: observations,
             baseline: reference.date, radius: reference.radius,
             initialDays, scores: recommendationScores });
           // Publish the newly adopted calendar phase before considering a shift of its recommendation.
@@ -658,6 +659,13 @@ export function replayAdaptiveHistory(input: {
               const original = explicitWidth === undefined ? cadenceRecommendation?.reference ?? ordinary : ordinary;
               cadenceRecommendation = { date: recovered, reference: { ...original, recoveredAfterExpiry: true } };
             }
+          }
+          if (model.method === 'monthEnd' && model.months === 1 && input.recoveryWindowRadius === undefined
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry) {
+            const receivedOn = pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date;
+            const shorter = shorterCadenceBeforeDistantMonthEnd(observations, dates.monthEnd!,
+              cadenceRecommendation?.date ?? reference.date, receivedOn);
+            if (shorter) cadenceRecommendation = { date: shorter, reference: cadenceRecommendation?.reference ?? reference };
           }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };

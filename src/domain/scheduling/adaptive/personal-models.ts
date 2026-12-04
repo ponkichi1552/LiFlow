@@ -1,7 +1,7 @@
 import type { LocalDate } from '../../shared/types';
-import { daysBetween, parseLocalDate } from '../local-date.ts';
+import { addDays, daysBetween, parseLocalDate } from '../local-date.ts';
 import {
-  adaptiveModelIsDaily, adaptiveNextIntervalDays, adaptiveRepresentativeDays, predictAdaptiveDate, weightedIntervalMedian,
+  adaptiveModelIsDaily, adaptiveNextIntervalDays, adaptiveRepresentativeDays, adaptiveWindowRadius, nearestMonthEnd, predictAdaptiveDate, weightedIntervalMedian,
 } from './models.ts';
 import type { AdaptiveForecastScore, AdaptiveMethod, AdaptiveModel } from './models';
 import type { AdaptiveRoundPlacement } from './placement';
@@ -95,4 +95,33 @@ export function fitCadenceChange(dates: readonly LocalDate[]): CadenceChange | n
     }
   }
   return null;
+}
+
+/** A learned month-end phase can advance multiple months when shorter rounds are closed early. */
+export function shorterCadenceBeforeDistantMonthEnd(
+  dates: readonly LocalDate[], ruleDate: LocalDate, suggestedDate: LocalDate, receivedOn: LocalDate,
+): LocalDate | undefined {
+  const latest = dates.at(-1);
+  if (!latest || dates.length < 13) return;
+  const monthRadius = adaptiveWindowRadius(30);
+  const horizon = 31 + monthRadius;
+  if (daysBetween(latest, ruleDate) <= horizon || daysBetween(latest, suggestedDate) <= horizon) return;
+
+  const tail = dates.slice(-9);
+  const gaps = tail.slice(1).map((date, index) => daysBetween(tail[index], date));
+  const singleIntervals = gaps.filter(gap => gap <= 21);
+  if (singleIntervals.length < 3) return;
+  const period = Math.round(weightedIntervalMedian(singleIntervals));
+  const tolerance = Math.max(1, adaptiveWindowRadius(period));
+  const isSingle = (gap: number) => Math.abs(gap - period) <= tolerance;
+  if (!isSingle(gaps.at(-1)!) || gaps.filter(isSingle).length < 3) return;
+  const aligned = gaps.filter(gap => {
+    const multiple = Math.round(gap / period);
+    return multiple >= 1 && multiple <= 4 && Math.abs(gap - multiple * period) <= tolerance;
+  });
+  if (aligned.length < 6) return;
+  const awayFromMonthEnd = tail.filter(date => Math.abs(daysBetween(date, nearestMonthEnd(date))) > monthRadius);
+  if (awayFromMonthEnd.length < 3) return;
+  const next = addDays(latest, period);
+  return next > receivedOn ? next : undefined;
 }
