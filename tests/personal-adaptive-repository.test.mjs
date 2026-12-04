@@ -286,6 +286,33 @@ test('a new history-based date is published by normal completion and Undo restor
   }
 });
 
+test('a missed weekly record does not move the next personal chore to a fortnight and Undo restores its published round', async t => {
+  const dates = ['2023-07-02', '2023-07-09', '2023-07-16', '2023-07-23', '2023-07-30', '2023-08-08',
+    '2023-08-13', '2023-08-20', '2023-08-27', '2023-09-03', '2023-09-10', '2023-09-24'];
+  const delays = [3, 0, 3, 3, 0, 0, 0, 0, 0, 1, 0, 0];
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 7 && !chore.weatherSensitive)], dates[0]);
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+
+  let previous;
+  let receipt;
+  for (const [i, date] of dates.entries()) {
+    t.mock.timers.setTime(new Date(addDays(date, delays[i]) + 'T19:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, date);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const view = await read();
+  assert.equal(view.state.lastPlanCompletion.date, '2023-09-24');
+  assert.equal(view.plan.originalBaseDate, '2023-10-01');
+  assert.equal(view.plan.displayedWindow, null);
+  assert.equal((await h.snapshot()).scheduleEntries.find(row => row.choreId === id).cycleBaseDate, '2023-10-01');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, previous.planRevision);
+  assert.deepEqual(restored.plan, previous.plan);
+});
+
 test('work rotation keeps the normal period width and Undo restores the adopted day', async t => {
   const cases = [
     { interval: 3, radius: 0, dates: '2024-01-15 2024-01-17 2024-01-22 2024-01-28 2024-01-30 2024-02-04 2024-02-10 2024-02-12 2024-02-17 2024-02-23 2024-02-25 2024-03-01 2024-03-07 2024-03-09 2024-03-14 2024-03-20 2024-03-22 2024-03-27 2024-04-02'.split(' ') },

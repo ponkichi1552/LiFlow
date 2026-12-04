@@ -4,6 +4,7 @@ import { predictChoreDate } from './recommendation/predict.mjs';
 import { selectReceiptDate } from './recommendation/receipt-date.mjs';
 import { createIntervalFilter } from './recommendation/interval-filter.mjs';
 import { withDutyCalendar } from './recommendation/work-rotation-recommendation.mjs';
+import { adjustForWeeklyRecordGaps } from './recommendation/weekly-record-gaps.mjs';
 
 let filterCache: {
   dates: readonly LocalDate[];
@@ -24,5 +25,9 @@ const ordinaryRecommendation: PersonalCadenceRecommender = (input): PersonalCade
   return { date: prediction.date as LocalDate, alternatives: (prediction.shadow ?? {}) as Record<string, LocalDate> };
 };
 
-const selectDate: PersonalCadenceDateSelector = options => selectReceiptDate(options, undefined) as LocalDate | undefined;
+const selectDate: PersonalCadenceDateSelector = options => {
+  const nearby = selectReceiptDate(options, undefined) as LocalDate | undefined;
+  const adjusted = adjustForWeeklyRecordGaps({ ...options, date: nearby ?? options.date }) as LocalDate | undefined;
+  return adjusted ?? nearby;
+};
 export const recommendPersonalCadence: PersonalCadenceRecommender = Object.assign(withDutyCalendar(ordinaryRecommendation), { selectDate });
