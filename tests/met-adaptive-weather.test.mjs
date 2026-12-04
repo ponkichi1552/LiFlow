@@ -412,6 +412,22 @@ test('laundry checks the weather after washing for the full drying window and st
   assert.equal(rainDuringWork.slot.end, Date.parse('2026-11-10T10:00:00Z'), 'start washing during the last part of a shower if the drying window is clear');
 });
 
+test('nearby laundry recovery respects both calendar conflicts and rain throughout drying', () => {
+  const weatherForecast = forecast('2026-11-05', hour => hour >= 72 && hour < 168, 12);
+  const busy = [{ start: Date.parse('2026-11-12T09:00:00Z'), end: Date.parse('2026-11-12T12:00:00Z') }];
+  const task = { id: 'round', choreId: 'laundry', baseDate: '2026-11-10', periodDays: 7, minutes: 30,
+    load: 'normal', fixedDaily: false, purpose: 'nextRound', weatherSensitive: true, outdoorDrying: { minutes: 360, allowsIndoor: false } };
+  const input = { days: geometry('2026-11-05', 12), today: '2026-11-05', now: start, busy, fixedLoads: [],
+    holidaysConfigured: false, weatherForecast };
+  assert.equal(placeAdaptiveRounds({ ...input, tasks: [task] })[0].slot, null);
+  const [plan] = placeAdaptiveRounds({ ...input, tasks: [{ ...task, searchNearbyIfBlocked: true }] });
+  assert.equal(plan.recommendedDate, '2026-11-13');
+  assert.equal(plan.originalBaseDate, '2026-11-10');
+  assert.equal(plan.displayedWindow, null);
+  assert.equal(plan.slot.end - plan.slot.start, 30 * 60_000);
+  assert.equal(adaptiveDryingSuitability(createMetWeatherEvaluator(weatherForecast), plan.slot, task.outdoorDrying), true);
+});
+
 test('drying tolerates missing forecasts without treating forecast rain as clear and permits the indoor option', () => {
   const outdoorDrying = { minutes: 240, allowsIndoor: false };
   const slot = { start: Date.parse('2026-11-10T09:00:00Z'), end: Date.parse('2026-11-10T09:30:00Z') };

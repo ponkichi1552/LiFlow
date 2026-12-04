@@ -12937,6 +12937,18 @@
       },
       {
         "file": "tests/adaptive-placement.test.mjs",
+        "name": "nearby recovery gives ordinary rounds priority and still checks for a usable slot"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "nearby laundry recovery respects both calendar conflicts and rain throughout drying"
+      },
+      {
+        "file": "tests/personal-adaptive-planner.test.mjs",
+        "name": "personal automatic rounds recover into a newly opened nearby calendar day at standard width"
+      },
+      {
+        "file": "tests/adaptive-placement.test.mjs",
         "name": "adaptive heavy windows contain a registered holiday without requiring its recommendation to be on that holiday"
       },
       {

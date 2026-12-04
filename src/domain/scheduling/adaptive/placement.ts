@@ -29,6 +29,7 @@ export interface AdaptivePlacementTask {
   holidayPriority?: boolean;
   weatherSensitive?: boolean;
   outdoorDrying?: LaundryDryingWindow;
+  searchNearbyIfBlocked?: boolean;
 }
 export interface LaundryDryingWindow { minutes: number; allowsIndoor: boolean }
 export interface AdaptivePlacementLoad {
@@ -111,11 +112,22 @@ export function initialAdaptiveBaseDate(input: { today: LocalDate; periodDays: n
 export function adaptivePlacementWindows(baseDate: LocalDate, radius: number): WindowCandidate[] {
   return [...placementWindowCandidates(baseDate, radius)];
 }
+export const adaptiveNearbySearchDays = 2;
+
+function placementExpansion(radius: number) {
+  const width = radius * 2 + 1;
+  return { movement: Math.floor(width * 1.2), extra: radius ? Math.floor(width * 1.5) - width : 0 };
+}
+
+export function adaptivePlacementSearchExtent(radius: number, searchNearby = false) {
+  const { movement, extra } = placementExpansion(radius);
+  return radius + movement + extra + (searchNearby ? adaptiveNearbySearchDays : 0);
+}
+
 function* placementWindowCandidates(baseDate: LocalDate, radius: number): Generator<WindowCandidate> {
   parseLocalDate(baseDate);
   if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('家事の実施期間を確認してください。');
-  const width = radius * 2 + 1; const extra = radius ? Math.floor(width * 1.5) - width : 0;
-  const movement = Math.floor(width * 1.2); const centers = [0];
+  const { movement, extra } = placementExpansion(radius); const centers = [0];
   for (let step = 1; step <= movement; step++) centers.push(-step, step);
   const dates = new Map<number, LocalDate>([[0, baseDate]]);
   const dateAt = (offset: number) => {
@@ -176,6 +188,10 @@ export function placeAdaptiveRounds(input: {
       if (holidayDates[middle] < from) low = middle + 1; else high = middle;
     }
     return low < holidayDates.length && holidayDates[low] <= through;
+  }
+  function meetsHolidayPreference(task: AdaptivePlacementTask, radius: number, window: WindowCandidate) {
+    return task.load !== 'heavy' || task.holidayPriority === false || !radius || !input.holidaysConfigured
+      || holidayInRange(window.from, window.through);
   }
   const allAllowed = unionInstantSpans(configuredDays.flatMap(day => day.allowed));
   function firstAllowedAfter(start: number) {
@@ -274,8 +290,7 @@ export function placeAdaptiveRounds(input: {
     if (initialWindows && (task.baseDate < input.today || task.baseDate > firstInitialEnd)) throw new Error('初回基準日は最初の探索範囲に保存してください。');
     const windows = protectedRound ? [] : initialWindows ?? adaptivePlacementWindows(task.baseDate, radius).filter(window => {
       if (task.fixedDaily && window.base !== task.baseDate) return false;
-      return task.load !== 'heavy' || task.holidayPriority === false || !radius || !input.holidaysConfigured
-        || holidayInRange(window.from, window.through);
+      return meetsHolidayPreference(task, radius, window);
     });
     return { ...task, radius, windows };
   });
@@ -291,17 +306,16 @@ export function placeAdaptiveRounds(input: {
       && (task.purpose !== 'automatic' || date > tomorrow) && (task.purpose !== 'direct' || date === task.baseDate)
       && (!task.fixedDaily || date === task.baseDate);
   }
-  function optionsFor(task: typeof tasks[number]) {
-    if (!task.windows.length || task.minutes === null) return [];
+  function optionsFor(task: typeof tasks[number], nearbyDays?: readonly AdaptivePlacementDay[]) {
+    if (task.minutes === null || (!nearbyDays && !task.windows.length)) return [];
     const minutes = task.minutes;
     const earliest = task.windows.reduce((date, window) => date < window.from ? date : window.from, task.baseDate);
     const latest = task.windows.reduce((date, window) => date > window.through ? date : window.through, task.baseDate);
-    return configuredDays.flatMap(day => {
-      if (day.date < earliest || day.date > latest || !admissibleDate(task, day.date) || capacity(day) <= 0) return [];
+    return (nearbyDays ?? configuredDays).flatMap(day => {
+      if ((!nearbyDays && (day.date < earliest || day.date > latest)) || !admissibleDate(task, day.date) || capacity(day) <= 0) return [];
       let initialDisplay: WindowCandidate | undefined;
       if (task.purpose === 'initial') for (const window of placementWindowCandidates(day.date, task.radius)) {
-        if (day.date >= window.from && day.date <= window.through && (task.load !== 'heavy' || task.holidayPriority === false
-          || !task.radius || !input.holidaysConfigured || holidayInRange(window.from, window.through))) {
+        if (day.date >= window.from && day.date <= window.through && meetsHolidayPreference(task, task.radius, window)) {
             initialDisplay = window;
             break;
           }
@@ -363,21 +377,8 @@ export function placeAdaptiveRounds(input: {
   const loadOrder = { heavy: 0, normal: 1, light: 2 };
   available.sort((a, b) => initialCounts.get(a.id)! - initialCounts.get(b.id)! || loadOrder[a.load] - loadOrder[b.load]
     || (b.minutes ?? 0) - (a.minutes ?? 0) || compareKey(a.choreId, b.choreId) || compareKey(a.id, b.id));
-  for (const task of available) {
-    const choices = optionsFor(task);
-    let selected: typeof choices[number] | undefined;
-    let chosen: WindowCandidate | undefined;
-    for (const window of task.windows) {
-      const candidates = choices.filter(choice => choice.day.date >= window.from && choice.day.date <= window.through);
-      candidates.sort((a, b) => {
-        for (let i = 0; i < a.score.length; i++) if (a.score[i] !== b.score[i]) return a.score[i] - b.score[i];
-        return Number(task.load === 'heavy' && task.holidayPriority !== false && b.day.holiday) - Number(task.load === 'heavy' && task.holidayPriority !== false && a.day.holiday)
-          || Math.abs(daysBetween(task.baseDate, a.day.date)) - Math.abs(daysBetween(task.baseDate, b.day.date))
-          || Number(b.day.date === task.previous?.recommendedDate) - Number(a.day.date === task.previous?.recommendedDate)
-          || compareKey(a.day.date, b.day.date);
-      });
-      if (candidates.length) { selected = candidates[0]; chosen = window; break; }
-    }
+  type PlacementChoice = ReturnType<typeof optionsFor>[number];
+  function reservePlan(task: typeof tasks[number], selected?: PlacementChoice, chosen?: WindowCandidate) {
     const basicWindow = task.radius ? { from: addDays(task.baseDate, -task.radius), through: addDays(task.baseDate, task.radius) } : null;
     let plan: AdaptiveRoundPlacement;
     if (selected && chosen) {
@@ -395,6 +396,42 @@ export function placeAdaptiveRounds(input: {
     if (task.minutes === null) plan = { ...plan, slot: null };
     result.set(task.id, plan);
     reserve({ roundId: task.id, date: plan.recommendedDate, minutes: task.minutes, load: task.load, slot: plan.slot });
+  }
+  const blocked: typeof available = [];
+  for (const task of available) {
+    const choices = optionsFor(task);
+    let selected: PlacementChoice | undefined;
+    let chosen: WindowCandidate | undefined;
+    for (const window of task.windows) {
+      const candidates = choices.filter(choice => choice.day.date >= window.from && choice.day.date <= window.through);
+      candidates.sort((a, b) => {
+        for (let i = 0; i < a.score.length; i++) if (a.score[i] !== b.score[i]) return a.score[i] - b.score[i];
+        return Number(task.load === 'heavy' && task.holidayPriority !== false && b.day.holiday) - Number(task.load === 'heavy' && task.holidayPriority !== false && a.day.holiday)
+          || Math.abs(daysBetween(task.baseDate, a.day.date)) - Math.abs(daysBetween(task.baseDate, b.day.date))
+          || Number(b.day.date === task.previous?.recommendedDate) - Number(a.day.date === task.previous?.recommendedDate)
+          || compareKey(a.day.date, b.day.date);
+      });
+      if (candidates.length) { selected = candidates[0]; chosen = window; break; }
+    }
+    if (!selected && task.searchNearbyIfBlocked && task.minutes !== null && !task.fixedDaily && !task.previous?.manualDate
+      && (task.purpose === 'nextRound' || task.purpose === 'automatic')) blocked.push(task);
+    else reservePlan(task, selected, chosen);
+  }
+  // Reserve ordinary selections first. An extra date cannot displace a chore that fits its usual search.
+  for (const task of blocked) {
+    const extent = adaptivePlacementSearchExtent(task.radius);
+    const windows = new Map<LocalDate, WindowCandidate>();
+    for (let distance = extent + 1; distance <= extent + adaptiveNearbySearchDays; distance++) {
+      // Prefer a later date over an equally distant earlier date.
+      for (const offset of [distance, -distance]) {
+        const base = addDays(task.baseDate, offset);
+        if (!dayByDate.has(base) || !admissibleDate(task, base)) continue;
+        const window = { base, from: addDays(base, -task.radius), through: addDays(base, task.radius) };
+        if (meetsHolidayPreference(task, task.radius, window)) windows.set(base, window);
+      }
+    }
+    const selected = optionsFor(task, [...windows.keys()].map(date => dayByDate.get(date)!))[0];
+    reservePlan(task, selected, selected && windows.get(selected.day.date));
   }
   return input.tasks.map(task => result.get(task.id)!);
 }

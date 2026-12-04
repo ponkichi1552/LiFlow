@@ -1,7 +1,7 @@
 import type { ChoreDefinition, ChoreScheduleEntry } from '../../domain/chores/types';
 import type { LocalDate } from '../../domain/shared/types';
 import { daysBetween, addDays } from '../../domain/scheduling/local-date.ts';
-import type { AdaptiveHistoryState } from '../../domain/scheduling/adaptive/history';
+import type { AdaptiveHistoryPolicy, AdaptiveHistoryState } from '../../domain/scheduling/adaptive/history';
 import type { AdaptiveRoundPlacement, AdaptivePlacementLoad, AdaptivePlacementTask } from '../../domain/scheduling/adaptive/placement';
 import { initialAdaptiveBaseDate, placeAdaptiveRounds } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, predictPersonalAdaptiveDate, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
@@ -17,6 +17,13 @@ export interface AdaptiveRoundRequest {
   /** A whole-mode update protects today's/tomorrow's existing round, unlike a direct individual edit. */
   globalModeChange?: boolean;
 }
+
+export function personalAdaptiveSearchesNearby(chore: ChoreDefinition, policy: AdaptiveHistoryPolicy) {
+  const schedule = policy.schedule;
+  return policy.fixedDays === null && chore.userWindowRadiusDays === undefined
+    && !schedule?.once && schedule?.monthlyDay === undefined && !schedule?.calendarTiming;
+}
+
 /** These are allocation slots, never a requested user start time or a new calendar event. */
 export function planPersonalAdaptiveRounds(input: {
   requests: readonly AdaptiveRoundRequest[]; geometry: ReturnType<typeof prepareAdaptivePlacementInput>;
@@ -49,6 +56,7 @@ export function planPersonalAdaptiveRounds(input: {
     if (preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
       purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
+      searchNearbyIfBlocked: Boolean(anchor) && personalAdaptiveSearchesNearby(chore, state.policy),
       windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();

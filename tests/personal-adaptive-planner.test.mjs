@@ -134,6 +134,32 @@ test('a busy interval change only replans the connected candidate dates and cann
   } finally { h.connection.close(); }
 });
 
+test('personal automatic rounds recover into a newly opened nearby calendar day at standard width', async () => {
+  const h = await fixture(all => [{ ...all[0], enabled: true, load: 'normal', personalSchedule: undefined,
+    frequencyDaysByMode: { frequent: 7, balanced: 7, relaxed: 7 }, userWindowRadiusDays: undefined,
+    recommendedCycleDays: undefined, userIntervalDays: undefined }]);
+  try {
+    const choreId = h.context().chores[0].id;
+    await h.synchronize();
+    const blocked = Array.from({ length: 7 }, (_, index) => {
+      const date = addDays('2026-11-05', index);
+      return { ...newEventDraft(date, 'UTC'), id: `busy-${date}`, revision: 1, title: 'test', allDay: true };
+    });
+    h.events(blocked);
+    await h.synchronize();
+    await h.complete(choreId, '2026-11-01');
+    const fallback = await store.readAdaptivePersonalInside(h.database, choreId);
+    assert.equal(fallback.plan.originalBaseDate, '2026-11-08');
+    assert.equal(fallback.plan.slot, null);
+    h.events(blocked.filter(event => event.id !== 'busy-2026-11-10'));
+    const recovered = (await h.synchronize()).get(choreId);
+    assert.equal(recovered.plan.id, fallback.plan.id);
+    assert.equal(recovered.plan.recommendedDate, '2026-11-10');
+    assert.equal(recovered.plan.displayedWindow, null);
+    assert.ok(recovered.plan.slot);
+  } finally { h.connection.close(); }
+});
+
 test('the global mode change protects a current round while necessary-only new modes stop later periodic generation', async () => {
   const h = await fixture(all => [{ ...all.find(chore => chore.frequencyDaysByMode.balanced && !chore.frequencyDaysByMode.relaxed), enabled: true }]);
   try {

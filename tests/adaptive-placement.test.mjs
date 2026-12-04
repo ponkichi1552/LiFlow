@@ -66,6 +66,26 @@ test('adaptive placement tries both one-day expansions and never invents a reser
   assert.deepEqual(unavailable.displayedWindow, { from: '2026-11-09', through: '2026-11-11' });
 });
 
+test('nearby recovery gives ordinary rounds priority and still checks for a usable slot', () => {
+  const limited = date => day(date, { allowed: [span(`${date}T09:00`, `${date}T09:30`)] });
+  const days = ['2026-11-08', '2026-11-10', '2026-11-12'].map(limited);
+  const busy = [span('2026-11-10T09:00', '2026-11-10T09:30')];
+  const blocked = task('blocked', { periodDays: 7, searchNearbyIfBlocked: true });
+  const ordinary = task('ordinary', { baseDate: '2026-11-12', periodDays: 7, searchNearbyIfBlocked: true });
+  const [rescued, normal] = place([blocked, ordinary], { days, busy });
+  assert.equal(normal.recommendedDate, '2026-11-12');
+  assert.equal(rescued.originalBaseDate, '2026-11-10');
+  assert.equal(rescued.recommendedDate, '2026-11-08');
+  assert.equal(rescued.displayedWindow, null);
+  assert.deepEqual(rescued.slot, span('2026-11-08T09:00', '2026-11-08T09:30'));
+  const blockedEverywhere = place([blocked], { days, busy: days.flatMap(day => day.allowed) })[0];
+  assert.equal(blockedEverywhere.slot, null);
+  assert.equal(blockedEverywhere.recommendedDate, blocked.baseDate);
+  const direct = place([{ ...blocked, purpose: 'direct' }], { days, busy })[0];
+  assert.equal(direct.recommendedDate, blocked.baseDate);
+  assert.equal(direct.slot, null);
+});
+
 test('adaptive heavy windows contain a registered holiday without requiring its recommendation to be on that holiday', () => {
   const days = [day('2026-11-09'), day('2026-11-10'), day('2026-11-11', { holiday: true, maximumMinutes: 0 })];
   const result = place([task('heavy', { load: 'heavy' })], { days, holidaysConfigured: true })[0];

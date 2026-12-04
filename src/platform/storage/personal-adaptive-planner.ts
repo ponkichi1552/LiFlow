@@ -2,12 +2,12 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ChoreDefinition, ChoreScheduleEntry, ChoreState, FrequencyMode } from '../../domain/chores/types';
 import type { LocalDate } from '../../domain/shared/types';
 import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
-import { adaptiveDryingSuitability, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
+import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { addDays } from '../../domain/scheduling/local-date.ts';
 import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
-import { adaptiveRoundEntry, adaptiveRoundIsProtected, planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
+import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
 import type { AdaptiveRoundRequest } from '../../features/planner/adaptive-rounds';
 import type { prepareAdaptivePlacementInput } from '../../features/planner/adaptive-input';
 import { adaptivePersonalRoundId, applyAdaptivePersonalOperationInside, initializeAdaptivePersonalChoreInside,
@@ -78,8 +78,7 @@ function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
   const anchor = view.state.lastPlanCompletion?.date ?? view.state.policy.planningAnchorDate;
   const period = anchor ? personalAdaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(view.state.model);
   const radius = chore.userWindowRadiusDays ?? adaptiveWindowRadius(period);
-  const width = radius * 2 + 1;
-  const extent = radius + Math.floor(width * 1.2) + (radius ? Math.floor(width * 1.5) - width : 0);
+  const extent = adaptivePlacementSearchExtent(radius, Boolean(anchor) && personalAdaptiveSearchesNearby(chore, view.state.policy));
   const from = addDays(view.plan.originalBaseDate, -extent);
   const through = addDays(view.plan.originalBaseDate, extent);
   return { from: from < view.plan.recommendedDate ? from : view.plan.recommendedDate,
