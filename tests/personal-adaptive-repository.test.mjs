@@ -1,6 +1,7 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { screenHarness } from './helpers/screen-harness.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
@@ -252,6 +253,123 @@ test('explicit history-based scheduling creates a date after two private records
   assert.equal((await getPlan()).plan, null);
   assert.ok(!(await h.snapshot()).scheduleEntries.some(entry => entry.choreId === learned.id));
   assert.equal(await repository.undoCompletionReceipt(h.database, first), true);
+});
+
+test('the personal recording screen publishes the same first learned date and cancels either receipt in either input order', async t => {
+  const dates = ['2026-11-02', '2026-11-09'];
+  for (const reversed of [false, true]) for (const undoOlderFirst of [false, true]) {
+    await t.test(`save ${reversed ? 'newer' : 'older'} first, undo ${undoOlderFirst ? 'older' : 'newer'} first`, async t => {
+      const h = await fixture(t, () => [], '2026-11-10');
+      const chore = await repository.addPersonalChore(h.database, { name: '初回予測を確認する家事', learnCadenceFromHistory: true });
+      let snapshot = await h.snapshot();
+      const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
+        exportName: 'RecordChoreScreen', props: { onBack() {} }, mocks: {
+          '@/hooks/use-planner-data': { usePlannerData: () => ({ database: h.database, snapshot,
+            refresh: async () => { snapshot = await h.snapshot(); } }) },
+          '@/features/google-sync/coordinator': { syncGoogleTasksAfterLocalCompletion() {} },
+          '@/platform/storage/repository': repository,
+        },
+      });
+      t.after(() => screen.unmount());
+      await screen.change('家事名を検索', chore.name);
+      const row = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === chore.name);
+      const toggle = async (date, done) => {
+        await screen.press('実施日を選択');
+        screen.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({ type: 'set' }, new Date(date + 'T12:00:00Z'));
+        await screen.flush();
+        await screen.press('実施日の選択を完了');
+        assert.equal(row().props.accessibilityState.checked, !done);
+        row().props.onPress();
+        await screen.flush();
+        assert.equal(row().props.accessibilityState.checked, done);
+        assert.equal(snapshot.completions.some(item => item.choreId === chore.id && item.completedLocalDate === date && item.outcome === 'completed'), done);
+      };
+      const check = async (physical, predicted) => {
+        const { state, plan } = await readAdaptivePersonalInside(h.database, chore.id);
+        assert.equal(state.lastPlanCompletion?.date ?? null, physical);
+        assert.equal(state.lastCompletedDate, physical);
+        assert.equal(h.connection.prepare('SELECT last_completed_date AS date FROM chore_state WHERE chore_id=?').get(chore.id).date, physical);
+        assert.equal(plan?.recommendedDate ?? null, predicted);
+        assert.equal(plan?.displayedWindow ?? null, null);
+        const entries = snapshot.scheduleEntries.filter(entry => entry.choreId === chore.id);
+        assert.deepEqual(entries.map(entry => [entry.suggestedDate, entry.windowStart, entry.windowEnd]), predicted ? [[predicted, predicted, predicted]] : []);
+        assert.equal(selectDateTasks(snapshot.scheduleEntries, snapshot.completions, '2026-11-16', 0, snapshot.chores)
+          .some(task => task.choreId === chore.id && !task.completed), Boolean(predicted));
+      };
+      const [first, second] = reversed ? dates.toReversed() : dates;
+      await toggle(first, true);
+      await check(first, null);
+      await toggle(second, true);
+      await check(dates[1], '2026-11-16');
+      const [remove, remaining] = undoOlderFirst ? dates : dates.toReversed();
+      await toggle(remove, false);
+      await check(remaining, null);
+      await toggle(remaining, false);
+      await check(null, null);
+    });
+  }
+});
+
+test('after the first reversed pair a dated history entry cannot resize or replace a published round', async t => {
+  const h = await fixture(t, () => [], '2026-11-10');
+  const { id } = await repository.addPersonalChore(h.database, { name: '窓枠を拭く', learnCadenceFromHistory: true, windowRadiusDays: 2 });
+  const view = () => readAdaptivePersonalInside(h.database, id);
+  const save = date => repository.recordPersonalChore(h.database, id, date);
+  const newer = await save('2026-11-09');
+  const older = await save('2026-11-02');
+  const initial = await view();
+  const initialEntry = (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id);
+  assert.deepEqual(initial.plan.displayedWindow, { from: '2026-11-14', through: '2026-11-18' });
+  assert.equal(initial.state.lastPlanCompletion.operationId, newer.adaptiveOperationId);
+  assert.equal(await save('2026-11-02'), undefined);
+  const past = await save('2026-11-01');
+  assert.ok(past && !past.adaptiveOperationId);
+  assert.deepEqual(await view(), initial);
+  assert.equal(await repository.undoCompletionReceipt(h.database, past), true);
+  assert.deepEqual(await view(), initial);
+  h.clock('2026-11-16');
+  const following = await save('2026-11-16');
+  assert.equal(await repository.undoCompletionReceipt(h.database, following), true);
+  assert.deepEqual((await view()).plan, initial.plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, older), true);
+  assert.equal((await view()).plan, null);
+  const different = await save('2026-11-05');
+  assert.ok(different?.adaptiveOperationId);
+  const control = await repository.addPersonalChore(h.database, { name: '同じ履歴の家事', learnCadenceFromHistory: true, windowRadiusDays: 2 });
+  for (const date of ['2026-11-05', '2026-11-09']) await repository.recordPersonalChore(h.database, control.id, date);
+  const ordered = await readAdaptivePersonalInside(h.database, control.id);
+  assert.equal((await view()).plan.originalBaseDate, ordered.plan.originalBaseDate);
+  assert.notEqual((await view()).plan.id, initial.plan.id);
+  assert.equal(await repository.completeChoreWithReceipt(h.database, initialEntry), undefined);
+  assert.equal((await view()).state.lastPlanCompletion.operationId, newer.adaptiveOperationId);
+});
+
+test('fixed dates, unscheduled chores and shared facts cannot start a private history forecast from a reversed pair', async t => {
+  const h = await fixture(t, () => [], '2026-11-10');
+  const fixed = await repository.registerPersonalCalendarChore(h.database, {
+    operationId: 'calendar-intent.initial-order', name: '集荷', date: '2026-11-09', repeat: false,
+  });
+  const manual = await repository.addPersonalChore(h.database, { name: '必要な時に掃除する' });
+  const sharedTarget = await repository.addPersonalChore(h.database, { name: '家族で座布団を干す', learnCadenceFromHistory: true });
+  const shared = { ...sharedTarget, id: 'group-cushions' };
+  const original = await readAdaptivePersonalInside(h.database, fixed.id);
+  const receipts = [];
+  for (const date of ['2026-11-09', '2026-11-02']) {
+    receipts.push(await repository.recordPersonalChore(h.database, fixed.id, date));
+    assert.ok(await repository.recordPersonalChore(h.database, manual.id, date));
+    const count = await repository.mirrorSharedChoreCompletions(h.database, { groupId: 'test-group', chores: [shared], completions: [{
+      id: 'remote-' + date, householdId: house, choreId: shared.id, completedAt: date + 'T01:00:00Z',
+      outcome: 'completed', source: 'inApp', scheduleEntryId: 'round-' + date,
+    }] }, () => {});
+    assert.equal(count, 1);
+  }
+  assert.equal((await h.snapshot()).scheduleEntries.length, 0);
+  assert.equal((await readAdaptivePersonalInside(h.database, sharedTarget.id)).state.lastPlanCompletion, null);
+  assert.equal((await readAdaptivePersonalInside(h.database, fixed.id)).state.lastPlanCompletion.date, '2026-11-09');
+  assert.equal(receipts[1].adaptiveOperationId, undefined);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipts[1]), true);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipts[0]), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, fixed.id)).plan, original.plan);
 });
 
 test('a new history-based date is published by normal completion and Undo restores its frozen plan and width', async t => {

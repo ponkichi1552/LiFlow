@@ -155,7 +155,7 @@ export async function readAllAdaptivePersonalInside(database: SQLiteDatabase): P
   return new Map(rows.map(row => [row.chore_id, viewFromRow(row)]));
 }
 export function adaptivePersonalRoundId(choreId: string, state: AdaptiveHistoryState, fingerprint: Fingerprint): string {
-  return roundIdFor(choreId, state.policy.version, state.lastPlanCompletion?.operationId ?? null, fingerprint);
+  return roundIdFor(choreId, state.policy.version, state.initialHistoryOperationId ?? state.lastPlanCompletion?.operationId ?? null, fingerprint);
 }
 function roundIdFor(choreId: string, policyVersion: string, operationId: string | null, fingerprint: Fingerprint) {
   return `personal-round.${fingerprint(['adaptive-round-v1', choreId, operationId ?? `initial:${policyVersion}`])}`;
@@ -278,7 +278,9 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     if (!operation.completionId || !operation.roundId || operation.planRevision !== null && !operation.planRevision)
       throw new Error('実施対象の家事回を確認してください。');
     const unplanned = operation.planRevision === null;
-    const canRecordUnplanned = unplanned && !current.plan && operation.origin === 'personal'
+    const last = current.state.lastPlanCompletion;
+    const olderUnplanned = Boolean(last && operation.date < last.date);
+    const canRecordUnplanned = unplanned && (!olderUnplanned || last?.origin === 'personal') && !current.plan && operation.origin === 'personal'
       && operation.roundId.startsWith('chore-record-') && personalCadenceUsesHistory(current.state.policy);
     if (unplanned ? !canRecordUnplanned : current.plan?.id !== operation.roundId) {
       const done = await database.getFirstAsync<{ completion_id: string }>(`SELECT completion_id FROM personal_adaptive_actions a WHERE a.chore_id=?
@@ -304,6 +306,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     event = { operationId: operation.operationId, recordedAt: operation.recordedAt, type: 'complete', completionId: operation.completionId,
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
       ...(operation.completedAt === undefined ? {} : { completedAt: operation.completedAt }),
+      ...(unplanned && olderUnplanned ? { initialHistoryBackfill: true } : {}),
       ...(historyEvidenceDates?.length ? { historyEvidenceDates } : {}),
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
       displayedWindow: plan && plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow }

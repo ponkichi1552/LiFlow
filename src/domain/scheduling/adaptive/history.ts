@@ -33,6 +33,8 @@ export type AdaptiveHistoryEvent = HistoryOperation & (
       completedAt?: string;
       /** Older private records available when this round was completed. These never close a round. */
       historyEvidenceDates?: readonly LocalDate[];
+      /** An older private record admitted while the first inferred plan was still absent. */
+      initialHistoryBackfill?: true;
       /** null is genuinely date-only; missing means its frozen published version is unavailable. */
       displayedWindow: { revision: string; from: LocalDate; through: LocalDate } | null | 'missing';
       cadenceReference?: PersonalCadenceReference;
@@ -66,6 +68,8 @@ export interface AdaptiveHistoryState {
   lastCompletedDate: LocalDate | null; validUnitCount: number; validIntervalCount: number;
   /** Physical completion can suppress a shared/private duplicate without becoming a learning observation. */
   lastPlanCompletion: { operationId: string; completionId: string; roundId: string; date: LocalDate; origin: 'personal' | 'shared'; ruleDate?: LocalDate } | null;
+  /** Receipt that opened the first inferred round when it arrived after the physical anchor. */
+  initialHistoryOperationId?: string;
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
   cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference };
@@ -244,7 +248,7 @@ function checkedEvents(events: readonly AdaptiveHistoryEvent[], fingerprint: (va
 export function replayAdaptiveHistory(input: {
   policy: AdaptiveHistoryPolicy; events: readonly AdaptiveHistoryEvent[]; forecasts: readonly AdaptivePriorForecast[];
   fingerprint(value: unknown): string;
-  capture?: { afterOperationId: string; forRoundId: string | ((lastPlanCompletionOperationId: string | null) => string); createdAt: string };
+  capture?: { afterOperationId: string; forRoundId: string | ((roundSourceOperationId: string | null) => string); createdAt: string };
   recommendCadence?: PersonalCadenceRecommender;
   learnCadence?: PersonalCadenceLearner;
   recoverExpiredCadence?: ExpiredPersonalCadenceRecovery;
@@ -278,6 +282,10 @@ export function replayAdaptiveHistory(input: {
         if (!Number.isFinite(completed) || completed > Date.parse(event.recordedAt)) {
           throw new Error('実施時刻と記録時刻を確認してください。');
         }
+      }
+      if (event.initialHistoryBackfill !== undefined && (event.initialHistoryBackfill !== true || event.origin !== 'personal'
+        || event.initialDays !== null || event.planRevision !== undefined || event.displayedWindow !== null || event.cadenceChange !== false)) {
+        throw new Error('初回予測の実施記録を確認してください。');
       }
       if (event.historyEvidenceDates !== undefined) {
         const evidence = event.historyEvidenceDates;
@@ -477,7 +485,7 @@ export function replayAdaptiveHistory(input: {
         continue;
       }
       seenDays.add(event.localDate); modeBasis = null; applied = true;
-      lastCompletedDate = event.localDate;
+      if (!event.initialHistoryBackfill || !lastCompletedDate || event.localDate > lastCompletedDate) lastCompletedDate = event.localDate;
       const expectedBase = policy.initialDays[policy.mode];
       const matchesPolicy = event.mode === policy.mode && event.initialDays === expectedBase;
       if (!matchesPolicy) issues.push({ operationId: event.operationId, kind: 'completionPolicyMismatch' });
@@ -548,9 +556,12 @@ export function replayAdaptiveHistory(input: {
         lastUnitOperationId = event.operationId;
       } else if (matchesPolicy && personalCadenceUsesHistory(policy)) {
         const previous = learnedRecords.at(-1);
-        if (!previous || previous.date < event.localDate) {
+        if (!previous || previous.date < event.localDate || event.initialHistoryBackfill) {
           const receiptDay = pinnedClockAt(Date.parse(event.recordedAt), event.timeZone).date;
-          learnedRecords.push({ date: event.localDate, recordedLater: receiptDay > event.localDate });
+          const record = { date: event.localDate, recordedLater: receiptDay > event.localDate };
+          const index = event.initialHistoryBackfill ? learnedRecords.findIndex(item => item.date > record.date) : -1;
+          if (index < 0) learnedRecords.push(record);
+          else learnedRecords.splice(index, 0, record);
         }
       } else {
         segment = `unobserved:${event.operationId}`;
@@ -567,6 +578,7 @@ export function replayAdaptiveHistory(input: {
       appliedOperations.add(event.operationId);
       const revisionFacts: unknown[] = [revision, event.operationId, policy, model];
       if (event.type === 'complete' && event.historyEvidenceDates?.length) revisionFacts.push(event.historyEvidenceDates);
+      if (event.type === 'complete' && event.initialHistoryBackfill) revisionFacts.push(['initialHistoryBackfill', event.localDate]);
       revision = input.fingerprint(revisionFacts);
     }
     for (const forecast of forecastBySource.get(event.operationId) ?? []) {
@@ -575,10 +587,21 @@ export function replayAdaptiveHistory(input: {
         && Date.parse(forecast.createdAt) >= Date.parse(event.recordedAt)) validForecasts.set(forecast.sourceUnitOperationId, forecast);
     }
   }
-  const lastPlanEvent = [...active.values()].reduce<Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null>((latest, event) => !latest || event.sequence > latest.sequence ? event : latest, null);
+  // A first prediction may be unlocked by an earlier physical day received after the latest one.
+  // Undoing the later physical day leaves the older record as the remaining anchor.
+  let lastPlanEvent: Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null = null;
+  let initialHistoryOperationId: string | undefined;
+  for (const event of active.values()) {
+    if (event.initialHistoryBackfill && lastPlanEvent && event.localDate < lastPlanEvent.localDate) {
+      initialHistoryOperationId = event.operationId;
+    } else {
+      lastPlanEvent = event;
+      initialHistoryOperationId = undefined;
+    }
+  }
   const capture = input.capture;
-  const currentReceipt = lastPlanEvent?.origin === 'personal'
-    && capture?.afterOperationId === lastPlanEvent.operationId ? lastPlanEvent : undefined;
+  const received = capture && activeOperations.has(capture.afterOperationId) ? completedByOperation.get(capture.afterOperationId) : undefined;
+  const currentReceipt = received?.origin === 'personal' && (received === lastPlanEvent || received.initialHistoryBackfill) ? received : undefined;
   const latestReceipt = currentReceipt?.completedAt ? currentReceipt : undefined;
   const recordedOn = input.recoverExpiredCadence && latestReceipt
     ? pinnedClockAt(Date.parse(latestReceipt.recordedAt), latestReceipt.timeZone).date : undefined;
@@ -593,14 +616,14 @@ export function replayAdaptiveHistory(input: {
     if (!lastCompletedDate || learned.nextDate <= lastCompletedDate || !Number.isSafeInteger(learned.periodDays)
       || learned.periodDays < 1 || learned.periodDays > 3650) throw new Error('履歴から予測した周期を確認してください。');
     model = { method: 'median', days: learned.periodDays };
-    if (recordedOn && learnedDates.at(-1) === latestReceipt?.localDate) {
+    if (recordedOn && learnedDates.at(-1) === lastPlanEvent?.localDate) {
       learnedBaseDate = input.recoverExpiredCadence?.({ dates: learnedDates, additionalDates: learnedEvidence,
         initialDays: null, window: { date: learned.nextDate, radius: input.recoveryWindowRadius ?? 0 }, recordedOn }) ?? learned.nextDate;
     }
     const automaticallyRecorded = currentReceipt && (currentReceipt.regularity === 1
       || currentReceipt.planRevision === undefined && currentReceipt.displayedWindow === null && currentReceipt.cadenceChange === false);
     if (learned.selectDate && learnedHistory && learnedBaseDate && automaticallyRecorded
-      && learnedDates.at(-1) === currentReceipt.localDate && (input.recoveryWindowRadius ?? 0) === 0) {
+      && learnedDates.at(-1) === lastPlanEvent?.localDate && (input.recoveryWindowRadius ?? 0) === 0) {
       learnedBaseDate = learned.selectDate({ dates: learnedHistory, date: learnedBaseDate, radius: 0,
         recordedOn: pinnedClockAt(Date.parse(currentReceipt.recordedAt), currentReceipt.timeZone).date,
         initialDays: null, ruleDate: learnedBaseDate, alternatives: [[], [], []] }) ?? learnedBaseDate;
@@ -625,7 +648,7 @@ export function replayAdaptiveHistory(input: {
   let cadenceRecommendation: AdaptiveHistoryState['cadenceRecommendation'];
   if (capture) {
     const last = events.at(-1);
-    const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(lastPlanEvent?.operationId ?? null) : capture.forRoundId;
+    const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(initialHistoryOperationId ?? lastPlanEvent?.operationId ?? null) : capture.forRoundId;
     if (!last || capture.afterOperationId !== last.operationId || !forRoundId || !Number.isFinite(Date.parse(capture.createdAt))
       || Date.parse(capture.createdAt) < Date.parse(last.recordedAt)) throw new Error('過去の事前予測は作成できません。');
     if (appliedOperations.has(last.operationId) && eligible() && model && lastCompletedDate && lastUnitOperationId && lastPlanEvent?.origin !== 'shared') {
@@ -695,6 +718,7 @@ export function replayAdaptiveHistory(input: {
     roundId: lastPlanEvent.roundId, date: lastPlanEvent.localDate, origin: lastPlanEvent.origin, ...(lastPlanEvent.ruleDate ? { ruleDate: lastPlanEvent.ruleDate } : {}) } : null;
   return { policy, model, revision, epoch, lastCompletedDate, lastPlanCompletion, validUnitCount: units.filter(row => row.generation === generation).length,
     validIntervalCount: edgeCounts.get(generation) ?? 0, scores, forecast, issues,
+    ...(initialHistoryOperationId ? { initialHistoryOperationId } : {}),
     ...(learnedBaseDate ? { learnedBaseDate } : {}),
     ...(regularBaseDate ? { regularBaseDate } : {}),
     ...(cadenceRecommendation ? { cadenceRecommendation } : {}) };

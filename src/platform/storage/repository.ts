@@ -1753,7 +1753,7 @@ async function recordPersonalChoreImpl(database: SQLiteDatabase, choreId: Entity
       'SELECT entry_json FROM chore_schedule_entries WHERE id=? AND household_id=? AND chore_id=?', plan.id, LOCAL_HOUSEHOLD_ID, choreId,
     ) : null;
     const learning = adaptive && personalCadenceUsesHistory(adaptive.state.policy);
-    const recordForLearning = !plannedRow && !plan && !historical && learning;
+    const recordForLearning = !plan && learning && (!historical || adaptive.state.lastPlanCompletion?.origin === 'personal');
     const historyOnly = !plannedRow && !recordForLearning && (!chore.enabled || usesPersonalAdaptivePlanner(chore) || Boolean(fixedDate));
     const eligibleOlderRecord = historyOnly && historical && canUsePriorPersonalRecords(adaptive?.state.policy);
     const recordPrefix = eligibleOlderRecord ? personalHistoryEvidencePrefix : historyOnly ? 'chore-history' : 'chore-record';
