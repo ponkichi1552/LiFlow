@@ -1551,3 +1551,73 @@ test('a repeated weekly break with a missing weekday moves only the automatic ze
     });
   }
 });
+
+test('resuming an alternating personal cycle advances its interval on the first recorded completion', async t => {
+  const history = ['2025-01-01', '2025-01-04', '2025-01-09', '2025-01-12', '2025-01-17',
+    '2025-01-20', '2025-01-25', '2025-01-28', '2025-02-02'];
+  const h = await fixture(t, () => [], history[0]);
+  const { id } = await repository.addPersonalChore(h.database, { name: '交互の周期で行う家事', intervalDays: 4 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const date of history) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  assert.equal((await read()).state.model.method, 'alternating');
+  h.clock('2025-02-03');
+  const limits = { restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3 };
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'frequent' });
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'balanced' });
+  const before = await read();
+  assert.equal(before.state.model.method, 'alternating');
+
+  h.clock('2025-02-05');
+  const receipt = await repository.recordPersonalChore(h.database, id, '2025-02-05');
+  const after = await read();
+  assert.equal(after.state.model.nextOrdinal, before.state.model.nextOrdinal + 1);
+  assert.equal(after.plan.recommendedDate, '2025-02-10');
+  assert.equal(after.plan.displayedWindow, null);
+  assert.ok(after.plan.slot);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, before.state.model);
+  assert.deepEqual(restored.plan, before.plan);
+  assert.equal(restored.planRevision, before.planRevision);
+});
+
+for (const blocked of [false, true]) {
+  test(`an observed return to alternating intervals ${blocked ? 'keeps the ordinary slot if the new dates are booked' : 'keeps the next phase after an omitted slot'}`, async t => {
+    const previousZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.after(() => {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    });
+    const history = ['2025-01-24', '2025-01-31', '2025-02-11', '2025-02-18', '2025-03-01', '2025-03-08',
+      '2025-03-19', '2025-03-26', '2025-04-06', '2025-04-13', '2025-04-24', '2025-05-01', '2025-05-12', '2025-05-30'];
+    const h = await fixture(t, () => [], history[0]);
+    const { id } = await repository.addPersonalChore(h.database, { name: '交互に繰り返す家事', intervalDays: 9 });
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const date of history) {
+      h.clock(date);
+      assert.ok(await repository.recordPersonalChore(h.database, id, date));
+    }
+    h.clock('2025-06-06');
+    if (blocked) for (let day = 14; day <= 20; day++) {
+      await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+        ...newEventDraft(`2025-06-${day}`, 'Asia/Tokyo'), title: '検証用の終日予定', startMinute: 0, endMinute: 1439,
+      } });
+    }
+    const before = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, '2025-06-06');
+    const after = await read();
+    const shown = (await h.snapshot()).scheduleEntries.find(item => item.id === after.plan.id);
+    assert.equal(shown.suggestedDate, blocked ? '2025-06-13' : '2025-06-17');
+    assert.equal(after.plan.displayedWindow, null);
+    assert.ok(after.plan.slot);
+    assert.equal(after.state.placementFallback, undefined);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, before.plan);
+    assert.equal(restored.planRevision, before.planRevision);
+  });
+}

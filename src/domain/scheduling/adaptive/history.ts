@@ -11,6 +11,7 @@ import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
 import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
 import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
+import { continueAlternation } from './recommendation/continue-alternation.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -79,6 +80,7 @@ export interface AdaptiveHistoryState {
     reference: PersonalCadenceReference;
     confirmedWeeklyBreak?: true;
     restoredWeeklySlot?: true;
+    restoredAlternatingSlot?: true;
     lateReceiptOriginalDate?: LocalDate;
   };
   /** Used while placing one fresh round. The saved state retains only the accepted recommendation. */
@@ -596,8 +598,10 @@ export function replayAdaptiveHistory(input: {
               epoch = `method:${event.operationId}:${model.method}`;
             }
           }
-        } else if (model?.method === 'alternating') {
-          model = { ...model, nextOrdinal: model.nextOrdinal + 1 };
+        }
+        // A restored cycle can close a round before its new history is long enough to refit.
+        if (model === previousModel && previousModel.method === 'alternating') {
+          model = { ...previousModel, nextOrdinal: previousModel.nextOrdinal + 1 };
         }
         if (previousModel.method === model?.method && (model?.method === 'weekly' || model?.method === 'monthEnd') && event.ruleDate) {
           // Closing a calendar round advances its phase even when its interval
@@ -831,6 +835,18 @@ export function replayAdaptiveHistory(input: {
             if (centre) {
               placementFallback = { originalRecommendation: cadenceRecommendation };
               cadenceRecommendation = { date: centre, reference: cadenceRecommendation?.reference ?? reference };
+            }
+          }
+          if (initialDays >= 2 && initialDays <= 16 && observations.length >= 9
+            && !policy.schedule && useOrdinaryWindow && !placementFallback
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate) {
+            const date = continueAlternation({ dates: observations, initialDays,
+              ordinary: cadenceRecommendation?.date ?? reference.date, radius: reference.radius,
+              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date,
+            }) as LocalDate | undefined;
+            if (date) {
+              placementFallback = { originalRecommendation: cadenceRecommendation };
+              cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference, restoredAlternatingSlot: true };
             }
           }
           if (Object.keys(recommendation.alternatives).length) {
