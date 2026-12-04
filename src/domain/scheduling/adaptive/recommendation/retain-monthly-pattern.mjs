@@ -90,3 +90,55 @@ export function retainMonthlyPattern({ dates, date, recordedOn, initialDays, rad
   if (centre - radius <= issued || Math.abs(centre - current) > 5) return;
   return new Date(centre * dayMillis).toISOString().slice(0, 10);
 }
+
+function followsRollingWeekday(history, ordinary) {
+  const recent = history.slice(-8);
+  const latest = recent.at(-1);
+  const forecastGap = ordinary - latest;
+  for (const direction of [-1, 1]) {
+    for (let interval = Math.max(25, forecastGap - 2); interval <= Math.min(36, forecastGap + 2); interval++) {
+      const shiftToWeekday = day => {
+        let next = day + interval;
+        while (weekday(next) === 0 || weekday(next) === 6) next += direction;
+        return next;
+      };
+      if (shiftToWeekday(latest) === ordinary
+        && recent.slice(1).every((day, index) => shiftToWeekday(recent[index]) === day)) return true;
+    }
+  }
+  return false;
+}
+
+/** Keep observed monthly weekdays together when a newly issued window drifts past them. */
+export function coverMonthEnd({ dates, ordinary, issuedOn, initialDays, radius, alternatives }) {
+  if (!Number.isInteger(initialDays) || initialDays < 25 || initialDays > 36
+    || !Number.isInteger(radius) || radius < 1 || radius > 3 || dates.length < 8) return;
+  const issued = toDay(issuedOn);
+  const current = toDay(ordinary);
+  if (current - radius <= issued) return;
+  const history = dates.slice(-12).map(toDay);
+  const latest = history.at(-1);
+  if (issued < latest || issued - latest > 14) return;
+  const months = history.map(calendarMonth);
+  const nextMonth = months.at(-1) + 1;
+  if (calendarMonth(current) !== nextMonth + 1
+    || months.slice(1).some((month, index) => month !== months[index] + 1)) return;
+  const offsets = history.map((day, index) => {
+    const month = months[index];
+    if (day === businessDayFromEnd(month, 0)) return 0;
+    return day === businessDayFromEnd(month, 1) ? 1 : Infinity;
+  });
+  if (offsets.some(offset => offset > 1)) return;
+  const split = Math.floor(offsets.length / 2);
+  const mostlyLastWeekday = values => values.filter(offset => offset === 0).length * 2 > values.length;
+  if (!mostlyLastWeekday(offsets.slice(0, split)) || !mostlyLastWeekday(offsets.slice(split))) return;
+
+  const finalDay = businessDayFromEnd(nextMonth, 0);
+  const firstDay = businessDayFromEnd(nextMonth, Math.max(...offsets));
+  const centre = firstDay + radius;
+  if (centre >= current || current - centre > 2 || firstDay <= issued || centre + radius < finalDay) return;
+  const candidate = new Date(centre * dayMillis).toISOString().slice(0, 10);
+  // A fixed elapsed interval adjusted for weekends can produce the same month-end history.
+  if (!alternatives.some(dates => dates.includes(candidate)) || followsRollingWeekday(history, current)) return;
+  return candidate;
+}

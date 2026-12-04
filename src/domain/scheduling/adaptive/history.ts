@@ -10,6 +10,7 @@ import { regularChoreCandidates, selectRegularChoreMethod } from './regular-mode
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
 import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
+import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -81,7 +82,7 @@ export interface AdaptiveHistoryState {
     lateReceiptOriginalDate?: LocalDate;
   };
   /** Used while placing one fresh round. The saved state retains only the accepted recommendation. */
-  weeklyResumption?: { originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation'] };
+  placementFallback?: { originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation'] };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -703,7 +704,7 @@ export function replayAdaptiveHistory(input: {
   }
   let forecast: AdaptivePriorForecast | null = null;
   let cadenceRecommendation: AdaptiveHistoryState['cadenceRecommendation'];
-  let weeklyResumption: AdaptiveHistoryState['weeklyResumption'];
+  let placementFallback: AdaptiveHistoryState['placementFallback'];
   if (capture) {
     const last = events.at(-1);
     const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(initialHistoryOperationId ?? lastPlanEvent?.operationId ?? null) : capture.forRoundId;
@@ -796,7 +797,7 @@ export function replayAdaptiveHistory(input: {
             const resumed = selectResumedWeeklyPair({ dates: observations, date: cadenceRecommendation?.date ?? date,
               radius: reference.radius, initialDays, recordedOn: receivedOn }) as LocalDate | undefined;
             if (resumed) {
-              weeklyResumption = { originalRecommendation: cadenceRecommendation };
+              placementFallback = { originalRecommendation: cadenceRecommendation };
               cadenceRecommendation = { date: resumed, reference: cadenceRecommendation?.reference ?? reference, restoredWeeklySlot: true };
             }
           }
@@ -819,6 +820,19 @@ export function replayAdaptiveHistory(input: {
               ...cadenceRecommendation, date: addDays(recordedOn, 1), lateReceiptOriginalDate: recordedOn,
             };
           }
+          if (initialDays >= 25 && initialDays <= 36 && reference.radius >= 1 && reference.radius <= 3
+            && observations.length >= 8 && !policy.schedule && input.recoveryWindowRadius === undefined && !placementFallback
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate) {
+            const centre = coverMonthEnd({ dates: observations, ordinary: cadenceRecommendation?.date ?? reference.date,
+              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date,
+              initialDays, radius: reference.radius,
+              alternatives: [Object.values(dates), Object.values(regularity?.dates ?? {}), Object.values(recommendation.alternatives)],
+            }) as LocalDate | undefined;
+            if (centre) {
+              placementFallback = { originalRecommendation: cadenceRecommendation };
+              cadenceRecommendation = { date: centre, reference: cadenceRecommendation?.reference ?? reference };
+            }
+          }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
           }
@@ -833,5 +847,5 @@ export function replayAdaptiveHistory(input: {
     ...(initialHistoryOperationId ? { initialHistoryOperationId } : {}),
     ...(learnedBaseDate ? { learnedBaseDate } : {}),
     ...(regularBaseDate ? { regularBaseDate } : {}),
-    ...(cadenceRecommendation ? { cadenceRecommendation } : {}), ...(weeklyResumption ? { weeklyResumption } : {}) };
+    ...(cadenceRecommendation ? { cadenceRecommendation } : {}), ...(placementFallback ? { placementFallback } : {}) };
 }

@@ -74,9 +74,9 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
       const configured = typeof geometry === 'function' ? await geometry() : geometry;
       const request = { chore, roundId, state, previous, trigger, globalModeChange };
       const suggestion = allocate(input, configured, views, [request]).get(roundId)!;
-      if (suggestion.slot || previous || trigger !== 'complete' || !state.weeklyResumption) return suggestion;
-      // Recover the ordinary placement if the new weekday pattern has no available slot.
-      const ordinary = { ...state, cadenceRecommendation: state.weeklyResumption.originalRecommendation };
+      if (suggestion.slot || previous || trigger !== 'complete' || !state.placementFallback) return suggestion;
+      // Try the ordinary recommendation if the adjusted window has no available slot.
+      const ordinary = { ...state, cadenceRecommendation: state.placementFallback.originalRecommendation };
       return allocate(input, configured, views, [{ ...request, state: ordinary }]).get(roundId)!;
     } };
 }

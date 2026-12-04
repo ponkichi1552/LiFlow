@@ -129,7 +129,7 @@ for (const blocked of [false, true]) {
     assert.ok(view.plan.slot);
     assert.equal(shown.suggestedDate, blocked ? '2024-09-22' : '2024-09-20');
     assert.equal(view.plan.displayedWindow, null);
-    assert.equal(view.state.weeklyResumption, undefined);
+    assert.equal(view.state.placementFallback, undefined);
     assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
     const restored = await readAdaptivePersonalInside(h.database, chore.id);
     assert.deepEqual(restored.plan, prior.plan);

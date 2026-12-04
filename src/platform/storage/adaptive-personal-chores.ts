@@ -213,9 +213,9 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   // calendar or weather refresh cannot replace a restored late-record prediction.
   const learnedBaseDate = state.learnedBaseDate && plan && plan === undoPlan
     ? plan.originalBaseDate : state.learnedBaseDate;
-  const { weeklyResumption, cadenceRecommendation, ...persisted } = state;
-  const displayedRecommendation = weeklyResumption && cadenceRecommendation?.date !== plan?.originalBaseDate
-    ? weeklyResumption.originalRecommendation : cadenceRecommendation;
+  const { placementFallback, cadenceRecommendation, ...persisted } = state;
+  const displayedRecommendation = placementFallback && cadenceRecommendation?.date !== plan?.originalBaseDate
+    ? placementFallback.originalRecommendation : cadenceRecommendation;
   const projection = { ...persisted, ...(displayedRecommendation ? { cadenceRecommendation: displayedRecommendation } : {}),
     ...(learnedBaseDate ? { learnedBaseDate } : {}),
     scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
