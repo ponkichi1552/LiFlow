@@ -75,11 +75,15 @@ export function planPersonalAdaptiveRounds(input: {
     const preferredDate = state.learnedBaseDate ?? recommendation?.date ?? regularDate;
     if (recommendation) recommendations.set(roundId, recommendation);
     if (!state.learnedBaseDate && preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
+    const preferHolidayWithinWindow = chore.holidayPriority === true && chore.load !== 'heavy' && input.geometry.holidaysConfigured
+      && ((trigger === 'complete' && !previous) || trigger === 'replan')
+      && state.policy.fixedDays === null && !schedule && state.lastPlanCompletion?.origin === 'personal'
+      && !recommendation?.reference.recoveredAfterExpiry;
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
       purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
       searchNearbyIfBlocked: Boolean(anchor) && personalAdaptiveSearchesNearby(chore, state.policy),
       windowRadiusDays: chore.userWindowRadiusDays ?? (state.learnedBaseDate ? 0 : undefined),
-      holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
+      holidayPriority: chore.holidayPriority, preferHolidayWithinWindow, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();
   for (const [i, request] of input.requests.entries()) {

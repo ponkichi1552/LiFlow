@@ -412,6 +412,20 @@ test('laundry checks the weather after washing for the full drying window and st
   assert.equal(rainDuringWork.slot.end, Date.parse('2026-11-10T10:00:00Z'), 'start washing during the last part of a shower if the drying window is clear');
 });
 
+test('an opted-in holiday within a laundry window does not take precedence over drying conditions', () => {
+  const task = { id: 'round', choreId: 'laundry', baseDate: '2026-11-10', periodDays: 8, minutes: 30,
+    load: 'normal', fixedDaily: false, purpose: 'nextRound', weatherSensitive: true,
+    outdoorDrying: { minutes: 240, allowsIndoor: true }, preferHolidayWithinWindow: true };
+  const days = geometry('2026-11-05', 12).map(day => ({ ...day, holiday: day.date === '2026-11-11' }));
+  const input = { days, tasks: [task], today: '2026-11-05', now: start, busy: [], fixedLoads: [], holidaysConfigured: true };
+  const [dry] = placeAdaptiveRounds({ ...input, weatherForecast: forecast('2026-11-09') });
+  assert.equal(dry.recommendedDate, '2026-11-11');
+  const [rain] = placeAdaptiveRounds({ ...input,
+    weatherForecast: forecast('2026-11-09', hour => hour >= 57 && hour <= 63) });
+  assert.equal(rain.recommendedDate, '2026-11-10');
+  assert.deepEqual(rain.displayedWindow, dry.displayedWindow);
+});
+
 test('nearby laundry recovery respects both calendar conflicts and rain throughout drying', () => {
   const weatherForecast = forecast('2026-11-05', hour => hour >= 72 && hour < 168, 12);
   const busy = [{ start: Date.parse('2026-11-12T09:00:00Z'), end: Date.parse('2026-11-12T12:00:00Z') }];

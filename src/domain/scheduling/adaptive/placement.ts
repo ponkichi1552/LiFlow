@@ -27,6 +27,7 @@ export interface AdaptivePlacementTask {
   purpose: 'initial' | 'nextRound' | 'automatic' | 'direct'; previous?: AdaptiveRoundPlacement;
   lastCompletedDate?: LocalDate; fixedDaily: boolean; windowRadiusDays?: number;
   holidayPriority?: boolean;
+  preferHolidayWithinWindow?: boolean;
   weatherSensitive?: boolean;
   outdoorDrying?: LaundryDryingWindow;
   searchNearbyIfBlocked?: boolean;
@@ -436,6 +437,19 @@ export function placeAdaptiveRounds(input: {
           || compareKey(a.day.date, b.day.date);
       });
       if (candidates.length) { selected = candidates[0]; chosen = window; break; }
+    }
+    if (task.preferHolidayWithinWindow && (task.purpose === 'nextRound' || task.purpose === 'automatic') && !task.fixedDaily
+      && selected && chosen && !selected.day.holiday && chosen.from > input.today) {
+      const ordinary = selected;
+      const window = chosen;
+      const holiday = choices.filter(choice => choice.day.holiday && choice.day.date >= window.from && choice.day.date <= window.through
+        && choice.weatherRank <= ordinary.weatherRank && (!choice.forecastRain || ordinary.forecastRain)
+        && Math.abs(daysBetween(ordinary.day.date, choice.day.date)) <= adaptiveNearbySearchDays)
+        .sort((a, b) => a.weatherRank - b.weatherRank
+          || Number(a.forecastRain) - Number(b.forecastRain)
+          || Math.abs(daysBetween(ordinary.day.date, a.day.date)) - Math.abs(daysBetween(ordinary.day.date, b.day.date))
+          || compareKey(a.day.date, b.day.date))[0];
+      if (holiday) selected = holiday;
     }
     if (!selected && task.searchNearbyIfBlocked && task.minutes !== null && !task.fixedDaily && !task.previous?.manualDate
       && (task.purpose === 'nextRound' || task.purpose === 'automatic')) blocked.push(task);

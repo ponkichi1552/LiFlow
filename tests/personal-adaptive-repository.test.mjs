@@ -1392,3 +1392,60 @@ test('a confirmed second weekly slot remains visible after gaps in the completio
   assert.deepEqual(restored.plan, before.plan);
   assert.equal(restored.planRevision, before.planRevision);
 });
+
+test('personal holiday preference selects an available day without widening the window and Undo restores the prior round', async t => {
+  const history = ['2026-09-05', '2026-09-19', '2026-10-03', '2026-10-17', '2026-10-30'];
+  const scenarios = [
+    { name: 'first completion and a holiday in the existing window', dates: ['2026-11-06'], radius: 2, replan: true,
+      enabled: true, date: '2026-11-21', from: '2026-11-18', through: '2026-11-22' },
+    { name: 'recorded holidays do not move an existing period boundary', dates: history, radius: 0,
+      enabled: true, date: '2026-11-13', from: '2026-11-13', through: '2026-11-13' },
+    { name: 'a holiday in the window cannot be used when it is closed', dates: ['2026-11-06'], radius: 2,
+      enabled: true, closed: '2026-11-21', date: '2026-11-20', from: '2026-11-18', through: '2026-11-22' },
+    { name: 'holiday preference is off', dates: history, radius: 0,
+      enabled: false, date: '2026-11-13', from: '2026-11-13', through: '2026-11-13' },
+    { name: 'one completion does not support shifting a window', dates: ['2026-11-06'], radius: 0,
+      enabled: true, date: '2026-11-20', from: '2026-11-20', through: '2026-11-20' },
+  ];
+  for (const scenario of scenarios) {
+    await t.test(scenario.name, async subtest => {
+      const h = await fixture(subtest, () => [], scenario.dates[0], [6]);
+      const old = await repository.loadPersonalPlacementPreferences(h.database);
+      const day = { allowedBands: [{ startMinute: 540, endMinute: 1020 }] };
+      await repository.savePersonalPlacementPreferences(h.database, { ...old,
+        dayTypes: { workday: day, holiday: day },
+        dayOverrides: scenario.closed ? [{ date: scenario.closed, maximumMinutes: 0 }] : [],
+      }, old);
+      const chore = await repository.addPersonalChore(h.database, { name: '休日の実施記録', intervalDays: 14 });
+      await repository.updateChoreSettings(h.database, chore.id, { load: 'normal',
+        holidayPriority: scenario.enabled, windowRadiusDays: scenario.radius });
+      for (const date of scenario.dates.slice(0, -1)) {
+        h.clock(date);
+        assert.ok(await repository.recordPersonalChore(h.database, chore.id, date));
+      }
+      const read = () => readAdaptivePersonalInside(h.database, chore.id);
+      const before = await read();
+      const actual = scenario.dates.at(-1);
+      h.clock(actual);
+      const receipt = await repository.recordPersonalChore(h.database, chore.id, actual);
+      assert.ok(receipt?.adaptiveOperationId);
+      const after = await read();
+      const entry = (await h.snapshot()).scheduleEntries.find(item => item.id === after.plan.id);
+      assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], [scenario.date, scenario.from, scenario.through]);
+      assert.equal(after.plan.originalBaseDate, scenario.dates.length === 1 ? '2026-11-20' : '2026-11-13');
+      assert.equal(after.plan.fallback, false);
+      if (scenario.replan) {
+        await repository.updatePlannerSettings(h.database, { frequencyMode: 'balanced',
+          restDays: [6], heavyDailyLimit: 2, normalDailyLimit: 2 });
+        const replanned = await read();
+        assert.notEqual(replanned.inputRevision, after.inputRevision);
+        assert.equal(replanned.plan.recommendedDate, scenario.date);
+        assert.deepEqual(replanned.plan.displayedWindow, after.plan.displayedWindow);
+      }
+      assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+      const restored = await read();
+      assert.deepEqual(restored.plan, before.plan);
+      assert.equal(restored.planRevision, before.planRevision);
+    });
+  }
+});
