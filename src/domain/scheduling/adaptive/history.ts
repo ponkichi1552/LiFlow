@@ -248,6 +248,7 @@ export function replayAdaptiveHistory(input: {
   recommendCadence?: PersonalCadenceRecommender;
   learnCadence?: PersonalCadenceLearner;
   recoverExpiredCadence?: ExpiredPersonalCadenceRecovery;
+  recoveryWindowRadius?: number;
 }): AdaptiveHistoryState {
   const policy: AdaptiveHistoryPolicy = { ...input.policy, initialDays: { ...input.policy.initialDays } };
   if (policy.planningAnchorDate !== undefined) civilTime(policy.planningAnchorDate);
@@ -593,7 +594,7 @@ export function replayAdaptiveHistory(input: {
     model = { method: 'median', days: learned.periodDays };
     if (recordedOn && learnedDates.at(-1) === latestReceipt?.localDate) {
       learnedBaseDate = input.recoverExpiredCadence?.({ dates: learnedDates, additionalDates: learnedEvidence,
-        initialDays: null, window: { date: learned.nextDate, radius: 0 }, recordedOn }) ?? learned.nextDate;
+        initialDays: null, window: { date: learned.nextDate, radius: input.recoveryWindowRadius ?? 0 }, recordedOn }) ?? learned.nextDate;
     }
   }
   let regularity: AdaptivePriorForecast['regularity'];
@@ -647,10 +648,16 @@ export function replayAdaptiveHistory(input: {
             cadenceRecommendation = { date: recommendation.date, reference };
           }
           if (recordedOn) {
-            const ordinary = { date: cadenceRecommendation?.date ?? reference.date, radius: reference.radius };
+            const explicitWidth = input.recoveryWindowRadius;
+            const ordinary = explicitWidth === undefined
+              ? { date: cadenceRecommendation?.date ?? reference.date, radius: reference.radius }
+              : { date: dates[model.method]!, radius: explicitWidth };
             const recovered = input.recoverExpiredCadence?.({ dates: completions, additionalDates: lastPlanEvent.historyEvidenceDates,
               initialDays, window: ordinary, recordedOn });
-            if (recovered) cadenceRecommendation = { date: recovered, reference: cadenceRecommendation?.reference ?? ordinary };
+            if (recovered) {
+              const original = explicitWidth === undefined ? cadenceRecommendation?.reference ?? ordinary : ordinary;
+              cadenceRecommendation = { date: recovered, reference: { ...original, recoveredAfterExpiry: true } };
+            }
           }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };

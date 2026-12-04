@@ -14,6 +14,8 @@ export interface PersonalAdaptiveForecastScore extends Omit<AdaptiveForecastScor
 export interface PersonalCadenceReference {
   date: LocalDate;
   radius: number;
+  /** The next date was recalculated after a backdated completion. */
+  recoveredAfterExpiry?: true;
 }
 export interface PersonalCadenceRecommendation {
   date: LocalDate;
@@ -43,7 +45,8 @@ export interface PersonalAdaptiveRoundPlacement extends AdaptiveRoundPlacement {
 
 export function validatePersonalCadenceReference(reference: PersonalCadenceReference) {
   parseLocalDate(reference.date);
-  if (!Number.isInteger(reference.radius) || reference.radius < 0 || reference.radius > 14) {
+  if (!Number.isInteger(reference.radius) || reference.radius < 0 || reference.radius > 14
+    || reference.recoveredAfterExpiry !== undefined && reference.recoveredAfterExpiry !== true) {
     throw new Error('周期学習の実施期間を確認してください。');
   }
 }

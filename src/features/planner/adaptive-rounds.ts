@@ -52,12 +52,15 @@ export function planPersonalAdaptiveRounds(input: {
     const purpose = newlyInitial ? 'initial' : trigger === 'replan' || trigger === 'settings' && request.globalModeChange ? 'automatic' : 'nextRound';
     const fixedDaily = !state.learnedBaseDate && personalAdaptiveModelIsDaily(model);
     const protectedRound = previous && purpose === 'automatic' && (fixedDaily || previous.recommendedDate <= addDays(input.today, 1));
-    const automaticDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming
-      && chore.userWindowRadiusDays === undefined;
+    const automaticDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming;
     const retainedRecommendation = trigger === 'replan' && previous?.cadenceReference
       ? { date: previous.originalBaseDate, reference: previous.cadenceReference } : undefined;
-    const recommendation = automaticDate && !previous?.manualTime ? state.cadenceRecommendation ?? retainedRecommendation : undefined;
-    const preferredDate = state.learnedBaseDate ?? (automaticDate ? recommendation?.date ?? state.regularBaseDate : undefined);
+    const candidate = state.cadenceRecommendation ?? retainedRecommendation;
+    const explicitWidth = chore.userWindowRadiusDays;
+    const allowsRecommendation = explicitWidth === undefined || candidate?.reference.recoveredAfterExpiry === true;
+    const recommendation = automaticDate && !previous?.manualTime && allowsRecommendation ? candidate : undefined;
+    const regularDate = automaticDate && explicitWidth === undefined ? state.regularBaseDate : undefined;
+    const preferredDate = state.learnedBaseDate ?? recommendation?.date ?? regularDate;
     if (recommendation) recommendations.set(roundId, recommendation);
     if (!state.learnedBaseDate && preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,

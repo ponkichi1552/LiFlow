@@ -357,6 +357,53 @@ test('a late record with an expired next window reopens the weekly routine and U
   });
 });
 
+test('custom automatic chores recover expired recommendations at their own execution width', async t => {
+  for (const { radius, learnCadence } of [{ radius: 0 }, { radius: 2 }, { radius: 2, learnCadence: true }]) {
+    await t.test(`half-width ${radius}, ${learnCadence ? 'inferred' : 'configured'}`, async t => {
+      const h = await fixture(t, () => [], '2026-09-28');
+      const { id } = await repository.addPersonalChore(h.database, {
+        name: '寝具を整える', windowRadiusDays: radius,
+        ...(learnCadence ? { learnCadenceFromHistory: true } : { intervalDays: 7 }),
+      });
+      const view = () => readAdaptivePersonalInside(h.database, id);
+      for (const date of ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']) {
+        h.clock(date);
+        assert.ok((await repository.recordPersonalChore(h.database, id, date))?.adaptiveOperationId);
+      }
+      const previous = await view();
+      h.clock(addDays('2026-11-09', radius));
+      const inWindow = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+      assert.ok(inWindow?.adaptiveOperationId);
+      assert.equal((await view()).plan.originalBaseDate, '2026-11-09');
+      assert.equal(await repository.undoCompletionReceipt(h.database, inWindow), true);
+      assert.deepEqual((await view()).plan, previous.plan);
+
+      h.clock(addDays('2026-11-09', radius + 1));
+      const expired = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+      assert.ok(expired?.adaptiveOperationId);
+      const recovered = await view();
+      assert.equal(recovered.plan.originalBaseDate, '2026-11-16');
+      assert.deepEqual(recovered.plan.displayedWindow, radius ? { from: '2026-11-14', through: '2026-11-18' } : null);
+      assert.equal(recovered.state.lastPlanCompletion.date, '2026-11-02');
+
+      h.clock('2026-11-13');
+      const following = await repository.recordPersonalChore(h.database, id, '2026-11-13');
+      assert.ok(following?.adaptiveOperationId);
+      assert.equal(await repository.undoCompletionReceipt(h.database, following), true);
+      assert.deepEqual((await view()).plan, recovered.plan);
+      await repository.updatePlannerSettings(h.database, {
+        frequencyMode: 'balanced', restDays: [1, 3, 5], heavyDailyLimit: 2, normalDailyLimit: 3,
+      });
+      const stored = (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id);
+      assert.equal(stored.cycleBaseDate, '2026-11-16');
+      assert.equal(daysBetween(stored.windowStart, stored.windowEnd), radius * 2);
+
+      assert.equal(await repository.undoCompletionReceipt(h.database, expired), true);
+      assert.deepEqual((await view()).plan, previous.plan);
+    });
+  }
+});
+
 test('older personal records inform a new prediction without moving the existing round or counting canceled work', async t => {
   for (const learnCadenceFromHistory of [false, true]) await t.test(learnCadenceFromHistory ? 'initial interval unset' : 'configured interval', async test => {
     const h = await fixture(test, chores => learnCadenceFromHistory ? []

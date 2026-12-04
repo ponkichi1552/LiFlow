@@ -24,6 +24,7 @@ export interface AdaptivePersonalView {
 }
 export interface AdaptivePersonalPlanning {
   today: LocalDate; now: string; inputRevision: string;
+  recoveryWindowRadius?: number;
   /** Same SQLite transaction/input version as the caller's completion, definition and Google Outbox writes. */
   plan(input: { roundId: string; state: AdaptiveHistoryState; previous: AdaptiveRoundPlacement | null;
     trigger: 'initial' | 'replan' | AdaptivePersonalOperation['type'] }): Promise<AdaptiveRoundPlacement> | AdaptiveRoundPlacement;
@@ -341,7 +342,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     && history.events.filter(event => event.type === 'complete' && event.origin === 'personal').length >= 2
     ? (await import('../../domain/scheduling/adaptive/learn-cadence.ts')).inferPersonalCadence : undefined;
   const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, learnCadence, recoverExpiredCadence,
-    capture: { afterOperationId: operation.operationId,
+    recoveryWindowRadius: planning.recoveryWindowRadius, capture: { afterOperationId: operation.operationId,
       forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
   const next = await publishInside(database, choreId, state, current, planning, operation.type, fingerprint, restoreNonPeriodicRoundId, undoPlan);
   if (next.roundId) {

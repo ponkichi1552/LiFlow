@@ -231,8 +231,11 @@ export async function applyPersonalAdaptiveInside(database: SQLiteDatabase, inpu
   await requireTransaction(database);
   const views = await readAllAdaptivePersonalInside(database); const current = views.get(choreId);
   if (!current) throw new Error('実施対象の個人家事を初期化してください。');
-  const result = await applyAdaptivePersonalOperationInside(database, choreId, operation,
-    planning(input, input.prepareGeometry, views, operation.operationId), input.fingerprint);
+  const recoveryWindowRadius = operation.type === 'complete' && operation.completedAt
+    ? input.chores.find(chore => chore.id === choreId)?.userWindowRadiusDays : undefined;
+  const result = await applyAdaptivePersonalOperationInside(database, choreId, operation, {
+    ...planning(input, input.prepareGeometry, views, operation.operationId), recoveryWindowRadius,
+  }, input.fingerprint);
   // Do not refill other rounds after a completion/Undo. Their next legitimate
   // calendar/settings input change will use the new current reservations.
   return result;
