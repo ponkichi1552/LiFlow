@@ -122,6 +122,36 @@ test('missed fortnightly records cannot push a new personal recommendation past 
   assert.equal(restored.planRevision, previous.planRevision);
 });
 
+test('a completion between established fortnightly slots can share its next date with a weekly schedule', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-01-16');
+  const [{ id }] = h.definitions;
+  const gaps = [0, 16, 14, 14, 14, 28, 12, 16, 13, 16, 13, 14, 14, 30, 5];
+  const receiptDelays = [6, 4, 4, 4, 4, 4, 6, 4, 5, 3, 4, 4, 4, 0, 0];
+  let performed = '2023-01-10';
+  let previous, receipt;
+  for (const [index, gap] of gaps.entries()) {
+    performed = addDays(performed, gap);
+    const received = addDays(performed, receiptDelays[index]);
+    t.mock.timers.setTime(new Date(received + 'T18:00:00').getTime());
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(performed, '2023-08-17');
+  assert.equal(entry.cycleBaseDate, '2023-08-26');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-08-24', through: '2023-08-28' });
+  assert.equal(published.state.model.days, 14);
+  assert.equal(published.plan.ruleBaseDate, '2023-08-31');
+  assert.deepEqual(published.plan.cadenceReference, { date: '2023-08-31', radius: 2 });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
 test('a learned recommendation keeps the displayed plan and its cadence reference through completion and Undo', async t => {
   const dates = ['2023-09-08', '2023-09-15'];
   const h = await fixture(t, chores => [chores.find(chore => chore.id === 'liflow-catalog-6.013')], dates[0]);

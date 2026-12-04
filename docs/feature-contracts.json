@@ -13027,6 +13027,14 @@
       {
         "file": "tests/adaptive-personal-store.test.mjs",
         "name": "a later necessary-only setting remains effective when an earlier regular completion is undone"
+      },
+      {
+        "file": "tests/fortnightly-completion-slot.test.mjs",
+        "name": "the expected midpoint has to be a future, unambiguous and previously unsupported recommendation"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "a completion between established fortnightly slots can share its next date with a weekly schedule"
       }
     ]
   },
