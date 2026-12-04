@@ -71,6 +71,35 @@ test('the personal recording entry point adopts a confirmed changed cycle and Un
   assert.deepEqual(undone.plan, preChange.plan);
 });
 
+test('a late completion retains the chosen slot and all future days of the next three-day window', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 7 && !chore.weatherSensitive)], '2024-01-01');
+  const [{ id }] = h.definitions;
+  for (const [actualDate, recordOn] of [['2024-01-01', '2024-01-01'], ['2024-01-09', '2024-01-15'], ['2024-01-15', '2024-01-15']]) {
+    t.mock.timers.setTime(Date.parse(recordOn + 'T10:00:00Z'));
+    assert.ok(await repository.recordPersonalChore(h.database, id, actualDate));
+  }
+  const prior = await readAdaptivePersonalInside(h.database, id);
+  t.mock.timers.setTime(Date.parse('2024-01-29T10:00:00Z'));
+  const receipt = await repository.recordPersonalChore(h.database, id, '2024-01-23');
+  const { plan } = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(plan.originalBaseDate, '2024-01-29');
+  assert.equal(plan.recommendedDate, '2024-01-30');
+  assert.ok(plan.slot);
+  assert.deepEqual(plan.displayedWindow, { from: '2024-01-29', through: '2024-01-31' });
+  const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === plan.id);
+  assert.deepEqual([shown.windowStart, shown.windowEnd], ['2024-01-29', '2024-01-31']);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(restored.planRevision, prior.planRevision);
+  assert.deepEqual(restored.plan, prior.plan);
+});
+
 test('recording an every-other-week chore keeps its next period when an alternating fit lacks prior support', async t => {
   const dates = ['2023-06-04', '2023-06-17', '2023-07-02', '2023-07-16', '2023-08-01', '2023-08-13'];
   const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], dates[0]);

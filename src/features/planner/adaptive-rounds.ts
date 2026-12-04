@@ -31,6 +31,7 @@ export function planPersonalAdaptiveRounds(input: {
 }): Map<string, PersonalAdaptiveRoundPlacement> {
   const ruleBases = new Map<string, LocalDate>();
   const recommendations = new Map<string, NonNullable<AdaptiveHistoryState['cadenceRecommendation']>>();
+  const lateReceiptWindows = new Set<string>();
   const tasks: AdaptivePlacementTask[] = input.requests.map(request => {
     const { state, chore, previous, trigger, roundId } = request; const model = state.model;
     if (!model || !state.policy.enabled || state.policy.kind !== 'personal') throw new Error('定期型の個人家事を確認してください。');
@@ -53,7 +54,7 @@ export function planPersonalAdaptiveRounds(input: {
     const fixedDaily = !state.learnedBaseDate && personalAdaptiveModelIsDaily(model);
     const protectedRound = previous && purpose === 'automatic' && (fixedDaily || previous.recommendedDate <= addDays(input.today, 1));
     const automaticDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming;
-    const retainedRecommendation = trigger === 'replan' && previous?.cadenceReference
+    const retainedRecommendation: AdaptiveHistoryState['cadenceRecommendation'] = trigger === 'replan' && previous?.cadenceReference
       ? { date: previous.originalBaseDate, reference: previous.cadenceReference } : undefined;
     const candidate = state.cadenceRecommendation ?? retainedRecommendation;
     const explicitWidth = chore.userWindowRadiusDays;
@@ -72,8 +73,12 @@ export function planPersonalAdaptiveRounds(input: {
       || freshRecommendation || retainedMatchingWindow;
     const recommendation = automaticDate && !previous?.manualTime && allowsRecommendation ? candidate : undefined;
     const regularDate = automaticDate && explicitWidth === undefined ? state.regularBaseDate : undefined;
-    const preferredDate = state.learnedBaseDate ?? recommendation?.date ?? regularDate;
-    if (recommendation) recommendations.set(roundId, recommendation);
+    const allocationDate = recommendation?.lateReceiptOriginalDate ?? recommendation?.date;
+    const preferredDate = state.learnedBaseDate ?? allocationDate ?? regularDate;
+    if (recommendation) {
+      recommendations.set(roundId, recommendation);
+      if (trigger === 'complete' && !previous && recommendation.lateReceiptOriginalDate === input.today) lateReceiptWindows.add(roundId);
+    }
     if (!state.learnedBaseDate && preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
     const preferHolidayWithinWindow = chore.holidayPriority === true && chore.load !== 'heavy' && input.geometry.holidaysConfigured
       && ((trigger === 'complete' && !previous) || trigger === 'replan')
@@ -100,8 +105,17 @@ export function planPersonalAdaptiveRounds(input: {
   return new Map([...explicit, ...plans.map(plan => {
     const ruleBaseDate = ruleBases.get(plan.id);
     const recommendation = recommendations.get(plan.id);
-    return [plan.id, { ...plan, ...(ruleBaseDate ? { ruleBaseDate } : {}),
-      ...(recommendation?.date === plan.originalBaseDate ? { cadenceReference: recommendation.reference } : {}) }] as const;
+    const allocationDate = recommendation?.lateReceiptOriginalDate ?? recommendation?.date;
+    const window = plan.displayedWindow;
+    // The ordinary allocator already picked a date and reserved its time. Extend only a newly
+    // shown window with an elapsed day, keeping every reachable date and the selected slot.
+    const adjusted = lateReceiptWindows.has(plan.id) && window
+      && window.from < input.today && plan.recommendedDate >= input.today && daysBetween(window.from, window.through) === 2;
+    return [plan.id, { ...plan,
+      ...(adjusted ? { placedBaseDate: addDays(input.today, 1),
+        displayedWindow: { from: input.today, through: addDays(input.today, 2) } } : {}),
+      ...(ruleBaseDate ? { ruleBaseDate } : {}),
+      ...(recommendation && allocationDate === plan.originalBaseDate ? { cadenceReference: recommendation.reference } : {}) }] as const;
   })]);
 }
 

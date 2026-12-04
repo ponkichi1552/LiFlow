@@ -73,7 +73,13 @@ export interface AdaptiveHistoryState {
   initialHistoryOperationId?: string;
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
-  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference; confirmedWeeklyBreak?: true; restoredWeeklySlot?: true };
+  cadenceRecommendation?: {
+    date: LocalDate;
+    reference: PersonalCadenceReference;
+    confirmedWeeklyBreak?: true;
+    restoredWeeklySlot?: true;
+    lateReceiptOriginalDate?: LocalDate;
+  };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -793,6 +799,15 @@ export function replayAdaptiveHistory(input: {
             && confirmedWeeklyBreak(observations, lastCompletedDate)) {
             cadenceRecommendation = { date: addDays(lastCompletedDate, 3),
               reference: cadenceRecommendation?.reference ?? reference, confirmedWeeklyBreak: true };
+          }
+          // This three-day window would lose its first day before it is published.
+          // Retain the original date for slot allocation and the original learning reference.
+          if (recordedOn && lastCompletedDate < recordedOn && reference.radius === 1
+            && cadenceRecommendation?.date === recordedOn && !cadenceRecommendation.reference.recoveredAfterExpiry
+            && !policy.schedule && input.recoveryWindowRadius === undefined && !calendarMethodAdopted) {
+            cadenceRecommendation = {
+              ...cadenceRecommendation, date: addDays(recordedOn, 1), lateReceiptOriginalDate: recordedOn,
+            };
           }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
