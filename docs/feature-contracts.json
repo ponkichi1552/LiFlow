@@ -13450,6 +13450,14 @@
       },
       {
         "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "an incomplete weather symbol gives contained numeric rain evidence without changing the last available laundry slot"
+      },
+      {
+        "file": "tests/personal-adaptive-planner.test.mjs",
+        "name": "personal laundry completion persists the same date and chooses a same-day alternative to quantified rain without symbols, then undo restores the old round"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
         "name": "real repository atomically stores regional cache with adaptive plans and ignores metadata-only refresh and expired weather as replanning causes"
       },
       {

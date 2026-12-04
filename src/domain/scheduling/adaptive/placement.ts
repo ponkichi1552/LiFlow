@@ -40,7 +40,8 @@ interface WindowCandidate { base: LocalDate; from: LocalDate; through: LocalDate
 const minute = 60_000;
 type WeatherEvaluator = NonNullable<ReturnType<typeof createMetWeatherEvaluator>>;
 
-export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: InstantSpan, drying: LaundryDryingWindow): boolean | null {
+export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: InstantSpan, drying: LaundryDryingWindow, partial?: { dry: boolean }): boolean | null {
+  if (partial) partial.dry = false;
   const from = slot.end;
   const through = from + drying.minutes * minute;
   const full = weather.evaluate(from, through).suitable;
@@ -49,7 +50,11 @@ export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: Insta
   for (let i = 1; i < weather.boundaries.length && weather.boundaries[i - 1] < through; i++) {
     const start = Math.max(from, weather.boundaries[i - 1]);
     const end = Math.min(through, weather.boundaries[i]);
-    if (start < end && weather.evaluate(start, end).suitable === false) return false;
+    if (start < end) {
+      const result = weather.evaluate(start, end).suitable;
+      if (result === false) return false;
+      if (partial && result === true) partial.dry = true;
+    }
   }
   return null;
 }
@@ -171,7 +176,11 @@ export function placeAdaptiveRounds(input: {
   // repeatedly inserting into a growing sorted array across a long horizon.
   const reserved = unionInstantSpans([...input.busy, ...input.fixedLoads.flatMap(load => load.slot ? [load.slot] : [])]);
   const result = new Map<string, AdaptiveRoundPlacement>();
-  const weather = createMetWeatherEvaluator(input.weatherForecast);
+  const single = input.tasks.length === 1 ? input.tasks[0] : undefined;
+  const refineDryingTime = single?.purpose === 'nextRound' && !single.previous && !single.fixedDaily
+    && single.searchNearbyIfBlocked && single.weatherSensitive && !!single.outdoorDrying && !single.outdoorDrying.allowsIndoor;
+  const weather = createMetWeatherEvaluator(input.weatherForecast, refineDryingTime);
+  const partial = weather?.containsUnclassifiedRain ? { dry: false } : undefined;
   for (const day of input.days) {
     parseLocalDate(day.date);
     if (dayByDate.has(day.date) || !validSpan(day.bounds) || day.maximumMinutes !== undefined && !nonnegative(day.maximumMinutes)
@@ -329,7 +338,7 @@ export function placeAdaptiveRounds(input: {
         const start = Math.max(span.start, day.bounds.start, day.date === input.today ? input.now : -Infinity);
         if (start < span.end && start < day.bounds.end) windows.push({ start, end: span.end });
       }
-      let choice: { day: AdaptivePlacementDay; slot: InstantSpan; initialDisplay: WindowCandidate | undefined; score: number[]; weatherRank: number } | undefined;
+      let choice: { day: AdaptivePlacementDay; slot: InstantSpan; initialDisplay: WindowCandidate | undefined; score: number[]; weatherRank: number; forecastRain: boolean } | undefined;
       const drying = task.outdoorDrying;
       for (const free of subtractInstantSpans(windows, reserved)) {
         // A continuous band may cross midnight. Daily caps can make a later
@@ -352,11 +361,18 @@ export function placeAdaptiveRounds(input: {
           if (Math.abs(represented - minutes) > 1e-7 || portions.some(part => readLoad(part.day.date).minutes + part.minutes > capacity(part.day) + 1e-7)) continue;
           const own = portions.find(part => part.day.date === day.date)?.minutes ?? 0;
           const suitable = task.weatherSensitive && weather ? drying
-            ? adaptiveDryingSuitability(weather, slot, drying)
+            ? adaptiveDryingSuitability(weather, slot, drying, partial)
             : weather.evaluate(slot.start, slot.end).suitable : null;
           if (suitable === false && !drying?.allowsIndoor) continue;
           const weatherRank = !drying || suitable === true ? 0 : suitable === null ? 1 : 2;
-          if (choice && choice.weatherRank <= weatherRank) continue;
+          const forecastRain = weatherRank === 1 && !!drying
+            && weather?.containsUnclassifiedRain?.(slot.end, slot.end + drying.minutes * minute) === true;
+          if (choice && choice.weatherRank <= weatherRank) {
+            // Keep the already chosen date and work duration. A last-resort slot is still available.
+            const alternative = choice.weatherRank === 1 && weatherRank === 1 && choice.forecastRain && !forecastRain
+              && partial?.dry && choice.slot.end <= day.bounds.end && slot.end <= day.bounds.end;
+            if (!alternative) continue;
+          }
           const score = [(load.minutes + own) / capacity(day), load.heavy + Number(task.load === 'heavy'),
             load.normal + Number(task.load === 'normal'), load.count + 1];
           // During onboarding a longer free band should not collect every flexible light chore on that day.
@@ -364,7 +380,7 @@ export function placeAdaptiveRounds(input: {
             score.unshift(load.count - load.heavy - load.normal);
           }
           if (drying) score.unshift(weatherRank);
-          choice = { day, slot, initialDisplay, score, weatherRank };
+          choice = { day, slot, initialDisplay, score, weatherRank, forecastRain };
           if (weatherRank === 0 || !weather) break;
         }
         if (choice && (choice.weatherRank === 0 || !weather)) break;

@@ -60,10 +60,18 @@ export function metWeatherForWindow(forecast, start, end) {
   if (!validMetForecast(forecast)) return unknown();
   return weatherForCheckedWindow(forecast, start, end);
 }
-export function createMetWeatherEvaluator(forecast) {
+export function createMetWeatherEvaluator(forecast, indexUnclassifiedRain = false) {
   if (!validMetForecast(forecast)) return null;
-  const checked = { ...forecast, intervals: forecast.intervals.map(row => ({ ...row })).sort((a, b) => a.start - b.start) };
-  return { boundaries: [...new Set(checked.intervals.flatMap(row => [row.start, row.end]))].sort((a, b) => a - b),
+  let unclassifiedRain;
+  const checked = { ...forecast, intervals: forecast.intervals.map(row => {
+    const copy = { ...row };
+    if (indexUnclassifiedRain && copy.symbol === null && copy.precipitationMm > 0.5) (unclassifiedRain ??= []).push(copy);
+    return copy;
+  }).sort((a, b) => a.start - b.start) };
+  return {
+    // A coarse total overlapping an edge cannot establish that rain falls during drying.
+    ...(unclassifiedRain && { containsUnclassifiedRain: (from, through) => unclassifiedRain.some(row => row.start >= from && row.end <= through) }),
+    boundaries: [...new Set(checked.intervals.flatMap(row => [row.start, row.end]))].sort((a, b) => a - b),
     evaluate: (start, end) => weatherForCheckedWindow(checked, start, end, true) };
 }
 function weatherForCheckedWindow(forecast, start, end, indexed = false) {
