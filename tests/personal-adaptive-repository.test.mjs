@@ -1215,3 +1215,32 @@ test('a write on the same cold connection invalidates captured rows before the p
   assert.equal(current.chores.find(chore => chore.id === removed).enabled, false);
   assert.ok(!current.scheduleEntries.some(entry => entry.choreId === removed));
 });
+
+test('a confirmed five-day routine publishes the existing zero-width recommendation after its weekly break', async t => {
+  const start = '2026-01-05';
+  const h = await fixture(t, () => [], start);
+  const { id } = await repository.addPersonalChore(h.database, { name: '弁当箱を片付ける', intervalDays: 1, windowRadiusDays: 0 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let receipt, prior;
+  for (let offset = 0; offset < 40; offset++) {
+    if (offset % 7 >= 5) continue;
+    const actual = addDays(start, offset);
+    t.mock.timers.setTime(new Date(actual + 'T18:00:00').getTime());
+    if (offset === 39) prior = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, actual);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const next = await read();
+  assert.equal(next.state.policy.fixedDays, null);
+  assert.equal(next.plan.ruleBaseDate, '2026-02-14');
+  assert.equal(next.plan.originalBaseDate, '2026-02-16');
+  assert.equal(next.plan.displayedWindow, null);
+  const snapshot = await h.snapshot();
+  assert.equal(snapshot.scheduleEntries.find(row => row.choreId === id).cycleBaseDate, '2026-02-16');
+  assert.equal(selectDateTasks(snapshot.scheduleEntries, snapshot.completions, '2026-02-14', 0, snapshot.chores)
+    .some(row => row.choreId === id && !row.completed), false);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, prior.plan);
+  assert.equal(restored.planRevision, prior.planRevision);
+});

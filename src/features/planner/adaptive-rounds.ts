@@ -57,7 +57,11 @@ export function planPersonalAdaptiveRounds(input: {
       ? { date: previous.originalBaseDate, reference: previous.cadenceReference } : undefined;
     const candidate = state.cadenceRecommendation ?? retainedRecommendation;
     const explicitWidth = chore.userWindowRadiusDays;
-    const allowsRecommendation = explicitWidth === undefined || candidate?.reference.recoveredAfterExpiry === true;
+    // A zero-width window can keep its width while the next automatic completion moves past an observed weekly break.
+    const confirmedWeeklyBreak = trigger === 'complete' && !previous && fixedDaily && explicitWidth === 0
+      && state.policy.fixedDays === null && !schedule && state.cadenceRecommendation?.confirmedWeeklyBreak === true
+      && state.cadenceRecommendation.reference.radius === 0;
+    const allowsRecommendation = explicitWidth === undefined || candidate?.reference.recoveredAfterExpiry === true || confirmedWeeklyBreak;
     const recommendation = automaticDate && !previous?.manualTime && allowsRecommendation ? candidate : undefined;
     const regularDate = automaticDate && explicitWidth === undefined ? state.regularBaseDate : undefined;
     const preferredDate = state.learnedBaseDate ?? recommendation?.date ?? regularDate;

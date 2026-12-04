@@ -72,7 +72,7 @@ export interface AdaptiveHistoryState {
   initialHistoryOperationId?: string;
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
-  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference };
+  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference; confirmedWeeklyBreak?: true };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -105,6 +105,19 @@ function predictionHistory(dates: readonly LocalDate[], evidence: readonly Local
   const combined = new Set(dates);
   for (const date of evidence) if (date > lower && date < upper) combined.add(date);
   return combined.size === dates.length ? dates : [...combined].sort();
+}
+/** Six full five-day runs, with no completions on either rest day in the last eight weeks. */
+function confirmedWeeklyBreak(dates: readonly LocalDate[], lastCompletedDate: LocalDate) {
+  if (dates.length < 30) return false;
+  const finalDay = civilTime(lastCompletedDate);
+  let recentDays = 0;
+  for (let i = dates.length - 1; i >= 0; i--) {
+    const age = (finalDay - civilTime(dates[i])) / 86_400_000;
+    if (age >= 56) break;
+    if (age % 7 >= 5) return false;
+    if (age < 42) recentDays++;
+  }
+  return recentDays === 30;
 }
 function copyModel(model: PersonalAdaptiveModel | null): PersonalAdaptiveModel | null { return model ? { ...model } : null; }
 function initialModel(policy: AdaptiveHistoryPolicy): PersonalAdaptiveModel | null {
@@ -708,6 +721,13 @@ export function replayAdaptiveHistory(input: {
               ruleDate: dates[model.method]!,
               alternatives: [Object.values(dates), Object.values(regularity?.dates ?? {}), Object.values(recommendation.alternatives)] });
             if (date) cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
+          }
+          if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0
+            && !policy.schedule && personalAdaptiveModelIsDaily(model) && cadenceRecommendation
+            && reference.date === addDays(lastCompletedDate, 1) && cadenceRecommendation.date === addDays(lastCompletedDate, 3)
+            && confirmedWeeklyBreak(observations, lastCompletedDate)
+            && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate) {
+            cadenceRecommendation.confirmedWeeklyBreak = true;
           }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
