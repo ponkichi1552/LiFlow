@@ -208,7 +208,12 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   const revision = (previous?.revision ?? 0) + 1;
   // Keep the display projection small. Original events and prior forecasts are
   // retained separately; ordinary screen reads never replay either collection.
-  const projection = { ...state, scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
+  // A reopened round keeps the learned date it originally published so a later
+  // calendar or weather refresh cannot replace a restored late-record prediction.
+  const learnedBaseDate = state.learnedBaseDate && plan && plan === undoPlan
+    ? plan.originalBaseDate : state.learnedBaseDate;
+  const projection = { ...state, ...(learnedBaseDate ? { learnedBaseDate } : {}),
+    scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
   const saved = previous
     ? await database.runAsync(`UPDATE personal_adaptive_state SET revision=?,state_json=?,active_round_id=?,plan_revision=?,input_revision=?
       WHERE chore_id=? AND revision=?`, revision, JSON.stringify(projection), roundId, planRevision, planning.inputRevision, choreId, previous.revision)

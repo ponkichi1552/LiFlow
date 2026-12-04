@@ -336,6 +336,20 @@ test('a late record with an expired next window reopens the weekly routine and U
     assert.equal(next.plan.originalBaseDate, '2026-11-16');
     assert.equal(next.plan.displayedWindow, null);
     assert.equal(next.state.lastPlanCompletion.date, '2026-11-02');
+
+    h.clock('2026-11-11');
+    const following = await repository.recordPersonalChore(h.database, id, '2026-11-11');
+    assert.ok(following?.adaptiveOperationId);
+    assert.equal(await repository.undoCompletionReceipt(h.database, following), true);
+    const reopened = await view();
+    assert.deepEqual(reopened.plan, next.plan);
+    if (learnCadenceFromHistory) assert.equal(reopened.state.learnedBaseDate, next.plan.originalBaseDate);
+
+    await repository.updatePlannerSettings(h.database, {
+      frequencyMode: 'balanced', restDays: [1, 3, 5], heavyDailyLimit: 2, normalDailyLimit: 3,
+    });
+    assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id).cycleBaseDate, '2026-11-16');
+
     assert.equal(await repository.undoCompletionReceipt(h.database, late), true);
     const restored = await view();
     assert.equal(restored.planRevision, before.planRevision);
