@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { LocalDate } from '../../domain/shared/types';
 import { addDays, parseLocalDate } from '../../domain/scheduling/local-date.ts';
-import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
+import { personalCadenceUsesHistory, replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
 import type { AdaptiveHistoryEvent, AdaptiveHistoryPolicy, AdaptiveHistoryState, AdaptivePriorForecast } from '../../domain/scheduling/adaptive/history';
 import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
 import { validatePersonalCadenceReference } from '../../domain/scheduling/adaptive/personal-models.ts';
@@ -11,7 +11,7 @@ type Fingerprint = (value: unknown) => string;
 export type AdaptivePersonalOperation = { operationId: string; recordedAt: string } & (
   | { type: 'settings'; mode?: AdaptiveHistoryPolicy['mode']; enabled?: boolean; fixedDays?: number | null;
       initialDays?: AdaptiveHistoryPolicy['initialDays']; policyVersion?: string; schedule?: AdaptiveHistoryPolicy['schedule'] | null }
-  | { type: 'complete'; completionId: string; roundId: string; planRevision: string; date: LocalDate; timeZone: string; origin: 'personal' | 'shared' }
+  | { type: 'complete'; completionId: string; roundId: string; planRevision: string | null; date: LocalDate; timeZone: string; origin: 'personal' | 'shared' }
   | { type: 'undo'; completionId: string; targetOperationId: string }
 );
 export interface AdaptivePersonalReceipt {
@@ -267,14 +267,19 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   let recommendCadence: Parameters<typeof replayAdaptiveHistory>[0]['recommendCadence'];
   let undoPlan: AdaptiveRoundPlacement | undefined;
   if (operation.type === 'complete') {
-    if (!operation.completionId || !operation.roundId || !operation.planRevision) throw new Error('実施対象の家事回を確認してください。');
-    if (!current.plan || current.plan.id !== operation.roundId) {
+    if (!operation.completionId || !operation.roundId || operation.planRevision !== null && !operation.planRevision)
+      throw new Error('実施対象の家事回を確認してください。');
+    const unplanned = operation.planRevision === null;
+    const canRecordUnplanned = unplanned && !current.plan && operation.origin === 'personal'
+      && operation.roundId.startsWith('chore-record-') && personalCadenceUsesHistory(current.state.policy);
+    if (unplanned ? !canRecordUnplanned : current.plan?.id !== operation.roundId) {
       const done = await database.getFirstAsync<{ completion_id: string }>(`SELECT completion_id FROM personal_adaptive_actions a WHERE a.chore_id=?
         AND a.round_id=? AND a.action_type='complete' AND NOT EXISTS(SELECT 1 FROM personal_adaptive_actions u WHERE
         u.chore_id=a.chore_id AND u.action_type='undo' AND u.target_operation_id=a.operation_id) ORDER BY a.sequence DESC LIMIT 1`, choreId, operation.roundId);
       return finishWithoutEvent(done ? 'alreadyCompleted' : 'staleRound', done?.completion_id);
     }
-    const frozen = await database.getFirstAsync<{ plan_json: string }>('SELECT plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? AND revision=?', choreId, operation.roundId, operation.planRevision);
+    const frozen = unplanned ? null : await database.getFirstAsync<{ plan_json: string }>(
+      'SELECT plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? AND revision=?', choreId, operation.roundId, operation.planRevision);
     const plan = frozen ? JSON.parse(frozen.plan_json) as AdaptiveRoundPlacement : null;
     const automaticallyPlanned = operation.origin === 'personal' && plan && !plan.manualDate && !plan.manualTime;
     const policy = current.state.policy;
@@ -285,7 +290,8 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     event = { operationId: operation.operationId, recordedAt: operation.recordedAt, type: 'complete', completionId: operation.completionId,
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
-      displayedWindow: plan ? plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow } : null : 'missing',
+      displayedWindow: plan && plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow }
+        : plan || unplanned ? null : 'missing',
       ...(operation.origin === 'personal' ? { cadenceChange: automaticallyPlanned ? 1 : false } : {}),
       ...(automaticallyPlanned ? { regularity: 1, ...(plan.cadenceReference ? { cadenceReference: plan.cadenceReference } : {}) } : {}),
       ...(operation.origin === 'personal' && plan && !plan.displayedWindow ? { displayedDate: plan.recommendedDate } : {}),
@@ -315,7 +321,11 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   digest, JSON.stringify(event), '{}');
   const sequence = inserted.lastInsertRowId;
   const history = await historyInside(database, choreId);
-  const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, capture: { afterOperationId: operation.operationId,
+  const learnCadence = history.policy.learnFromHistory
+    && (operation.type === 'settings' || personalCadenceUsesHistory(current.state.policy))
+    && history.events.filter(event => event.type === 'complete' && event.origin === 'personal').length >= 2
+    ? (await import('../../domain/scheduling/adaptive/learn-cadence.ts')).inferPersonalCadence : undefined;
+  const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, learnCadence, capture: { afterOperationId: operation.operationId,
     forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
   const next = await publishInside(database, choreId, state, current, planning, operation.type, fingerprint, restoreNonPeriodicRoundId, undoPlan);
   if (next.roundId) {

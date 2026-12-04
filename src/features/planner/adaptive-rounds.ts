@@ -50,20 +50,21 @@ export function planPersonalAdaptiveRounds(input: {
     if (model.method === 'monthlyDate') periodDays = monthlyIntervalAt(baseDate, model.day);
     const newlyInitial = !anchor && !previous && !schedule;
     const purpose = newlyInitial ? 'initial' : trigger === 'replan' || trigger === 'settings' && request.globalModeChange ? 'automatic' : 'nextRound';
-    const fixedDaily = personalAdaptiveModelIsDaily(model);
+    const fixedDaily = !state.learnedBaseDate && personalAdaptiveModelIsDaily(model);
     const protectedRound = previous && purpose === 'automatic' && (fixedDaily || previous.recommendedDate <= addDays(input.today, 1));
     const automaticDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming
       && chore.userWindowRadiusDays === undefined;
     const retainedRecommendation = trigger === 'replan' && previous?.cadenceReference
       ? { date: previous.originalBaseDate, reference: previous.cadenceReference } : undefined;
     const recommendation = automaticDate && !previous?.manualTime ? state.cadenceRecommendation ?? retainedRecommendation : undefined;
-    const preferredDate = automaticDate ? recommendation?.date ?? state.regularBaseDate : undefined;
+    const preferredDate = state.learnedBaseDate ?? (automaticDate ? recommendation?.date ?? state.regularBaseDate : undefined);
     if (recommendation) recommendations.set(roundId, recommendation);
-    if (preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
+    if (!state.learnedBaseDate && preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
       purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
       searchNearbyIfBlocked: Boolean(anchor) && personalAdaptiveSearchesNearby(chore, state.policy),
-      windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
+      windowRadiusDays: chore.userWindowRadiusDays ?? (state.learnedBaseDate ? 0 : undefined),
+      holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();
   for (const [i, request] of input.requests.entries()) {

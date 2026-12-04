@@ -13073,6 +13073,14 @@
       },
       {
         "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "explicit history-based scheduling creates a date after two private records and Undo removes or restores the exact round"
+      },
+      {
+        "file": "tests/custom-chore-creation.test.mjs",
+        "name": "${platform} personal creation opts into a date learned from private records without requiring a starting cycle"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
         "name": "actual repository completion immediately publishes one next adaptive round and an exact Undo restores the old round while keeping a later fixed interval"
       },
       {

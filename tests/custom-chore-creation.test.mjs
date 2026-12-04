@@ -119,6 +119,20 @@ for(const platform of ['ios','android']){
   assert.deepEqual(chore.instructions,['葉を拭く','水をあげる']);
   assert.deepEqual(chore.frequencyDaysByMode,{frequent:14,balanced:14,relaxed:14});
  });
+ test(`${platform} personal creation opts into a date learned from private records without requiring a starting cycle`,async t=>{
+  const h=await personal(t);
+  const data={database:h.database,refresh:async()=>{},readError:()=>null};
+  const s=screenHarness('src/features/chores/add-personal-chore.tsx',{exportName:'AddPersonalChoreScreen',platform,personalData:()=>data,navigate:()=>{}});
+  t.after(()=>s.unmount());
+  await s.change('追加する家事の名前','洗濯ネットの手入れ');
+  await select(s,'checkbox','実施履歴から予定を提案');
+  await s.press('追加');
+  for(let i=0;i<25;i++)await s.flush();
+  const row=h.connection.prepare("SELECT id, enabled, definition_json FROM chore_definitions WHERE name='洗濯ネットの手入れ'").get();
+  assert.equal(row.enabled,1);
+  assert.equal(JSON.parse(row.definition_json).learnCadenceFromHistory,true);
+  assert.equal(h.connection.prepare('SELECT id FROM chore_schedule_entries WHERE chore_id=?').get(row.id),undefined);
+ });
  test(`${platform} shared creation validates optional fields before saving and retains the selected start date and responsibility`,async t=>{
   const f=await fixture();const d=await f.device();t.after(()=>d.connection.close());await d.repository.commit(seeds());let n=0;
   const controller=createV2GroupController(d.repository,{makeId:()=>`options-custom-${++n}`,now,sync:async()=>{}});const created=[];

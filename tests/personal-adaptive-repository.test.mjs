@@ -182,6 +182,47 @@ test('actual personal repository generates new-catalog rounds through the adapti
   assert.equal(selectDateTasks(overdue.scheduleEntries, overdue.completions, '2027-11-01', 0, overdue.chores).length, 0, 'calendar recommendations do not multiply expired work over future dates');
 });
 
+test('explicit history-based scheduling creates a date after two private records and Undo removes or restores the exact round', async t => {
+  const h = await fixture(t, () => []);
+  const learned = await repository.addPersonalChore(h.database, { name: '布巾の交換', learnCadenceFromHistory: true });
+  const manual = await repository.addPersonalChore(h.database, { name: 'つまみの交換' });
+  const getPlan = () => readAdaptivePersonalInside(h.database, learned.id);
+  assert.equal((await getPlan()).plan, null);
+  assert.deepEqual((await getPlan()).state.policy.initialDays, { frequent: null, balanced: null, relaxed: null });
+  const first = await repository.recordPersonalChore(h.database, learned.id, '2026-11-01');
+  await repository.recordPersonalChore(h.database, manual.id, '2026-11-01');
+  assert.equal((await getPlan()).plan, null);
+  assert.equal((await getPlan()).state.issues.length, 0);
+
+  h.clock('2026-11-08');
+  const second = await repository.recordPersonalChore(h.database, learned.id, '2026-11-08');
+  await repository.recordPersonalChore(h.database, manual.id, '2026-11-08');
+  const { plan } = await getPlan();
+  assert.equal(plan.originalBaseDate, '2026-11-15');
+  assert.equal(plan.displayedWindow, null);
+  assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.choreId === learned.id).suggestedDate, '2026-11-15');
+  assert.ok(!(await h.snapshot()).scheduleEntries.some(entry => entry.choreId === manual.id));
+  assert.equal(await repository.recordPersonalChore(h.database, learned.id, '2026-11-08'), undefined);
+
+  h.clock('2026-11-09');
+  await repository.setChoreEnabled(h.database, learned.id, false);
+  await repository.recordPersonalChore(h.database, learned.id, '2026-11-09');
+  assert.equal((await getPlan()).plan, null);
+  await repository.setChoreEnabled(h.database, learned.id, true);
+  assert.deepEqual((await getPlan()).plan, plan);
+
+  h.clock('2026-11-15');
+  const scheduled = (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === learned.id);
+  const third = await repository.completeChoreWithReceipt(h.database, scheduled);
+  assert.equal((await getPlan()).plan.originalBaseDate, '2026-11-22');
+  assert.equal(await repository.undoCompletionReceipt(h.database, third), true);
+  assert.deepEqual((await getPlan()).plan, plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, second), true);
+  assert.equal((await getPlan()).plan, null);
+  assert.ok(!(await h.snapshot()).scheduleEntries.some(entry => entry.choreId === learned.id));
+  assert.equal(await repository.undoCompletionReceipt(h.database, first), true);
+});
+
 test('actual two-week personal backlog retains its first missed round and frozen window after a month without treating missed slots as completed', async t => {
   const h = await fixture(t, values => [values.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
   const first = (await h.snapshot()).scheduleEntries[0]; assert.ok(first);

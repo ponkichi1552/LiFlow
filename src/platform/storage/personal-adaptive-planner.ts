@@ -5,7 +5,8 @@ import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain
 import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { addDays } from '../../domain/scheduling/local-date.ts';
-import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { privateChoreHistoryPolicy } from '../../domain/chores/private-cadence-policy.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
 import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
 import type { AdaptiveRoundRequest } from '../../features/planner/adaptive-rounds';
@@ -77,7 +78,7 @@ function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
   if (!view.plan || !view.state.model) return null;
   const anchor = view.state.lastPlanCompletion?.date ?? view.state.policy.planningAnchorDate;
   const period = anchor ? personalAdaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(view.state.model);
-  const radius = chore.userWindowRadiusDays ?? adaptiveWindowRadius(period);
+  const radius = chore.userWindowRadiusDays ?? (view.state.learnedBaseDate ? 0 : adaptiveWindowRadius(period));
   const extent = adaptivePlacementSearchExtent(radius, Boolean(anchor) && personalAdaptiveSearchesNearby(chore, view.state.policy));
   const from = addDays(view.plan.originalBaseDate, -extent);
   const through = addDays(view.plan.originalBaseDate, extent);
@@ -123,7 +124,8 @@ function affected(input: PersonalAdaptiveContext, views: ReadonlyMap<string, Ada
     geometry.weatherForecast, input.fingerprint) : [];
   const candidates = input.chores.flatMap(chore => {
     const view = views.get(chore.id);
-    if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived || adaptiveRoundIsProtected(view.plan, input.today, personalAdaptiveModelIsDaily(view.state.model))) return [];
+    if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived) return [];
+    if (adaptiveRoundIsProtected(view.plan, input.today, !view.state.learnedBaseDate && personalAdaptiveModelIsDaily(view.state.model))) return [];
     const range = searchableDates(view, chore)!;
     const outdoorDrying = personalLaundryDryingWindow(chore);
     const through = outdoorDrying ? addDays(range.through, 1) : range.through;
@@ -159,12 +161,12 @@ async function saveInput(database: SQLiteDatabase, input: PersonalAdaptiveContex
 /** Initial generation and legitimate input changes only. Render/day passage reads the durable projection. */
 export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase, input: PersonalAdaptiveContext, firstSetup = false) {
   await requireTransaction(database); const views = await readAllAdaptivePersonalInside(database);
-  const ownChores = input.chores.filter(chore => usesPersonalAdaptivePlanner(chore) && !chore.archived && personalChoreHistoryPolicy(chore, input.mode).kind === 'personal');
+  const ownChores = input.chores.filter(chore => usesPersonalAdaptivePlanner(chore) && !chore.archived && privateChoreHistoryPolicy(chore, input.mode).kind === 'personal');
   if (!ownChores.length) return views;
   const missing = ownChores.filter(chore => chore.enabled && !views.has(chore.id));
   const policyChanged = ownChores.filter(chore => {
     const view = views.get(chore.id); if (!view) return false;
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     return view.state.policy.mode !== input.mode || view.state.policy.enabled !== policy.enabled
       || view.state.policy.fixedDays !== policy.fixedDays || view.state.policy.version !== policy.version
       || JSON.stringify(view.state.policy.schedule ?? null) !== JSON.stringify(policy.schedule ?? null)
@@ -185,7 +187,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   const geometry = await input.prepareGeometry(); const changedIds = new Set<string>();
   const initialRequests = missing.flatMap(chore => {
     if (input.suppressedChoreIds?.has(chore.id)) return [];
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     if (policy.kind !== 'personal') return [];
     const anchor = input.states.find(state => state.choreId === chore.id)?.lastCompletedDate;
     if (anchor) policy.planningAnchorDate = anchor;
@@ -194,7 +196,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   });
   const initialPlans = allocate(input, geometry, views, initialRequests, firstSetup);
   for (const chore of missing) {
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     if (policy.kind !== 'personal') continue;
     const anchor = input.states.find(state => state.choreId === chore.id)?.lastCompletedDate;
     if (anchor) policy.planningAnchorDate = anchor;
@@ -204,7 +206,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   for (const chore of policyChanged) {
     const current = views.get(chore.id)!;
     const globalModeChange = current.state.policy.mode !== input.mode;
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     const operation: AdaptivePersonalOperation = { operationId: `adaptive-settings.${input.fingerprint([chore.id, current.revision, policy])}`,
       type: 'settings', recordedAt: input.now, mode: input.mode, enabled: policy.enabled, fixedDays: policy.fixedDays,
       initialDays: policy.initialDays, policyVersion: policy.version, schedule: policy.schedule ?? null };

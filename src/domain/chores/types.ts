@@ -65,6 +65,8 @@ export interface ChoreDefinition {
   personalSchedule?: PersonalChoreSchedule;
   /** A private user-created chore has its own defaults, separate from bundled recipes. */
   customPersonal?: true;
+  /** An explicit choice to suggest dates from actual records without a starting interval. */
+  learnCadenceFromHistory?: true;
   cadenceLabelsByMode?: Record<FrequencyMode, string>;
   /** Absent means the adaptive period supplies its default width. */
   userWindowRadiusDays?: number;

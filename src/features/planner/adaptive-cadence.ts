@@ -1,5 +1,6 @@
 import type { ChoreDefinition, FrequencyMode } from '../../domain/chores/types';
 import type { AdaptiveHistoryState } from '../../domain/scheduling/adaptive/history';
+import { personalCadenceUsesHistory } from '../../domain/scheduling/adaptive/history.ts';
 import { roundedAdaptiveDays } from '../../domain/scheduling/adaptive/models.ts';
 import { personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { adaptiveWindowRadius } from '../../domain/scheduling/adaptive/placement.ts';
@@ -19,7 +20,8 @@ export function personalCadenceView(chore: ChoreDefinition, state: AdaptiveHisto
   const model = state.model;
   const anchor = state.lastPlanCompletion?.date ?? state.policy.planningAnchorDate;
   const days = model ? roundedAdaptiveDays(anchor ? personalAdaptiveNextIntervalDays(model, anchor, model.method === 'monthlyDate' ? state.lastPlanCompletion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(model)) : null;
-  const label = !model ? choreCadenceLabel(chore, state.policy.mode)
+  const learning = personalCadenceUsesHistory(state.policy);
+  const label = !model ? learning ? '履歴から提案' : choreCadenceLabel(chore, state.policy.mode)
     : model.method === 'monthlyDate' ? `毎月${model.day}日`
     : model.method === 'weekly' ? `${model.weeks === 1 ? '毎週' : `${model.weeks}週間ごとの`}${['月', '火', '水', '木', '金', '土', '日'][model.weekday - 1]}曜日`
       : model.method === 'monthEnd' ? model.months === 1 ? '毎月末' : `${model.months}か月ごとの月末`
@@ -29,5 +31,5 @@ export function personalCadenceView(chore: ChoreDefinition, state: AdaptiveHisto
   const fixedRecordDate = personalFixedRecordDate(chore, plan);
   return { ...(fixedRecordDate ? { fixedRecordDate } : {}), ...(state.lastPlanCompletion ? { lastPlanCompletionDate: state.lastPlanCompletion.date } : {}),
     mode: state.policy.mode, days, label, ...(dayReason ? { dayReason } : {}), automatic: !chore.personalSchedule?.once && state.policy.fixedDays === null && model?.method !== 'monthlyDate', ...(model ? { calendarModel: { ...model } } : {}),
-    windowRadiusDays: chore.userWindowRadiusDays ?? (days === null ? 0 : adaptiveWindowRadius(days)) };
+    windowRadiusDays: chore.userWindowRadiusDays ?? (learning || days === null ? 0 : adaptiveWindowRadius(days)) };
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { AppButton, Page, SectionHeading, typography, palette } from '../../components/planner-ui';
 import { SettingsPanel } from '../../components/settings-controls';
+import { SettingsCheckbox } from '../../components/settings-checkbox';
 import { usePersonalSettingsData } from '@/hooks/use-personal-settings-data';
 import { addPersonalChore } from '../../platform/storage/repository';
 import { optionalCustomChoreInput } from '../../domain/chores/custom-chore';
@@ -12,7 +13,7 @@ import { ChoreAddHeader, CustomChoreFields } from './custom-chore-fields';
 import { initialCustomChoreOptions, CustomChoreOptionsFields, CustomChoreStepsField, parsedCustomChoreOptions } from './custom-chore-options';
 import { useChoreDraftExit } from './use-chore-draft-exit';
 
-const initialDraft = { name: '', interval: '', ...initialCustomChoreOptions };
+const initialDraft = { name: '', interval: '', learnCadenceFromHistory: false, ...initialCustomChoreOptions };
 
 export function AddPersonalChoreScreen() {
   const data = usePersonalSettingsData();
@@ -43,7 +44,9 @@ export function AddPersonalChoreScreen() {
     const savingVisit = visit.current;
     try {
       if (!created.current) {
-        const value = { ...optionalCustomChoreInput(input.current.name, input.current.interval), ...parsedCustomChoreOptions(input.current) };
+        const cycle = optionalCustomChoreInput(input.current.name, input.current.interval);
+        const value = { ...cycle, ...parsedCustomChoreOptions(input.current),
+          ...(cycle.intervalDays === undefined && input.current.learnCadenceFromHistory ? { learnCadenceFromHistory: true } : {}) };
         const chore = await addPersonalChore(data.database, value); created.current = chore.id;
         if (alive.current) setSavedId(chore.id);
       }
@@ -55,7 +58,10 @@ export function AddPersonalChoreScreen() {
   return <Page keyboardAware header={<ChoreAddHeader onBack={() => { if (created.current) visit.current++; backOrReplace(router, personalChoreSettings); }} disabled={busy && !savedId} />} contentStyle={{ paddingTop: 10 }}
     footer={<>{error ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning, paddingBottom: 8 }]}>{error}</Text> : null}
       <AppButton title={savedId ? '追加済みの家事を開く' : '追加'} onPress={() => void save()} disabled={busy || !savedId && !customChoreReady(draft.name, draft.interval, true)} /></>}>
-    <SettingsPanel><CustomChoreFields name={draft.name} interval={draft.interval} optionalCycle disabled={busy || Boolean(savedId)} onName={name => edit({ name })} onInterval={interval => edit({ interval })} /></SettingsPanel>
+    <SettingsPanel><CustomChoreFields name={draft.name} interval={draft.interval} optionalCycle disabled={busy || Boolean(savedId)} onName={name => edit({ name })} onInterval={interval => edit({ interval })} />
+      {!draft.interval.trim() ? <SettingsCheckbox label="実施履歴から予定を提案" value={draft.learnCadenceFromHistory} disabled={busy || Boolean(savedId)}
+        onValueChange={learnCadenceFromHistory => edit({ learnCadenceFromHistory })} /> : null}
+    </SettingsPanel>
     <SectionHeading title="任意" level="subsection" />
     <SettingsPanel><CustomChoreOptionsFields value={draft} onChange={edit} disabled={busy || Boolean(savedId)} />
       <CustomChoreStepsField value={draft.steps} onChange={steps=>edit({steps})} disabled={busy || Boolean(savedId)} /></SettingsPanel>

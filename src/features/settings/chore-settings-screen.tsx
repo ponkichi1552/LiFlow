@@ -107,7 +107,7 @@ function ChoreSettingsContent({
   const seasonal = chore.personalSchedulingKind === 'seasonal';
   const automaticCycle = autosave.canChangeCycleMode && autosave.draft.cycleMode === 'automatic';
   const monthly = chore.personalSchedule?.monthlyDay;
-  const cycleCaption = automaticCycle ? null
+  const cycleCaption = automaticCycle ? chore.learnCadenceFromHistory && !cycleText ? '2回の実施記録から日付を提案' : null
     : chore.requiresCycleSelection ? '周期を入力すると予定に追加できます。'
       : chore.applianceCareSource && chore.manufacturerRecommendedIntervalDays === undefined
         ? 'メーカー指定なし。周期を入力するまでは予定に追加されません。'

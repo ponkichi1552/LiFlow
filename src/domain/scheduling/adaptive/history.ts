@@ -1,11 +1,11 @@
 import type { FrequencyMode, PersonalChoreSchedule } from '../../chores/types';
 import { checkedPersonalSchedule, monthlyIntervalAt, monthlyDateOnOrAfter } from '../../chores/personal-schedule.ts';
 import type { LocalDate } from '../../shared/types';
-import { addDays, daysBetween, parseLocalDate } from '../local-date.ts';
+import { addDays, parseLocalDate } from '../local-date.ts';
 import { adaptiveReferenceLimit, adaptiveWindowRadius, chooseAdaptiveMethod, fitAdaptiveModels } from './models.ts';
 import type { AdaptiveInterval, AdaptiveMethod, AdaptiveModel } from './models';
 import { fitCadenceChange, personalAdaptiveModelIsDaily, personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate, validatePersonalCadenceReference } from './personal-models.ts';
-import type { PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel, PersonalCadenceRecommender, PersonalCadenceReference } from './personal-models';
+import type { PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel, PersonalCadenceLearner, PersonalCadenceRecommender, PersonalCadenceReference } from './personal-models';
 import { regularChoreCandidates, selectRegularChoreMethod } from './regular-models.ts';
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
@@ -17,6 +17,7 @@ export interface AdaptiveHistoryPolicy {
   initialDays: Record<FrequencyMode, number | null>;
   enabled: boolean;
   fixedDays: number | null;
+  learnFromHistory?: true;
   version: string;
   /** Optional one-time setup information. It is not a measured learning observation. */
   planningAnchorDate?: LocalDate;
@@ -64,10 +65,31 @@ export interface AdaptiveHistoryState {
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
   cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference };
+  learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
 const modes: readonly FrequencyMode[] = ['frequent', 'balanced', 'relaxed'];
 const finiteDays = (value: number | null) => value === null || Number.isFinite(value) && value > 0;
+// Private history replays often validate the same days repeatedly. Keep the shared calendar clock independent.
+const civilTimes = new Map<LocalDate, number>();
+function civilTime(date: LocalDate): number {
+  const cached = civilTimes.get(date);
+  if (cached !== undefined) return cached;
+  const time = parseLocalDate(date).getTime();
+  if (civilTimes.size >= 512) {
+    const oldest = civilTimes.keys().next();
+    if (!oldest.done) civilTimes.delete(oldest.value);
+  }
+  civilTimes.set(date, time);
+  return time;
+}
+function daysBetween(from: LocalDate, through: LocalDate) {
+  return (civilTime(through) - civilTime(from)) / 86_400_000;
+}
+export function personalCadenceUsesHistory(policy: AdaptiveHistoryPolicy) {
+  return policy.kind === 'personal' && policy.enabled && policy.learnFromHistory === true
+    && policy.fixedDays === null && policy.initialDays[policy.mode] === null && !policy.schedule;
+}
 function copyModel(model: PersonalAdaptiveModel | null): PersonalAdaptiveModel | null { return model ? { ...model } : null; }
 function initialModel(policy: AdaptiveHistoryPolicy): PersonalAdaptiveModel | null {
   if (policy.kind !== 'personal') return null;
@@ -212,12 +234,14 @@ export function replayAdaptiveHistory(input: {
   fingerprint(value: unknown): string;
   capture?: { afterOperationId: string; forRoundId: string | ((lastPlanCompletionOperationId: string | null) => string); createdAt: string };
   recommendCadence?: PersonalCadenceRecommender;
+  learnCadence?: PersonalCadenceLearner;
 }): AdaptiveHistoryState {
   const policy: AdaptiveHistoryPolicy = { ...input.policy, initialDays: { ...input.policy.initialDays } };
-  if (policy.planningAnchorDate !== undefined) parseLocalDate(policy.planningAnchorDate);
+  if (policy.planningAnchorDate !== undefined) civilTime(policy.planningAnchorDate);
   if (policy.schedule) policy.schedule = checkedPersonalSchedule(policy.schedule);
   if (!policy.choreId || !policy.version || !modes.includes(policy.mode) || typeof policy.enabled !== 'boolean'
     || !['personal', 'shared', 'seasonal', 'display'].includes(policy.kind) || !finiteDays(policy.fixedDays)
+    || policy.learnFromHistory !== undefined && policy.learnFromHistory !== true
     || modes.some(mode => !finiteDays(policy.initialDays[mode]))) throw new Error('家事の初期周期を確認してください。');
   const events = checkedEvents(input.events, input.fingerprint);
   const active = new Map<string, Extract<AdaptiveHistoryEvent, { type: 'complete' }>>();
@@ -226,7 +250,7 @@ export function replayAdaptiveHistory(input: {
   const validatedZones = new Set<string>();
   for (const event of events) {
     if (event.type === 'complete') {
-      parseLocalDate(event.localDate);
+      civilTime(event.localDate);
       if (!event.completionId || !event.roundId || !event.timeZone || !['personal', 'shared'].includes(event.origin)
         || !modes.includes(event.mode) || !finiteDays(event.initialDays)
         || event.cadenceChange !== undefined && event.cadenceChange !== 1 && event.cadenceChange !== false
@@ -235,8 +259,8 @@ export function replayAdaptiveHistory(input: {
         pinnedClockAt(0, event.timeZone);
         validatedZones.add(event.timeZone);
       }
-      if (event.ruleDate !== undefined) parseLocalDate(event.ruleDate);
-      if (event.displayedDate !== undefined) parseLocalDate(event.displayedDate);
+      if (event.ruleDate !== undefined) civilTime(event.ruleDate);
+      if (event.displayedDate !== undefined) civilTime(event.displayedDate);
       if (event.cadenceReference !== undefined) {
         if (event.origin !== 'personal' || event.cadenceChange !== 1 || event.displayedWindow === 'missing') {
           throw new Error('周期学習の実施期間を確認してください。');
@@ -244,7 +268,7 @@ export function replayAdaptiveHistory(input: {
         validatePersonalCadenceReference(event.cadenceReference);
       }
       if (event.displayedWindow && event.displayedWindow !== 'missing') {
-        parseLocalDate(event.displayedWindow.from); parseLocalDate(event.displayedWindow.through);
+        civilTime(event.displayedWindow.from); civilTime(event.displayedWindow.through);
         if (!event.displayedWindow.revision || event.displayedWindow.from > event.displayedWindow.through) throw new Error('表示済みの実施期間を確認してください。');
       }
       completedByOperation.set(event.operationId, event);
@@ -295,6 +319,7 @@ export function replayAdaptiveHistory(input: {
   }
   let generation = `initial:${policy.version}`; let segment = generation; let epoch = generation;
   let model = initialModel(policy); let revision = input.fingerprint(['adaptive-history-v1', policy]);
+  const learnedDates: LocalDate[] = [];
   let lastCompletedDate: LocalDate | null = null;
   let lastUnitOperationId: string | null = null;
   let modeBasis: { mode: FrequencyMode; initialDays: number; model: PersonalAdaptiveModel; days: number } | null = null;
@@ -304,17 +329,17 @@ export function replayAdaptiveHistory(input: {
   const forecastBySource = new Map<string, AdaptivePriorForecast[]>();
   for (const forecast of input.forecasts) {
     if (!forecast.id || !forecast.forRoundId || !forecast.sourceUnitOperationId || !Number.isSafeInteger(forecast.sourceSequence) || !Number.isFinite(Date.parse(forecast.createdAt))) throw new Error('保存済みの事前予測を確認してください。');
-    for (const date of Object.values(forecast.dates)) parseLocalDate(date);
-    if (forecast.cadenceChangeDate !== undefined) parseLocalDate(forecast.cadenceChangeDate);
+    for (const date of Object.values(forecast.dates)) civilTime(date);
+    if (forecast.cadenceChangeDate !== undefined) civilTime(forecast.cadenceChangeDate);
     if (forecast.regularity) {
       const { baseline, radius, dates } = forecast.regularity;
-      parseLocalDate(baseline);
+      civilTime(baseline);
       if (!Number.isInteger(radius) || radius < 0 || radius > 14) throw new Error('事前予測の実施期間を確認してください。');
-      for (const date of Object.values(dates)) parseLocalDate(date);
+      for (const date of Object.values(dates)) civilTime(date);
     }
     if (forecast.cadenceRecommendation) {
       validatePersonalCadenceReference(forecast.cadenceRecommendation);
-      for (const date of Object.values(forecast.cadenceRecommendation.alternatives)) parseLocalDate(date);
+      for (const date of Object.values(forecast.cadenceRecommendation.alternatives)) civilTime(date);
     }
     forecastBySource.set(forecast.sourceOperationId, [...(forecastBySource.get(forecast.sourceOperationId) ?? []), forecast]);
   }
@@ -376,6 +401,7 @@ export function replayAdaptiveHistory(input: {
         // Fixed release starts a new learning generation; older raw history remains in input.
         generation = `fixed:${event.operationId}`;
         lastUnitOperationId = null;
+        learnedDates.length = 0;
       }
       if (enabledChanged) {
         policy.enabled = event.enabled!;
@@ -391,9 +417,11 @@ export function replayAdaptiveHistory(input: {
         modeBasis = null;
         generation = `basis:${event.operationId}`;
         lastUnitOperationId = null;
+        learnedDates.length = 0;
       }
       if (scheduleChanged) {
         policy.schedule = schedule;
+        learnedDates.length = 0;
         if (onceChanged || monthlyChanged || schedule?.monthlyDay !== undefined) {
           model = initialModel(policy);
           modeBasis = null;
@@ -489,6 +517,8 @@ export function replayAdaptiveHistory(input: {
           model = { ...model, anchor: event.ruleDate };
         }
         lastUnitOperationId = event.operationId;
+      } else if (matchesPolicy && personalCadenceUsesHistory(policy)) {
+        if (!learnedDates.length || learnedDates[learnedDates.length - 1] < event.localDate) learnedDates.push(event.localDate);
       } else {
         segment = `unobserved:${event.operationId}`;
         epoch = segment;
@@ -511,6 +541,13 @@ export function replayAdaptiveHistory(input: {
     }
   }
   const lastPlanEvent = [...active.values()].reduce<Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null>((latest, event) => !latest || event.sequence > latest.sequence ? event : latest, null);
+  const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(learnedDates.slice(-96)) : undefined;
+  if (learned) {
+    civilTime(learned.nextDate);
+    if (!lastCompletedDate || learned.nextDate <= lastCompletedDate || !Number.isSafeInteger(learned.periodDays)
+      || learned.periodDays < 1 || learned.periodDays > 3650) throw new Error('履歴から予測した周期を確認してください。');
+    model = { method: 'median', days: learned.periodDays };
+  }
   let regularity: AdaptivePriorForecast['regularity'];
   let regularBaseDate: LocalDate | undefined;
   if (eligible() && model && !personalAdaptiveModelIsDaily(model) && lastCompletedDate && !policy.schedule?.calendarTiming
@@ -572,6 +609,7 @@ export function replayAdaptiveHistory(input: {
     roundId: lastPlanEvent.roundId, date: lastPlanEvent.localDate, origin: lastPlanEvent.origin, ...(lastPlanEvent.ruleDate ? { ruleDate: lastPlanEvent.ruleDate } : {}) } : null;
   return { policy, model, revision, epoch, lastCompletedDate, lastPlanCompletion, validUnitCount: units.filter(row => row.generation === generation).length,
     validIntervalCount: edgeCounts.get(generation) ?? 0, scores, forecast, issues,
+    ...(learned ? { learnedBaseDate: learned.nextDate } : {}),
     ...(regularBaseDate ? { regularBaseDate } : {}),
     ...(cadenceRecommendation ? { cadenceRecommendation } : {}) };
 }

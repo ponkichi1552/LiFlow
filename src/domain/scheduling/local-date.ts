@@ -1,8 +1,6 @@
 import type { LocalDate, Weekday } from '@/domain/shared/types';
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
-const LOCAL_DATE_CACHE_LIMIT = 512;
-const localDateTimes = new Map<LocalDate, number>();
 
 export function localDateFromDate(date: Date): LocalDate {
   const year = date.getFullYear();
@@ -22,25 +20,13 @@ export function millisecondsUntilNextLocalDay(now: Date): number {
   return next.getTime() - now.getTime();
 }
 
-function localDateTime(value: LocalDate): number {
-  const cached = localDateTimes.get(value);
-  if (cached !== undefined) return cached;
+export function parseLocalDate(value: LocalDate): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) throw new RangeError(`Invalid local date: ${value}`);
   const [, yearText, monthText, dayText] = match;
-  const time = Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText));
-  if (new Date(time).toISOString().slice(0, 10) !== value) throw new RangeError(`Invalid local date: ${value}`);
-  // Retain only validated UTC timestamps. Callers can still mutate each Date they receive.
-  if (localDateTimes.size >= LOCAL_DATE_CACHE_LIMIT) {
-    const oldest = localDateTimes.keys().next();
-    if (!oldest.done) localDateTimes.delete(oldest.value);
-  }
-  localDateTimes.set(value, time);
-  return time;
-}
-
-export function parseLocalDate(value: LocalDate): Date {
-  return new Date(localDateTime(value));
+  const date = new Date(Date.UTC(Number(yearText), Number(monthText) - 1, Number(dayText)));
+  if (date.toISOString().slice(0, 10) !== value) throw new RangeError(`Invalid local date: ${value}`);
+  return date;
 }
 
 export function addDays(value: LocalDate, amount: number): LocalDate {
@@ -51,7 +37,7 @@ export function addDays(value: LocalDate, amount: number): LocalDate {
 }
 
 export function daysBetween(from: LocalDate, through: LocalDate): number {
-  return (localDateTime(through) - localDateTime(from)) / DAY_IN_MILLISECONDS;
+  return (parseLocalDate(through).getTime() - parseLocalDate(from).getTime()) / DAY_IN_MILLISECONDS;
 }
 
 export function weekdayOf(value: LocalDate): Weekday {
