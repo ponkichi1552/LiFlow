@@ -91,6 +91,35 @@ test('recording an every-other-week chore keeps its next period when an alternat
   assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, previous.plan);
 });
 
+test('a missing monthly completion does not move an established weekday out of the next personal window', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 30 && !chore.weatherSensitive)], '2022-10-01');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2022-10-01', 0], ['2022-11-06', 0], ['2022-12-04', 3], ['2023-01-01', 4],
+    ['2023-02-05', 0], ['2023-03-05', 2], ['2023-04-02', 0], ['2023-05-07', 0],
+    ['2023-06-04', 0], ['2023-07-02', 0], ['2023-08-05', 0], ['2023-09-03', 0],
+    ['2023-11-05', 0], ['2023-12-03', 2], ['2024-01-08', 1], ['2024-02-04', 0],
+  ];
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    const received = addDays(performed, delay);
+    t.mock.timers.setTime(new Date(received + 'T18:00:00').getTime());
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(entry.cycleBaseDate, '2024-03-06');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2024-03-03', through: '2024-03-09' });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
 test('missed fortnightly records cannot push a new personal recommendation past an entire calendar month', async t => {
   const gaps = [0, 28, 14, 14, 14, 28, 14, 14, 14, 14, 14, 14, 14, 28, 14, 14, 14, 14,
     15, 13, 16, 12, 14, 13, 15, 14, 14, 14, 14, 13, 29, 14, 14, 42, 28, 14];
