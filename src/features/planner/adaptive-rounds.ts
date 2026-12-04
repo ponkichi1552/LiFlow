@@ -61,7 +61,15 @@ export function planPersonalAdaptiveRounds(input: {
     const confirmedWeeklyBreak = trigger === 'complete' && !previous && fixedDaily && explicitWidth === 0
       && state.policy.fixedDays === null && !schedule && state.cadenceRecommendation?.confirmedWeeklyBreak === true
       && state.cadenceRecommendation.reference.radius === 0;
-    const allowsRecommendation = explicitWidth === undefined || candidate?.reference.recoveredAfterExpiry === true || confirmedWeeklyBreak;
+    const matchingWindow = explicitWidth !== undefined && !fixedDaily && state.policy.initialDays[state.policy.mode] !== 1
+      && state.policy.fixedDays === null && !schedule && candidate?.reference.radius === explicitWidth;
+    const freshRecommendation = matchingWindow && trigger === 'complete' && !previous && state.cadenceRecommendation
+      && Math.abs(daysBetween(baseDate, state.cadenceRecommendation.date)) <= 2
+      && addDays(baseDate, -explicitWidth) > input.today && addDays(state.cadenceRecommendation.date, -explicitWidth) > input.today;
+    const retainedMatchingWindow = matchingWindow && trigger === 'replan' && previous?.cadenceReference?.radius === explicitWidth
+      && candidate?.date === previous.originalBaseDate;
+    const allowsRecommendation = explicitWidth === undefined || candidate?.reference.recoveredAfterExpiry === true || confirmedWeeklyBreak
+      || freshRecommendation || retainedMatchingWindow;
     const recommendation = automaticDate && !previous?.manualTime && allowsRecommendation ? candidate : undefined;
     const regularDate = automaticDate && explicitWidth === undefined ? state.regularBaseDate : undefined;
     const preferredDate = state.learnedBaseDate ?? recommendation?.date ?? regularDate;

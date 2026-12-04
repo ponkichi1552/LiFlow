@@ -80,6 +80,22 @@ const modes: readonly FrequencyMode[] = ['frequent', 'balanced', 'relaxed'];
 const finiteDays = (value: number | null) => value === null || Number.isFinite(value) && value > 0;
 // Private history replays often validate the same days repeatedly. Keep the shared calendar clock independent.
 const civilTimes = new Map<LocalDate, number>();
+// Compare the next observed gap after comparable past completions using only dates already received.
+function supportedCustomWindowDate(dates: readonly LocalDate[], rule: LocalDate, proposed: LocalDate) {
+  const last = dates.at(-1);
+  if (!last || dates.length < 4 || proposed === rule || Math.abs(daysBetween(rule, proposed)) > 2) return false;
+  const gaps = dates.slice(1).map((date, i) => daysBetween(dates[i], date));
+  const byWeekday: number[] = [];
+  const byRecentGaps: number[] = [];
+  for (let i = 0; i < gaps.length; i++) {
+    if (daysBetween(dates[i], last) % 7 === 0) byWeekday.push(gaps[i]);
+    if (i >= 2 && gaps[i - 1] === gaps.at(-1) && gaps[i - 2] === gaps.at(-2)) byRecentGaps.push(gaps[i]);
+  }
+  const recent = [gaps, byWeekday, byRecentGaps].map(group => group.slice(-4));
+  const supports = (gap: number) => recent.some(group => group.filter(days => days === gap).length >= 3);
+  return supports(daysBetween(last, proposed)) && !supports(daysBetween(last, rule));
+}
+
 function civilTime(date: LocalDate): number {
   const cached = civilTimes.get(date);
   if (cached !== undefined) return cached;
@@ -687,7 +703,10 @@ export function replayAdaptiveHistory(input: {
           // Preserve a newly adopted calendar rule. The display adjustment below can use supported monthly slots.
           const calendarMethodAdopted = (model.method === 'weekly' || model.method === 'monthEnd')
             && epoch === `method:${last.operationId}:${model.method}`;
-          const includeWindowEvidence = !calendarMethodAdopted && !policy.schedule && input.recoveryWindowRadius === undefined
+          const matchingWindow = initialDays !== 1 && !personalAdaptiveModelIsDaily(model)
+            && input.recoveryWindowRadius === reference.radius;
+          const useOrdinaryWindow = input.recoveryWindowRadius === undefined || matchingWindow;
+          const includeWindowEvidence = !calendarMethodAdopted && !policy.schedule && useOrdinaryWindow
             && Boolean(input.recommendCadence.selectDate) && observations.length >= 3 && reference.radius <= 3;
           const recommendation = input.recommendCadence({ dates: observations,
             baseline: reference.date, radius: reference.radius,
@@ -716,7 +735,8 @@ export function replayAdaptiveHistory(input: {
           }
           const selectDate = calendarMethodAdopted
             ? input.recommendCadence.selectSupportedMonthlyDate : input.recommendCadence.selectDate;
-          if (selectDate && !policy.schedule && input.recoveryWindowRadius === undefined) {
+          if (selectDate && !policy.schedule && useOrdinaryWindow
+            && (input.recoveryWindowRadius === undefined || !cadenceRecommendation?.reference.recoveredAfterExpiry)) {
             const ordinary = cadenceRecommendation?.date ?? reference.date;
             const options = { dates: observations, date: ordinary, radius: reference.radius,
               recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date, initialDays,
@@ -728,6 +748,10 @@ export function replayAdaptiveHistory(input: {
               && input.recommendCadence.selectDate?.(options) === options.ruleDate) date = options.ruleDate;
             date = recommendation.selectEvidenceDate?.({ ...options, date: date ?? ordinary }) ?? date;
             if (date) cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
+          }
+          if (matchingWindow && cadenceRecommendation && !cadenceRecommendation.reference.recoveredAfterExpiry
+            && !supportedCustomWindowDate(completions, dates[model.method]!, cadenceRecommendation.date)) {
+            cadenceRecommendation = undefined;
           }
           if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0
             && !policy.schedule && personalAdaptiveModelIsDaily(model) && cadenceRecommendation

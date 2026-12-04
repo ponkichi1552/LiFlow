@@ -1311,3 +1311,46 @@ test('a confirmed five-day routine publishes the existing zero-width recommendat
   assert.deepEqual(restored.plan, prior.plan);
   assert.equal(restored.planRevision, prior.planRevision);
 });
+
+test('recording a custom automatic chore uses a supported next date while retaining its configured width and Undo', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Europe/Zurich';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const history = [
+    ['07-16', '07-16'], ['07-14', '07-17'], ['07-20', '07-24'], ['07-23', '07-24'],
+    ['07-27', '07-31'], ['07-30', '07-31'], ['08-05', '08-07'], ['08-10', '08-14'],
+    ['08-13', '08-14'], ['08-21', '08-21'], ['08-24', '08-28'], ['08-27', '08-28'],
+    ['08-31', '09-04'], ['09-03', '09-04'], ['09-07', '09-07'], ['09-10', '09-11'],
+    ['09-14', '09-14'], ['09-17', '09-18'], ['09-21', '09-25'], ['09-24', '09-25'],
+    ['09-28', '10-02'], ['10-05', '10-09'],
+  ];
+  const h = await fixture(t, () => [], '2023-07-16');
+  t.mock.timers.setTime(Date.parse('2023-07-16T17:00:00Z'));
+  const { id } = await repository.addPersonalChore(h.database, { name: '資源を仕分ける', intervalDays: 4 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const [performed, received] of history) {
+    t.mock.timers.setTime(Date.parse(`2023-${received}T17:00:00Z`));
+    assert.ok(await repository.recordPersonalChore(h.database, id, `2023-${performed}`));
+  }
+  const before = await read();
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-10-08');
+  assert.ok(receipt?.adaptiveOperationId);
+  const next = await read();
+  assert.equal(next.state.policy.fixedDays, null);
+  assert.equal(next.plan.ruleBaseDate, '2023-10-11');
+  assert.equal(next.plan.originalBaseDate, '2023-10-12');
+  assert.equal(next.plan.displayedWindow, null);
+  assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id).suggestedDate, '2023-10-12');
+
+  await repository.updatePlannerSettings(h.database, {
+    frequencyMode: 'balanced', restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3,
+  });
+  assert.equal((await read()).plan.originalBaseDate, '2023-10-12');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, before.plan);
+  assert.equal(restored.planRevision, before.planRevision);
+});
