@@ -387,7 +387,15 @@ export function placeAdaptiveRounds(input: {
       recommendedDate: selected.day.date, basicWindow, displayedWindow: task.radius ? { from: displayed.from, through: displayed.through } : null,
       slot: selected.slot, fallback: false };
     }
-    else if (task.previous && (task.baseDate < input.today || task.purpose === 'automatic' && task.baseDate <= tomorrow)) plan = { ...task.previous };
+    else if (task.previous && (task.baseDate < input.today || task.purpose === 'automatic' && task.baseDate <= tomorrow)) {
+      plan = { ...task.previous };
+      const slot = plan.slot;
+      if (slot && !plan.manualDate && !plan.manualTime
+        && !subtractInstantSpans([slot], reserved).some(free => free.start === slot.start && free.end === slot.end)) {
+        plan.slot = null;
+        plan.fallback = true;
+      }
+    }
     else {
       if (task.lastCompletedDate && task.baseDate <= task.lastCompletedDate) throw new Error('次回は実施日より後にしてください。');
       plan = { id: task.id, originalBaseDate: task.baseDate, placedBaseDate: task.baseDate, recommendedDate: task.baseDate,
