@@ -266,6 +266,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   }
   let event: Omit<AdaptiveHistoryEvent, 'sequence'>; let restoreNonPeriodicRoundId: string | undefined;
   let recommendCadence: Parameters<typeof replayAdaptiveHistory>[0]['recommendCadence'];
+  let recoverExpiredCadence: Parameters<typeof replayAdaptiveHistory>[0]['recoverExpiredCadence'];
   let undoPlan: AdaptiveRoundPlacement | undefined;
   if (operation.type === 'complete') {
     if (!operation.completionId || !operation.roundId || operation.planRevision !== null && !operation.planRevision)
@@ -288,8 +289,12 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
       && !policy.schedule?.calendarTiming && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined) {
       ({ recommendPersonalCadence: recommendCadence } = await import('../../domain/scheduling/adaptive/recommendation.ts'));
     }
-    const historyEvidenceDates = recommendCadence || (automaticallyPlanned || canRecordUnplanned) && personalCadenceUsesHistory(policy)
-      ? operation.historyEvidenceDates : undefined;
+    const usesLearning = Boolean(recommendCadence)
+      || Boolean(automaticallyPlanned || canRecordUnplanned) && personalCadenceUsesHistory(policy);
+    if (usesLearning && operation.completedAt && operation.date < planning.today) {
+      ({ recoverExpiredPersonalCadence: recoverExpiredCadence } = await import('../../domain/scheduling/adaptive/expired-cadence.ts'));
+    }
+    const historyEvidenceDates = usesLearning ? operation.historyEvidenceDates : undefined;
     event = { operationId: operation.operationId, recordedAt: operation.recordedAt, type: 'complete', completionId: operation.completionId,
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
       ...(operation.completedAt === undefined ? {} : { completedAt: operation.completedAt }),
@@ -330,8 +335,9 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     && (operation.type === 'settings' || personalCadenceUsesHistory(current.state.policy))
     && history.events.filter(event => event.type === 'complete' && event.origin === 'personal').length >= 2
     ? (await import('../../domain/scheduling/adaptive/learn-cadence.ts')).inferPersonalCadence : undefined;
-  const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, learnCadence, capture: { afterOperationId: operation.operationId,
-    forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
+  const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, learnCadence, recoverExpiredCadence,
+    capture: { afterOperationId: operation.operationId,
+      forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
   const next = await publishInside(database, choreId, state, current, planning, operation.type, fingerprint, restoreNonPeriodicRoundId, undoPlan);
   if (next.roundId) {
     const captured = state.forecast;

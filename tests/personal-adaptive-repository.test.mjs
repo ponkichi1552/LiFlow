@@ -307,6 +307,42 @@ test('a routine recorded later keeps its receipt time without scoring forecasts 
   assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, firstPlan.plan);
 });
 
+test('a late record with an expired next window reopens the weekly routine and Undo restores its prior plan', async t => {
+  for (const learnCadenceFromHistory of [false, true]) await t.test(learnCadenceFromHistory ? 'initial interval unset' : 'configured interval', async t => {
+    const h = await fixture(t, chores => learnCadenceFromHistory ? []
+      : [chores.find(chore => chore.frequencyDaysByMode.balanced === 7)], '2026-09-28');
+    const { id } = learnCadenceFromHistory
+      ? await repository.addPersonalChore(h.database, { name: '寝具を整える', learnCadenceFromHistory }) : h.definitions[0];
+    const view = () => readAdaptivePersonalInside(h.database, id);
+    for (const day of ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']) {
+      h.clock(day);
+      assert.ok((await repository.recordPersonalChore(h.database, id, day))?.adaptiveOperationId);
+    }
+    const before = await view();
+    assert.equal(before.plan.originalBaseDate, '2026-11-02');
+
+    h.clock('2026-11-09');
+    const today = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+    assert.ok(today?.adaptiveOperationId);
+    assert.equal((await view()).plan.originalBaseDate, '2026-11-09');
+    assert.equal(await repository.undoCompletionReceipt(h.database, today), true);
+    assert.deepEqual((await view()).plan, before.plan);
+
+    h.clock('2026-11-10');
+    const late = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+    assert.ok(late?.adaptiveOperationId);
+    assert.equal(late.completedLocalDate, '2026-11-02');
+    const next = await view();
+    assert.equal(next.plan.originalBaseDate, '2026-11-16');
+    assert.equal(next.plan.displayedWindow, null);
+    assert.equal(next.state.lastPlanCompletion.date, '2026-11-02');
+    assert.equal(await repository.undoCompletionReceipt(h.database, late), true);
+    const restored = await view();
+    assert.equal(restored.planRevision, before.planRevision);
+    assert.deepEqual(restored.plan, before.plan);
+  });
+});
+
 test('older personal records inform a new prediction without moving the existing round or counting canceled work', async t => {
   for (const learnCadenceFromHistory of [false, true]) await t.test(learnCadenceFromHistory ? 'initial interval unset' : 'configured interval', async test => {
     const h = await fixture(test, chores => learnCadenceFromHistory ? []

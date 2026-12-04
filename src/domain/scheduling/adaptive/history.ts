@@ -5,7 +5,7 @@ import { addDays, parseLocalDate } from '../local-date.ts';
 import { adaptiveReferenceLimit, adaptiveWindowRadius, chooseAdaptiveMethod, fitAdaptiveModels } from './models.ts';
 import type { AdaptiveInterval, AdaptiveMethod, AdaptiveModel } from './models';
 import { fitCadenceChange, personalAdaptiveModelIsDaily, personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate, validatePersonalCadenceReference } from './personal-models.ts';
-import type { PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel, PersonalCadenceLearner, PersonalCadenceRecommender, PersonalCadenceReference } from './personal-models';
+import type { ExpiredPersonalCadenceRecovery, PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel, PersonalCadenceLearner, PersonalCadenceRecommender, PersonalCadenceReference } from './personal-models';
 import { regularChoreCandidates, selectRegularChoreMethod } from './regular-models.ts';
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
@@ -247,6 +247,7 @@ export function replayAdaptiveHistory(input: {
   capture?: { afterOperationId: string; forRoundId: string | ((lastPlanCompletionOperationId: string | null) => string); createdAt: string };
   recommendCadence?: PersonalCadenceRecommender;
   learnCadence?: PersonalCadenceLearner;
+  recoverExpiredCadence?: ExpiredPersonalCadenceRecovery;
 }): AdaptiveHistoryState {
   const policy: AdaptiveHistoryPolicy = { ...input.policy, initialDays: { ...input.policy.initialDays } };
   if (policy.planningAnchorDate !== undefined) civilTime(policy.planningAnchorDate);
@@ -574,15 +575,26 @@ export function replayAdaptiveHistory(input: {
     }
   }
   const lastPlanEvent = [...active.values()].reduce<Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null>((latest, event) => !latest || event.sequence > latest.sequence ? event : latest, null);
+  const capture = input.capture;
+  const latestReceipt = lastPlanEvent?.origin === 'personal' && lastPlanEvent.completedAt
+    && capture?.afterOperationId === lastPlanEvent.operationId ? lastPlanEvent : undefined;
+  const recordedOn = input.recoverExpiredCadence && latestReceipt
+    ? pinnedClockAt(Date.parse(latestReceipt.recordedAt), latestReceipt.timeZone).date : undefined;
+  const learnedDates = learnedRecords.slice(-96).map(record => record.date);
+  const learnedEvidence = learnedDates.at(-1) === lastPlanEvent?.localDate ? lastPlanEvent?.historyEvidenceDates : undefined;
   const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(
-    predictionHistory(learnedRecords.slice(-96).map(record => record.date),
-      learnedRecords.at(-1)?.date === lastPlanEvent?.localDate ? lastPlanEvent?.historyEvidenceDates : undefined),
+    predictionHistory(learnedDates, learnedEvidence),
     learnedRecords.slice(-8).filter(record => record.recordedLater).length >= 2) : undefined;
+  let learnedBaseDate = learned?.nextDate;
   if (learned) {
     civilTime(learned.nextDate);
     if (!lastCompletedDate || learned.nextDate <= lastCompletedDate || !Number.isSafeInteger(learned.periodDays)
       || learned.periodDays < 1 || learned.periodDays > 3650) throw new Error('履歴から予測した周期を確認してください。');
     model = { method: 'median', days: learned.periodDays };
+    if (recordedOn && learnedDates.at(-1) === latestReceipt?.localDate) {
+      learnedBaseDate = input.recoverExpiredCadence?.({ dates: learnedDates, additionalDates: learnedEvidence,
+        initialDays: null, window: { date: learned.nextDate, radius: 0 }, recordedOn }) ?? learned.nextDate;
+    }
   }
   let regularity: AdaptivePriorForecast['regularity'];
   let regularBaseDate: LocalDate | undefined;
@@ -599,7 +611,6 @@ export function replayAdaptiveHistory(input: {
       if (Object.keys(proposals).length) regularity = { baseline, radius, dates: proposals };
     }
   }
-  const capture = input.capture;
   let forecast: AdaptivePriorForecast | null = null;
   let cadenceRecommendation: AdaptiveHistoryState['cadenceRecommendation'];
   if (capture) {
@@ -635,6 +646,12 @@ export function replayAdaptiveHistory(input: {
           if (!calendarMethodAdopted && recommendation.date > lastCompletedDate && recommendation.date !== reference.date) {
             cadenceRecommendation = { date: recommendation.date, reference };
           }
+          if (recordedOn) {
+            const ordinary = { date: cadenceRecommendation?.date ?? reference.date, radius: reference.radius };
+            const recovered = input.recoverExpiredCadence?.({ dates: completions, additionalDates: lastPlanEvent.historyEvidenceDates,
+              initialDays, window: ordinary, recordedOn });
+            if (recovered) cadenceRecommendation = { date: recovered, reference: cadenceRecommendation?.reference ?? ordinary };
+          }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
           }
@@ -646,7 +663,7 @@ export function replayAdaptiveHistory(input: {
     roundId: lastPlanEvent.roundId, date: lastPlanEvent.localDate, origin: lastPlanEvent.origin, ...(lastPlanEvent.ruleDate ? { ruleDate: lastPlanEvent.ruleDate } : {}) } : null;
   return { policy, model, revision, epoch, lastCompletedDate, lastPlanCompletion, validUnitCount: units.filter(row => row.generation === generation).length,
     validIntervalCount: edgeCounts.get(generation) ?? 0, scores, forecast, issues,
-    ...(learned ? { learnedBaseDate: learned.nextDate } : {}),
+    ...(learnedBaseDate ? { learnedBaseDate } : {}),
     ...(regularBaseDate ? { regularBaseDate } : {}),
     ...(cadenceRecommendation ? { cadenceRecommendation } : {}) };
 }

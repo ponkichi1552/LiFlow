@@ -150,7 +150,7 @@ export function createIntervalFilter(initialGap) {
     }
   }
 
-  function forecast(radius) {
+  function forecast(radius, elapsedDays = 0) {
     const distribution = new Float64Array(horizon);
     // The chance of missing a past record does not make future work less likely.
     const skip = actualSkipPrior;
@@ -165,7 +165,7 @@ export function createIntervalFilter(initialGap) {
         let physicalAfterCutoff = 0;
         for (let e=0; e<E; e++) {
           const gap = scheduled + e - offset;
-          if (gap <= 0) continue;
+          if (gap <= elapsedDays) continue;
           physicalAfterCutoff += errorWeights[e];
           if (gap < horizon) distribution[gap] += remaining * (1-skip) * errorWeights[e];
         }
@@ -175,9 +175,9 @@ export function createIntervalFilter(initialGap) {
     let center;
     let confidence = 0;
     const support = [];
-    for (let gap = 1; gap < horizon; gap++) {
+    for (let gap = elapsedDays + 1; gap < horizon; gap++) {
       let mass = 0;
-      for (let day = Math.max(1, gap-radius); day <= Math.min(horizon-1, gap+radius); day++) mass += distribution[day];
+      for (let day = Math.max(elapsedDays + 1, gap-radius); day <= Math.min(horizon-1, gap+radius); day++) mass += distribution[day];
       support[gap] = mass;
       if (mass > confidence) {
         center = gap;
