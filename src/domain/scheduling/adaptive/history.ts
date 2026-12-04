@@ -4,8 +4,8 @@ import type { LocalDate } from '../../shared/types';
 import { addDays, daysBetween, parseLocalDate } from '../local-date.ts';
 import { adaptiveReferenceLimit, adaptiveWindowRadius, chooseAdaptiveMethod, fitAdaptiveModels } from './models.ts';
 import type { AdaptiveInterval, AdaptiveMethod, AdaptiveModel } from './models';
-import { fitCadenceChange, personalAdaptiveModelIsDaily, personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate } from './personal-models.ts';
-import type { PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel } from './personal-models';
+import { fitCadenceChange, personalAdaptiveModelIsDaily, personalAdaptiveNextIntervalDays, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate, validatePersonalCadenceReference } from './personal-models.ts';
+import type { PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel, PersonalCadenceRecommender, PersonalCadenceReference } from './personal-models';
 import { regularChoreCandidates, selectRegularChoreMethod } from './regular-models.ts';
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
@@ -30,6 +30,7 @@ export type AdaptiveHistoryEvent = HistoryOperation & (
       origin: 'personal' | 'shared'; mode: FrequencyMode; initialDays: number | null;
       /** null is genuinely date-only; missing means its frozen published version is unavailable. */
       displayedWindow: { revision: string; from: LocalDate; through: LocalDate } | null | 'missing';
+      cadenceReference?: PersonalCadenceReference;
       /** The actual published date-only plan also needs an exact Undo target. */
       planRevision?: string;
       /** Only completions written with this version may issue a cadence-change prediction. */
@@ -47,6 +48,7 @@ export interface AdaptivePriorForecast {
   dates: Partial<Record<PersonalAdaptiveMethod, LocalDate>>;
   cadenceChangeDate?: LocalDate;
   regularity?: { baseline: LocalDate; radius: number; dates: RegularCandidates };
+  cadenceRecommendation?: PersonalCadenceReference & { alternatives: Record<string, LocalDate> };
 }
 interface Unit {
   operationId: string; completionId: string; date: LocalDate; initialDays: number;
@@ -61,6 +63,7 @@ export interface AdaptiveHistoryState {
   lastPlanCompletion: { operationId: string; completionId: string; roundId: string; date: LocalDate; origin: 'personal' | 'shared'; ruleDate?: LocalDate } | null;
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
+  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference };
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
 const modes: readonly FrequencyMode[] = ['frequent', 'balanced', 'relaxed'];
@@ -102,11 +105,19 @@ function scoreRegularForecast(forecast: NonNullable<AdaptivePriorForecast['regul
     Object.entries(forecast.dates).map(([method, predicted]) => [method, loss(predicted)])) };
 }
 
-function cadenceChangeWon(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>, sourceDate: LocalDate | undefined) {
-  const { displayedWindow: window, localDate: actual } = event;
+function cadenceReferenceFor(event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>) {
+  const reference = event.cadenceReference;
+  if (!reference) return { window: event.displayedWindow, date: event.displayedDate };
+  const { date, radius } = reference;
+  return { date, window: radius ? { from: addDays(date, -radius), through: addDays(date, radius) } : null };
+}
+
+function cadenceChangeWon(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>,
+  sourceDate: LocalDate | undefined, { window, date }: ReturnType<typeof cadenceReferenceFor>) {
+  const actual = event.localDate;
   if (!sourceDate || !forecast.cadenceChangeDate || window === 'missing' || !forecastPredatesCompletion(forecast, event)) return false;
   if (!window) {
-    const previous = event.displayedDate ?? forecast.dates[forecast.adoptedMethod];
+    const previous = date ?? forecast.dates[forecast.adoptedMethod];
     return Boolean(previous && previous !== actual && forecast.cadenceChangeDate === actual);
   }
   const oldRadius = Math.floor(daysBetween(window.from, window.through) / 2);
@@ -117,17 +128,16 @@ function cadenceChangeWon(forecast: AdaptivePriorForecast, event: Extract<Adapti
     && Math.abs(daysBetween(forecast.cadenceChangeDate, actual)) <= radius;
 }
 
-function priorForecastErrors(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>):
+function priorForecastErrors(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>,
+  { window, date: comparisonDate }: ReturnType<typeof cadenceReferenceFor>):
   PersonalAdaptiveForecastScore['errors'] | undefined {
-  const window = event.displayedWindow;
-  // Use the real published window to score a selected change model. A fixed
-  // shared radius for its challengers avoids giving a longer period free wins.
+  // Judge the cadence prediction made at issuance using the same width for its challengers.
   const useWindow = forecast.adoptedMethod === 'recentCadence';
   if (useWindow && (event.cadenceChange === false || window === 'missing' || !forecastPredatesCompletion(forecast, event))) return undefined;
   if (!useWindow || window === 'missing') return Object.fromEntries(Object.entries(forecast.dates)
     .map(([method, date]) => [method, Math.abs(daysBetween(date, event.localDate))]));
   if (!window) return Object.fromEntries(Object.entries(forecast.dates).map(([method, date]) => [
-    method, Math.abs(daysBetween(method === 'recentCadence' ? event.displayedDate ?? date : date, event.localDate)),
+    method, Math.abs(daysBetween(method === 'recentCadence' ? comparisonDate ?? date : date, event.localDate)),
   ]));
   const radius = Math.floor(daysBetween(window.from, window.through) / 2);
   return Object.fromEntries(Object.entries(forecast.dates).map(([method, date]) => [method, method === 'recentCadence'
@@ -201,6 +211,7 @@ export function replayAdaptiveHistory(input: {
   policy: AdaptiveHistoryPolicy; events: readonly AdaptiveHistoryEvent[]; forecasts: readonly AdaptivePriorForecast[];
   fingerprint(value: unknown): string;
   capture?: { afterOperationId: string; forRoundId: string | ((lastPlanCompletionOperationId: string | null) => string); createdAt: string };
+  recommendCadence?: PersonalCadenceRecommender;
 }): AdaptiveHistoryState {
   const policy: AdaptiveHistoryPolicy = { ...input.policy, initialDays: { ...input.policy.initialDays } };
   if (policy.planningAnchorDate !== undefined) parseLocalDate(policy.planningAnchorDate);
@@ -226,6 +237,12 @@ export function replayAdaptiveHistory(input: {
       }
       if (event.ruleDate !== undefined) parseLocalDate(event.ruleDate);
       if (event.displayedDate !== undefined) parseLocalDate(event.displayedDate);
+      if (event.cadenceReference !== undefined) {
+        if (event.origin !== 'personal' || event.cadenceChange !== 1 || event.displayedWindow === 'missing') {
+          throw new Error('周期学習の実施期間を確認してください。');
+        }
+        validatePersonalCadenceReference(event.cadenceReference);
+      }
       if (event.displayedWindow && event.displayedWindow !== 'missing') {
         parseLocalDate(event.displayedWindow.from); parseLocalDate(event.displayedWindow.through);
         if (!event.displayedWindow.revision || event.displayedWindow.from > event.displayedWindow.through) throw new Error('表示済みの実施期間を確認してください。');
@@ -295,11 +312,16 @@ export function replayAdaptiveHistory(input: {
       if (!Number.isInteger(radius) || radius < 0 || radius > 14) throw new Error('事前予測の実施期間を確認してください。');
       for (const date of Object.values(dates)) parseLocalDate(date);
     }
+    if (forecast.cadenceRecommendation) {
+      validatePersonalCadenceReference(forecast.cadenceRecommendation);
+      for (const date of Object.values(forecast.cadenceRecommendation.alternatives)) parseLocalDate(date);
+    }
     forecastBySource.set(forecast.sourceOperationId, [...(forecastBySource.get(forecast.sourceOperationId) ?? []), forecast]);
   }
   let cadenceChange: ReturnType<typeof fitCadenceChange> = null;
   let recentScores: PersonalAdaptiveForecastScore[] = [];
   let regularScores: RegularScore[] = [];
+  let recommendationScores: Record<string, number>[] = [];
   let latestCandidates: AdaptiveModel[] = [];
   const eligible = () => policy.kind === 'personal' && policy.enabled && policy.fixedDays === null && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined && policy.initialDays[policy.mode] !== null;
   const fit = (previous: number) => {
@@ -386,6 +408,7 @@ export function replayAdaptiveHistory(input: {
         cadenceChange = null;
         recentScores = [];
         regularScores = [];
+        recommendationScores = [];
         applied = true;
       }
     } else if (event.type === 'complete' && activeOperations.has(event.operationId)) {
@@ -411,10 +434,18 @@ export function replayAdaptiveHistory(input: {
         const forecast = lastUnitOperationId ? validForecasts.get(lastUnitOperationId) : undefined;
         const prior = forecast && (forecast.forRoundId === event.roundId || sameDayForecastCarry.has(forecast.id)) && forecast.epoch === epoch
           && forecast.sourceSequence < event.sequence && Date.parse(forecast.createdAt) < Date.parse(event.recordedAt) ? forecast : undefined;
-        const errors = prior && priorForecastErrors(prior, event);
+        const cadenceReference = cadenceReferenceFor(event);
+        const errors = prior && priorForecastErrors(prior, event, cadenceReference);
         if (event.regularity === 1 && prior?.regularity && forecastPredatesCompletion(prior, event)) {
           regularScores.push(scoreRegularForecast(prior.regularity, event.localDate));
           if (regularScores.length > 32) regularScores.shift();
+        }
+        const issuedRecommendation = prior?.cadenceRecommendation;
+        if (event.regularity === 1 && prior && issuedRecommendation && forecastPredatesCompletion(prior, event)) {
+          const loss = (date: LocalDate) => Math.max(0, Math.abs(daysBetween(date, event.localDate)) - issuedRecommendation.radius);
+          recommendationScores.push({ base: loss(issuedRecommendation.date),
+            ...Object.fromEntries(Object.entries(issuedRecommendation.alternatives).map(([name, date]) => [name, loss(date)])) });
+          if (recommendationScores.length > 16) recommendationScores.shift();
         }
         const score = errors ? { epoch, completionId: event.completionId, errors } : undefined;
         if (score) scores.push(score);
@@ -426,7 +457,7 @@ export function replayAdaptiveHistory(input: {
         const observed = event.cadenceChange === 1 && !policy.schedule?.calendarTiming ? segmentUnits.get(segment)?.slice(-9) : undefined;
         const recentDates = observed?.at(-1) === unit ? observed.slice(observed.findLastIndex(row => !row.cadenceEvidence) + 1).map(row => row.date) : [];
         cadenceChange = fitCadenceChange(recentDates);
-        const window = event.displayedWindow;
+        const window = cadenceReference.window;
         const mayUpdate = previousModel.method === 'recentCadence' ? (errors?.recentCadence ?? 0) > 0
           : window !== 'missing' && (window === null || event.localDate < window.from || event.localDate > window.through);
         if (mayUpdate && latestCandidates.length) {
@@ -434,7 +465,7 @@ export function replayAdaptiveHistory(input: {
             ? cadenceRecovery(latestCandidates.filter(candidate => supportsCalendarRecovery(candidate, recentDates)), recentScores)
             : chooseAdaptiveMethod(previousModel.method, scores, epoch, latestCandidates.map(candidate => candidate.method));
           const fitted: PersonalAdaptiveModel | undefined = cadenceChange?.confirmed && prior
-            && cadenceChangeWon(prior, event, completedByOperation.get(prior.sourceUnitOperationId)?.localDate)
+            && cadenceChangeWon(prior, event, completedByOperation.get(prior.sourceUnitOperationId)?.localDate, cadenceReference)
             ? { method: 'recentCadence', days: cadenceChange.days }
             : latestCandidates.find(candidate => candidate.method === selected);
           if (fitted) {
@@ -465,6 +496,7 @@ export function replayAdaptiveHistory(input: {
         cadenceChange = null;
         recentScores = [];
         regularScores = [];
+        recommendationScores = [];
         lastUnitOperationId = null;
       }
     } else if (event.type === 'undo') applied = true;
@@ -494,7 +526,9 @@ export function replayAdaptiveHistory(input: {
       if (Object.keys(proposals).length) regularity = { baseline, radius, dates: proposals };
     }
   }
-  const capture = input.capture; let forecast: AdaptivePriorForecast | null = null;
+  const capture = input.capture;
+  let forecast: AdaptivePriorForecast | null = null;
+  let cadenceRecommendation: AdaptiveHistoryState['cadenceRecommendation'];
   if (capture) {
     const last = events.at(-1);
     const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(lastPlanEvent?.operationId ?? null) : capture.forRoundId;
@@ -512,11 +546,29 @@ export function replayAdaptiveHistory(input: {
         adoptedMethod: model.method, dates,
         ...(proposed && proposed !== dates[model.method] ? { cadenceChangeDate: proposed } : {}),
         ...(regularity ? { regularity } : {}) };
+      const initialDays = policy.initialDays[policy.mode];
+      if (input.recommendCadence && initialDays !== null && !policy.schedule?.calendarTiming
+        && lastPlanEvent?.operationId === last.operationId && lastPlanEvent.regularity === 1 && last.operationId === lastUnitOperationId) {
+        const completions = (segmentUnits.get(segment) ?? []).slice(-96).map(unit => unit.date);
+        if (completions.at(-1) === lastCompletedDate) {
+          const reference = { date: regularBaseDate ?? dates[model.method]!,
+            radius: adaptiveWindowRadius(personalAdaptiveNextIntervalDays(model, lastCompletedDate)) };
+          const recommendation = input.recommendCadence({ dates: completions, baseline: reference.date, radius: reference.radius,
+            initialDays, scores: recommendationScores });
+          if (recommendation.date > lastCompletedDate && recommendation.date !== reference.date) {
+            cadenceRecommendation = { date: recommendation.date, reference };
+          }
+          if (Object.keys(recommendation.alternatives).length) {
+            forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
+          }
+        }
+      }
     }
   }
   const lastPlanCompletion = lastPlanEvent ? { operationId: lastPlanEvent.operationId, completionId: lastPlanEvent.completionId,
     roundId: lastPlanEvent.roundId, date: lastPlanEvent.localDate, origin: lastPlanEvent.origin, ...(lastPlanEvent.ruleDate ? { ruleDate: lastPlanEvent.ruleDate } : {}) } : null;
   return { policy, model, revision, epoch, lastCompletedDate, lastPlanCompletion, validUnitCount: units.filter(row => row.generation === generation).length,
     validIntervalCount: edgeCounts.get(generation) ?? 0, scores, forecast, issues,
-    ...(regularBaseDate ? { regularBaseDate } : {}) };
+    ...(regularBaseDate ? { regularBaseDate } : {}),
+    ...(cadenceRecommendation ? { cadenceRecommendation } : {}) };
 }

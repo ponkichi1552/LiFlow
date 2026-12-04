@@ -1,0 +1,23 @@
+import type { PersonalCadenceRecommender, PersonalCadenceRecommendation } from './personal-models';
+import type { LocalDate } from '../../shared/types';
+import { predictChoreDate } from './recommendation/predict.mjs';
+import { createIntervalFilter } from './recommendation/interval-filter.mjs';
+
+let filterCache: {
+  dates: readonly LocalDate[];
+  initialDays: number;
+  filter: ReturnType<typeof createIntervalFilter>;
+} | undefined;
+
+export const recommendPersonalCadence: PersonalCadenceRecommender = (input): PersonalCadenceRecommendation => {
+  const cached = filterCache;
+  const reuse = cached?.initialDays === input.initialDays && cached.dates.length <= input.dates.length
+    && cached.dates.every((date, index) => date === input.dates[index]);
+  const filter = reuse ? cached.filter : createIntervalFilter(input.initialDays);
+  const observed = reuse ? cached.dates.length : 0;
+  for (const date of input.dates.slice(observed)) filter.observe(Date.parse(date) / 86_400_000);
+  // A trimmed, undone or otherwise changed history starts over. Only an exact prefix can be reused.
+  filterCache = { dates: [...input.dates], initialDays: input.initialDays, filter };
+  const prediction = predictChoreDate({ ...input, filter });
+  return { date: prediction.date as LocalDate, alternatives: (prediction.shadow ?? {}) as Record<string, LocalDate> };
+};

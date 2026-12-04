@@ -5,6 +5,8 @@ const { adaptiveReferenceLimit, roundedAdaptiveDays, weightedIntervalMedian, fin
   nearestMonthEnd, predictAdaptiveDate, adaptiveRepresentativeDays, chooseAdaptiveMethod } = await import('../src/domain/scheduling/adaptive/models.ts');
 const { regularChoreCandidates } = await import('../src/domain/scheduling/adaptive/regular-models.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
+const { recommendPersonalCadence } = await import('../src/domain/scheduling/adaptive/recommendation.ts');
+const { predictChoreDate } = await import('../src/domain/scheduling/adaptive/recommendation/predict.mjs');
 const intervals = values => values.map((days, ordinal) => ({ days, ordinal }));
 function fit(values, change = {}) {
   return fitAdaptiveModels({ intervals: intervals(values), currentEpochIntervals: intervals(values), currentEpochDates: [], previousRepresentativeDays: 14, ...change });
@@ -45,6 +47,15 @@ test('a repeated sequence of five intervals remains eligible even when its inter
   for (let index = 0; index < 14; index++) dates.push(addDays(dates.at(-1), gaps[index % gaps.length]));
   const baseline = addDays(dates.at(-1), 14);
   assert.equal(regularChoreCandidates(dates, baseline, 2).cycle, '2024-07-29');
+});
+test('the recommendation filter can reuse completed dates and starts over after an Undo or another chore', () => {
+  const observed = ['2026-01-01', '2026-01-04', '2026-01-09', '2026-01-12', '2026-01-17', '2026-01-20'];
+  for (const dates of [observed.slice(0, 4), observed, observed.slice(0, 5),
+    [...observed.slice(0, 5), '2026-01-21'], ['2026-01-01', '2026-01-05', '2026-01-09']]) {
+    const input = { dates, baseline: addDays(dates.at(-1), 4), radius: 0, initialDays: 4, scores: [] };
+    const fresh = predictChoreDate(input);
+    assert.deepEqual(recommendPersonalCadence(input), { date: fresh.date, alternatives: fresh.shadow });
+  }
 });
 test('adaptive weekly candidates use only current-mode dates and choose the latest completed weekday on a weighted tie', () => {
   const model = fit([8, 7, 6], { currentEpochDates: ['2026-10-03', '2026-10-11', '2026-10-18', '2026-10-24'] }).find(value => value.method === 'weekly');

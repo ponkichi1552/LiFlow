@@ -4,6 +4,7 @@ import { addDays, parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
 import type { AdaptiveHistoryEvent, AdaptiveHistoryPolicy, AdaptiveHistoryState, AdaptivePriorForecast } from '../../domain/scheduling/adaptive/history';
 import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
+import { validatePersonalCadenceReference } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { calendarChorePlacement, type ChoreCalendarTiming } from '../../domain/chores/calendar-timing.ts';
 
 type Fingerprint = (value: unknown) => string;
@@ -110,6 +111,7 @@ export async function moveAdaptivePersonalRoundInside(database: SQLiteDatabase, 
     ...(ruleBaseDate ? { ruleBaseDate } : {}) } : { ...current.plan, placedBaseDate: input.date, recommendedDate: input.date, manualDate: input.date,
     basicWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) },
     displayedWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) }, slot: null, fallback: false };
+  delete plan.cadenceReference;
   const revision = fingerprint(['adaptive-plan-v1', choreId, plan]); await assertCurrent();
   await database.runAsync('INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?) ON CONFLICT(round_id,revision) DO NOTHING',
     plan.id, revision, choreId, JSON.stringify(plan), current.inputRevision, input.recordedAt);
@@ -188,6 +190,7 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   if (plan) {
     for (const date of [plan.originalBaseDate, plan.placedBaseDate, plan.recommendedDate]) parseLocalDate(date);
     if (plan.ruleBaseDate) parseLocalDate(plan.ruleBaseDate);
+    if (plan.cadenceReference) validatePersonalCadenceReference(plan.cadenceReference);
     for (const window of [plan.basicWindow, plan.displayedWindow]) if (window) {
       parseLocalDate(window.from);
       parseLocalDate(window.through);
@@ -261,6 +264,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     return receipt;
   }
   let event: Omit<AdaptiveHistoryEvent, 'sequence'>; let restoreNonPeriodicRoundId: string | undefined;
+  let recommendCadence: Parameters<typeof replayAdaptiveHistory>[0]['recommendCadence'];
   let undoPlan: AdaptiveRoundPlacement | undefined;
   if (operation.type === 'complete') {
     if (!operation.completionId || !operation.roundId || !operation.planRevision) throw new Error('実施対象の家事回を確認してください。');
@@ -272,12 +276,18 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     }
     const frozen = await database.getFirstAsync<{ plan_json: string }>('SELECT plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? AND revision=?', choreId, operation.roundId, operation.planRevision);
     const plan = frozen ? JSON.parse(frozen.plan_json) as AdaptiveRoundPlacement : null;
+    const automaticallyPlanned = operation.origin === 'personal' && plan && !plan.manualDate && !plan.manualTime;
+    const policy = current.state.policy;
+    if (automaticallyPlanned && policy.fixedDays === null && policy.initialDays[policy.mode] !== null
+      && !policy.schedule?.calendarTiming && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined) {
+      ({ recommendPersonalCadence: recommendCadence } = await import('../../domain/scheduling/adaptive/recommendation.ts'));
+    }
     event = { operationId: operation.operationId, recordedAt: operation.recordedAt, type: 'complete', completionId: operation.completionId,
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
       displayedWindow: plan ? plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow } : null : 'missing',
-      ...(operation.origin === 'personal' ? { cadenceChange: plan && !plan.manualDate && !plan.manualTime ? 1 : false } : {}),
-      ...(operation.origin === 'personal' && plan && !plan.manualDate && !plan.manualTime ? { regularity: 1 } : {}),
+      ...(operation.origin === 'personal' ? { cadenceChange: automaticallyPlanned ? 1 : false } : {}),
+      ...(automaticallyPlanned ? { regularity: 1, ...(plan.cadenceReference ? { cadenceReference: plan.cadenceReference } : {}) } : {}),
       ...(operation.origin === 'personal' && plan && !plan.displayedWindow ? { displayedDate: plan.recommendedDate } : {}),
       ...(plan ? { planRevision: operation.planRevision } : {}),
       ...(plan ? { ruleDate: plan.ruleBaseDate ?? plan.originalBaseDate } : {}) } as Omit<AdaptiveHistoryEvent, 'sequence'>;
@@ -305,7 +315,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   digest, JSON.stringify(event), '{}');
   const sequence = inserted.lastInsertRowId;
   const history = await historyInside(database, choreId);
-  const state = replayAdaptiveHistory({ ...history, fingerprint, capture: { afterOperationId: operation.operationId,
+  const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, capture: { afterOperationId: operation.operationId,
     forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
   const next = await publishInside(database, choreId, state, current, planning, operation.type, fingerprint, restoreNonPeriodicRoundId, undoPlan);
   if (next.roundId) {

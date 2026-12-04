@@ -90,6 +90,37 @@ test('recording an every-other-week chore keeps its next period when an alternat
   assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, previous.plan);
 });
 
+test('a learned recommendation keeps the displayed plan and its cadence reference through completion and Undo', async t => {
+  const dates = ['2023-09-08', '2023-09-15'];
+  const h = await fixture(t, chores => [chores.find(chore => chore.id === 'liflow-catalog-6.013')], dates[0]);
+  const [{ id }] = h.definitions;
+  for (const date of dates) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(published.plan.recommendedDate, '2023-09-22');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-09-20', through: '2023-09-24' });
+  assert.deepEqual(published.plan.cadenceReference, { date: '2023-09-29', radius: 2 });
+  h.clock('2023-09-22');
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-09-22');
+  const event = JSON.parse(h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?')
+    .get(receipt.adaptiveOperationId).event_json);
+  assert.deepEqual(event.displayedWindow, { ...published.plan.displayedWindow, revision: published.planRevision });
+  assert.equal(event.planRevision, published.planRevision);
+  assert.deepEqual(event.cadenceReference, published.plan.cadenceReference);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(restored.planRevision, published.planRevision);
+  assert.deepEqual(restored.plan, published.plan);
+
+  const round = await repository.readPersonalChoreDate(h.database, id, restored.plan.id);
+  await repository.movePersonalChoreDate(h.database, { operationId: 'calendar-intent.move-cadence-example',
+    choreId: id, roundId: round.roundId, planRevision: round.planRevision, definition: round.signature,
+    date: '2023-09-23', recordedAt: new Date().toISOString() });
+  assert.equal((await readAdaptivePersonalInside(h.database, id)).plan.cadenceReference, undefined);
+});
+
 test('a dated private record works for an unscheduled catalog chore and Undo leaves it unregistered', async t => {
   const h = await fixture(t, values => values.slice(0, 1));
   const before = await h.snapshot();

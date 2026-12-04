@@ -30,6 +30,7 @@ export function planPersonalAdaptiveRounds(input: {
   spreadInitialLightChores?: boolean; ownerId: string; today: LocalDate; now: number; fixedLoads: readonly AdaptivePlacementLoad[]; fingerprint(value: unknown): string;
 }): Map<string, PersonalAdaptiveRoundPlacement> {
   const ruleBases = new Map<string, LocalDate>();
+  const recommendations = new Map<string, NonNullable<AdaptiveHistoryState['cadenceRecommendation']>>();
   const tasks: AdaptivePlacementTask[] = input.requests.map(request => {
     const { state, chore, previous, trigger, roundId } = request; const model = state.model;
     if (!model || !state.policy.enabled || state.policy.kind !== 'personal') throw new Error('定期型の個人家事を確認してください。');
@@ -51,8 +52,13 @@ export function planPersonalAdaptiveRounds(input: {
     const purpose = newlyInitial ? 'initial' : trigger === 'replan' || trigger === 'settings' && request.globalModeChange ? 'automatic' : 'nextRound';
     const fixedDaily = personalAdaptiveModelIsDaily(model);
     const protectedRound = previous && purpose === 'automatic' && (fixedDaily || previous.recommendedDate <= addDays(input.today, 1));
-    const preferredDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming
-      && chore.userWindowRadiusDays === undefined ? state.regularBaseDate : undefined;
+    const automaticDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming
+      && chore.userWindowRadiusDays === undefined;
+    const retainedRecommendation = trigger === 'replan' && previous?.cadenceReference
+      ? { date: previous.originalBaseDate, reference: previous.cadenceReference } : undefined;
+    const recommendation = automaticDate && !previous?.manualTime ? state.cadenceRecommendation ?? retainedRecommendation : undefined;
+    const preferredDate = automaticDate ? recommendation?.date ?? state.regularBaseDate : undefined;
+    if (recommendation) recommendations.set(roundId, recommendation);
     if (preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
       purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
@@ -73,7 +79,9 @@ export function planPersonalAdaptiveRounds(input: {
     spreadInitialLightChores: input.spreadInitialLightChores });
   return new Map([...explicit, ...plans.map(plan => {
     const ruleBaseDate = ruleBases.get(plan.id);
-    return [plan.id, ruleBaseDate ? { ...plan, ruleBaseDate } : plan] as const;
+    const recommendation = recommendations.get(plan.id);
+    return [plan.id, { ...plan, ...(ruleBaseDate ? { ruleBaseDate } : {}),
+      ...(recommendation?.date === plan.originalBaseDate ? { cadenceReference: recommendation.reference } : {}) }] as const;
   })]);
 }
 

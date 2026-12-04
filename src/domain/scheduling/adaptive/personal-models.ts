@@ -1,5 +1,5 @@
 import type { LocalDate } from '../../shared/types';
-import { daysBetween } from '../local-date.ts';
+import { daysBetween, parseLocalDate } from '../local-date.ts';
 import {
   adaptiveModelIsDaily, adaptiveNextIntervalDays, adaptiveRepresentativeDays, predictAdaptiveDate, weightedIntervalMedian,
 } from './models.ts';
@@ -11,9 +11,33 @@ export type PersonalAdaptiveModel = AdaptiveModel | { method: 'recentCadence'; d
 export interface PersonalAdaptiveForecastScore extends Omit<AdaptiveForecastScore, 'errors'> {
   errors: Partial<Record<PersonalAdaptiveMethod, number>>;
 }
+export interface PersonalCadenceReference {
+  date: LocalDate;
+  radius: number;
+}
+export interface PersonalCadenceRecommendation {
+  date: LocalDate;
+  alternatives: Record<string, LocalDate>;
+}
+export type PersonalCadenceRecommender = (input: {
+  dates: readonly LocalDate[];
+  baseline: LocalDate;
+  radius: number;
+  initialDays: number;
+  scores: readonly Record<string, number>[];
+}) => PersonalCadenceRecommendation;
 export interface PersonalAdaptiveRoundPlacement extends AdaptiveRoundPlacement {
   /** Original calendar phase used when the personal prediction moves the center. */
   ruleBaseDate?: LocalDate;
+  /** Cadence prediction made before the recommendation model chose a different date. */
+  cadenceReference?: PersonalCadenceReference;
+}
+
+export function validatePersonalCadenceReference(reference: PersonalCadenceReference) {
+  parseLocalDate(reference.date);
+  if (!Number.isInteger(reference.radius) || reference.radius < 0 || reference.radius > 14) {
+    throw new Error('周期学習の実施期間を確認してください。');
+  }
 }
 
 /** The new personal method chooses a different period with the same date and window rules. */
