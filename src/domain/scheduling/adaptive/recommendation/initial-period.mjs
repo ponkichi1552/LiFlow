@@ -15,3 +15,13 @@ export function keepsInitialPeriod(dates, initialDays, baseline, choice, {
   const gaps = recent.slice(1).map((date, i) => date - recent[i]);
   return gaps.every(gap => Math.abs(gap - initialDays) <= alignment) && (gaps.length < 2 || gaps.some(gap => Math.abs(gap - initialDays) <= 1));
 }
+
+/** Protect a recently learned exact interval until a competing pattern has more observations. */
+export function keepsRecentlyLearnedPeriod({ dates, initialDays, baseline, radius }, choice) {
+  if (dates.length < 4 || dates.length > 6 || radius < 1
+    || Math.abs(dayNumber(choice) - dayNumber(baseline)) <= radius) return false;
+  const recent = dates.slice(-4).map(dayNumber);
+  const interval = dayNumber(baseline) - recent.at(-1);
+  return interval > 0 && Math.abs(interval - initialDays) > radius
+    && recent.slice(1).every((date, index) => date - recent[index] === interval);
+}

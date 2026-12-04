@@ -1,8 +1,10 @@
 import { predictChoreDate as predictSpecialist } from './ranked-date.mjs';
-import { keepsInitialPeriod } from './initial-period.mjs';
+import { keepsInitialPeriod, keepsRecentlyLearnedPeriod } from './initial-period.mjs';
 export function predictChoreDate(input) {
   const proposal = predictSpecialist(input);
-  return keepsInitialPeriod(input.dates, input.initialDays, input.baseline, proposal.date) ? {
+  const keep = keepsInitialPeriod(input.dates, input.initialDays, input.baseline, proposal.date)
+    || keepsRecentlyLearnedPeriod(input, proposal.date);
+  return keep ? {
     ...proposal,
     date: input.baseline
   } : proposal;
