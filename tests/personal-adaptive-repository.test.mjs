@@ -1449,3 +1449,39 @@ test('personal holiday preference selects an available day without widening the 
     });
   }
 });
+
+test('a repeated weekly break with a missing weekday moves only the automatic zero-width recommendation', async t => {
+  const start = '2026-01-05';
+  const cases = [
+    { name: 'one observed break', days: 12, fixed: false, recommended: '2026-01-17' },
+    { name: 'two observed breaks', days: 19, fixed: false, recommended: '2026-01-26' },
+    { name: 'explicitly fixed daily', days: 19, fixed: true, recommended: '2026-01-24' },
+  ];
+  for (const scenario of cases) {
+    await t.test(scenario.name, async subtest => {
+      const h = await fixture(subtest, () => [], start);
+      const { id } = await repository.addPersonalChore(h.database, { name: '平日に繰り返す家事', intervalDays: 1, windowRadiusDays: 0 });
+      if (scenario.fixed) await repository.updateChoreSettings(h.database, id, { cycleDays: 1 });
+      const read = () => readAdaptivePersonalInside(h.database, id);
+      let before, receipt;
+      for (let offset = 0; offset < scenario.days; offset++) {
+        if (offset % 7 >= 5 || offset % 7 === 2) continue;
+        const actual = addDays(start, offset);
+        subtest.mock.timers.setTime(new Date(actual + 'T18:00:00').getTime());
+        if (offset === scenario.days - 1) before = await read();
+        receipt = await repository.recordPersonalChore(h.database, id, actual);
+        assert.ok(receipt?.adaptiveOperationId);
+      }
+      const after = await read();
+      const snapshot = await h.snapshot();
+      const scheduled = snapshot.scheduleEntries.find(entry => entry.id === after.plan.id);
+      assert.deepEqual([scheduled.suggestedDate, scheduled.windowStart, scheduled.windowEnd],
+        [scenario.recommended, scenario.recommended, scenario.recommended]);
+      if (scenario.name === 'two observed breaks') assert.equal(after.plan.ruleBaseDate, '2026-01-24');
+      assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+      const restored = await read();
+      assert.equal(restored.planRevision, before.planRevision);
+      assert.deepEqual(restored.plan, before.plan);
+    });
+  }
+});

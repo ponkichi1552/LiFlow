@@ -123,18 +123,31 @@ function predictionHistory(dates: readonly LocalDate[], evidence: readonly Local
   for (const date of evidence) if (date > lower && date < upper) combined.add(date);
   return combined.size === dates.length ? dates : [...combined].sort();
 }
-/** Six full five-day runs, with no completions on either rest day in the last eight weeks. */
+/** Allow missing entries inside the working days, while requiring two observed breaks. */
 function confirmedWeeklyBreak(dates: readonly LocalDate[], lastCompletedDate: LocalDate) {
-  if (dates.length < 30) return false;
-  const finalDay = civilTime(lastCompletedDate);
-  let recentDays = 0;
-  for (let i = dates.length - 1; i >= 0; i--) {
-    const age = (finalDay - civilTime(dates[i])) / 86_400_000;
+  const last = civilTime(lastCompletedDate);
+  const recordedDays = new Set<number>();
+  for (let index = dates.length - 1; index >= 0; index--) {
+    const age = (last - civilTime(dates[index])) / 86_400_000;
     if (age >= 56) break;
-    if (age % 7 >= 5) return false;
-    if (age < 42) recentDays++;
+    if (age < 0 || age % 7 >= 5) return false;
+    recordedDays.add(age);
   }
-  return recentDays === 30;
+
+  const recordedInWorkingDays = (start: number) => {
+    let count = 0;
+    for (let age = start; age <= start + 4; age++) count += Number(recordedDays.has(age));
+    return count;
+  };
+
+  if (!recordedDays.has(0) || !recordedDays.has(4) || recordedInWorkingDays(0) < 4) return false;
+  let corroborated = 0;
+  for (let start = 7; start < 56; start += 7) {
+    if (recordedDays.has(start) && recordedDays.has(start - 3) && recordedInWorkingDays(start) >= 4) {
+      if (++corroborated === 2) return true;
+    }
+  }
+  return false;
 }
 function copyModel(model: PersonalAdaptiveModel | null): PersonalAdaptiveModel | null { return model ? { ...model } : null; }
 function initialModel(policy: AdaptiveHistoryPolicy): PersonalAdaptiveModel | null {
@@ -771,12 +784,15 @@ export function replayAdaptiveHistory(input: {
             if (transition && (!newlyWeekly || recoveredSecondSlot)) cadenceRecommendation = { date: transition,
               reference: cadenceRecommendation?.reference ?? reference, ...(recoveredSecondSlot ? { restoredWeeklySlot: true } : {}) };
           }
-          if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0
-            && !policy.schedule && personalAdaptiveModelIsDaily(model) && cadenceRecommendation
-            && reference.date === addDays(lastCompletedDate, 1) && cadenceRecommendation.date === addDays(lastCompletedDate, 3)
-            && confirmedWeeklyBreak(observations, lastCompletedDate)
-            && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate) {
-            cadenceRecommendation.confirmedWeeklyBreak = true;
+          if (initialDays === 1 && (input.recoveryWindowRadius === undefined || input.recoveryWindowRadius === 0)
+            && reference.radius === 0 && !policy.schedule && personalAdaptiveModelIsDaily(model)
+            && reference.date === addDays(lastCompletedDate, 1)
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry
+            && (cadenceRecommendation?.date ?? reference.date) <= addDays(lastCompletedDate, 3)
+            && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate
+            && confirmedWeeklyBreak(observations, lastCompletedDate)) {
+            cadenceRecommendation = { date: addDays(lastCompletedDate, 3),
+              reference: cadenceRecommendation?.reference ?? reference, confirmedWeeklyBreak: true };
           }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
