@@ -40,105 +40,151 @@ for (let mask = 1; mask < 128; mask++) {
     prior: .9
   });
 }
-const types = priorPatterns.map(p => {
-  const k = p.gaps.length,
-    mean = p.gaps.reduce((s, x) => s + x, 0) / k,
-    table = [];
-  for (let phase = 0; phase < k; phase++) for (let e = 0; e < E; e++) {
-    const jump = [];
-    let gap = 0;
-    for (let skip = 0; skip < 3; skip++) {
-      gap += p.gaps[(phase + skip) % k];
-      const scheduled = gap - (p.renew ? 0 : e - offset);
-      jump.push([scheduled, (phase + skip + 1) % k * E, [.951, .042, .007][skip]]);
-    }
-    table.push(jump);
-  }
-  return {
-    ...p,
-    k,
-    mean,
-    table
-  };
-});
-export function createIntervalFilter(initialGap) {
-  const models = types.map(type => {
-    const priorMass = type.prior * Math.exp(-2.0 * Math.abs(Math.log(type.mean / Math.max(initialGap, 1)))) / (type.k > 1 ? 2 : 1);
-    const prior = new Float64Array(type.k * E);
-    for (let i = 0; i < prior.length; i++) prior[i] = priorMass / type.k * errorWeights[i % E];
-    return {
-      type,
-      prior,
-      current: Float64Array.from(prior),
-      next: new Float64Array(prior.length)
-    };
+
+const maxMissing = 4;
+const horizon = 120;
+const timingPriorWeight = 14;
+const timingPriorMean = 0.07;
+const actualSkipPrior = 0.045;
+
+const types = priorPatterns.map(pattern => {
+  const count = pattern.gaps.length;
+  const mean = pattern.gaps.reduce((sum, gap) => sum + gap, 0) / count;
+  const transitions = Array.from({ length: count * E }, (_, state) => {
+    const phase = Math.floor(state / E);
+    const jitter = state % E - offset;
+    let day = pattern.renew ? 0 : -jitter;
+    return Array.from({ length: maxMissing + 1 }, (_, skipped) => {
+      day += pattern.gaps[(phase + skipped) % count];
+      return [day, (phase + skipped + 1) % count * E];
+    });
   });
-  const initialTotal = models.reduce((s, m) => s + m.prior.reduce((a, b) => a + b), 0);
-  for (const m of models) for (let z = 0; z < m.prior.length; z++) m.current[z] = m.prior[z] /= initialTotal;
-  let previous = null,
-    n = 0;
-  return {
-    observe(day) {
-      n++;
-      if (previous === null) {
-        previous = day;
-        return;
-      }
-      const delta = day - previous;
-      previous = day;
-      let evidence = 0;
-      for (const m of models) {
-        const next = m.next;
-        next.fill(0);
-        for (let z = 0; z < m.current.length; z++) {
-          const old = m.current[z];
-          if (old < 1e-11) continue;
-          for (const [when, phase, prob] of m.type.table[z]) {
-            const er = delta - when + offset;
-            if (er >= 0 && er < E) {
-              const add = old * prob * errorWeights[er];
-              next[phase + er] += add;
-              evidence += add;
-            }
-          }
-        }
-      }
-      // Unexplained observations replenish hypotheses. Persistent phase re-estimation
-      // stays possible, while an occasional shifted completion leaves phase uncertainty.
-      const reset = .0014 + 0.022 * evidence,
-        total = evidence + reset;
-      for (const m of models) {
-        for (let z = 0; z < m.current.length; z++) m.current[z] = (m.next[z] + reset * m.prior[z]) / total;
-      }
-    },
-    forecast(radius) {
-      const dist = new Float64Array(120);
-      for (const m of models) for (let z = 0; z < m.current.length; z++) {
-        const w = m.current[z];
-        if (w < 1e-8) continue;
-        for (const [when,, chance] of m.type.table[z]) for (let e = 0; e < E; e++) {
-          const gap = when + e - offset;
-          if (gap > 0 && gap < dist.length) dist[gap] += w * chance * errorWeights[e];
-        }
-      }
-      let best = 1,
-        high = -1;
-      const support = [];
-      for (let g = 1; g < dist.length; g++) {
-        let p = 0;
-        for (let k = Math.max(1, g - radius); k <= Math.min(dist.length - 1, g + radius); k++) p += dist[k];
-        support[g] = p;
-        if (p > high) {
-          best = g;
-          high = p;
-        }
-      }
-      return {
-        gap: best,
-        support,
-        confidence: high,
-        n
-      };
+  const maximumDelta = Math.max(...transitions.map(jumps => jumps.at(-1)[0])) + offset;
+  return { ...pattern, count, mean, transitions, maximumDelta, byDelta: new Map() };
+});
+
+const emptyTransitions = new Uint8Array(0);
+
+function transitionsOn(type, delta) {
+  if (delta <= 0 || delta > type.maximumDelta) return emptyTransitions;
+  const cached = type.byDelta.get(delta);
+  if (cached) return cached;
+  const entries = [];
+  for (let state = 0; state < type.transitions.length; state++) {
+    const jumps = type.transitions[state];
+    for (let misses = 0; misses < jumps.length; misses++) {
+      const [gap, destination] = jumps[misses];
+      const jitter = delta - gap + offset;
+      if (jitter < 0 || jitter >= E) continue;
+      entries.push(state, destination, misses, jitter);
     }
-  };
+  }
+  const indexed = Uint8Array.from(entries);
+  type.byDelta.set(delta, indexed);
+  return indexed;
+}
+
+const initialPriors = new Map();
+
+function priorsFor(initialGap) {
+  const known = initialPriors.get(initialGap);
+  if (known) return known;
+  const distributions = types.map(type => {
+    const typical = initialGap === null ? 1 : Math.exp(-2 * Math.abs(Math.log(type.mean / Math.max(initialGap, 1))));
+    const mass = type.prior * typical / (type.count > 1 ? 2 : 1);
+    return Float64Array.from({ length: type.transitions.length }, (_, state) =>
+      mass * errorWeights[state % E] / type.count);
+  });
+  const normalization = distributions.reduce((total, distribution) => total + distribution.reduce((a, b) => a+b), 0);
+  for (const prior of distributions) for (let i=0; i<prior.length; i++) prior[i] /= normalization;
+  initialPriors.set(initialGap, distributions);
+  if (initialPriors.size > 16) initialPriors.delete(initialPriors.keys().next().value);
+  return distributions;
+}
+
+export function createIntervalFilter(initialGap) {
+  const distributions = priorsFor(initialGap);
+  const models = types.map((type, index) => {
+    const prior = distributions[index];
+    return { type, prior, current: Float64Array.from(prior), next: new Float64Array(prior.length) };
+  });
+  let previous;
+  let observations = 0;
+  let observedOccurrences = 0;
+  let missedOccurrences = 0;
+  const missingRate = () => Math.min(0.4,
+    (timingPriorWeight * timingPriorMean + missedOccurrences)
+    / (timingPriorWeight + observedOccurrences + missedOccurrences));
+
+  function observe(day) {
+    observations++;
+    const delta = day - previous;
+    previous = day;
+    if (!Number.isFinite(delta)) return;
+    const skip = missingRate();
+    const likelihood = Array.from({ length: maxMissing + 1 }, (_, k) => (1-skip) * skip ** k);
+    let evidence = 0;
+    let expectedMisses = 0;
+    for (const { type, current, next } of models) {
+      next.fill(0);
+      const transitions = transitionsOn(type, delta);
+      for (let index = 0; index < transitions.length; index += 4) {
+        const weight = current[transitions[index]];
+        if (weight < 1e-11) continue;
+        const destination = transitions[index + 1];
+        const misses = transitions[index + 2];
+        const jitter = transitions[index + 3];
+        const mass = weight * likelihood[misses] * errorWeights[jitter];
+        evidence += mass;
+        expectedMisses += mass * misses;
+        next[destination + jitter] += mass;
+      }
+    }
+    // A gap poorly explained by every pattern also weakens evidence of missing logs.
+    const reset = .0014 + .022 * evidence;
+    const reliability = evidence / (evidence + reset);
+    observedOccurrences = .965 * observedOccurrences + reliability;
+    missedOccurrences = .965 * missedOccurrences + expectedMisses / (evidence + reset);
+    for (const { current, next, prior } of models) for (let i=0; i<current.length; i++) {
+      current[i] = (next[i] + reset * prior[i]) / (evidence + reset);
+    }
+  }
+
+  function forecast(radius) {
+    const distribution = new Float64Array(horizon);
+    // The chance of missing a past record does not make future work less likely.
+    const skip = actualSkipPrior;
+    for (const { type, current } of models) for (let i=0; i<current.length; i++) {
+      let remaining = current[i];
+      if (remaining < 1e-8) continue;
+      const phase = Math.floor(i / E);
+      let scheduled = type.renew ? 0 : offset - i % E;
+      for (let j=0; j<horizon && remaining>1e-8; j++) {
+        scheduled += type.gaps[(phase+j) % type.count];
+        if (scheduled-offset >= horizon) break;
+        let physicalAfterCutoff = 0;
+        for (let e=0; e<E; e++) {
+          const gap = scheduled + e - offset;
+          if (gap <= 0) continue;
+          physicalAfterCutoff += errorWeights[e];
+          if (gap < horizon) distribution[gap] += remaining * (1-skip) * errorWeights[e];
+        }
+        remaining *= 1 - (1-skip)*physicalAfterCutoff;
+      }
+    }
+    let center;
+    let confidence = 0;
+    const support = [];
+    for (let gap = 1; gap < horizon; gap++) {
+      let mass = 0;
+      for (let day = Math.max(1, gap-radius); day <= Math.min(horizon-1, gap+radius); day++) mass += distribution[day];
+      support[gap] = mass;
+      if (mass > confidence) {
+        center = gap;
+        confidence = mass;
+      }
+    }
+    return { gap: center, confidence, support, n: observations };
+  }
+  return { observe, forecast };
 }
