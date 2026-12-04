@@ -55,15 +55,20 @@ function scoresByDay(issuance, model) {
     return [issuance.day + gap, score];
   });
 }
-export function predictUnknownPrior(issuance, model) {
+export function scoreUnknownPrior(issuance, model) {
   if (!issuance) return;
   let prediction;
   let bestScore = -Infinity;
-  for (const [day, score] of scoresByDay(issuance, model)) {
+  const scores = scoresByDay(issuance, model);
+  for (const [day, score] of scores) {
     if (score > bestScore || score === bestScore && Math.abs(day - issuance.baseline) < Math.abs(prediction - issuance.baseline)) {
       prediction = day;
       bestScore = score;
     }
   }
-  return prediction;
+  if (prediction !== undefined) return { date: prediction, scores, baseline: issuance.baseline, interval: issuance.interval };
+}
+
+export function predictUnknownPrior(issuance, model) {
+  return scoreUnknownPrior(issuance, model)?.date;
 }

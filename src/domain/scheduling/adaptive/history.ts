@@ -577,14 +577,15 @@ export function replayAdaptiveHistory(input: {
   }
   const lastPlanEvent = [...active.values()].reduce<Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null>((latest, event) => !latest || event.sequence > latest.sequence ? event : latest, null);
   const capture = input.capture;
-  const latestReceipt = lastPlanEvent?.origin === 'personal' && lastPlanEvent.completedAt
+  const currentReceipt = lastPlanEvent?.origin === 'personal'
     && capture?.afterOperationId === lastPlanEvent.operationId ? lastPlanEvent : undefined;
+  const latestReceipt = currentReceipt?.completedAt ? currentReceipt : undefined;
   const recordedOn = input.recoverExpiredCadence && latestReceipt
     ? pinnedClockAt(Date.parse(latestReceipt.recordedAt), latestReceipt.timeZone).date : undefined;
   const learnedDates = learnedRecords.slice(-96).map(record => record.date);
   const learnedEvidence = learnedDates.at(-1) === lastPlanEvent?.localDate ? lastPlanEvent?.historyEvidenceDates : undefined;
-  const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(
-    predictionHistory(learnedDates, learnedEvidence),
+  const learnedHistory = personalCadenceUsesHistory(policy) ? predictionHistory(learnedDates, learnedEvidence) : undefined;
+  const learned = learnedHistory ? input.learnCadence?.(learnedHistory,
     learnedRecords.slice(-8).filter(record => record.recordedLater).length >= 2) : undefined;
   let learnedBaseDate = learned?.nextDate;
   if (learned) {
@@ -595,6 +596,14 @@ export function replayAdaptiveHistory(input: {
     if (recordedOn && learnedDates.at(-1) === latestReceipt?.localDate) {
       learnedBaseDate = input.recoverExpiredCadence?.({ dates: learnedDates, additionalDates: learnedEvidence,
         initialDays: null, window: { date: learned.nextDate, radius: input.recoveryWindowRadius ?? 0 }, recordedOn }) ?? learned.nextDate;
+    }
+    const automaticallyRecorded = currentReceipt && (currentReceipt.regularity === 1
+      || currentReceipt.planRevision === undefined && currentReceipt.displayedWindow === null && currentReceipt.cadenceChange === false);
+    if (learned.selectDate && learnedHistory && learnedBaseDate && automaticallyRecorded
+      && learnedDates.at(-1) === currentReceipt.localDate && (input.recoveryWindowRadius ?? 0) === 0) {
+      learnedBaseDate = learned.selectDate({ dates: learnedHistory, date: learnedBaseDate, radius: 0,
+        recordedOn: pinnedClockAt(Date.parse(currentReceipt.recordedAt), currentReceipt.timeZone).date,
+        initialDays: null, ruleDate: learnedBaseDate, alternatives: [[], [], []] }) ?? learnedBaseDate;
     }
   }
   let regularity: AdaptivePriorForecast['regularity'];
@@ -666,6 +675,14 @@ export function replayAdaptiveHistory(input: {
             const shorter = shorterCadenceBeforeDistantMonthEnd(observations, dates.monthEnd!,
               cadenceRecommendation?.date ?? reference.date, receivedOn);
             if (shorter) cadenceRecommendation = { date: shorter, reference: cadenceRecommendation?.reference ?? reference };
+          }
+          if (input.recommendCadence.selectDate && !calendarMethodAdopted && !policy.schedule && input.recoveryWindowRadius === undefined) {
+            const ordinary = cadenceRecommendation?.date ?? reference.date;
+            const date = input.recommendCadence.selectDate({ dates: observations, date: ordinary, radius: reference.radius,
+              recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date, initialDays,
+              ruleDate: dates[model.method]!,
+              alternatives: [Object.values(dates), Object.values(regularity?.dates ?? {}), Object.values(recommendation.alternatives)] });
+            if (date) cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
           }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };

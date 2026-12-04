@@ -1,6 +1,7 @@
 import type { LocalDate } from '../../shared/types';
 import type { PersonalCadenceLearner } from './personal-models';
-import { createUnknownPriorHistory, isoDay, predictUnknownPrior } from './recommendation/learned-candidates.mjs';
+import { createUnknownPriorHistory, isoDay, scoreUnknownPrior } from './recommendation/learned-candidates.mjs';
+import { selectReceiptDate } from './recommendation/receipt-date.mjs';
 import weights from './recommendation/learned-weights.json' with { type: 'json' };
 import lateRecordWeights from './recommendation/learned-late-weights.json' with { type: 'json' };
 
@@ -14,7 +15,11 @@ export const inferPersonalCadence: PersonalCadenceLearner = (dates, repeatedLate
   for (const date of dates.slice(reuse?.dates.length ?? 0)) issuance = history.observe(date);
   cache = { dates: [...dates], history, issuance };
   if (!issuance) return;
-  const day = predictUnknownPrior(issuance, repeatedLateRecords ? lateRecordWeights : weights);
-  if (day === undefined || day <= issuance.day) return;
-  return { periodDays: issuance.interval, nextDate: isoDay(day) as LocalDate };
+  const forecast = scoreUnknownPrior(issuance, repeatedLateRecords ? lateRecordWeights : weights);
+  if (!forecast || forecast.date <= issuance.day) return;
+  return {
+    periodDays: issuance.interval,
+    nextDate: isoDay(forecast.date) as LocalDate,
+    selectDate: input => selectReceiptDate(input, { ...forecast, scores: new Map(forecast.scores) }) as LocalDate | undefined,
+  };
 };

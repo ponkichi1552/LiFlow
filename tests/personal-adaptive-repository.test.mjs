@@ -254,6 +254,38 @@ test('explicit history-based scheduling creates a date after two private records
   assert.equal(await repository.undoCompletionReceipt(h.database, first), true);
 });
 
+test('a new history-based date is published by normal completion and Undo restores its frozen plan and width', async t => {
+  const dates = ['2026-01-10', '2026-01-13', '2026-01-16', '2026-01-18', '2026-01-21'];
+  for (const radius of [undefined, 2]) {
+    await t.test(radius === undefined ? 'automatic width' : 'explicit width', async t => {
+      const h = await fixture(t, () => [], dates[0]);
+      const { id } = await repository.addPersonalChore(h.database, {
+        name: 'ふきんを交換する', learnCadenceFromHistory: true, ...(radius === undefined ? {} : { windowRadiusDays: radius }),
+      });
+      const read = () => readAdaptivePersonalInside(h.database, id);
+      for (const date of dates.slice(0, -1)) {
+        h.clock(date);
+        assert.ok((await repository.recordPersonalChore(h.database, id, date))?.adaptiveOperationId);
+      }
+      const previous = await read();
+      h.clock(dates.at(-1));
+      const receipt = await repository.recordPersonalChore(h.database, id, dates.at(-1));
+      assert.ok(receipt?.adaptiveOperationId);
+      const published = await read();
+      const expected = radius === undefined ? '2026-01-24' : '2026-01-23';
+      assert.equal(published.state.lastPlanCompletion.date, dates.at(-1));
+      assert.equal(published.plan.originalBaseDate, expected);
+      assert.deepEqual(published.plan.displayedWindow, radius === undefined ? null : { from: '2026-01-21', through: '2026-01-25' });
+      assert.equal((await h.snapshot()).scheduleEntries.find(row => row.choreId === id).cycleBaseDate, expected);
+      assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+      const restored = await read();
+      assert.equal(restored.planRevision, previous.planRevision);
+      assert.deepEqual(restored.plan, previous.plan);
+      assert.equal(restored.state.learnedBaseDate, previous.state.learnedBaseDate);
+    });
+  }
+});
+
 test('work rotation keeps the normal period width and Undo restores the adopted day', async t => {
   const cases = [
     { interval: 3, radius: 0, dates: '2024-01-15 2024-01-17 2024-01-22 2024-01-28 2024-01-30 2024-02-04 2024-02-10 2024-02-12 2024-02-17 2024-02-23 2024-02-25 2024-03-01 2024-03-07 2024-03-09 2024-03-14 2024-03-20 2024-03-22 2024-03-27 2024-04-02'.split(' ') },

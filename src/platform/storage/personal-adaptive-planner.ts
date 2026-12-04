@@ -231,7 +231,7 @@ export async function applyPersonalAdaptiveInside(database: SQLiteDatabase, inpu
   await requireTransaction(database);
   const views = await readAllAdaptivePersonalInside(database); const current = views.get(choreId);
   if (!current) throw new Error('実施対象の個人家事を初期化してください。');
-  const recoveryWindowRadius = operation.type === 'complete' && operation.completedAt
+  const recoveryWindowRadius = operation.type === 'complete'
     ? input.chores.find(chore => chore.id === choreId)?.userWindowRadiusDays : undefined;
   const result = await applyAdaptivePersonalOperationInside(database, choreId, operation, {
     ...planning(input, input.prepareGeometry, views, operation.operationId), recoveryWindowRadius,

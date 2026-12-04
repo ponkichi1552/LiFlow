@@ -17,17 +17,28 @@ export interface PersonalCadenceReference {
   /** The next date was recalculated after a backdated completion. */
   recoveredAfterExpiry?: true;
 }
+export type PersonalCadenceDateSelector = (input: {
+  dates: readonly LocalDate[];
+  date: LocalDate;
+  radius: number;
+  recordedOn: LocalDate;
+  initialDays: number | null;
+  ruleDate: LocalDate;
+  /** The base and regular models, followed by the recommendation's shadow dates. */
+  alternatives: readonly [readonly LocalDate[], readonly LocalDate[], readonly LocalDate[]];
+}) => LocalDate | undefined;
+
 export interface PersonalCadenceRecommendation {
   date: LocalDate;
   alternatives: Record<string, LocalDate>;
 }
-export type PersonalCadenceRecommender = (input: {
+export type PersonalCadenceRecommender = ((input: {
   dates: readonly LocalDate[];
   baseline: LocalDate;
   radius: number;
   initialDays: number;
   scores: readonly Record<string, number>[];
-}) => PersonalCadenceRecommendation;
+}) => PersonalCadenceRecommendation) & { selectDate?: PersonalCadenceDateSelector };
 export type ExpiredPersonalCadenceRecovery = (input: {
   dates: readonly LocalDate[];
   additionalDates?: readonly LocalDate[];
@@ -35,7 +46,11 @@ export type ExpiredPersonalCadenceRecovery = (input: {
   window: PersonalCadenceReference;
   recordedOn: LocalDate;
 }) => LocalDate | undefined;
-export type PersonalCadenceLearner = (dates: readonly LocalDate[], repeatedLateRecords: boolean) => { periodDays: number; nextDate: LocalDate } | undefined;
+export type PersonalCadenceLearner = (dates: readonly LocalDate[], repeatedLateRecords: boolean) => {
+  periodDays: number;
+  nextDate: LocalDate;
+  selectDate?: PersonalCadenceDateSelector;
+} | undefined;
 export interface PersonalAdaptiveRoundPlacement extends AdaptiveRoundPlacement {
   /** Original calendar phase used when the personal prediction moves the center. */
   ruleBaseDate?: LocalDate;
