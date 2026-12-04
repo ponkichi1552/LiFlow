@@ -3,7 +3,7 @@ import type { ChoreDefinition, ChoreScheduleEntry, ChoreState, FrequencyMode } f
 import type { LocalDate } from '../../domain/shared/types';
 import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
 import { adaptiveDryingSuitability, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
-import { adaptiveRepresentativeDays, adaptiveNextIntervalDays, adaptiveModelIsDaily } from '../../domain/scheduling/adaptive/models.ts';
+import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { addDays } from '../../domain/scheduling/local-date.ts';
 import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
@@ -76,7 +76,7 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
 function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
   if (!view.plan || !view.state.model) return null;
   const anchor = view.state.lastPlanCompletion?.date ?? view.state.policy.planningAnchorDate;
-  const period = anchor ? adaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : adaptiveRepresentativeDays(view.state.model);
+  const period = anchor ? personalAdaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(view.state.model);
   const radius = chore.userWindowRadiusDays ?? adaptiveWindowRadius(period);
   const width = radius * 2 + 1;
   const extent = radius + Math.floor(width * 1.2) + (radius ? Math.floor(width * 1.5) - width : 0);
@@ -124,7 +124,7 @@ function affected(input: PersonalAdaptiveContext, views: ReadonlyMap<string, Ada
     geometry.weatherForecast, input.fingerprint) : [];
   const candidates = input.chores.flatMap(chore => {
     const view = views.get(chore.id);
-    if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived || adaptiveRoundIsProtected(view.plan, input.today, adaptiveModelIsDaily(view.state.model))) return [];
+    if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived || adaptiveRoundIsProtected(view.plan, input.today, personalAdaptiveModelIsDaily(view.state.model))) return [];
     const range = searchableDates(view, chore)!;
     const outdoorDrying = personalLaundryDryingWindow(chore);
     const through = outdoorDrying ? addDays(range.through, 1) : range.through;

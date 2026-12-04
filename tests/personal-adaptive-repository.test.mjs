@@ -45,6 +45,31 @@ test('recording a personal chore before its recommendation anchors the next roun
   assert.deepEqual((await h.snapshot()).scheduleEntries.find(row => row.choreId === entry.choreId), entry);
 });
 
+test('the personal recording entry point adopts a confirmed changed cycle and Undo restores the exact prior round', async t => {
+  const h = await fixture(t, values => [values.find(chore => chore.frequencyDaysByMode.balanced === 14 && chore.personalRecipeId === 'liflow-catalog-6.006')
+    ?? values.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
+  const [chore] = h.definitions;
+  const id = chore.id;
+  let date = localDateFromDate(new Date());
+  let receipt; let preChange;
+  for (const gap of [0, 14, 14, 14, 14, 14, 14, 7, 7, 7]) {
+    date = addDays(date, gap);
+    h.clock(date);
+    preChange = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, date);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(preChange.state.model.method, 'median');
+  assert.deepEqual(published.state.model, { method: 'recentCadence', days: 7 });
+  assert.equal(published.plan.originalBaseDate, addDays(date, 7));
+  assert.ok((await h.snapshot()).scheduleEntries.some(entry => entry.choreId === id && entry.cycleBaseDate === addDays(date, 7)));
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const undone = await readAdaptivePersonalInside(h.database, id);
+  assert.deepEqual(undone.state.model, preChange.state.model);
+  assert.deepEqual(undone.plan, preChange.plan);
+});
+
 test('a dated private record works for an unscheduled catalog chore and Undo leaves it unregistered', async t => {
   const h = await fixture(t, values => values.slice(0, 1));
   const before = await h.snapshot();

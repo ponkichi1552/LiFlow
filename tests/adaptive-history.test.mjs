@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 const { replayAdaptiveHistory, adaptiveModeConversionDays } = await import('../src/domain/scheduling/adaptive/history.ts');
+const { adaptiveWindowRadius } = await import('../src/domain/scheduling/adaptive/models.ts');
+const { personalAdaptiveNextIntervalDays } = await import('../src/domain/scheduling/adaptive/personal-models.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const baseline = { choreId: 'personal-bathroom', kind: 'personal', mode: 'balanced',
@@ -20,6 +22,98 @@ const every = (gaps, change = {}) => {
   let day = '2026-01-01';
   return [complete(1, day, change), ...gaps.map((gap, i) => complete(i + 2, day = addDays(day, gap), change))];
 };
+
+function replayCadenceChange(intervals, options = {}, policy = baseline) {
+  const drafts = every(intervals, { cadenceChange: 1, initialDays: policy.initialDays.balanced });
+  const events = []; const forecasts = []; const states = [];
+  for (const [index, draft] of drafts.entries()) {
+    const previous = states.at(-1);
+    const date = previous?.forecast?.dates[previous.forecast.adoptedMethod];
+    const radius = previous && adaptiveWindowRadius(personalAdaptiveNextIntervalDays(previous.model, events.at(-1).localDate));
+    const displayedWindow = date && radius ? { revision: `w-${index}`, from: addDays(date, -radius), through: addDays(date, radius) } : null;
+    const event = { ...draft, displayedWindow, ...options[index] };
+    events.push(event);
+    const state = replay(events, { policy, forecasts, capture: {
+      afterOperationId: event.operationId, forRoundId: `round-${index + 2}`, createdAt: event.recordedAt,
+    } });
+    states.push(state);
+    if (state.forecast) forecasts.push(state.forecast);
+  }
+  return { events, forecasts, states };
+}
+
+test('cadence change needs three separated gaps and an independently issued win and Undo restores the preceding period', () => {
+  const original = [14, 14, 14, 14, 14, 14];
+  const { states, events, forecasts } = replayCadenceChange([...original, 7, 7, 7]);
+  assert.equal(states.at(-3).model.method, 'median');
+  const shadow = states.at(-2).forecast;
+  assert.equal(states.at(-2).model.method, 'median');
+  assert.equal(shadow.cadenceChangeDate, events.at(-1).localDate);
+  assert.deepEqual(states.at(-1).model, { method: 'recentCadence', days: 7 });
+  assert.equal(states.at(-1).forecast.adoptedMethod, 'recentCadence');
+  assert.equal(states.at(-1).forecast.dates.recentCadence, addDays(events.at(-1).localDate, 7));
+  assert.equal(replay([...events, undo(events.length + 1, events.at(-1))], { forecasts }).model.days, 14);
+
+  const delay = replayCadenceChange([...original, 18, 10, 14]);
+  assert.ok(delay.states.every(state => state.model.method !== 'recentCadence' && !state.forecast?.cadenceChangeDate));
+  const overlap = replayCadenceChange([6, 7, 8, 8, 9, 9, 9]);
+  assert.ok(overlap.states.every(state => state.model.method !== 'recentCadence'));
+
+  const jump = [4, 4, 4, 4, 4, 4, 19, 19, 19];
+  assert.notEqual(replayCadenceChange(jump).states.at(-1).model.method, 'recentCadence', 'a very large increase needs a fourth gap');
+  assert.deepEqual(replayCadenceChange([...jump, 19]).states.at(-1).model, { method: 'recentCadence', days: 19 });
+});
+
+test('cadence change respects displayed windows and discards retroactive candidate wins', () => {
+  const intervals = [14, 14, 14, 14, 14, 14, 7, 7, 7];
+  const actual = every(intervals).at(-1).localDate;
+  const alreadyInRange = replayCadenceChange(intervals, {
+    9: { displayedWindow: { revision: 'observed', from: actual, through: addDays(actual, 4) } },
+  });
+  assert.equal(alreadyInRange.states.at(-1).model.method, 'median', 'a hit inside the published interval is not a loss');
+  const deliberatelyPlaced = replayCadenceChange(intervals, { 9: { displayedWindow: null, displayedDate: actual } });
+  assert.notEqual(deliberatelyPlaced.states.at(-1).model.method, 'recentCadence', 'the placed date, not the cycle anchor, is what the person saw');
+  const loggedLate = replayCadenceChange(intervals, {
+    8: { recordedAt: `${addDays(actual, 1)}T12:00:00.000Z` },
+    9: { recordedAt: `${addDays(actual, 2)}T12:00:00.000Z` },
+  });
+  assert.equal(loggedLate.states.at(-2).forecast.cadenceChangeDate, actual);
+  assert.notEqual(loggedLate.states.at(-1).model.method, 'recentCadence', 'the forecast was made after the actual completion');
+  const manual = replayCadenceChange(intervals, { 7: { cadenceChange: false } });
+  assert.equal(manual.states.at(-2).forecast.cadenceChangeDate, undefined);
+  assert.notEqual(manual.states.at(-1).model.method, 'recentCadence');
+});
+
+test('legacy completion journals never issue retrospective cadence-change forecasts', () => {
+  const events = every([14, 14, 14, 14, 14, 14, 7, 7, 7]);
+  const forecasts = [];
+  for (const event of events) {
+    const first = event.sequence === 1;
+    const state = replay(events.slice(0, event.sequence), { forecasts, capture: {
+      afterOperationId: event.operationId, forRoundId: `round-${event.sequence + 1}`, createdAt: event.recordedAt,
+    } });
+    assert.ok(first || state.scores.length > 0);
+    assert.ok(state.forecast && !state.forecast.cadenceChangeDate);
+    assert.notEqual(state.model.method, 'recentCadence');
+    forecasts.push(state.forecast);
+  }
+  assert.equal(replay(events, { forecasts }).scores.length, events.length - 1);
+});
+
+test('cadence change does not count in-window completions as errors or switch again after a single miss', () => {
+  const policy = { ...baseline, initialDays: { ...baseline.initialDays, balanced: 7 } };
+  const stable = [7, 7, 7, 7, 14, 14, 14, 14, 14];
+  const { states } = replayCadenceChange([...stable, 13, 12, 12, 11], {}, policy);
+  for (const state of states.slice(-5)) assert.deepEqual(state.model, { method: 'recentCadence', days: 14 });
+  for (const state of states.slice(-4, -1)) assert.equal(state.scores.at(-1).errors.recentCadence, 0);
+  assert.equal(states.at(-1).scores.at(-1).errors.recentCadence, 1);
+  const again = replayCadenceChange([...stable, 14, 21, 21, 21], {}, policy).states;
+  assert.deepEqual(again.at(-1).model, { method: 'recentCadence', days: 21 });
+  assert.notEqual(again.at(-1).epoch, again.at(-2).epoch);
+  const returned = replayCadenceChange([7, 7, 7, 7, 7, 7, 14, 14, 14, 7, 7, 7], {}, policy).states;
+  assert.deepEqual(returned.at(-3).model, { method: 'recentCadence', days: 14 });
+  assert.notEqual(returned.at(-2).model.method, 'recentCadence', 'another method proved itself twice after the temporary cadence ended');
+});
 
 test('adaptive ordered history learns after three actual intervals without manufacturing elapsed-time observations', () => {
   const events = every([60, 60, 60]);

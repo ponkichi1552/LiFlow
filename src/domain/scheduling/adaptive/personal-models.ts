@@ -1,0 +1,58 @@
+import type { LocalDate } from '../../shared/types';
+import { daysBetween } from '../local-date.ts';
+import {
+  adaptiveModelIsDaily, adaptiveNextIntervalDays, adaptiveRepresentativeDays, predictAdaptiveDate, weightedIntervalMedian,
+} from './models.ts';
+import type { AdaptiveForecastScore, AdaptiveMethod, AdaptiveModel } from './models';
+
+export type PersonalAdaptiveMethod = AdaptiveMethod | 'recentCadence';
+export type PersonalAdaptiveModel = AdaptiveModel | { method: 'recentCadence'; days: number };
+export interface PersonalAdaptiveForecastScore extends Omit<AdaptiveForecastScore, 'errors'> {
+  errors: Partial<Record<PersonalAdaptiveMethod, number>>;
+}
+
+/** The new personal method chooses a different period with the same date and window rules. */
+function periodModel(model: PersonalAdaptiveModel): AdaptiveModel {
+  return model.method === 'recentCadence' ? { method: 'median', days: model.days } : model;
+}
+
+export function personalAdaptiveRepresentativeDays(model: PersonalAdaptiveModel) {
+  return adaptiveRepresentativeDays(periodModel(model));
+}
+
+export function personalAdaptiveNextIntervalDays(model: PersonalAdaptiveModel, completedDate: LocalDate, ruleDate?: LocalDate) {
+  return adaptiveNextIntervalDays(periodModel(model), completedDate, ruleDate);
+}
+
+export function predictPersonalAdaptiveDate(model: PersonalAdaptiveModel, completedDate: LocalDate, ruleDate?: LocalDate) {
+  return predictAdaptiveDate(periodModel(model), completedDate, ruleDate);
+}
+
+export function personalAdaptiveModelIsDaily(model: PersonalAdaptiveModel) {
+  return adaptiveModelIsDaily(periodModel(model));
+}
+
+type CadenceChange = { days: number; confirmed: boolean };
+
+/** Two gaps can issue a shadow prediction. Three are required to consider a change. */
+export function fitCadenceChange(dates: readonly LocalDate[]): CadenceChange | null {
+  const tail = dates.slice(-9);
+  const gaps = tail.slice(1).map((date, index) => daysBetween(tail[index], date));
+  for (const count of [4, 3, 2]) {
+    if (gaps.length < count + 4) continue;
+    const recent = gaps.slice(-count);
+    const earlier = gaps.slice(-count - 4, -count);
+    const oldDays = [...earlier].sort((a, b) => a - b)[1];
+    const days = Math.round(weightedIntervalMedian(recent));
+    const separated = Math.abs(days - oldDays) >= Math.max(3, oldDays * 0.3);
+    const bandsApart = days > oldDays ? Math.min(...recent) - Math.max(...earlier) : Math.min(...earlier) - Math.max(...recent);
+    const olderSpread = Math.max(...earlier) - Math.min(...earlier);
+    const recentSpread = Math.max(...recent) - Math.min(...recent);
+    if (separated && bandsApart >= 2 && olderSpread <= (oldDays >= 14 ? 2 : 1) && recentSpread <= 1) {
+      // Three identical long gaps can be a run of missed check-ins after a
+      // short routine. Look for one more observation on a large lengthening.
+      return { days, confirmed: count >= (days > oldDays * 2.5 ? 4 : 3) };
+    }
+  }
+  return null;
+}

@@ -12848,6 +12848,26 @@
     "tests": [
       {
         "file": "tests/adaptive-history.test.mjs",
+        "name": "cadence change needs three separated gaps and an independently issued win and Undo restores the preceding period"
+      },
+      {
+        "file": "tests/adaptive-history.test.mjs",
+        "name": "cadence change respects displayed windows and discards retroactive candidate wins"
+      },
+      {
+        "file": "tests/adaptive-history.test.mjs",
+        "name": "legacy completion journals never issue retrospective cadence-change forecasts"
+      },
+      {
+        "file": "tests/adaptive-history.test.mjs",
+        "name": "cadence change does not count in-window completions as errors or switch again after a single miss"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "the personal recording entry point adopts a confirmed changed cycle and Undo restores the exact prior round"
+      },
+      {
+        "file": "tests/adaptive-history.test.mjs",
         "name": "adaptive ordered history learns after three actual intervals without manufacturing elapsed-time observations"
       },
       {
@@ -14472,6 +14492,10 @@
       {
         "file": "tests/calendar-long-cycle-preview.test.mjs",
         "name": "long preview expiry preserves an adopted month-end phase and never overwrites the learned model"
+      },
+      {
+        "file": "tests/calendar-long-cycle-preview.test.mjs",
+        "name": "a changed long cycle previews its observed interval without changing the incomplete original"
       },
       {
         "file": "tests/calendar-long-cycle-preview.test.mjs",

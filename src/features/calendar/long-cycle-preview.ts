@@ -4,8 +4,9 @@ import type { PlannerSnapshot } from '../../platform/storage/repository';
 import { addDays, daysBetween, parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { registeredChoreCycleDays } from '../../domain/chores/cycle-policy.ts';
 import { completionMatchesEntry } from '../../domain/scheduling/completion-matching.ts';
-import { predictAdaptiveDate, roundedAdaptiveDays } from '../../domain/scheduling/adaptive/models.ts';
-import type { AdaptiveModel } from '../../domain/scheduling/adaptive/models';
+import { roundedAdaptiveDays } from '../../domain/scheduling/adaptive/models.ts';
+import { predictPersonalAdaptiveDate } from '../../domain/scheduling/adaptive/personal-models.ts';
+import type { PersonalAdaptiveModel } from '../../domain/scheduling/adaptive/personal-models';
 
 export const LONG_CALENDAR_CYCLE_DAYS = 90;
 export interface LongCalendarPreview { chore: ChoreDefinition; entry: ChoreScheduleEntry; provisional: boolean }
@@ -42,7 +43,7 @@ export function personalLongCalendarPreviews(snapshot: PlannerSnapshot, today: L
     const actual = entries.find(entry => entry.windowEnd >= today);
     if (actual) { result.push({ chore, entry: actual, provisional: false }); continue; }
     const expired = entries.at(-1); if (!expired) continue;
-    let model: AdaptiveModel | undefined = cadence?.calendarModel;
+    let model: PersonalAdaptiveModel | undefined = cadence?.calendarModel;
     if (!model && cadence?.automatic) continue; // An old cached learned model is not a guessed fixed interval.
     model ??= { method: 'median', days };
     const radius = cadence?.windowRadiusDays ?? chore.userWindowRadiusDays ?? chore.windowRadiusDays;
@@ -50,7 +51,7 @@ export function personalLongCalendarPreviews(snapshot: PlannerSnapshot, today: L
     // Seek in the adopted cadence; missed rounds do not need individual materialization.
     try {
       const threshold = addDays(today, -radius); const gap = daysBetween(base, threshold);
-      if (model.method === 'median' || model.method === 'exponential') {
+      if ('days' in model) {
         const interval = roundedAdaptiveDays(model.days);
         base = addDays(base, Math.max(0, Math.ceil(gap / interval) - 1) * interval);
       } else if (model.method === 'alternating') {
@@ -64,7 +65,7 @@ export function personalLongCalendarPreviews(snapshot: PlannerSnapshot, today: L
       if (model.method === 'alternating') model = { ...model, nextOrdinal: model.nextOrdinal + 1 };
       let start: LocalDate; let end: LocalDate;
       try {
-        const next = predictAdaptiveDate(model, base); if (next <= base) break; base = next;
+        const next = predictPersonalAdaptiveDate(model, base); if (next <= base) break; base = next;
         start = addDays(base, -radius);
         end = addDays(base, radius);
         parseLocalDate(start);

@@ -36,6 +36,16 @@ test('long preview expiry preserves an adopted month-end phase and never overwri
   assert.equal(result[0].entry.suggestedDate, '2027-01-31');
   assert.deepEqual(input, before);
 });
+test('a changed long cycle previews its observed interval without changing the incomplete original', () => {
+  const input = snapshot([chore('long', 90)], [entry('pending', 'long', '2026-07-01', '2026-07-08')]);
+  input.personalCadences = { long: { days: 120, automatic: true, windowRadiusDays: 7, calendarModel: { method: 'recentCadence', days: 120 } } };
+  const before = structuredClone(input);
+  const result = personalLongCalendarPreviews(input, day);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].entry.suggestedDate, '2027-02-26');
+  assert.equal(result[0].provisional, true);
+  assert.deepEqual(input, before);
+});
 test('a long round remains the current next round through its final day and advances only after expiry', () => {
   const input = snapshot([chore('annual', 365)], [entry('pending', 'annual', '2026-11-01', '2026-11-07')]);
   assert.equal(personalLongCalendarPreviews(input, day)[0].entry.id, 'pending');

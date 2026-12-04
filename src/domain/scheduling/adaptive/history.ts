@@ -1,9 +1,11 @@
 import type { FrequencyMode, PersonalChoreSchedule } from '../../chores/types';
 import { checkedPersonalSchedule, monthlyIntervalAt, monthlyDateOnOrAfter } from '../../chores/personal-schedule.ts';
 import type { LocalDate } from '../../shared/types';
-import { daysBetween, parseLocalDate } from '../local-date.ts';
-import { adaptiveReferenceLimit, adaptiveRepresentativeDays, chooseAdaptiveMethod, fitAdaptiveModels, predictAdaptiveDate } from './models.ts';
-import type { AdaptiveForecastScore, AdaptiveInterval, AdaptiveMethod, AdaptiveModel } from './models';
+import { addDays, daysBetween, parseLocalDate } from '../local-date.ts';
+import { adaptiveReferenceLimit, adaptiveWindowRadius, chooseAdaptiveMethod, fitAdaptiveModels } from './models.ts';
+import type { AdaptiveInterval, AdaptiveMethod, AdaptiveModel } from './models';
+import { fitCadenceChange, personalAdaptiveRepresentativeDays, predictPersonalAdaptiveDate } from './personal-models.ts';
+import type { PersonalAdaptiveForecastScore, PersonalAdaptiveMethod, PersonalAdaptiveModel } from './personal-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
 
 export interface AdaptiveHistoryPolicy {
@@ -28,32 +30,37 @@ export type AdaptiveHistoryEvent = HistoryOperation & (
       displayedWindow: { revision: string; from: LocalDate; through: LocalDate } | null | 'missing';
       /** The actual published date-only plan also needs an exact Undo target. */
       planRevision?: string;
+      /** Only completions written with this version may issue a cadence-change prediction. */
+      cadenceChange?: 1 | false;
+      displayedDate?: LocalDate;
       ruleDate?: LocalDate }
   | { type: 'undo'; completionId: string; targetOperationId: string }
 );
 export interface AdaptivePriorForecast {
   id: string; sourceOperationId: string; sourceSequence: number; sourceRevision: string; epoch: string;
   sourceUnitOperationId: string;
-  forRoundId: string; createdAt: string; adoptedMethod: AdaptiveMethod;
-  dates: Partial<Record<AdaptiveMethod, LocalDate>>;
+  forRoundId: string; createdAt: string; adoptedMethod: PersonalAdaptiveMethod;
+  dates: Partial<Record<PersonalAdaptiveMethod, LocalDate>>;
+  cadenceChangeDate?: LocalDate;
 }
 interface Unit {
   operationId: string; completionId: string; date: LocalDate; initialDays: number;
   segment: string; generation: string; ordinal: number;
+  cadenceEvidence: boolean;
 }
 interface NormalizedInterval { ratio: number; segment: string; generation: string }
 export interface AdaptiveHistoryState {
-  policy: AdaptiveHistoryPolicy; model: AdaptiveModel | null; revision: string; epoch: string;
+  policy: AdaptiveHistoryPolicy; model: PersonalAdaptiveModel | null; revision: string; epoch: string;
   lastCompletedDate: LocalDate | null; validUnitCount: number; validIntervalCount: number;
   /** Physical completion can suppress a shared/private duplicate without becoming a learning observation. */
   lastPlanCompletion: { operationId: string; completionId: string; roundId: string; date: LocalDate; origin: 'personal' | 'shared'; ruleDate?: LocalDate } | null;
-  scores: AdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
+  scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
 const modes: readonly FrequencyMode[] = ['frequent', 'balanced', 'relaxed'];
 const finiteDays = (value: number | null) => value === null || Number.isFinite(value) && value > 0;
-function copyModel(model: AdaptiveModel | null): AdaptiveModel | null { return model ? { ...model } : null; }
-function initialModel(policy: AdaptiveHistoryPolicy): AdaptiveModel | null {
+function copyModel(model: PersonalAdaptiveModel | null): PersonalAdaptiveModel | null { return model ? { ...model } : null; }
+function initialModel(policy: AdaptiveHistoryPolicy): PersonalAdaptiveModel | null {
   if (policy.kind !== 'personal') return null;
   if (policy.schedule?.once) return null;
   if (policy.schedule?.monthlyDay !== undefined) return { method: 'monthlyDate', day: policy.schedule.monthlyDay, anchor: policy.schedule.startDate };
@@ -67,12 +74,93 @@ function calendarMonthsAfter(date: LocalDate, months: number): LocalDate {
   return new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), day)).toISOString().slice(0, 10) as LocalDate;
 }
 /** Calendar conversion uses a whole actual calendar period, never time remaining in its current round. */
-export function adaptiveModeConversionDays(model: AdaptiveModel, completed: LocalDate): number {
+export function adaptiveModeConversionDays(model: PersonalAdaptiveModel, completed: LocalDate): number {
   if (model.method === 'monthlyDate') return monthlyIntervalAt(monthlyDateOnOrAfter(completed, model.day), model.day);
   if (model.method === 'monthEnd') return daysBetween(completed, calendarMonthsAfter(completed, model.months));
   if (model.method === 'weekly') return model.weeks * 7;
   if (model.method === 'alternating') return (model.even + model.odd) / 2;
   return model.days;
+}
+
+function distanceToWindow(date: LocalDate, window: { from: LocalDate; through: LocalDate }) {
+  return Math.max(0, daysBetween(date, window.from), daysBetween(window.through, date));
+}
+
+function forecastPredatesCompletion(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>) {
+  return pinnedClockAt(Date.parse(forecast.createdAt), event.timeZone).date < event.localDate;
+}
+
+function cadenceChangeWon(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>, sourceDate: LocalDate | undefined) {
+  const { displayedWindow: window, localDate: actual } = event;
+  if (!sourceDate || !forecast.cadenceChangeDate || window === 'missing' || !forecastPredatesCompletion(forecast, event)) return false;
+  if (!window) {
+    const previous = event.displayedDate ?? forecast.dates[forecast.adoptedMethod];
+    return Boolean(previous && previous !== actual && forecast.cadenceChangeDate === actual);
+  }
+  const oldRadius = Math.floor(daysBetween(window.from, window.through) / 2);
+  const proposedDays = daysBetween(sourceDate, forecast.cadenceChangeDate);
+  if (proposedDays <= 0) return false;
+  const radius = Math.min(oldRadius, adaptiveWindowRadius(proposedDays));
+  return distanceToWindow(actual, window) > 0
+    && Math.abs(daysBetween(forecast.cadenceChangeDate, actual)) <= radius;
+}
+
+function priorForecastErrors(forecast: AdaptivePriorForecast, event: Extract<AdaptiveHistoryEvent, { type: 'complete' }>):
+  PersonalAdaptiveForecastScore['errors'] | undefined {
+  const window = event.displayedWindow;
+  // Use the real published window to score a selected change model. A fixed
+  // shared radius for its challengers avoids giving a longer period free wins.
+  const useWindow = forecast.adoptedMethod === 'recentCadence';
+  if (useWindow && (event.cadenceChange === false || window === 'missing' || !forecastPredatesCompletion(forecast, event))) return undefined;
+  if (!useWindow || window === 'missing') return Object.fromEntries(Object.entries(forecast.dates)
+    .map(([method, date]) => [method, Math.abs(daysBetween(date, event.localDate))]));
+  if (!window) return Object.fromEntries(Object.entries(forecast.dates).map(([method, date]) => [
+    method, Math.abs(daysBetween(method === 'recentCadence' ? event.displayedDate ?? date : date, event.localDate)),
+  ]));
+  const radius = Math.floor(daysBetween(window.from, window.through) / 2);
+  return Object.fromEntries(Object.entries(forecast.dates).map(([method, date]) => [method, method === 'recentCadence'
+    ? distanceToWindow(event.localDate, window) : Math.max(0, Math.abs(daysBetween(date, event.localDate)) - radius)]));
+}
+
+/** Compare methods against the last consecutive, genuinely observed windows. */
+function cadenceRecovery(candidates: readonly AdaptiveModel[], scores: readonly PersonalAdaptiveForecastScore[]) {
+  for (const weights of [[1, 1.25, 1.5], [1, 1.5]]) {
+    if (scores.length < weights.length) continue;
+    const observations = scores.slice(-weights.length);
+    const before = observations.map(row => row.errors.recentCadence ?? 0);
+    const previousLoss = before.reduce((total, days, i) => total + days * weights[i], 0);
+    let best: AdaptiveMethod | undefined;
+    let bestLoss = Infinity;
+    let bestWorst = Infinity;
+    for (const { method } of candidates) {
+      // Two wins establish an interval, but give too little evidence to
+      // restore a weekday, month-end or alternating phase directly.
+      if (weights.length === 2 && method !== 'median' && method !== 'exponential') continue;
+      const errors = observations.map(row => row.errors[method] ?? Infinity);
+      if (errors.filter((days, i) => days < before[i]).length < 2) continue;
+      const loss = errors.reduce((total, days, i) => total + days * weights[i], 0);
+      const worst = Math.max(...errors);
+      if (previousLoss - loss < Math.max(weights.length === 3 ? 1.875 : 0, previousLoss * 0.2)) continue;
+      if (loss < bestLoss || loss === bestLoss && worst < bestWorst) {
+        best = method;
+        bestLoss = loss;
+        bestWorst = worst;
+      }
+    }
+    if (best) return best;
+  }
+  return undefined;
+}
+
+function supportsCalendarRecovery(model: AdaptiveModel, recentDates: readonly LocalDate[]) {
+  if (model.method === 'median' || model.method === 'exponential') return true;
+  const dates = recentDates.slice(-4);
+  const latest = dates.at(-1);
+  if (dates.length < 4 || !latest) return false;
+  const gaps = dates.slice(1).map((date, i) => daysBetween(dates[i], date));
+  const nextGap = daysBetween(latest, predictPersonalAdaptiveDate(model, latest));
+  const radius = adaptiveWindowRadius(personalAdaptiveRepresentativeDays(model));
+  return nextGap >= Math.min(...gaps) - radius && nextGap <= Math.max(...gaps) + radius;
 }
 function checkedEvents(events: readonly AdaptiveHistoryEvent[], fingerprint: (value: unknown) => string): AdaptiveHistoryEvent[] {
   const operations = new Map<string, string>();
@@ -117,12 +205,14 @@ export function replayAdaptiveHistory(input: {
     if (event.type === 'complete') {
       parseLocalDate(event.localDate);
       if (!event.completionId || !event.roundId || !event.timeZone || !['personal', 'shared'].includes(event.origin)
-        || !modes.includes(event.mode) || !finiteDays(event.initialDays)) throw new Error('家事の実施記録を確認してください。');
+        || !modes.includes(event.mode) || !finiteDays(event.initialDays)
+        || event.cadenceChange !== undefined && event.cadenceChange !== 1 && event.cadenceChange !== false) throw new Error('家事の実施記録を確認してください。');
       if (!validatedZones.has(event.timeZone)) {
         pinnedClockAt(0, event.timeZone);
         validatedZones.add(event.timeZone);
       }
       if (event.ruleDate !== undefined) parseLocalDate(event.ruleDate);
+      if (event.displayedDate !== undefined) parseLocalDate(event.displayedDate);
       if (event.displayedWindow && event.displayedWindow !== 'missing') {
         parseLocalDate(event.displayedWindow.from); parseLocalDate(event.displayedWindow.through);
         if (!event.displayedWindow.revision || event.displayedWindow.from > event.displayedWindow.through) throw new Error('表示済みの実施期間を確認してください。');
@@ -177,16 +267,19 @@ export function replayAdaptiveHistory(input: {
   let model = initialModel(policy); let revision = input.fingerprint(['adaptive-history-v1', policy]);
   let lastCompletedDate: LocalDate | null = null;
   let lastUnitOperationId: string | null = null;
-  let modeBasis: { mode: FrequencyMode; initialDays: number; model: AdaptiveModel; days: number } | null = null;
-  const issues: AdaptiveHistoryState['issues'] = []; const scores: AdaptiveForecastScore[] = [];
+  let modeBasis: { mode: FrequencyMode; initialDays: number; model: PersonalAdaptiveModel; days: number } | null = null;
+  const issues: AdaptiveHistoryState['issues'] = []; const scores: PersonalAdaptiveForecastScore[] = [];
   const validForecasts = new Map<string, AdaptivePriorForecast>();
   const sameDayForecastCarry = new Set<string>();
   const forecastBySource = new Map<string, AdaptivePriorForecast[]>();
   for (const forecast of input.forecasts) {
     if (!forecast.id || !forecast.forRoundId || !forecast.sourceUnitOperationId || !Number.isSafeInteger(forecast.sourceSequence) || !Number.isFinite(Date.parse(forecast.createdAt))) throw new Error('保存済みの事前予測を確認してください。');
     for (const date of Object.values(forecast.dates)) parseLocalDate(date);
+    if (forecast.cadenceChangeDate !== undefined) parseLocalDate(forecast.cadenceChangeDate);
     forecastBySource.set(forecast.sourceOperationId, [...(forecastBySource.get(forecast.sourceOperationId) ?? []), forecast]);
   }
+  let cadenceChange: ReturnType<typeof fitCadenceChange> = null;
+  let recentScores: PersonalAdaptiveForecastScore[] = [];
   let latestCandidates: AdaptiveModel[] = [];
   const eligible = () => policy.kind === 'personal' && policy.enabled && policy.fixedDays === null && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined && policy.initialDays[policy.mode] !== null;
   const fit = (previous: number) => {
@@ -229,7 +322,7 @@ export function replayAdaptiveHistory(input: {
           if (!modeBasis) {
             if ((model.method === 'monthEnd' || model.method === 'weekly') && !lastCompletedDate) throw new Error('暦周期の実施日を確認してください。');
             modeBasis = { mode: beforeMode, initialDays: beforeBase, model: { ...model },
-              days: model.method === 'median' || model.method === 'exponential' ? model.days
+              days: 'days' in model ? model.days
                 : adaptiveModeConversionDays(model, lastCompletedDate!) };
           }
           model = policy.mode === modeBasis.mode ? copyModel(modeBasis.model)
@@ -245,7 +338,7 @@ export function replayAdaptiveHistory(input: {
       if (enabledChanged) {
         policy.enabled = event.enabled!;
         if (policy.enabled && eligible() && model) {
-          const fitted = fit(adaptiveRepresentativeDays(model));
+          const fitted = fit(personalAdaptiveRepresentativeDays(model));
           model = fitted.find(candidate => candidate.method === model!.method) ?? model;
         }
       }
@@ -270,6 +363,8 @@ export function replayAdaptiveHistory(input: {
         segment = `settings:${event.operationId}`;
         epoch = segment;
         latestCandidates = [];
+        cadenceChange = null;
+        recentScores = [];
         applied = true;
       }
     } else if (event.type === 'complete' && activeOperations.has(event.operationId)) {
@@ -289,21 +384,34 @@ export function replayAdaptiveHistory(input: {
       if (event.displayedWindow === 'missing') issues.push({ operationId: event.operationId, kind: 'missingWindow' });
       if (eligible() && matchesPolicy && expectedBase !== null) {
         const unit: Unit = { operationId: event.operationId, completionId: event.completionId, date: event.localDate,
-          initialDays: expectedBase, segment, generation, ordinal: units.length };
+          initialDays: expectedBase, segment, generation, ordinal: units.length,
+          cadenceEvidence: event.displayedWindow !== 'missing' && event.cadenceChange !== false };
         insertUnit(unit);
         const forecast = lastUnitOperationId ? validForecasts.get(lastUnitOperationId) : undefined;
-        if (forecast && (forecast.forRoundId === event.roundId || sameDayForecastCarry.has(forecast.id)) && forecast.epoch === epoch
-          && forecast.sourceSequence < event.sequence && Date.parse(forecast.createdAt) < Date.parse(event.recordedAt)) {
-          scores.push({ epoch, completionId: event.completionId, errors: Object.fromEntries(Object.entries(forecast.dates)
-            .map(([method, date]) => [method, Math.abs(daysBetween(date, event.localDate))])) });
-        }
+        const prior = forecast && (forecast.forRoundId === event.roundId || sameDayForecastCarry.has(forecast.id)) && forecast.epoch === epoch
+          && forecast.sourceSequence < event.sequence && Date.parse(forecast.createdAt) < Date.parse(event.recordedAt) ? forecast : undefined;
+        const errors = prior && priorForecastErrors(prior, event);
+        const score = errors ? { epoch, completionId: event.completionId, errors } : undefined;
+        if (score) scores.push(score);
         const previousModel = model!;
-        latestCandidates = fit(adaptiveRepresentativeDays(previousModel));
+        latestCandidates = fit(personalAdaptiveRepresentativeDays(previousModel));
+        if (previousModel.method === 'recentCadence' && score && unit.cadenceEvidence) {
+          recentScores = recentScores.at(-1)?.epoch === epoch ? [...recentScores.slice(-2), score] : [score];
+        } else recentScores = [];
+        const observed = event.cadenceChange === 1 && !policy.schedule?.calendarTiming ? segmentUnits.get(segment)?.slice(-9) : undefined;
+        const recentDates = observed?.at(-1) === unit ? observed.slice(observed.findLastIndex(row => !row.cadenceEvidence) + 1).map(row => row.date) : [];
+        cadenceChange = fitCadenceChange(recentDates);
         const window = event.displayedWindow;
-        const mayUpdate = window !== 'missing' && (window === null || event.localDate < window.from || event.localDate > window.through);
+        const mayUpdate = previousModel.method === 'recentCadence' ? (errors?.recentCadence ?? 0) > 0
+          : window !== 'missing' && (window === null || event.localDate < window.from || event.localDate > window.through);
         if (mayUpdate && latestCandidates.length) {
-          const selected = chooseAdaptiveMethod(model!.method, scores, epoch, latestCandidates.map(candidate => candidate.method));
-          const fitted = latestCandidates.find(candidate => candidate.method === selected);
+          const selected = previousModel.method === 'recentCadence'
+            ? cadenceRecovery(latestCandidates.filter(candidate => supportsCalendarRecovery(candidate, recentDates)), recentScores)
+            : chooseAdaptiveMethod(previousModel.method, scores, epoch, latestCandidates.map(candidate => candidate.method));
+          const fitted: PersonalAdaptiveModel | undefined = cadenceChange?.confirmed && prior
+            && cadenceChangeWon(prior, event, completedByOperation.get(prior.sourceUnitOperationId)?.localDate)
+            ? { method: 'recentCadence', days: cadenceChange.days }
+            : latestCandidates.find(candidate => candidate.method === selected);
           if (fitted) {
             const previous = model!;
             model = { ...fitted };
@@ -311,7 +419,9 @@ export function replayAdaptiveHistory(input: {
               model.anchor = event.ruleDate ?? (previous as Extract<AdaptiveModel, { method: 'weekly' | 'monthEnd' }>).anchor;
               if (model.method === 'weekly' && previous.method === 'weekly') model.weekday = previous.weekday;
             }
-            if (previous.method !== model.method) epoch = `method:${event.operationId}:${model.method}`;
+            if (previous.method !== model.method || model.method === 'recentCadence' && 'days' in previous && previous.days !== model.days) {
+              epoch = `method:${event.operationId}:${model.method}`;
+            }
           }
         } else if (model?.method === 'alternating') {
           model = { ...model, nextOrdinal: model.nextOrdinal + 1 };
@@ -319,7 +429,7 @@ export function replayAdaptiveHistory(input: {
         if (previousModel.method === model?.method && (model?.method === 'weekly' || model?.method === 'monthEnd') && event.ruleDate) {
           // Closing a calendar round advances its phase even when its interval
           // parameters remain frozen by an in-window completion.
-          predictAdaptiveDate(model, event.localDate, event.ruleDate);
+          predictPersonalAdaptiveDate(model, event.localDate, event.ruleDate);
           model = { ...model, anchor: event.ruleDate };
         }
         lastUnitOperationId = event.operationId;
@@ -327,6 +437,8 @@ export function replayAdaptiveHistory(input: {
         segment = `unobserved:${event.operationId}`;
         epoch = segment;
         latestCandidates = [];
+        cadenceChange = null;
+        recentScores = [];
         lastUnitOperationId = null;
       }
     } else if (event.type === 'undo') applied = true;
@@ -349,13 +461,15 @@ export function replayAdaptiveHistory(input: {
       || Date.parse(capture.createdAt) < Date.parse(last.recordedAt)) throw new Error('過去の事前予測は作成できません。');
     if (appliedOperations.has(last.operationId) && eligible() && model && lastCompletedDate && lastUnitOperationId && lastPlanEvent?.origin !== 'shared') {
       const dates: AdaptivePriorForecast['dates'] = {};
-      for (const candidate of latestCandidates) dates[candidate.method] = predictAdaptiveDate(candidate, lastCompletedDate);
+      for (const candidate of latestCandidates) dates[candidate.method] = predictPersonalAdaptiveDate(candidate, lastCompletedDate);
       // The adopted method is its actual frozen model, never a newly fitted shadow version.
-      dates[model.method] = predictAdaptiveDate(model, lastCompletedDate);
+      dates[model.method] = predictPersonalAdaptiveDate(model, lastCompletedDate);
+      const proposed = cadenceChange ? addDays(lastCompletedDate, cadenceChange.days) : undefined;
       forecast = { id: input.fingerprint(['forecast', revision, forRoundId]), sourceOperationId: last.operationId,
         sourceSequence: last.sequence, sourceRevision: revision, epoch, forRoundId, createdAt: capture.createdAt,
         sourceUnitOperationId: lastUnitOperationId,
-        adoptedMethod: model.method, dates };
+        adoptedMethod: model.method, dates,
+        ...(proposed && proposed !== dates[model.method] ? { cadenceChangeDate: proposed } : {}) };
     }
   }
   const lastPlanCompletion = lastPlanEvent ? { operationId: lastPlanEvent.operationId, completionId: lastPlanEvent.completionId,

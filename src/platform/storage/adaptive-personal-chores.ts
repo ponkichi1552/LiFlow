@@ -273,6 +273,8 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
       displayedWindow: plan ? plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow } : null : 'missing',
+      ...(operation.origin === 'personal' ? { cadenceChange: plan && !plan.manualDate && !plan.manualTime ? 1 : false } : {}),
+      ...(operation.origin === 'personal' && plan && !plan.displayedWindow ? { displayedDate: plan.recommendedDate } : {}),
       ...(plan ? { planRevision: operation.planRevision } : {}),
       ...(plan ? { ruleDate: plan.originalBaseDate } : {}) } as Omit<AdaptiveHistoryEvent, 'sequence'>;
   } else if (operation.type === 'undo') {

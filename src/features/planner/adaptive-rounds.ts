@@ -4,7 +4,7 @@ import { daysBetween, addDays } from '../../domain/scheduling/local-date.ts';
 import type { AdaptiveHistoryState } from '../../domain/scheduling/adaptive/history';
 import type { AdaptiveRoundPlacement, AdaptivePlacementLoad, AdaptivePlacementTask } from '../../domain/scheduling/adaptive/placement';
 import { initialAdaptiveBaseDate, placeAdaptiveRounds } from '../../domain/scheduling/adaptive/placement.ts';
-import { adaptiveRepresentativeDays, adaptiveNextIntervalDays, predictAdaptiveDate, adaptiveModelIsDaily } from '../../domain/scheduling/adaptive/models.ts';
+import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, predictPersonalAdaptiveDate, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
 import type { prepareAdaptivePlacementInput } from './adaptive-input';
 import { personalChoreUsesWeather, personalLaundryDryingWindow } from '../weather/chore-weather.ts';
 import { monthlyDateOnOrAfter, monthlyIntervalAt } from '../../domain/chores/personal-schedule.ts';
@@ -32,8 +32,8 @@ export function planPersonalAdaptiveRounds(input: {
       : schedule ? undefined : state.policy.planningAnchorDate;
     // History already advances the adopted model's calendar phase. The last
     // completion may still carry a rule date issued by a different model.
-    let periodDays = anchor ? adaptiveNextIntervalDays(model, anchor, model.method === 'monthlyDate' ? completion?.ruleDate : undefined) : adaptiveRepresentativeDays(model);
-    const baseDate = anchor ? predictAdaptiveDate(model, anchor, model.method === 'monthlyDate' ? completion?.ruleDate : undefined)
+    let periodDays = anchor ? personalAdaptiveNextIntervalDays(model, anchor, model.method === 'monthlyDate' ? completion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(model);
+    const baseDate = anchor ? predictPersonalAdaptiveDate(model, anchor, model.method === 'monthlyDate' ? completion?.ruleDate : undefined)
       : schedule ? schedule.monthlyDay !== undefined ? monthlyDateOnOrAfter(schedule.startDate, schedule.monthlyDay) : schedule.startDate
         : previous?.originalBaseDate ?? initialAdaptiveBaseDate({ today: input.today, periodDays, ownerId: input.ownerId,
         choreId: chore.id, version: state.policy.version, fingerprint: input.fingerprint });
@@ -41,7 +41,7 @@ export function planPersonalAdaptiveRounds(input: {
     const newlyInitial = !anchor && !previous && !schedule;
     const purpose = newlyInitial ? 'initial' : trigger === 'replan' || trigger === 'settings' && request.globalModeChange ? 'automatic' : 'nextRound';
     return { id: roundId, choreId: chore.id, baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
-      purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily: adaptiveModelIsDaily(model),
+      purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily: personalAdaptiveModelIsDaily(model),
       windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();
