@@ -2,6 +2,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { sharedChoreRecordTargets } from '../src/features/planner/shared-chore-record-targets.ts';
 import { buildHomeRows } from '../src/features/sharing/v2-ui/home-rows.ts';
 import { v2CalendarProjection } from '../src/features/sharing/v2-ui/calendar-projection.ts';
 import { homeReviewData, homeReviewScenarios, homeReviewViewer } from '../src/features/development/ui-review/home-review-data.ts';
@@ -141,6 +142,97 @@ test('personal completion recording groups three frequent chores by distinct day
   assert.doesNotMatch(screen.text(), /よく記録する家事/u);
 });
 
+test('personal recording opens overdue chores first once, keeps Undo in place and evaluates the chosen day', async t => {
+  const today = '2026-12-04';
+  const definitions = ['棚A', '棚B', '棚C', '棚D', '棚E', '棚F', '棚G'];
+  const [overdue, frequent, dueToday, done, fixed, shared, legacy] = definitions;
+  const chores = definitions.map(id => ({ id, name: id, householdId: 'private', category: '掃除', enabled: true }));
+  const entry = (id, end) => ({ id: 'round-' + id, householdId: 'private', choreId: id,
+    windowStart: '2026-12-01', windowEnd: end, suggestedDate: end });
+  const history = (id, day) => ({ id: id + day, choreId: id, outcome: 'completed', completedLocalDate: day });
+  const original = {
+    today, settings: { setupCompleted: true }, chores, sharedManagedPersonalChoreIds: [shared],
+    personalCadences: { [fixed]: { fixedRecordDate: '2026-12-02' } },
+    scheduleEntries: [entry(overdue, '2026-12-02'), entry(dueToday, today), entry(done, '2026-12-02'),
+      entry(fixed, '2026-12-02'), entry(shared, '2026-12-02'), entry(legacy, '2026-12-02')],
+    completions: [overdue, frequent].flatMap(id => ['2026-11-28', '2026-11-29'].map(day => history(id, day))).concat(
+      { ...history(done, '2026-12-03'), scheduleEntryId: 'round-' + done }, history(legacy, '2026-12-01')),
+  };
+  let snapshot = original;
+  let changeDay;
+  const writes = [];
+  const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
+    exportName: 'RecordChoreScreen', props: { onBack() {} }, mocks: {
+      '@/features/calendar/calendar-field': { CalendarField: props => { changeDay = props.onDate; return null; } },
+      '@/hooks/use-planner-data': { usePlannerData: () => ({ database: {}, snapshot, refresh: async () => {} }) },
+      '@/features/google-sync/coordinator': { syncGoogleTasksAfterLocalCompletion() {} },
+      '@/platform/storage/repository': {
+        recordPersonalChore: async (_db, id, day) => {
+          writes.push([id, day]);
+          const receipt = { ...history(id, day), manualRecord: true, scheduleEntryId: 'round-' + id };
+          snapshot = { ...original, scheduleEntries: original.scheduleEntries.filter(row => row.choreId !== id), completions: [...original.completions, receipt] };
+          return receipt;
+        },
+        undoCompletionReceipt: async (_db, receipt) => { writes.push(receipt.id); snapshot = original; return true; },
+      },
+    },
+  });
+  t.after(() => screen.unmount());
+  const rows = () => screen.nodes().filter(node => node.props.accessibilityRole === 'checkbox');
+  const names = () => rows().map(node => node.props.accessibilityLabel);
+  assert.match(screen.text(), /期限を過ぎた家事.*棚A.*よく記録する家事.*棚B/u);
+  assert.deepEqual(names(), [overdue, frequent]);
+  await screen.press('掃除、5件');
+  assert.equal(new Set(names()).size, names().length);
+  await screen.change('家事名を検索', '棚');
+  assert.equal(names()[0], overdue);
+  assert.equal(names().length, definitions.length);
+  await screen.change('家事名を検索', '');
+  rows()[0].props.onPress();
+  await screen.flush();
+  assert.equal(names()[0], overdue);
+  assert.equal(rows()[0].props.accessibilityState.checked, true);
+  assert.match(screen.text(), /期限を過ぎた家事✓棚A取り消す/u);
+  rows()[0].props.onPress();
+  await screen.flush();
+  assert.deepEqual(writes, [[overdue, today], overdue + today]);
+  assert.equal(names()[0], overdue);
+  assert.equal(rows()[0].props.accessibilityState.checked, false);
+  changeDay('2026-12-02');
+  await screen.flush();
+  assert.doesNotMatch(screen.text(), /期限を過ぎた家事/u);
+  changeDay('2026-12-03');
+  await screen.flush();
+  assert.match(screen.text(), /期限を過ぎた家事棚Aよく記録する家事/u);
+});
+
+test('shared recording promotes only the actual eligible round and never another member’s personal subject', () => {
+  const { model } = homeReviewData('mixed');
+  const today = model.plan.range.asOfDate;
+  const due = addDays(today, -1);
+  const round = model.plan.occurrences[0];
+  const subject = { ...round.subjects[0], required: true, subjectUserId: null, completed: false, pendingCompletionIds: [],
+    formalDate: { kind: 'automatic' }, automaticBacklog: 'pending', executionWindowStart: addDays(due, -2), executionWindowEnd: due,
+    retainedCompletion: null };
+  const occurrence = (id, changes) => ({ ...round, choreId: id, anchorDate: due, activeInPeriod: true, assignmentConflictIds: [],
+    subjects: [{ ...subject, id, ...changes }] });
+  model.plan.occurrences = [occurrence('late'), occurrence('other-member', { subjectUserId: 'other' }),
+    occurrence('done', { completed: true }), occurrence('approval', { pendingCompletionIds: ['waiting'] }),
+    occurrence('due-today', { executionWindowEnd: today }),
+    { ...occurrence('conflict'), assignmentConflictIds: ['conflict'] }];
+  model.plan.chores = [];
+  model.plan.history = [];
+  const available = sharedChoreRecordTargets(model, today);
+  assert.deepEqual([...available].filter(([, row]) => row.overdue).map(([id]) => id), ['late']);
+  assert.equal(available.get('late').target.ref.anchorDate, due);
+  assert.equal(available.get('due-today').overdue, undefined);
+  const previous = sharedChoreRecordTargets(model, due);
+  assert.equal(previous.get('late').overdue, undefined);
+  assert.equal(previous.has('other-member'), false);
+  model.plan.members = [];
+  assert.equal(sharedChoreRecordTargets(model, today).size, 0);
+});
+
 test('the recording screen switches to a shared chore outside its suggested day and immediately toggles the correct shared round', async t => {
   const { model } = homeReviewData('mixed');
   const { timeZone } = model.plan;
@@ -149,12 +241,13 @@ test('the recording screen switches to a shared chore outside its suggested day 
   const round = model.plan.occurrences[0];
   const sharedChore = { id: 'custom-shared-cleanup', name: '共用台を掃除', category: '共用キッチン', enabled: true };
   const frequentChore = { ...sharedChore, id: 'custom-shared-ironing', name: '共用アイロンがけ' };
+  const lateChore = { ...sharedChore, id: 'shared-late', name: '共用棚を拭く' };
   const personalChore = { ...sharedChore, id: 'custom-personal-cleanup', name: '個人の台を掃除', category: '個人キッチン', householdId: 'local' };
   const subject = { ...round.subjects[0], required: true, subjectUserId: null, assigneeIds: [model.viewerUserId],
     completed: false, pendingCompletionIds: [], formalDate: { kind: 'automatic' }, executionWindowStart: today,
     executionWindowEnd: tomorrow, suggestedDate: tomorrow };
   Object.assign(model.plan, {
-    range: { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today }, chores: [sharedChore, frequentChore],
+    range: { from: addDays(today, -14), through: addDays(today, 14), asOfDate: today }, chores: [sharedChore, frequentChore, lateChore],
     history: [-1, -2].flatMap(offset => [
       { choreId: frequentChore.id, recorderUserId: model.viewerUserId, active: true, outcome: 'completed', acceptance: 'accepted',
         historyOnly: true, anchorDate: addDays(today, offset) },
@@ -162,6 +255,8 @@ test('the recording screen switches to a shared chore outside its suggested day 
         historyOnly: true, anchorDate: addDays(today, offset) },
     ]),
     occurrences: [
+      { ...round, choreId: lateChore.id, anchorDate: addDays(today, -3), activeInPeriod: true, assignmentConflictIds: [],
+        subjects: [{ ...subject, id: 'late-test-subject', automaticBacklog: 'pending', executionWindowStart: addDays(today, -3), executionWindowEnd: addDays(today, -1) }] },
       { ...round, choreId: sharedChore.id, anchorDate: tomorrow, activeInPeriod: true, assignmentConflictIds: [], subjects: [subject] },
       { ...round, choreId: frequentChore.id, anchorDate: tomorrow, activeInPeriod: true, assignmentConflictIds: [], subjects: [{ ...subject, id: 'frequent-test-subject' }] },
     ],
@@ -204,7 +299,12 @@ test('the recording screen switches to a shared chore outside its suggested day 
   await tap('共有に記録');
   assert.equal(screen.nodes().find(node => node.props.accessibilityLabel === '共有に記録').props.accessibilityState.checked, true);
   assert.match(screen.text(), /実施日：今日/u);
-  assert.match(screen.text(), /よく記録する家事.*共用アイロンがけ/u);
+  assert.match(screen.text(), /期限を過ぎた家事共用棚を拭くよく記録する家事.*共用アイロンがけ/u);
+  assert.equal(screen.nodes().filter(node => node.props.accessibilityLabel === lateChore.name).length, 1);
+  await tap(lateChore.name);
+  assert.match(screen.text(), /期限を過ぎた家事✓共用棚を拭く取り消す/u);
+  await tap(lateChore.name);
+  assert.match(screen.text(), /期限を過ぎた家事共用棚を拭くよく記録する家事/u);
   await screen.press('共用キッチン、1件');
   const sharedCheck = () => screen.nodes().find(node => node.props.accessibilityLabel === sharedChore.name);
   assert.equal(sharedCheck().props.accessibilityState.checked, false);
@@ -219,7 +319,8 @@ test('the recording screen switches to a shared chore outside its suggested day 
   await tap(sharedChore.name);
   assert.equal(sharedCheck().props.accessibilityState.checked, false);
   assert.deepEqual(requests.map(({ target, checked }) => [target.kind, target.ref.choreId, target.ref.anchorDate, checked]),
-    [['shared', sharedChore.id, tomorrow, true], ['shared', sharedChore.id, tomorrow, false]]);
+    [['shared', lateChore.id, addDays(today, -3), true], ['shared', lateChore.id, addDays(today, -3), false],
+      ['shared', sharedChore.id, tomorrow, true], ['shared', sharedChore.id, tomorrow, false]]);
   await tap('個人に記録');
   assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === personalChore.name));
 });

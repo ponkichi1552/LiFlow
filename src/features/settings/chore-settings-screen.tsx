@@ -130,7 +130,7 @@ function ChoreSettingsContent({
             {cycleCaption ? <Text style={styles.body}>{cycleCaption}</Text> : null}
           </View>
           <View style={styles.cycleControls}>
-          {autosave.canChangeCycleMode ? <SettingsSegments fitContent value={autosave.draft.cycleMode} onValueChange={autosave.changeCycleMode}
+          {autosave.canChangeCycleMode ? <SettingsSegments tone="inset" fitContent value={autosave.draft.cycleMode} onValueChange={autosave.changeCycleMode}
             options={[{ id: 'automatic', label: '自動調整' }, { id: 'fixed', label: '固定', disabled: parseSettingInteger(cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined }]} /> : null}
           <NumberInputField
             borderless
@@ -162,7 +162,7 @@ function ChoreSettingsContent({
         {chore.customPersonal && parseSettingInteger(autosave.draft.minutesText, 1, 1440) === undefined ? <Text accessibilityRole="alert" style={styles.error}>目安時間は1〜1440分で入力してください。</Text> : null}
         <View style={rowStyle}>
           <Text style={styles.settingTitle}>負荷</Text>
-          <SettingsSegments options={loadOptions} value={load} onValueChange={autosave.changeLoad} />
+          <SettingsSegments tone="inset" options={loadOptions} value={load} onValueChange={autosave.changeLoad} />
         </View>
         {!seasonal ? <View style={rowStyle}>
           <View style={styles.settingCopy}><Text style={styles.settingTitle}>休日を優先</Text></View>

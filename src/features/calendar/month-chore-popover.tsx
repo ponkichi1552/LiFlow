@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type PressableProps } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { BackHandler, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type PressableProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 
@@ -64,8 +64,10 @@ export function MonthChoreRows({ rows }: {
   })}</>;
 }
 
-export function MonthChorePopover({ anchor, count, status, children, onClose }: {
-  anchor: MonthChoreAnchor; count: number; status?: string; children: ReactNode; onClose(): void;
+const containedInsets = { left: 0, right: 0, top: 0, bottom: 0 };
+
+export function MonthChorePopover({ anchor, count, status, children, onClose, inline = false }: {
+  anchor: MonthChoreAnchor; count: number; status?: string; children: ReactNode; onClose(): void; inline?: boolean;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
   const { width, height, fontScale } = useWindowDimensions();
@@ -90,15 +92,24 @@ export function MonthChorePopover({ anchor, count, status, children, onClose }: 
     measureAnchor();
     return () => { sequence.id++; };
   }, [measureAnchor, width, height]);
+  useEffect(() => {
+    if (!inline) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    return () => subscription.remove();
+  }, [inline, onClose]);
   const target = rect ?? { x: anchor.touch?.x ?? size.width / 2, y: anchor.touch?.y ?? size.height / 2, width: 0, height: 0 };
-  const { arrowX, opensBelow, ...placement } = monthChorePlacement(size.width, size.height, insets, target, count, fontScale);
-  return <Modal transparent presentationStyle="overFullScreen" animationType="none" statusBarTranslucent navigationBarTranslucent onShow={measureAnchor} onRequestClose={onClose}>
-    <View ref={origin} collapsable={false} style={styles.overlay} onLayout={event => {
+  const { arrowX, opensBelow, ...placement } = monthChorePlacement(size.width, size.height, inline ? containedInsets : insets, target, count, fontScale);
+  const countBand = inline && rect ? { top: Math.max(0, rect.y), bottom: Math.min(size.height, rect.y + rect.height) } : null;
+  const content = <View ref={origin} collapsable={false} pointerEvents="box-none" testID={inline ? 'calendar-week-chore-popover' : undefined}
+    style={inline ? StyleSheet.absoluteFill : styles.overlay} onLayout={event => {
       measureAnchor();
       const { width, height } = event.nativeEvent.layout;
       setSize(current => current.width === width && current.height === height ? current : { width, height });
     }}>
-      <Pressable accessible={false} importantForAccessibility="no" testID="month-chores-outside" style={StyleSheet.absoluteFill} onPress={onClose} />
+      <Pressable accessible={false} importantForAccessibility="no" testID="month-chores-outside"
+        style={[StyleSheet.absoluteFill, countBand && { bottom: undefined, height: countBand.top }]} onPress={onClose} />
+      {countBand ? <Pressable accessible={false} importantForAccessibility="no" testID="calendar-week-chores-below"
+        style={[StyleSheet.absoluteFill, { top: countBand.bottom }]} onPress={onClose} /> : null}
       <View style={[styles.position, placement]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
         <View pointerEvents="none" style={[styles.arrow, { left: arrowX }, opensBelow ? styles.arrowUp : styles.arrowDown]} />
         <View style={styles.card}>
@@ -114,7 +125,10 @@ export function MonthChorePopover({ anchor, count, status, children, onClose }: 
           </ScrollView>
         </View>
       </View>
-    </View>
+    </View>;
+  if (inline) return content;
+  return <Modal transparent presentationStyle="overFullScreen" animationType="none" statusBarTranslucent navigationBarTranslucent onShow={measureAnchor} onRequestClose={onClose}>
+    {content}
   </Modal>;
 }
 const baseStyles = StyleSheet.create({

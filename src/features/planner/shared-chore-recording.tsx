@@ -82,6 +82,7 @@ export function SharedChoreRecording({ source, visible }: { source: SharedChoreR
   const rows = useMemo(() => model && date && hasCoverage ? sharedChoreRecordTargets(model, date) : new Map(), [date, hasCoverage, model]);
   const chores = useMemo(() => model?.plan.chores.filter(chore => !chore.archived && rows.has(chore.id))
     .map(chore => ({ ...chore, householdId: model.plan.groupId })) ?? [], [model, rows]);
+  const overdueIds = useMemo(() => chores.filter(chore => rows.get(chore.id)?.overdue).map(chore => chore.id), [chores, rows]);
   const frequentIds = useMemo(() => {
     if (!model || !date || !today || !chores.length) return undefined;
     const history = model.plan.history.flatMap(record => {
@@ -108,7 +109,11 @@ export function SharedChoreRecording({ source, visible }: { source: SharedChoreR
     {model && date && today && minimumDate ? <ChoreLibrary chores={chores}
       emptyMessage={!hasCoverage ? '共有家事を読み込んでいます。' : 'この日に記録できる共有家事はありません。'}
       recording={{
-        frequentIds,
+        frequentIds, overdueIds, date,
+        pending: id => {
+          const row = rows.get(id);
+          return Boolean(row && pendingDays.current.get(row.key) === date && intents.pending.has(row.key));
+        },
         dateControl: <View style={styles.dates}>
           <CalendarField label="実施日" inlineLabel date={date} minute={0} mode="date" onDate={day => { setSelection({ day }); setInputError(undefined); }}
             displayValue={date === today ? '今日' : date.slice(5).replace('-', '/')} minimumDate={minimumDate} maximumDate={today} commitOnDone fullWidth />

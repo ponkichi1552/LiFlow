@@ -5,10 +5,15 @@ import { adaptiveWindowRadius } from '../../domain/scheduling/adaptive/placement
 import { choreCadenceLabel } from '../../domain/chores/cycle-policy.ts';
 import type { AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
 import { personalDayReason, type ScheduledDayReason } from './scheduled-day-reason.ts';
+import type { LocalDate } from '../../domain/shared/types';
 import type { AdaptiveModel } from '../../domain/scheduling/adaptive/models';
 
 /** Derived display only. Never persist learned parameters in a user override or a shared definition. */
-export interface PersonalCadenceView { mode: FrequencyMode; days: number | null; label: string; automatic: boolean; windowRadiusDays: number; calendarModel?: AdaptiveModel; dayReason?: ScheduledDayReason }
+export interface PersonalCadenceView { mode: FrequencyMode; days: number | null; label: string; automatic: boolean; windowRadiusDays: number; calendarModel?: AdaptiveModel; dayReason?: ScheduledDayReason; fixedRecordDate?: LocalDate; lastPlanCompletionDate?: LocalDate }
+export function personalFixedRecordDate(chore: ChoreDefinition, plan?: AdaptiveRoundPlacement | null) {
+  const schedule = chore.personalSchedule;
+  return plan?.manualDate ?? (schedule?.calendarTiming || schedule?.once || schedule?.monthlyDay ? plan?.recommendedDate ?? schedule.startDate : undefined);
+}
 export function personalCadenceView(chore: ChoreDefinition, state: AdaptiveHistoryState, plan?: AdaptiveRoundPlacement | null): PersonalCadenceView {
   const model = state.model;
   const anchor = state.lastPlanCompletion?.date ?? state.policy.planningAnchorDate;
@@ -20,6 +25,8 @@ export function personalCadenceView(chore: ChoreDefinition, state: AdaptiveHisto
         : model.method === 'alternating' ? `${roundedAdaptiveDays(model.even)}日・${roundedAdaptiveDays(model.odd)}日ごと`
           : days === 1 ? '毎日' : `${days}日ごと`;
   const dayReason = personalDayReason(plan);
-  return { mode: state.policy.mode, days, label, ...(dayReason ? { dayReason } : {}), automatic: !chore.personalSchedule?.once && state.policy.fixedDays === null && model?.method !== 'monthlyDate', ...(model ? { calendarModel: { ...model } } : {}),
+  const fixedRecordDate = personalFixedRecordDate(chore, plan);
+  return { ...(fixedRecordDate ? { fixedRecordDate } : {}), ...(state.lastPlanCompletion ? { lastPlanCompletionDate: state.lastPlanCompletion.date } : {}),
+    mode: state.policy.mode, days, label, ...(dayReason ? { dayReason } : {}), automatic: !chore.personalSchedule?.once && state.policy.fixedDays === null && model?.method !== 'monthlyDate', ...(model ? { calendarModel: { ...model } } : {}),
     windowRadiusDays: chore.userWindowRadiusDays ?? (days === null ? 0 : adaptiveWindowRadius(days)) };
 }

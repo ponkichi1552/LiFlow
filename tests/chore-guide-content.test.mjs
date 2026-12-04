@@ -227,3 +227,24 @@ test('a reader can find and open a saved tip from the chore library', async t =>
   t.after(() => detail.unmount());
   assert.ok(detail.text().includes(custom));
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} grouped and individual guides put the plan toggle directly after the selected chore cadence`, t => {
+  const seeded = createPersonalChoreDefinitions('placement');
+  const grouped = seeded.find(chore => chore.id.endsWith('.015'));
+  const ordinary = { ...grouped, id: 'custom', personalRecipeId: undefined, customPersonal: true, name: '来客後の清掃',
+    instructions: ['机を拭く'], description: '客間を元に戻す。', schedulingNotes: '来客した日に合わせる。' };
+  const reason = '予定を移動した理由';
+  for (const chore of [grouped, ordinary]) {
+    const ui = screenHarness('src/features/chores/chore-guide.tsx', { exportName: 'ChoreGuide', platform, props: { chore,
+      mode: 'balanced', cadenceLabel: '選択した周期', dayReason: reason,
+      procedureAction: { type: 'Text', props: { children: '定期予定に入れる' } } } });
+    t.after(() => ui.unmount());
+    const visible = ui.text();
+    assert.ok(visible.includes(chore.name));
+    assert.match(visible, /選択した周期[^]*?定期予定に入れる/u);
+    const action = visible.indexOf('定期予定に入れる');
+    assert.ok(action < visible.indexOf('日程の理由'));
+    assert.ok(action < visible.indexOf(chore === grouped ? groupedGuideFor(grouped).sections[0].title : ordinary.description));
+    assert.equal(visible.split('定期予定に入れる').length, 2);
+  }
+});

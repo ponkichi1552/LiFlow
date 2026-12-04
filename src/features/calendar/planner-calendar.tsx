@@ -166,6 +166,10 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
   }, []);
   const [monthPicker, setMonthPicker] = useState(false);
   const [monthChores, setMonthChores] = useState<MonthChoreAnchor | null>(null);
+  const closeChorePopover = useCallback(() => setMonthChores(null), []);
+  const openWeekChorePopover = useCallback((anchor: MonthChoreAnchor) => {
+    setMonthChores(current => current?.day === anchor.day ? null : anchor);
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [overlap, setOverlap] = useState<{ day: LocalDate; eventIds: readonly string[]; start: number } | null>(null);
   const [searchFocus, setSearchFocus] = useState<{ eventId: string | null; anchorDate?: LocalDate; date: LocalDate; minute: number | null } | null>(null);
@@ -770,7 +774,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     if (!summary) return null;
     const { info, count, status } = summary;
     const label = status ?? `${count}件、未完了${info.pending ?? count}件${info.partial ? '、一部未取得' : ''}`;
-    if (view === 'week') return <MonthChoreCount day={day} active={monthChores?.day === day} label={label} onOpen={setMonthChores}
+    if (view === 'week') return <MonthChoreCount day={day} active={monthChores?.day === day} label={label} onOpen={openWeekChorePopover}
       style={({ pressed }) => [styles.weekSummary, { minHeight: choreSummaryHeight },
         (pressed || monthChores?.day === day) && styles.compactSummarySelected]}>
       <Text numberOfLines={status || weekSummaryStacked ? 2 : 1} adjustsFontSizeToFit minimumFontScale={.85} style={styles.weekSummaryText}>
@@ -1253,7 +1257,9 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     if (busy) monthChoreStatus = '家事を読み込み中…';
     else monthChoreStatus = monthChoreCount || monthChoreInfo.partial ? '一部の家事は未取得です。' : '家事は未取得です。';
   } else if (monthChoreInfo && !monthChoreCount) monthChoreStatus = 'この日の家事はありません。';
-  const auxiliaryOpen = searchOpen || calendarHelp.open || moveScopeOpen || Boolean(overlap || monthChoreInfo);
+  const inlineChoresOpen = view === 'week' && Boolean(monthChoreInfo);
+  const calendarTouchBlocked = searchOpen || calendarHelp.open || moveScopeOpen || Boolean(overlap || monthChoreInfo && !inlineChoresOpen);
+  const auxiliaryOpen = calendarTouchBlocked || inlineChoresOpen;
   const calendarActions = <View pointerEvents="box-none" testID="calendar-action-dock" style={[styles.actionRow, timelineView ? styles.timelineActions : styles.floatingActions]}>
       <Pressable accessibilityRole="button" accessibilityLabel="今日" onPress={goToday} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={styles.todayActionText}>今日</Text></Pressable>
       {undoMove && undoMove.capture.database === local?.database && undoMove.capture.groupId === local?.shared?.groupId ? <Pressable accessibilityRole="button" accessibilityLabel="移動を元に戻す" onPress={() => void undoLastMove()} style={({ pressed }) => [styles.todayAction, pressed && styles.accentPressed]}><Text style={[styles.caption, { color: palette.accent }]}>元に戻す</Text></Pressable> : null}
@@ -1264,7 +1270,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
       </View>
   </View>;
   return <View style={styles.root} {...horizontal.panHandlers}>
-    <View style={{ flex: 1, overflow: 'hidden' }}><View style={{ flex: 1 }} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen ? 'no-hide-descendants' : 'auto'} pointerEvents={auxiliaryOpen ? 'none' : 'auto'}>
+    <View style={{ flex: 1, overflow: 'hidden' }}><View style={{ flex: 1 }} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen ? 'no-hide-descendants' : 'auto'} pointerEvents={calendarTouchBlocked ? 'none' : 'auto'}>
     <View style={styles.header}><View style={styles.headerBack}><BackButton accessibilityLabel={preview?.onExit ? 'UI確認用データ一覧へ戻る' : view === 'month' ? '年表示に戻る' : view === 'year' ? 'ホームに戻る' : '月表示に戻る'} onPress={preview?.onExit ?? back} /></View>
       <Pressable accessibilityRole="button" accessibilityLabel="表示する年と月を選択" accessibilityValue={{ text: titleLabel }} accessibilityState={{ expanded: monthPicker }} onPress={() => setMonthPicker(true)}
         style={({ pressed }) => [styles.titleBlock, pressed && styles.accentPressed]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7} style={styles.title}>{titleLabel}</Text></Pressable>
@@ -1380,7 +1386,7 @@ export function PlannerCalendar(props: PlannerCalendarProps) {
     </GestureDetector></GestureHandlerRootView>
     {timelineView ? calendarActions : null}
     </View>
-    {monthChores && monthChoreInfo ? <MonthChorePopover anchor={monthChores} count={monthChoreCount} onClose={() => setMonthChores(null)}
+    {monthChores && monthChoreInfo ? <MonthChorePopover key={monthChores.day} anchor={monthChores} count={monthChoreCount} onClose={closeChorePopover} inline={inlineChoresOpen}
       status={monthChoreStatus}>
       {monthChoreCount > 0 ? props.renderChores(monthChores.day, 'month') : null}
     </MonthChorePopover> : null}

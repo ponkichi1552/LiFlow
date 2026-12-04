@@ -6,16 +6,16 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { fitOpenMeteoSnapshot, validOpenMeteoRain } from '../server/appliance-care-api/src/weather/open-meteo-rain.mjs';
 import { forecastDetailDays, splitOpenMeteoDetails, validOpenMeteoDetails } from '../server/appliance-care-api/src/weather/open-meteo-details.mjs';
-import { parseMetForecast } from '../server/appliance-care-api/src/weather/forecast.mjs';
+import { createMetWeatherEvaluator, parseMetForecast } from '../server/appliance-care-api/src/weather/forecast.mjs';
 import { parseDetailedMetForecast, retainMetForecastDay, validDetailedMetForecast } from '../server/appliance-care-api/src/weather/forecast-details.mjs';
 import { retainJmaForecastDay, selectJmaForecast } from '../server/appliance-care-api/src/weather/jma-forecast.mjs';
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
 const { MetServerForecastProvider, weatherPlanningIntervals } = await import('../src/features/weather/met-server-provider.ts');
 const { dailyWeatherAt, detailedForecastDaysAt, homeForecastAt, homeForecastDetailsAt, homeLaundryRainAt, homeWeeklyForecastAt, weatherDetailsAt } = await import('../src/features/weather/home-forecast.ts');
 const { forecastMetricAxes, forecastRainSummary, forecastTemperatureSummary, hourlyForecastSeries, metricChartSamples, metricSampleAt, metricSeries, metricValue, temperatureAxis, weatherLineRuns, windRangeBands } = await import('../src/features/weather/weather-metrics.ts');
-const { personalChoreUsesWeather } = await import('../src/features/weather/chore-weather.ts');
+const { personalChoreUsesWeather, personalLaundryDryingWindow } = await import('../src/features/weather/chore-weather.ts');
 const { searchJapaneseMunicipalities, municipalityWeatherLocation } = await import('../src/features/weather/municipality-search.ts');
-const { placeAdaptiveRounds } = await import('../src/domain/scheduling/adaptive/placement.ts');
+const { adaptiveDryingSuitability, placeAdaptiveRounds } = await import('../src/domain/scheduling/adaptive/placement.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const repository = await import('../src/platform/storage/repository.ts');
 const { peekRegionalWeather, publishRegionalWeatherCache, readRegionalWeatherForDisplay, readRegionalWeatherInside, saveRegionalWeatherInside, subscribeRegionalWeatherCache } = await import('../src/platform/storage/regional-weather.ts');
@@ -397,6 +397,38 @@ test('adaptive weather placement evaluates actual work intervals and moves a wet
   assert.equal(laterDry.recommendedDate, '2026-11-10'); assert.equal(laterDry.slot.start, Date.parse('2026-11-10T10:00:00Z'));
   const allWet = place(forecast('2026-11-05', () => true, 12)); assert.equal(allWet.recommendedDate, '2026-11-10'); assert.equal(allWet.slot, null);
 });
+test('laundry checks the weather after washing for the full drying window and still reserves only the work time', () => {
+  const light = { minutes: 240, allowsIndoor: false };
+  const thick = { minutes: 360, allowsIndoor: false };
+  const noonRain = forecast('2026-11-09', hour => hour === 36);
+  const laterRain = forecast('2026-11-09', hour => hour === 38);
+  assert.equal(place(noonRain).recommendedDate, '2026-11-10', 'the work-only window misses the rain');
+  assert.notEqual(place(noonRain, { outdoorDrying: light }).recommendedDate, '2026-11-10');
+  const lightPlan = place(laterRain, { outdoorDrying: light });
+  assert.equal(lightPlan.recommendedDate, '2026-11-10');
+  assert.equal(lightPlan.slot.end - lightPlan.slot.start, 30 * 60_000);
+  assert.notEqual(place(laterRain, { outdoorDrying: thick }).recommendedDate, '2026-11-10');
+  const rainDuringWork = place(forecast('2026-11-09', hour => hour === 33), { outdoorDrying: light });
+  assert.equal(rainDuringWork.slot.end, Date.parse('2026-11-10T10:00:00Z'), 'start washing during the last part of a shower if the drying window is clear');
+});
+
+test('drying tolerates missing forecasts without treating forecast rain as clear and permits the indoor option', () => {
+  const outdoorDrying = { minutes: 240, allowsIndoor: false };
+  const slot = { start: Date.parse('2026-11-10T09:00:00Z'), end: Date.parse('2026-11-10T09:30:00Z') };
+  const withoutHour = value => ({ ...value, intervals: value.intervals.filter(row => row.start !== Date.parse('2026-11-10T11:00:00Z')) });
+  assert.equal(adaptiveDryingSuitability(createMetWeatherEvaluator(withoutHour(forecast('2026-11-09'))), slot, outdoorDrying), null);
+  assert.equal(adaptiveDryingSuitability(createMetWeatherEvaluator(withoutHour(forecast('2026-11-09', hour => hour === 36))), slot, outdoorDrying), false);
+  const allWet = forecast('2026-11-05', () => true, 12);
+  assert.equal(place(allWet, { outdoorDrying }).slot, null);
+  assert.ok(place(allWet, { outdoorDrying: { ...outdoorDrying, allowsIndoor: true } }).slot);
+  const definitions = createPersonalChoreDefinitions(repository.LOCAL_HOUSEHOLD_ID);
+  const chore = id => definitions.find(row => row.personalRecipeId === id);
+  assert.equal(personalLaundryDryingWindow(chore('liflow-catalog-6.007')).minutes, 240);
+  assert.equal(personalLaundryDryingWindow(chore('liflow-catalog-6.021')).minutes, 360);
+  assert.equal(personalLaundryDryingWindow(chore('liflow-catalog-6.011')), undefined);
+  assert.equal(personalLaundryDryingWindow({ ...chore('liflow-catalog-6.007'), laundryDryingPreference: 'indoors' }), undefined);
+});
+
 test('weather gaps do not make a normal chore unplaceable and automatic weather changes preserve today tomorrow and overdue rounds', () => {
   const value = forecast('2026-11-05', () => true, 1);
   const unknown = place(value); assert.equal(unknown.recommendedDate, '2026-11-10'); assert.ok(unknown.slot);

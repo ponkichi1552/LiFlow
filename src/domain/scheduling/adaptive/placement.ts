@@ -28,13 +28,30 @@ export interface AdaptivePlacementTask {
   lastCompletedDate?: LocalDate; fixedDaily: boolean; windowRadiusDays?: number;
   holidayPriority?: boolean;
   weatherSensitive?: boolean;
+  outdoorDrying?: LaundryDryingWindow;
 }
+export interface LaundryDryingWindow { minutes: number; allowsIndoor: boolean }
 export interface AdaptivePlacementLoad {
   roundId: string; date: LocalDate; minutes: number | null; load: ChoreLoad; slot: InstantSpan | null;
 }
 interface DayLoad { minutes: number; heavy: number; normal: number; count: number }
 interface WindowCandidate { base: LocalDate; from: LocalDate; through: LocalDate }
 const minute = 60_000;
+type WeatherEvaluator = NonNullable<ReturnType<typeof createMetWeatherEvaluator>>;
+
+export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: InstantSpan, drying: LaundryDryingWindow): boolean | null {
+  const from = slot.end;
+  const through = from + drying.minutes * minute;
+  const full = weather.evaluate(from, through).suitable;
+  if (full !== null) return full;
+  // A coverage gap cannot establish a dry window. An observed wet part can still rule it out.
+  for (let i = 1; i < weather.boundaries.length && weather.boundaries[i - 1] < through; i++) {
+    const start = Math.max(from, weather.boundaries[i - 1]);
+    const end = Math.min(through, weather.boundaries[i]);
+    if (start < end && weather.evaluate(start, end).suitable === false) return false;
+  }
+  return null;
+}
 const compareKey = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 const validSpan = (span: InstantSpan) => Number.isFinite(span.start) && Number.isFinite(span.end) && span.end > span.start;
 function nonnegative(value: number) { return Number.isFinite(value) && value >= 0; }
@@ -242,7 +259,9 @@ export function placeAdaptiveRounds(input: {
     const period = roundedAdaptiveDays(task.periodDays);
     if (task.fixedDaily && period !== 1) throw new Error('毎日固定の周期を確認してください。');
     if (!task.id || !task.choreId || task.minutes !== null && (!Number.isFinite(task.minutes) || task.minutes <= 0) || !['heavy', 'normal', 'light'].includes(task.load)
-      || task.holidayPriority !== undefined && typeof task.holidayPriority !== 'boolean') throw new Error('家事の作業時間・負荷を確認してください。');
+      || task.holidayPriority !== undefined && typeof task.holidayPriority !== 'boolean'
+      || task.outdoorDrying && (!Number.isSafeInteger(task.outdoorDrying.minutes) || task.outdoorDrying.minutes <= 0))
+      throw new Error('家事の作業時間・負荷を確認してください。');
     const radius = radiusFor(task);
     const protectedRound = task.previous && task.purpose === 'automatic' && (task.fixedDaily || task.previous.recommendedDate <= tomorrow);
     const firstInitialEnd = addDays(input.today, Math.min(period, 30) - 1);
@@ -296,7 +315,8 @@ export function placeAdaptiveRounds(input: {
         const start = Math.max(span.start, day.bounds.start, day.date === input.today ? input.now : -Infinity);
         if (start < span.end && start < day.bounds.end) windows.push({ start, end: span.end });
       }
-      const choices = [];
+      let choice: { day: AdaptivePlacementDay; slot: InstantSpan; initialDisplay: WindowCandidate | undefined; score: number[]; weatherRank: number } | undefined;
+      const drying = task.outdoorDrying;
       for (const free of subtractInstantSpans(windows, reserved)) {
         // A continuous band may cross midnight. Daily caps can make a later
         // start feasible even when its first 30 minutes do not fit today's cap.
@@ -306,28 +326,36 @@ export function placeAdaptiveRounds(input: {
           const other = configuredDays[i];
           starts.add(other.bounds.end - Math.max(0, capacity(other) - readLoad(other.date).minutes) * minute);
         }
-        if (task.weatherSensitive && weather) for (const boundary of weather.boundaries) if (boundary >= free.start && boundary < free.end) starts.add(boundary);
+        if (task.weatherSensitive && weather) for (const boundary of weather.boundaries) {
+          const start = drying ? boundary - minutes * minute : boundary;
+          if (start >= free.start && start < free.end) starts.add(start);
+        }
         for (const start of [...starts].sort((a, b) => a - b)) {
-        const slot = { start, end: start + minutes * minute };
-        if (slot.start < free.start || slot.end > free.end || slot.start >= day.bounds.end) continue;
-        const portions = charges({ roundId: task.id, date: day.date, minutes: task.minutes, load: task.load, slot });
-        const represented = portions.reduce((sum, part) => sum + part.minutes, 0);
-        if (Math.abs(represented - minutes) > 1e-7 || portions.some(part => readLoad(part.day.date).minutes + part.minutes > capacity(part.day) + 1e-7)) continue;
-        const own = portions.find(part => part.day.date === day.date)?.minutes ?? 0;
-        const suitability = task.weatherSensitive ? weather?.evaluate(slot.start, slot.end).suitable : null;
-        if (task.weatherSensitive && suitability === false) continue;
-        const score = [(load.minutes + own) / capacity(day), load.heavy + Number(task.load === 'heavy'),
-          load.normal + Number(task.load === 'normal'), load.count + 1];
-        // During onboarding a longer free band should not collect every flexible light chore on that day.
-        if (input.spreadInitialLightChores && task.purpose === 'initial' && task.load === 'light' && !task.fixedDaily) {
-          score.unshift(load.count - load.heavy - load.normal);
+          const slot = { start, end: start + minutes * minute };
+          if (slot.start < free.start || slot.end > free.end || slot.start >= day.bounds.end) continue;
+          const portions = charges({ roundId: task.id, date: day.date, minutes: task.minutes, load: task.load, slot });
+          const represented = portions.reduce((sum, part) => sum + part.minutes, 0);
+          if (Math.abs(represented - minutes) > 1e-7 || portions.some(part => readLoad(part.day.date).minutes + part.minutes > capacity(part.day) + 1e-7)) continue;
+          const own = portions.find(part => part.day.date === day.date)?.minutes ?? 0;
+          const suitable = task.weatherSensitive && weather ? drying
+            ? adaptiveDryingSuitability(weather, slot, drying)
+            : weather.evaluate(slot.start, slot.end).suitable : null;
+          if (suitable === false && !drying?.allowsIndoor) continue;
+          const weatherRank = !drying || suitable === true ? 0 : suitable === null ? 1 : 2;
+          if (choice && choice.weatherRank <= weatherRank) continue;
+          const score = [(load.minutes + own) / capacity(day), load.heavy + Number(task.load === 'heavy'),
+            load.normal + Number(task.load === 'normal'), load.count + 1];
+          // During onboarding a longer free band should not collect every flexible light chore on that day.
+          if (input.spreadInitialLightChores && task.purpose === 'initial' && task.load === 'light' && !task.fixedDaily) {
+            score.unshift(load.count - load.heavy - load.normal);
+          }
+          if (drying) score.unshift(weatherRank);
+          choice = { day, slot, initialDisplay, score, weatherRank };
+          if (weatherRank === 0 || !weather) break;
         }
-        choices.push({ day, slot, initialDisplay, score });
-        break;
-        }
-        if (choices.length) break;
+        if (choice && (choice.weatherRank === 0 || !weather)) break;
       }
-      return choices.slice(0, 1);
+      return choice ? [choice] : [];
     });
   }
   const available = tasks.filter(task => !result.has(task.id));

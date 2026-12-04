@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ChoreDefinition, ChoreScheduleEntry, ChoreState, FrequencyMode } from '../../domain/chores/types';
 import type { LocalDate } from '../../domain/shared/types';
 import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
-import { adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
+import { adaptiveDryingSuitability, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
 import { adaptiveRepresentativeDays, adaptiveNextIntervalDays, adaptiveModelIsDaily } from '../../domain/scheduling/adaptive/models.ts';
 import { addDays } from '../../domain/scheduling/local-date.ts';
 import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
@@ -13,7 +13,7 @@ import type { prepareAdaptivePlacementInput } from '../../features/planner/adapt
 import { adaptivePersonalRoundId, applyAdaptivePersonalOperationInside, initializeAdaptivePersonalChoreInside,
   readAllAdaptivePersonalInside, readAdaptivePersonalInside, replanAdaptivePersonalInside } from './adaptive-personal-chores.ts';
 import type { AdaptivePersonalOperation, AdaptivePersonalPlanning, AdaptivePersonalReceipt, AdaptivePersonalView } from './adaptive-personal-chores';
-import { personalChoreUsesWeather } from '../../features/weather/chore-weather.ts';
+import { personalChoreUsesWeather, personalLaundryDryingWindow } from '../../features/weather/chore-weather.ts';
 import { connectedReplanIds } from '../../features/planner/connected-replan-ranges.ts';
 import { weatherChangeDays } from '../../features/planner/weather-change-days.ts';
 import { createMetWeatherEvaluator } from '../../../server/appliance-care-api/src/weather/forecast.mjs';
@@ -38,8 +38,10 @@ export interface PersonalAdaptiveContext {
 }
 interface SavedInput { sourceRevision: string; geometry: Geometry; definitions: Record<string, string>; fixedLoads?: readonly AdaptivePlacementLoad[]; suppressedChoreIds?: readonly string[] }
 function definitionSignature(chore: ChoreDefinition, fingerprint: Fingerprint) {
+  const outdoorDrying = personalLaundryDryingWindow(chore);
   return fingerprint([chore.enabled, chore.estimatedMinutes, chore.load, chore.holidayPriority, chore.userWindowRadiusDays,
-    chore.recommendedCycleDays, chore.userIntervalDays, chore.frequencyDaysByMode, chore.laundryDryingPreference, chore.personalSchedule]);
+    chore.recommendedCycleDays, chore.userIntervalDays, chore.frequencyDaysByMode, chore.laundryDryingPreference, chore.personalSchedule,
+    ...(outdoorDrying ? [outdoorDrying] : [])]);
 }
 function loadFor(chore: ChoreDefinition, plan: AdaptiveRoundPlacement): AdaptivePlacementLoad {
   return { roundId: plan.id, date: plan.recommendedDate, minutes: chore.estimatedMinutes ?? null, load: chore.load, slot: plan.slot };
@@ -124,10 +126,14 @@ function affected(input: PersonalAdaptiveContext, views: ReadonlyMap<string, Ada
     const view = views.get(chore.id);
     if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived || adaptiveRoundIsProtected(view.plan, input.today, adaptiveModelIsDaily(view.state.model))) return [];
     const range = searchableDates(view, chore)!;
+    const outdoorDrying = personalLaundryDryingWindow(chore);
+    const through = outdoorDrying ? addDays(range.through, 1) : range.through;
+    const weatherChanged = newWeather && personalChoreUsesWeather(chore) && weatherDays.some(date => date >= range.from && date <= through)
+      && (outdoorDrying ? !view.plan.slot || adaptiveDryingSuitability(newWeather, view.plan.slot, outdoorDrying) !== null
+        : view.plan.slot && newWeather.evaluate(view.plan.slot.start, view.plan.slot.end).known);
     return [{ chore, range, changed: explicitlyChanged.has(chore.id) || previous?.definitions[chore.id] !== definitionSignature(chore, input.fingerprint)
       || previous?.suppressedChoreIds?.includes(chore.id) || [...changedDays].some(date => date >= range.from && date <= range.through)
-      || personalChoreUsesWeather(chore) && Boolean(view.plan.slot && newWeather?.evaluate(view.plan.slot.start, view.plan.slot.end).known)
-        && weatherDays.some(date => date >= range.from && date <= range.through) }];
+      || Boolean(weatherChanged) }];
   });
   return connectedReplanIds(candidates.map(row => ({ id: row.chore.id, ...row.range, changed: row.changed })));
 }

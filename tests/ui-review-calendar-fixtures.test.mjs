@@ -146,9 +146,9 @@ for (const platform of ['ios', 'android']) test(`${platform} week review shows t
   assert.match(ui.button(label).props.accessibilityValue.text, /9件/);
   await ui.press(label);
   assert.ok(ui.text().includes(filter));
-  const modal = ui.nodes().find(node => node.type === 'Modal');
+  assert.ok(ui.nodes().some(node => node.props.testID === 'calendar-week-chore-popover'));
+  assert.equal(ui.nodes().some(node => node.type === 'Modal'), false);
   const rows = ui.nodes().find(node => node.props.testID === 'calendar-chore-popover-rows');
-  assert.equal(modal.props.animationType, 'none');
   assert.ok(rows);
   assert.ok(!descendants(rows).includes(ui.button('家事一覧を閉じる')));
   assert.ok(!descendants(rows).some(node => node.props?.accessibilityRole === 'header'));

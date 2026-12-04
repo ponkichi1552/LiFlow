@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ReactNode } from 'react';
 import { SearchField } from '../../components/search-field';
 import { SettingsHeader } from '../../components/settings-header';
@@ -11,13 +11,15 @@ import { normalizeSearchText, searchTerms } from '../../domain/search/normalized
 
 export interface TriviaLibraryItem { id: string; chore: { name: string }; trivia: { title: string; body: string } }
 
-export function TriviaArticleContent({ item, header, error }: { item?: TriviaLibraryItem; header: ReactNode; error?: string | null }) {
-  return <Page header={header}>
+export function TriviaArticleContent({ item, header, error, embedded = false }: { item?: TriviaLibraryItem; header: ReactNode; error?: string | null; embedded?: boolean }) {
+  const content = <>
     {error ? <Text accessibilityRole="alert" style={{ ...typography.caption, color: palette.warning }}>{error}</Text> : null}
     {item ? <><ScreenHeading title={item.trivia.title} description={item.chore.name} />
       <Text style={{ ...typography.body, color: palette.ink }}>{item.trivia.body}</Text></>
       : <Text style={{ ...typography.body, color: palette.muted }}>この豆知識は見つかりませんでした。</Text>}
-  </Page>;
+  </>;
+  return embedded ? <><NavigationHeader>{header}</NavigationHeader><ScrollView contentContainerStyle={baseStyles.article}>{content}</ScrollView></>
+    : <Page header={header}>{content}</Page>;
 }
 
 export function useTriviaLibraryState(initialQuery = '') {
@@ -56,6 +58,7 @@ export function TriviaLibrary({ items, onOpen, onBack, notice, state: supplied, 
 }
 
 const baseStyles = StyleSheet.create({
+  article: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 36, gap: 12 },
   root: { flex: 1, backgroundColor: palette.background }, searchArea: { paddingHorizontal: 18, paddingVertical: 12, gap: 8 },
   content: { paddingHorizontal: 18, paddingBottom: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },

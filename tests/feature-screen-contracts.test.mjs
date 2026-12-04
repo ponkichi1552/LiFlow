@@ -309,9 +309,7 @@ test('feature screen contract: chore categories, kana heading search and trivia 
     assert.ok(!screen.text().includes('手順、必要な道具、注意事項を確認できます。'), 'obsolete detail header must not return');
     await screen.press('前の画面に戻る'); await screen.change('家事、素材、困りごとを検索', '');
     const triviaCount = h.snapshot.chores.flatMap(viewedGuideTriviaEntries).length;
-    const triviaRow = list().props.data.findIndex(row => row.kind === 'trivia');
-    assert.ok(triviaRow >= 0);
-    list().props.onScroll({ nativeEvent: { contentOffset: { y: triviaRow * 100 } } }); await screen.flush();
+    assert.ok(screen.button(`豆知識、${triviaCount}件の豆知識`), 'trivia is available from the top of the library');
     await screen.press(`豆知識、${triviaCount}件の豆知識`);
     assert.ok(screen.nodes().some(node => node.props.accessibilityLabel === '豆知識を検索'));
     const articles = screen.nodes().find(node => node.props.testID === 'trivia-library');

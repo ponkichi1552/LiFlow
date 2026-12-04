@@ -43,19 +43,21 @@ function GuideSteps({ steps }: { steps: readonly string[] }) {
 export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReason, lookup }: { chore: ChoreDefinition; lookup?: LaundryLookup; mode: import('@/domain/chores/types').FrequencyMode; procedureAction?: ReactNode; cadenceLabel?: string; dayReason?: string }) {
   const scheduleAction = hasChoreScheduleSettings(chore) ? procedureAction : undefined;
   const groupedGuide = groupedGuideFor(chore);
+  const scheduleNotes = chore.schedulingNotes?.trim();
+  const conditionLabel = chore.requiresCycleSelection && !chore.userIntervalDays ? scheduleNotes : undefined;
+  const cadence = <><ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel ?? conditionLabel} />{scheduleAction}</>;
   if (groupedGuide) return <>
     <ScreenHeading title={groupedGuide.title} />
+    {scheduleAction ? <View style={styles.schedule}>
+      {groupedGuide.title !== chore.name ? <SectionHeading title={chore.name} level="subsection" /> : null}
+      {cadence}
+    </View> : null}
     {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
     {groupedGuide.laundry ? <LaundryCareReference lookup={lookup} /> : null}
     {groupedGuide.sections.map(({ title, lines }) => <View key={title} style={styles.section}>
       <SectionHeading title={title} level="subsection" />
       <GuideBullets lines={lines} />
     </View>)}
-    {scheduleAction ? <View style={styles.section}>
-      <SectionHeading title={chore.name} level="subsection" />
-      <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel} />
-      {scheduleAction}
-    </View> : null}
   </>;
   const { emergency, sections } = viewedGuideProcedure(chore);
   const tools = viewedGuideLines(chore, 'tools', chore.tools);
@@ -65,23 +67,20 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReas
   const guide = practicalGuideForChore(chore);
   const trivia = viewedGuideTriviaEntries(chore);
   const showButtonShank = presentedChoreRecipe(chore)?.id === 'liflow-catalog-6.090' && Boolean(guide);
-  const scheduleNotes = chore.schedulingNotes?.trim();
-  const conditionLabel = chore.requiresCycleSelection && !chore.userIntervalDays ? scheduleNotes : undefined;
   const moveCautionsFirst = !emergency && guide?.showCautionsFirst && cautions.length > 0;
   const urgentNotice = emergency ?? (moveCautionsFirst ? { title: '注意事項', steps: cautions } : undefined);
   const laundryReference = guide?.laundry ? <View style={styles.references}><LaundryCareReference key={chore.id} lookup={lookup} /></View> : null;
   return (
     <>
       <ScreenHeading title={chore.name} />
+      {cadence}
       {urgentNotice ? <View style={styles.urgentCautionCard}>
         <Text accessibilityRole="header" style={styles.cautionHeading}>{urgentNotice.title}</Text>
         <GuideBullets lines={urgentNotice.steps} />
       </View> : null}
       {lookup ? laundryReference : null}
-      <ChoreMeta chore={chore} mode={mode} cadenceLabel={cadenceLabel ?? conditionLabel} />
       {dayReason ? <DayReason key={dayReason} text={dayReason} /> : null}
       {scheduleNotes && scheduleNotes !== (cadenceLabel ?? conditionLabel) ? <Text style={styles.notes}>{scheduleNotes}</Text> : null}
-      {scheduleAction}
       {description ? <Text style={styles.summary}>{description}</Text> : null}
       {tools.length ? <View style={styles.toolsSection}>
         <SectionHeading title="必要な道具" level="subsection" />
@@ -125,6 +124,7 @@ export function ChoreGuide({ chore, mode, procedureAction, cadenceLabel, dayReas
 }
 
 const styles = StyleSheet.create({
+  schedule: { gap: 8 },
   notes: { ...typography.caption, color: palette.muted },
   figure: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
   summary: { ...typography.label, color: palette.muted },

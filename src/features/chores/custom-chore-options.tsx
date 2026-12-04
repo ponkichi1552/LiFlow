@@ -28,7 +28,7 @@ export function CustomChoreOptionsFields({ value, onChange, disabled = false, sh
         : <NumberInputField borderless prefix="±" accessibilityLabel="追加する家事の期間幅" value={value.radius} editable={!disabled} onChangeText={radius => onChange({ radius })} />}
     </View> : null}
     {showEstimatedMinutes ? <View style={row}><Text style={[typography.body, { color: colors.ink }]}>目安時間</Text><NumberInputField borderless suffix="分" accessibilityLabel="追加する家事の目安時間" value={value.minutes} editable={!disabled} onChangeText={minutes => onChange({ minutes })} /></View> : null}
-    <View style={[row, shared && { borderBottomWidth: 0 }]}><Text style={[typography.body, { color: colors.ink }]}>負荷</Text><SettingsSegments value={value.load} disabled={disabled} onValueChange={load => onChange({ load })} options={[{ id: 'light', label: '軽い' }, { id: 'normal', label: '普通' }, { id: 'heavy', label: '重い' }]} /></View>
+    <View style={[row, shared && { borderBottomWidth: 0 }]}><Text style={[typography.body, { color: colors.ink }]}>負荷</Text><SettingsSegments tone="inset" value={value.load} disabled={disabled} onValueChange={load => onChange({ load })} options={[{ id: 'light', label: '軽い' }, { id: 'normal', label: '普通' }, { id: 'heavy', label: '重い' }]} /></View>
     {!shared ? <View style={[row, { borderBottomWidth: 0 }]}><Text style={[typography.body, { color: colors.ink }]}>休日を優先</Text><SettingsCheckbox accessibilityLabel="追加する家事は休日を優先" value={value.holidayPriority} disabled={disabled} onValueChange={holidayPriority => onChange({ holidayPriority })} /></View> : null}
   </>;
 }

@@ -7,6 +7,7 @@ import { HomeEmptyChores } from '@/components/home-ui';
 import { AppButton, NavigationHeader, palette, typography } from '@/components/planner-ui';
 import { CalendarField } from '@/features/calendar/calendar-field';
 import { ChoreLibrary } from '@/features/chores/chore-library';
+import { completionMatchesEntry } from '@/domain/scheduling/completion-matching';
 import { localDateFromDate } from '@/domain/scheduling/local-date';
 import { choreHistoryCutoff } from '@/domain/chores/history-retention';
 import type { ChoreCompletion, ChoreDefinition } from '@/domain/chores/types';
@@ -72,11 +73,19 @@ function PersonalChoreRecording({ onPersonalSetup }: { onPersonalSetup?: () => v
   };
   const chores = useMemo(() => snapshot?.settings.setupCompleted
     ? snapshot.chores.filter(chore => !chore.archived && chore.personalSchedulingKind !== 'seasonal') : [], [snapshot]);
-  const { records, frequentIds } = useMemo(() => {
+  const { records, frequentIds, overdueIds } = useMemo(() => {
     const map = new Map<string, ChoreCompletion>();
+    const completedEntryIds = new Set<string>();
+    const legacyCompletions = new Map<string, ChoreCompletion[]>();
     const history: { choreId: string; day: LocalDate }[] = [];
     for (const record of snapshot?.completions ?? []) {
       if (record.outcome !== 'completed') continue;
+      if (record.scheduleEntryId) completedEntryIds.add(record.scheduleEntryId);
+      else {
+        const previous = legacyCompletions.get(record.choreId) ?? [];
+        previous.push(record);
+        legacyCompletions.set(record.choreId, previous);
+      }
       const day = completionHistoryDay(record, snapshot?.timeZone);
       if (day !== date) {
         history.push({ choreId: record.choreId, day });
@@ -85,7 +94,17 @@ function PersonalChoreRecording({ onPersonalSetup }: { onPersonalSetup?: () => v
       const previous = map.get(record.choreId);
       if (!previous || previous.manualRecord && !record.manualRecord) map.set(record.choreId, record);
     }
-    return { records: map, frequentIds: frequentChoreRecordIds(chores, history, today, date) };
+    const enabled = new Set(chores.filter(chore => chore.enabled).map(chore => chore.id));
+    for (const id of snapshot?.sharedManagedPersonalChoreIds ?? []) enabled.delete(id);
+    const overdueIds = (snapshot?.scheduleEntries ?? []).filter(entry => {
+      if (!enabled.has(entry.choreId) || map.has(entry.choreId) || entry.windowEnd >= date || completedEntryIds.has(entry.id)) return false;
+      const cadence = snapshot?.personalCadences?.[entry.choreId];
+      // A cold recovery snapshot has no adaptive record constraints until its full read arrives.
+      if (entry.id.startsWith('personal-round.') && !cadence) return false;
+      if (cadence?.fixedRecordDate && cadence.fixedRecordDate !== date || cadence?.lastPlanCompletionDate && date < cadence.lastPlanCompletionDate) return false;
+      return !legacyCompletions.get(entry.choreId)?.some(record => completionMatchesEntry(record, entry));
+    }).map(entry => entry.choreId);
+    return { records: map, overdueIds, frequentIds: frequentChoreRecordIds(chores, history, today, date) };
   }, [chores, date, snapshot, today]);
 
   const keyFor = (id: string) => `${date}:${id}`;
@@ -148,7 +167,7 @@ function PersonalChoreRecording({ onPersonalSetup }: { onPersonalSetup?: () => v
     {snapshot && !snapshot.settings.setupCompleted ? <View style={styles.empty}><HomeEmptyChores message="個人の家事が未設定です。"
       action={onPersonalSetup ? { title: '個人の家事を設定', onPress: onPersonalSetup } : undefined} /></View>
       : snapshot ? <ChoreLibrary chores={chores} recording={{
-      frequentIds,
+      frequentIds, overdueIds, date, pending: id => intents.current.has(keyFor(id)),
       dateControl: <CalendarField label="実施日" inlineLabel date={date} minute={0} mode="date" onDate={setDate}
         displayValue={date === today ? '今日' : date.slice(5).replace('-', '/')} minimumDate={minimumDate} maximumDate={today} commitOnDone fullWidth />,
       checked: id => optimistic.get(keyFor(id)) ?? records.has(id),

@@ -442,7 +442,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
   if (view === 'chores' || view === 'guide') return <ChoreLibraryPane
     onDetailBack={onBack}
     library={<V2ScreenFrame purpose={purpose} style={styles.safe} edges={['top']}>
-      <V2ChoreList model={model} busy={busy} onDetails={onDetails ?? onConfiguration} onConfiguration={onConfiguration} onAdd={onAddChore} personal={personalGuide} onOpen={onGuide} libraryState={libraryState}
+      <V2ChoreList key={JSON.stringify([model.viewerUserId, model.plan.groupId])} active={view === 'chores'} model={model} busy={busy} onDetails={onDetails ?? onConfiguration} onConfiguration={onConfiguration} onAdd={onAddChore} personal={personalGuide} onOpen={onGuide} libraryState={libraryState}
         header={<View style={{ gap: 14 }}><ScreenHeading title="家事一覧" />{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}</View>} />
     </V2ScreenFrame>}
     detail={view === 'guide' ? <V2ChoreBook key={`${guideSource}:${choreId}`} model={model} personal={personalGuide} selectedId={choreId} source={guideSource} schedule={guideSchedule}

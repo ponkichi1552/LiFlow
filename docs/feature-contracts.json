@@ -726,6 +726,10 @@
       },
       {
         "file": "tests/calendar-week.test.mjs",
+        "name": "${platform} weekly chores switch dates without dismissing a native modal"
+      },
+      {
+        "file": "tests/calendar-week.test.mjs",
         "name": "ios week mode shows seven dated timeline columns and navigates by complete weeks without writing events"
       },
       {
@@ -6675,6 +6679,10 @@
       {
         "file": "tests/ui-review-home-data.test.mjs",
         "name": "the home recording flow uses named categories and a second tap cancels the same pending completion"
+      },
+      {
+        "file": "tests/ui-review-home-data.test.mjs",
+        "name": "personal recording opens overdue chores first once, keeps Undo in place and evaluates the chosen day"
       }
     ],
     "manualReview": "docs/testing-strategy.md"
@@ -6689,6 +6697,10 @@
       {
         "file": "tests/sharing-completion-intents.test.mjs",
         "name": "the shared recording list can save a past day within a chore window and undo only the chosen report"
+      },
+      {
+        "file": "tests/ui-review-home-data.test.mjs",
+        "name": "shared recording promotes only the actual eligible round and never another member’s personal subject"
       }
     ],
     "manualReview": "docs/testing-strategy.md"
@@ -13367,6 +13379,14 @@
       {
         "file": "tests/met-adaptive-weather.test.mjs",
         "name": "weather gaps do not make a normal chore unplaceable and automatic weather changes preserve today tomorrow and overdue rounds"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "laundry checks the weather after washing for the full drying window and still reserves only the work time"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "drying tolerates missing forecasts without treating forecast rain as clear and permits the indoor option"
       },
       {
         "file": "tests/met-adaptive-weather.test.mjs",

@@ -40,23 +40,32 @@ export function SettingsGroup({ title, children, plain = false, action, compact 
 }
 
 export function SettingsSegments<T extends string>({ options, value, onValueChange, wide = false, compact = false, fullWidth = false, fitContent = false, disabled = false, tone = 'accent', stacked = false }: {
-  options: readonly { id: T; label: string; accessibilityLabel?: string; disabled?: boolean }[]; value: T; onValueChange(value: T): void; wide?: boolean; compact?: boolean; fullWidth?: boolean; fitContent?: boolean; disabled?: boolean; tone?: 'accent' | 'quiet'; stacked?: boolean;
+  options: readonly { id: T; label: string; accessibilityLabel?: string; disabled?: boolean }[]; value: T; onValueChange(value: T): void; wide?: boolean; compact?: boolean; fullWidth?: boolean; fitContent?: boolean; disabled?: boolean; tone?: 'accent' | 'quiet' | 'inset'; stacked?: boolean;
 }) {
   const scheme = useColorScheme();
   const colors = plannerColorsForScheme(scheme);
   const pressColors = plannerPressColorsForScheme(scheme);
+  const inset = tone === 'inset';
   const borderColor = disabled || tone === 'quiet' ? colors.inputBorder : colors.accent;
   return <View style={[styles.segments, wide && { width: 224, maxWidth: '100%' }, compact && { width: 116, flexShrink: 0 }, fullWidth && { width: '100%', maxWidth: '100%' }, fitContent && { width: 'auto', maxWidth: '100%', flexShrink: 0 },
-    stacked && styles.stacked, { borderColor, backgroundColor: colors.surface }]}>
+    stacked && styles.stacked, inset ? styles.insetGroup : { borderColor, backgroundColor: colors.surface }]}>
+    {inset ? <View pointerEvents="none" style={[styles.insetTrack, { backgroundColor: colors.border }]} /> : null}
     {options.map((option, index) => {
       const selected = option.id === value;
       const unavailable = disabled || option.disabled === true;
+      const color = unavailable ? colors.disabled : selected || tone === 'accent' ? colors.accent : colors.ink;
+      const label = <Text style={[styles.segmentLabel, { color }, selected && { fontWeight: '700' }]}>{option.label}</Text>;
       return <Pressable key={option.id} accessibilityRole="button" accessibilityLabel={option.accessibilityLabel} accessibilityState={{ selected, disabled: unavailable }} disabled={unavailable}
         onPress={() => { if (!unavailable) onValueChange(option.id); }} style={({ pressed }) => [styles.segment, (fitContent || stacked) && { flex: 0 },
-          index > 0 && (stacked ? { borderTopWidth: 1, borderTopColor: borderColor } : { borderLeftWidth: 1, borderLeftColor: borderColor }),
-          selected && { backgroundColor: unavailable ? colors.elevated : colors.accentSoft },
-          pressed && !unavailable && { backgroundColor: selected ? pressColors.tinted : colors.accentSoft }]}>
-        <Text style={[styles.segmentLabel, { color: unavailable ? colors.disabled : selected || tone === 'accent' ? colors.accent : colors.ink }, selected && { fontWeight: '700' }]}>{option.label}</Text>
+          !inset && index > 0 && (stacked ? { borderTopWidth: 1, borderTopColor: borderColor } : { borderLeftWidth: 1, borderLeftColor: borderColor }),
+          !inset && selected && { backgroundColor: unavailable ? colors.elevated : colors.accentSoft },
+          !inset && pressed && !unavailable && { backgroundColor: selected ? pressColors.tinted : colors.accentSoft }]}>
+        {inset ? ({ pressed }) => <>
+          {selected || (pressed && !unavailable) ? <View pointerEvents="none" style={[styles.insetSelection, {
+            backgroundColor: unavailable ? colors.elevated : pressed && selected ? pressColors.tinted : colors.accentSoft,
+          }]} /> : null}
+          {label}
+        </> : label}
       </Pressable>;
     })}
   </View>;
@@ -65,6 +74,9 @@ export function SettingsSegments<T extends string>({ options, value, onValueChan
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 12, borderRadius: 12 },
   segments: { flexDirection: 'row', width: 182, maxWidth: '80%', borderWidth: 1, borderRadius: 10, overflow: 'hidden', flexShrink: 1 },
+  insetGroup: { borderWidth: 0 },
+  insetTrack: { ...StyleSheet.absoluteFill, top: 5, bottom: 5, borderRadius: 10, opacity: 0.65 },
+  insetSelection: { ...StyleSheet.absoluteFill, top: 7, bottom: 7, left: 2, right: 2, borderRadius: 8 },
   stacked: { flexDirection: 'column' },
   segment: { minHeight: 44, minWidth: 44, paddingHorizontal: 10, paddingVertical: 8, justifyContent: 'center', alignItems: 'center', flex: 1 },
   segmentLabel: { ...typography.label, textAlign: 'center' },

@@ -82,7 +82,7 @@ import { installPersonalCatalogInside } from './personal-catalog.ts';
 import { createCustomPersonalChore, customChoreOptions } from '../../domain/chores/custom-chore.ts';
 import type { CustomChoreOptions } from '../../domain/chores/custom-chore';
 import { personalCadenceView } from '../../features/planner/adaptive-cadence.ts';
-import type { PersonalCadenceView } from '../../features/planner/adaptive-cadence';
+import { personalFixedRecordDate, type PersonalCadenceView } from '../../features/planner/adaptive-cadence.ts';
 import { readPersonalAdaptiveContextInside } from './repository-adaptive.ts';
 import { PERSONAL_HOUSEHOLD_ID as LOCAL_HOUSEHOLD_ID } from '../../domain/chores/cycle-policy.ts';
 import { adaptiveOwnerClock, readAdaptiveOwnerInputs, withAdaptiveOwnerInputScope, withAdaptiveOwnerTransaction, adaptiveOwnerReaderIdentity, AdaptiveOwnerInputsChangedError } from './adaptive-owner-inputs.ts';
@@ -250,6 +250,7 @@ export interface PlannerSnapshot {
   settings: HouseholdPlannerSettings;
   chores: ChoreDefinition[];
   personalCadences?: Record<string, PersonalCadenceView>;
+  sharedManagedPersonalChoreIds?: string[];
   widgetCompletionGenerations?: Record<string, number>;
   planningInputRevision?: number;
   personalSharedPlanning?: CapturedSharedPlanning;
@@ -798,6 +799,7 @@ async function loadPlannerSnapshotOnce(database: SQLiteDatabase, today: LocalDat
   const owner = await readAdaptiveOwnerInputs(database, calendarNow); owner?.assertCurrent();
   if (owner?.preferences) { snapshot.today = today; snapshot.timeZone = timeZone; }
   if (owner?.sharedPlanning) snapshot.personalSharedPlanning = owner.sharedPlanning;
+  if (owner?.common && owner.ownerUserId) snapshot.sharedManagedPersonalChoreIds = commonChoreLinks(chores, owner.common.chores).map(link => link.personalChoreId);
   if (savedOnly) return snapshot;
   snapshotVersions.set(snapshot, plannerVersions.get(database) ?? 0);
   snapshotDataVersions.set(snapshot, dataVersion);
@@ -1732,8 +1734,7 @@ async function recordPersonalChoreImpl(database: SQLiteDatabase, choreId: Entity
     const context = owner?.common ? await readPersonalAdaptiveContextInside(database, { householdId: LOCAL_HOUSEHOLD_ID, memberId: LOCAL_MEMBER_ID, now, timeZone }) : null;
     if (context?.suppressedChoreIds?.has(choreId)) throw new Error('この家事は共有家事の画面から記録してください。');
     const plan = adaptive?.plan;
-    const fixedDate = plan?.manualDate ?? (chore.personalSchedule?.calendarTiming || chore.personalSchedule?.once || chore.personalSchedule?.monthlyDay
-      ? plan?.recommendedDate ?? chore.personalSchedule?.startDate : undefined);
+    const fixedDate = personalFixedRecordDate(chore, plan);
     const historical = Boolean(adaptive?.state.lastPlanCompletion?.date && date < adaptive.state.lastPlanCompletion.date);
     const plannedRow = plan && !historical && (!fixedDate || fixedDate === date) ? await database.getFirstAsync<ScheduleEntryRow>(
       'SELECT entry_json FROM chore_schedule_entries WHERE id=? AND household_id=? AND chore_id=?', plan.id, LOCAL_HOUSEHOLD_ID, choreId,

@@ -9,7 +9,7 @@ import { v2HistoryOnlyCompletionId } from '../sharing/v2/history-only-completion
 
 type Slot = { round: V2PlannedOccurrence; subject: V2SubjectPlan };
 type RecordRow = {
-  key: string; checked: boolean; locked: boolean; status?: string; target: SharedCompletionTarget;
+  key: string; checked: boolean; locked: boolean; overdue?: boolean; status?: string; target: SharedCompletionTarget;
 };
 
 export function sharedChoreRecordTargets(model: V2GroupScreenModel, day: LocalDate) {
@@ -56,7 +56,7 @@ export function sharedChoreRecordTargets(model: V2GroupScreenModel, day: LocalDa
     rows.set(id, availableRow(slot));
   }
   for (const [id, slot] of overdue) {
-    if (!available.has(id)) rows.set(id, availableRow(slot));
+    if (!available.has(id)) rows.set(id, { ...availableRow(slot), overdue: true });
   }
   const sameDay = new Map<string, typeof plan.history>();
   const ownHistoryOnly = new Map<string, string[]>();

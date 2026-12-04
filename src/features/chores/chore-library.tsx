@@ -17,9 +17,8 @@ import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../componen
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 
 export const normalizeChoreName = normalizeSearchText;
-type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition; frequent?: true }
-  | { kind: 'frequent'; id: 'frequent' }
-  | { kind: 'trivia'; id: string; count: number };
+type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition; featured?: true }
+  | { kind: 'section'; id: 'overdue' | 'frequent' };
 export function useChoreLibraryState(initialQuery = '', openedId?: string) {
   const [query, setQuery] = useState(initialQuery);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -69,7 +68,7 @@ export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: R
 export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaCount = 0, disabled = false, state, recording, emptyMessage = '家事がまだ登録されていません。' }: {
   chores: readonly ChoreDefinition[]; onOpen?(id: string): void; header?: ReactNode; footer?: ReactNode;
   onTrivia?: () => void; triviaCount?: number; disabled?: boolean; state?: ReturnType<typeof useChoreLibraryState>;
-  recording?: { dateControl: ReactNode; frequentIds?: readonly string[]; checked(id: string): boolean; locked(id: string): boolean; status?(id: string): string | undefined; toggle(chore: ChoreDefinition): void };
+  recording?: { dateControl: ReactNode; date?: string; overdueIds?: readonly string[]; frequentIds?: readonly string[]; pending?(id: string): boolean; checked(id: string): boolean; locked(id: string): boolean; status?(id: string): string | undefined; toggle(chore: ChoreDefinition): void };
   emptyMessage?: string;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
@@ -79,6 +78,15 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   const { query, setQuery, expanded, setExpanded, setLookup } = state ?? local;
   const canRecord = Boolean(recording);
   const frequentIds = recording?.frequentIds;
+  const [touched, setTouched] = useState<{ date?: string; ids: string[] }>({ ids: [] });
+  if (touched.date !== recording?.date) setTouched({ date: recording?.date, ids: [] });
+  const overdue = useMemo(() => {
+    const ids = new Set(recording?.overdueIds?.filter(id => !recording.locked(id)));
+    if (recording && touched.date === recording.date) for (const id of touched.ids) {
+      if (recording.pending?.(id) || recording.checked(id) && !recording.locked(id)) ids.add(id);
+    }
+    return ids;
+  }, [recording, touched]);
   const groups = useMemo(() => {
     const visible = chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)));
     return groupChores(canRecord ? visible : groupGuideEntries(visible)).map(([category, items]) => ({
@@ -100,14 +108,18 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     if (!search) {
       const featured = new Set<string>();
       const visible: Row[] = [];
-      if (frequentIds?.length) {
+      if (overdue.size || frequentIds?.length) {
         const byId = new Map(groups.flatMap(({ items }) => items.map(item => [item.chore.id, item] as const)));
-        for (const id of frequentIds) {
-          const item = byId.get(id);
-          if (!item || featured.has(id)) continue;
-          if (!visible.length) visible.push({ kind: 'frequent', id: 'frequent' });
-          featured.add(id);
-          visible.push({ kind: 'chore', id, ...item, frequent: true });
+        // Keep the same order when a saved row is retained for Undo.
+        const overdueIds = [...byId.keys()].filter(id => overdue.has(id));
+        for (const [section, ids] of [['overdue', overdueIds], ['frequent', frequentIds ?? []]] as const) {
+          const items = ids.flatMap(id => {
+            const item = byId.get(id);
+            if (!item || featured.has(id)) return [];
+            featured.add(id);
+            return [{ kind: 'chore' as const, id, ...item, featured: true as const }];
+          });
+          if (items.length) visible.push({ kind: 'section', id: section }, ...items);
         }
       }
       for (const { category, items } of groups) {
@@ -117,7 +129,6 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
         visible.push({ kind: 'category', id: category, name: category, count: remaining.length, expanded: isExpanded });
         if (isExpanded) for (const item of remaining) visible.push({ kind: 'chore', id: item.chore.id, ...item });
       }
-      if (onTrivia) visible.push({ kind: 'trivia', id: 'trivia', count: triviaCount });
       return visible;
     }
     const terms = searchTerms(search);
@@ -128,9 +139,9 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
         return [{ ...row, rank: terms.some(term => row.normalizedName.includes(term)) ? 1 : 2, position: 0 }];
       }
       return [];
-    }).sort((a, b) => a.rank - b.rank || a.position - b.position || a.index - b.index);
+    }).sort((a, b) => Number(overdue.has(b.chore.id)) - Number(overdue.has(a.chore.id)) || a.rank - b.rank || a.position - b.position || a.index - b.index);
     return matching.map(({ chore, name }) => ({ kind: 'chore' as const, id: chore.id, chore, name }));
-  }, [expanded, frequentIds, groups, index, onTrivia, search, triviaCount]);
+  }, [expanded, frequentIds, groups, index, overdue, search]);
   return <View style={styles.safe} onLayout={finishStartupDisplay}>
     <View style={styles.header}>{header}
       {canSearch || recording ? <View style={recording ? [styles.filters, oneLine && styles.horizontalFilters] : undefined}>
@@ -138,11 +149,16 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
           style={recording && oneLine ? styles.recordSearch : undefined} /> : null}
         {recording ? <View style={oneLine ? styles.recordDate : undefined}>{recording.dateControl}</View> : null}
       </View> : null}
+      {onTrivia && triviaCount > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={`豆知識、${triviaCount}件の豆知識`}
+        onPress={() => openFromList(onTrivia)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+        <Text style={styles.name}>豆知識</Text><Text style={styles.caption}>{triviaCount}件</Text><Chevron />
+      </Pressable> : null}
       {search && rows.length ? <SectionHeading title="検索結果" trailing={<Text style={styles.caption}>{rows.length}件</Text>} /> : null}
     </View>
     <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-    contentContainerStyle={styles.content} ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>{emptyMessage}</Text></Card>}
+    contentContainerStyle={styles.content}
+    ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>{emptyMessage}</Text></Card>}
     renderItem={({ item }) => {
       if (item.kind === 'chore' && recording) {
         const checked = recording.checked(item.id);
@@ -152,8 +168,12 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
         return <Pressable accessibilityRole="checkbox" accessibilityLabel={item.chore.name}
           accessibilityHint={[status, canUndo && '選んだ日の記録を取り消します'].filter(Boolean).join('。') || undefined}
           accessibilityState={{ checked, disabled: locked }} disabled={locked}
-          onPress={() => openFromList(() => recording.toggle(item.chore))}
-          style={({ pressed }) => [styles.row, !search && !item.frequent && styles.choreRow, pressed && styles.pressed]}>
+          onPress={() => openFromList(() => {
+            if (!checked && overdue.has(item.id)) setTouched(previous => previous.ids.includes(item.id) ? previous
+              : { date: recording.date, ids: [...previous.ids, item.id] });
+            recording.toggle(item.chore);
+          })}
+          style={({ pressed }) => [styles.row, !search && !item.featured && styles.choreRow, pressed && styles.pressed]}>
           <View style={[styles.recordCheck, checked && styles.recordChecked]}>{checked ? <Text style={styles.recordCheckmark}>✓</Text> : null}</View>
           <View style={styles.recordLabel}>
             <Text style={[styles.name, styles.choreName, styles.recordName]}>{item.chore.name}</Text>
@@ -162,21 +182,21 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
           {canUndo ? <Text style={styles.recordUndo}>取り消す</Text> : null}
         </Pressable>;
       }
-      return item.kind === 'frequent' ? <View style={styles.frequentHeading}><SectionHeading title="よく記録する家事" level="subsection" /></View> : item.kind === 'chore'
+      return item.kind === 'section' ? <View style={styles.frequentHeading}><SectionHeading title={item.id === 'overdue' ? '期限を過ぎた家事' : 'よく記録する家事'} level="subsection" /></View> : item.kind === 'chore'
       ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}の説明を開く`} accessibilityState={{ disabled }} disabled={disabled} onPress={() => openFromList(() => {
         const target = laundryLookupForSearch(query);
         setLookup(target ? { id: item.id, target } : undefined);
         onOpen?.(item.id);
       })} style={({ pressed }) => [styles.row, !search && styles.choreRow, disabled && styles.disabled, pressed && styles.pressed]}>
         <Text style={[styles.name, styles.choreName]}>{item.name}</Text><Chevron />
-      </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={item.kind === 'trivia' ? `豆知識、${item.count}件の豆知識` : `${item.name}、${item.count}件`}
-        accessibilityState={item.kind === 'category' ? { expanded: item.expanded } : undefined}
-        onPress={() => item.kind === 'trivia' ? onTrivia && openFromList(onTrivia) : setExpanded(before => {
+      </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}、${item.count}件`}
+        accessibilityState={{ expanded: item.expanded }}
+        onPress={() => setExpanded(before => {
           const next = new Set(before);
           if (next.has(item.name)) next.delete(item.name); else next.add(item.name);
           return next;
-        })} style={({ pressed }) => [styles.row, item.kind === 'category' && item.expanded && styles.openCategory, pressed && styles.pressed]}>
-        <Text style={styles.name}>{item.kind === 'trivia' ? '豆知識' : item.name}</Text><Text style={styles.caption}>{item.count}件</Text><Chevron direction={item.kind === 'category' ? item.expanded ? 'up' : 'down' : 'right'} />
+        })} style={({ pressed }) => [styles.row, item.expanded && styles.openCategory, pressed && styles.pressed]}>
+        <Text style={styles.name}>{item.name}</Text><Text style={styles.caption}>{item.count}件</Text><Chevron direction={item.expanded ? 'up' : 'down'} />
       </Pressable>;
     }} />{footer ? <View style={styles.footer}>{footer}</View> : null}</View>;
 }

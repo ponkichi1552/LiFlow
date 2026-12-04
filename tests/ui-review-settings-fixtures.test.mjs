@@ -64,3 +64,23 @@ test('waste fixture can restore a hidden occurrence and undo changes within its 
   await ui.press('12月30日・びん・缶を元に戻す');
   assert.match(ui.text(), /非表示の収集日/u);
 });
+
+test('the chore review opens the production trivia entry and changes only the selected sample plan', async t => {
+  const ui = open(t, 'chore-review', 'ChoreReview', 'library');
+  const entry = ui.nodes().find(node => node.props.accessibilityLabel?.startsWith('豆知識、'));
+  assert.ok(entry);
+  await ui.press(entry.props.accessibilityLabel);
+  assert.ok(ui.nodes().find(node => node.props.accessibilityLabel === '豆知識を検索'));
+  await ui.press('家事一覧に戻る');
+  await ui.change('家事、素材、困りごとを検索', '洗濯');
+  await ui.press('洗濯の説明を開く');
+  const control = () => ui.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel.endsWith('を定期予定に入れる'));
+  assert.ok(control());
+  const before = control().props.accessibilityState.checked;
+  control().props.onPress();
+  await ui.flush();
+  assert.notEqual(control().props.accessibilityState.checked, before);
+  await ui.press('家事一覧に戻る');
+  await ui.press('洗濯の説明を開く');
+  assert.equal(control().props.accessibilityState.checked, !before);
+});

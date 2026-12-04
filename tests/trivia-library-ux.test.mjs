@@ -92,3 +92,39 @@ for (const [platform, names] of [
     assert.deepEqual(snapshot, before);
   });
 }
+
+for (const platform of ['ios', 'android']) test(`${platform} the shared chore tab opens trivia from visible sources and drops private articles when that source closes`, async t => {
+  const chore = (name, body) => ({ id: 'same-id', name, category: '追加した家事', customPersonal: true, enabled: true,
+    instructions: ['手順'], tools: [], cautions: [], trivia: [{ id: 'same-tip', title: '片付けのヒント', body }] });
+  const shared = chore('共有の家事', '共有した本文');
+  const personal = chore('個人の家事', '個人だけの本文');
+  const model = { plan: { groupId: 'group', commonSettings: { name: '検証用' }, chores: [shared], members: [], occurrences: [] },
+    configurations: [], viewerUserId: 'member', adminUserId: 'owner' };
+  const props = { purpose: 'workspace', view: 'chores', lifecycleManaged: true, onBack() {}, onConfiguration() {},
+    initialDisplay: { session: { controller: { actions: {} } }, model },
+    personalGuide: { snapshot: { chores: [personal], settings: { frequencyMode: 'balanced' } } } };
+  const ui = screenHarness('src/features/sharing/v2-ui/group-screen.tsx', { exportName: 'V2GroupScreen', platform, props });
+  t.after(() => ui.unmount());
+  const entry = '豆知識、2件の豆知識';
+  assert.ok(ui.button(entry));
+  await ui.change('家事、素材、困りごとを検索', '一致しない名前');
+  await ui.press(entry);
+  await ui.change('豆知識を検索', '共有');
+  await ui.press('片付けのヒント、共有の家事');
+  assert.match(ui.text(), /共有した本文/u);
+  await ui.press('豆知識一覧に戻る');
+  assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '豆知識を検索').props.value, '共有');
+  await ui.change('豆知識を検索', '個人');
+  await ui.press('片付けのヒント、個人の家事');
+  assert.match(ui.text(), /個人だけの本文/u);
+  props.personalGuide = undefined;
+  ui.render();
+  assert.match(ui.text(), /この豆知識は見つかりませんでした/u);
+  assert.doesNotMatch(ui.text(), /個人だけの本文/u);
+  await ui.press('豆知識一覧に戻る');
+  await ui.press('家事一覧に戻る');
+  assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '家事、素材、困りごとを検索').props.value, '一致しない名前');
+  await ui.press('豆知識、1件の豆知識');
+  assert.equal(ui.nodes().find(node => node.props.accessibilityLabel === '豆知識を検索').props.value, '');
+  assert.throws(() => ui.button('片付けのヒント、個人の家事'), /missing button/);
+});

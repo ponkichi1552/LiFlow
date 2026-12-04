@@ -6,7 +6,7 @@ import type { AdaptiveRoundPlacement, AdaptivePlacementLoad, AdaptivePlacementTa
 import { initialAdaptiveBaseDate, placeAdaptiveRounds } from '../../domain/scheduling/adaptive/placement.ts';
 import { adaptiveRepresentativeDays, adaptiveNextIntervalDays, predictAdaptiveDate, adaptiveModelIsDaily } from '../../domain/scheduling/adaptive/models.ts';
 import type { prepareAdaptivePlacementInput } from './adaptive-input';
-import { personalChoreUsesWeather } from '../weather/chore-weather.ts';
+import { personalChoreUsesWeather, personalLaundryDryingWindow } from '../weather/chore-weather.ts';
 import { monthlyDateOnOrAfter, monthlyIntervalAt } from '../../domain/chores/personal-schedule.ts';
 import { calendarChorePlacement } from '../../domain/chores/calendar-timing.ts';
 
@@ -42,7 +42,7 @@ export function planPersonalAdaptiveRounds(input: {
     const purpose = newlyInitial ? 'initial' : trigger === 'replan' || trigger === 'settings' && request.globalModeChange ? 'automatic' : 'nextRound';
     return { id: roundId, choreId: chore.id, baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
       purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily: adaptiveModelIsDaily(model),
-      windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore) };
+      windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();
   for (const [i, request] of input.requests.entries()) {

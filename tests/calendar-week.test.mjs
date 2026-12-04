@@ -181,6 +181,54 @@ for (const platform of ['ios', 'android']) test(`${platform} weekly chore counts
   assert.equal(ui.button('カレンダーの表示を選択').props.accessibilityValue.text, '7日');
 });
 
+for (const platform of ['ios', 'android']) test(`${platform} weekly chores switch dates without dismissing a native modal`, async t => {
+  const next = addDays(day, 1);
+  const third = addDays(day, 2);
+  const ui = screenHarness('src/features/calendar/planner-calendar.tsx', { exportName: 'PlannerCalendar', platform,
+    layoutEffect: effect => effect(), props: { today: day, timeZone: 'Asia/Tokyo', local: binding(), dayInfo: () => ({ loaded: true, total: 9 }),
+      renderChores: date => `CHORES:${date}` } });
+  t.after(() => ui.unmount());
+  await selectCalendarView(ui, '7日表示');
+  const label = date => `${formatJapaneseDate(date, { year: true })}の家事一覧`;
+  const presses = new Map([day, next, third].map(date => [date, ui.button(label(date)).props]));
+  const { ref } = presses.get(day);
+  ref.current = { measureInWindow: callback => callback(70, 402, 51, 36) };
+  await ui.press(label(day));
+  const overlay = find(ui, 'calendar-week-chore-popover');
+  overlay.props.ref.current = { measureInWindow: callback => callback(10, 72, 390, 740) };
+  overlay.props.onLayout({ nativeEvent: { layout: { width: 390, height: 740 } } });
+  await ui.flush();
+  const outside = find(ui, 'month-chores-outside');
+  const below = find(ui, 'calendar-week-chores-below');
+  assert.equal(outside.props.style.at(-1).height, 330);
+  assert.equal(below.props.style.at(-1).top, 366);
+  assert.equal(ui.nodes().some(node => node.type === 'Modal'), false);
+
+  const withOnly = date => {
+    assert.ok(ui.text().includes(`CHORES:${date}`));
+    for (const other of [day, next, third].filter(value => value !== date)) assert.ok(!ui.text().includes(`CHORES:${other}`));
+  };
+  for (let round = 0; round < 4; round++) {
+    presses.get(next).onPress();
+    await ui.flush();
+    withOnly(next);
+    ui.button('家事一覧を閉じる').props.onPress();
+    presses.get(third).onPress();
+    await ui.flush();
+    withOnly(third);
+    presses.get(day).onPress();
+    await ui.flush();
+    withOnly(day);
+  }
+  presses.get(day).onPress();
+  await ui.flush();
+  assert.ok(!ui.text().includes('CHORES:'));
+  await ui.press(label(next));
+  find(ui, 'month-chores-outside').props.onPress();
+  await ui.flush();
+  assert.equal(ui.button(label(next)).props.accessibilityState.expanded, false);
+});
+
 for (const platform of ['ios', 'android']) test(`${platform} overlapping appointments keep their real duration and each of three simultaneous labels can be opened`, async t => {
   const names = ['短い予定', '夜間の作業', '長い予定'];
   const parts = [625, 740, 840].map((endMinute, index) => event({ id: `overlap-${index}`, title: names[index], endMinute }));
