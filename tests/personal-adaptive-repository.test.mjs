@@ -1354,3 +1354,41 @@ test('recording a custom automatic chore uses a supported next date while retain
   assert.deepEqual(restored.plan, before.plan);
   assert.equal(restored.planRevision, before.planRevision);
 });
+
+test('a confirmed second weekly slot remains visible after gaps in the completion log', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const h = await fixture(t, () => [], '2023-09-07');
+  t.mock.timers.setTime(Date.parse('2023-09-07T10:00:00Z'));
+  const { id } = await repository.addPersonalChore(h.database, { name: '間隔を空けて行う家事', intervalDays: 4 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  const history = [
+    ['09-07', '09-07'], ['09-13', '09-13'], ['09-10', '09-14'], ['09-17', '09-17'],
+    ['09-20', '09-20'], ['09-27', '09-27'], ['10-01', '10-04'],
+  ];
+  for (const [performed, received] of history) {
+    t.mock.timers.setTime(Date.parse(`2023-${received}T10:00:00Z`));
+    assert.ok(await repository.recordPersonalChore(h.database, id, `2023-${performed}`));
+  }
+  const before = await read();
+  t.mock.timers.setTime(Date.parse('2023-10-11T10:00:00Z'));
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-10-11');
+  assert.ok(receipt?.adaptiveOperationId);
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.choreId === id);
+  assert.equal(entry.suggestedDate, '2023-10-15');
+  assert.equal(entry.windowStart, entry.windowEnd);
+  assert.equal((await read()).plan.ruleBaseDate, '2023-10-18');
+
+  await repository.updatePlannerSettings(h.database, {
+    frequencyMode: 'balanced', restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3,
+  });
+  assert.equal((await read()).plan.originalBaseDate, '2023-10-15');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, before.plan);
+  assert.equal(restored.planRevision, before.planRevision);
+});

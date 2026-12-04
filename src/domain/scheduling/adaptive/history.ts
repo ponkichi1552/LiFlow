@@ -9,6 +9,7 @@ import type { ExpiredPersonalCadenceRecovery, PersonalAdaptiveForecastScore, Per
 import { regularChoreCandidates, selectRegularChoreMethod } from './regular-models.ts';
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
+import { selectRepeatedTransitionWindow } from './recommendation/repeated-transition-window.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -72,7 +73,7 @@ export interface AdaptiveHistoryState {
   initialHistoryOperationId?: string;
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
-  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference; confirmedWeeklyBreak?: true };
+  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference; confirmedWeeklyBreak?: true; repeatedTransition?: true };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -653,9 +654,14 @@ export function replayAdaptiveHistory(input: {
       || currentReceipt.planRevision === undefined && currentReceipt.displayedWindow === null && currentReceipt.cadenceChange === false);
     if (learned.selectDate && learnedHistory && learnedBaseDate && automaticallyRecorded
       && learnedDates.at(-1) === lastPlanEvent?.localDate && (input.recoveryWindowRadius ?? 0) === 0) {
-      learnedBaseDate = learned.selectDate({ dates: learnedHistory, date: learnedBaseDate, radius: 0,
+      const options = { dates: learnedHistory, date: learnedBaseDate, radius: 0,
         recordedOn: pinnedClockAt(Date.parse(currentReceipt.recordedAt), currentReceipt.timeZone).date,
-        initialDays: null, ruleDate: learnedBaseDate, alternatives: [[], [], []] }) ?? learnedBaseDate;
+        initialDays: null, ruleDate: learnedBaseDate, alternatives: [[], [], []] as const };
+      learnedBaseDate = learned.selectDate(options) ?? learnedBaseDate;
+      if (!policy.schedule) {
+        const transition = selectRepeatedTransitionWindow({ ...options, date: learnedBaseDate }) as LocalDate | undefined;
+        learnedBaseDate = transition ?? learnedBaseDate;
+      }
     }
   }
   let regularity: AdaptivePriorForecast['regularity'];
@@ -752,6 +758,17 @@ export function replayAdaptiveHistory(input: {
           if (matchingWindow && cadenceRecommendation && !cadenceRecommendation.reference.recoveredAfterExpiry
             && !supportedCustomWindowDate(completions, dates[model.method]!, cadenceRecommendation.date)) {
             cadenceRecommendation = undefined;
+          }
+          // A weekly rule can be adopted after missing the other slot of a twice-weekly chore.
+          const newlyWeekly = calendarMethodAdopted && model.method === 'weekly' && initialDays >= 3 && initialDays <= 6;
+          if ((!calendarMethodAdopted || newlyWeekly) && !policy.schedule && useOrdinaryWindow
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry) {
+            const date = cadenceRecommendation?.date ?? (matchingWindow ? dates[model.method]! : reference.date);
+            const transition = selectRepeatedTransitionWindow({ dates: observations, date, radius: reference.radius, initialDays,
+              recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date }) as LocalDate | undefined;
+            const recoveredSecondSlot = newlyWeekly && date === addDays(lastCompletedDate, 7) && transition === addDays(lastCompletedDate, 4);
+            if (transition && (!newlyWeekly || recoveredSecondSlot)) cadenceRecommendation = { date: transition,
+              reference: cadenceRecommendation?.reference ?? reference, repeatedTransition: true };
           }
           if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0
             && !policy.schedule && personalAdaptiveModelIsDaily(model) && cadenceRecommendation
