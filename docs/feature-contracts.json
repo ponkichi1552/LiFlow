@@ -13076,6 +13076,14 @@
         "name": "explicit history-based scheduling creates a date after two private records and Undo removes or restores the exact round"
       },
       {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "work rotation keeps the normal period width and Undo restores the adopted day"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "learning from late records uses the receipt day without changing the actual completion day"
+      },
+      {
         "file": "tests/custom-chore-creation.test.mjs",
         "name": "${platform} personal creation opts into a date learned from private records without requiring a starting cycle"
       },

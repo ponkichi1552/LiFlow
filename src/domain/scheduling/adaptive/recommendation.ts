@@ -2,6 +2,7 @@ import type { PersonalCadenceRecommender, PersonalCadenceRecommendation } from '
 import type { LocalDate } from '../../shared/types';
 import { predictChoreDate } from './recommendation/predict.mjs';
 import { createIntervalFilter } from './recommendation/interval-filter.mjs';
+import { withDutyCalendar } from './recommendation/work-rotation-recommendation.mjs';
 
 let filterCache: {
   dates: readonly LocalDate[];
@@ -9,7 +10,7 @@ let filterCache: {
   filter: ReturnType<typeof createIntervalFilter>;
 } | undefined;
 
-export const recommendPersonalCadence: PersonalCadenceRecommender = (input): PersonalCadenceRecommendation => {
+const ordinaryRecommendation: PersonalCadenceRecommender = (input): PersonalCadenceRecommendation => {
   const cached = filterCache;
   const reuse = cached?.initialDays === input.initialDays && cached.dates.length <= input.dates.length
     && cached.dates.every((date, index) => date === input.dates[index]);
@@ -21,3 +22,5 @@ export const recommendPersonalCadence: PersonalCadenceRecommender = (input): Per
   const prediction = predictChoreDate({ ...input, filter });
   return { date: prediction.date as LocalDate, alternatives: (prediction.shadow ?? {}) as Record<string, LocalDate> };
 };
+
+export const recommendPersonalCadence: PersonalCadenceRecommender = withDutyCalendar(ordinaryRecommendation);

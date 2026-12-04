@@ -319,7 +319,7 @@ export function replayAdaptiveHistory(input: {
   }
   let generation = `initial:${policy.version}`; let segment = generation; let epoch = generation;
   let model = initialModel(policy); let revision = input.fingerprint(['adaptive-history-v1', policy]);
-  const learnedDates: LocalDate[] = [];
+  const learnedRecords: { date: LocalDate; recordedLater: boolean }[] = [];
   let lastCompletedDate: LocalDate | null = null;
   let lastUnitOperationId: string | null = null;
   let modeBasis: { mode: FrequencyMode; initialDays: number; model: PersonalAdaptiveModel; days: number } | null = null;
@@ -401,7 +401,7 @@ export function replayAdaptiveHistory(input: {
         // Fixed release starts a new learning generation; older raw history remains in input.
         generation = `fixed:${event.operationId}`;
         lastUnitOperationId = null;
-        learnedDates.length = 0;
+        learnedRecords.length = 0;
       }
       if (enabledChanged) {
         policy.enabled = event.enabled!;
@@ -417,11 +417,11 @@ export function replayAdaptiveHistory(input: {
         modeBasis = null;
         generation = `basis:${event.operationId}`;
         lastUnitOperationId = null;
-        learnedDates.length = 0;
+        learnedRecords.length = 0;
       }
       if (scheduleChanged) {
         policy.schedule = schedule;
-        learnedDates.length = 0;
+        learnedRecords.length = 0;
         if (onceChanged || monthlyChanged || schedule?.monthlyDay !== undefined) {
           model = initialModel(policy);
           modeBasis = null;
@@ -518,7 +518,11 @@ export function replayAdaptiveHistory(input: {
         }
         lastUnitOperationId = event.operationId;
       } else if (matchesPolicy && personalCadenceUsesHistory(policy)) {
-        if (!learnedDates.length || learnedDates[learnedDates.length - 1] < event.localDate) learnedDates.push(event.localDate);
+        const previous = learnedRecords.at(-1);
+        if (!previous || previous.date < event.localDate) {
+          const receiptDay = pinnedClockAt(Date.parse(event.recordedAt), event.timeZone).date;
+          learnedRecords.push({ date: event.localDate, recordedLater: receiptDay > event.localDate });
+        }
       } else {
         segment = `unobserved:${event.operationId}`;
         epoch = segment;
@@ -541,7 +545,8 @@ export function replayAdaptiveHistory(input: {
     }
   }
   const lastPlanEvent = [...active.values()].reduce<Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null>((latest, event) => !latest || event.sequence > latest.sequence ? event : latest, null);
-  const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(learnedDates.slice(-96)) : undefined;
+  const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(learnedRecords.slice(-96).map(record => record.date),
+    learnedRecords.slice(-8).filter(record => record.recordedLater).length >= 2) : undefined;
   if (learned) {
     civilTime(learned.nextDate);
     if (!lastCompletedDate || learned.nextDate <= lastCompletedDate || !Number.isSafeInteger(learned.periodDays)

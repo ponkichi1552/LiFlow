@@ -5,7 +5,7 @@ import { createDatabase } from './helpers/sqlite.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
 const { readAdaptivePersonalInside } = await import('../src/platform/storage/adaptive-personal-chores.ts');
-const { addDays, localDateFromDate } = await import('../src/domain/scheduling/local-date.ts');
+const { addDays, daysBetween, localDateFromDate } = await import('../src/domain/scheduling/local-date.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
 const { createCalendarQueryRange, aggregateBusyMinutes, getDeviceTimeZone } = await import('../src/features/google-sync/calendar-availability.ts');
 const { selectDateTasks } = await import('../src/domain/scheduling/date-tasks.ts');
@@ -221,6 +221,64 @@ test('explicit history-based scheduling creates a date after two private records
   assert.equal((await getPlan()).plan, null);
   assert.ok(!(await h.snapshot()).scheduleEntries.some(entry => entry.choreId === learned.id));
   assert.equal(await repository.undoCompletionReceipt(h.database, first), true);
+});
+
+test('work rotation keeps the normal period width and Undo restores the adopted day', async t => {
+  const cases = [
+    { interval: 3, radius: 0, dates: '2024-01-15 2024-01-17 2024-01-22 2024-01-28 2024-01-30 2024-02-04 2024-02-10 2024-02-12 2024-02-17 2024-02-23 2024-02-25 2024-03-01 2024-03-07 2024-03-09 2024-03-14 2024-03-20 2024-03-22 2024-03-27 2024-04-02'.split(' ') },
+    { interval: 7, radius: 1, dates: '2023-05-07 2023-05-12 2023-05-19 2023-05-23 2023-05-28 2023-06-04 2023-06-08 2023-06-24 2023-06-29 2023-07-06 2023-07-15 2023-07-21 2023-07-26 2023-07-31 2023-08-23 2023-08-27 2023-09-01 2023-09-12 2023-09-17 2023-09-24 2023-09-28'.split(' ') },
+  ];
+  for (const { interval, radius, dates } of cases) await t.test(`half-width ${radius}`, async test => {
+    const h = await fixture(test, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === interval)], dates[0]);
+    const id = h.definitions[0].id;
+    for (const day of dates.slice(0, -1)) {
+      h.clock(day);
+      assert.ok((await repository.recordPersonalChore(h.database, id, day)).adaptiveOperationId);
+    }
+    const before = await readAdaptivePersonalInside(h.database, id);
+    const target = dates.at(-1);
+    assert.equal(before.plan.originalBaseDate, target);
+    const window = before.plan.displayedWindow;
+    assert.equal(window ? daysBetween(window.from, window.through) : 0, radius * 2);
+    if (radius) {
+      assert.equal(before.plan.cadenceReference?.radius, radius);
+      const stored = h.connection.prepare('SELECT forecast_json FROM personal_adaptive_forecasts WHERE chore_id=? ORDER BY source_sequence DESC LIMIT 1').get(id);
+      const alternatives = JSON.parse(stored.forecast_json).cadenceRecommendation.alternatives;
+      assert.equal(alternatives.dutyPositionCalendar, target);
+      assert.notEqual(alternatives.dutyPreviousRecommendation, target);
+    }
+
+    h.clock(target);
+    const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === before.plan.id);
+    const receipt = await repository.completeChoreWithReceipt(h.database, entry);
+    assert.ok(receipt?.adaptiveOperationId);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await readAdaptivePersonalInside(h.database, id);
+    assert.equal(restored.planRevision, before.planRevision);
+    assert.deepEqual(restored.plan, before.plan);
+  });
+});
+
+test('learning from late records uses the receipt day without changing the actual completion day', async t => {
+  const h = await fixture(t, () => []);
+  const chore = await repository.addPersonalChore(h.database, { name: '玄関マットの交換', learnCadenceFromHistory: true });
+  await repository.recordPersonalChore(h.database, chore.id, '2026-11-01');
+  h.clock('2026-11-05');
+  await repository.recordPersonalChore(h.database, chore.id, '2026-11-04');
+  const before = await readAdaptivePersonalInside(h.database, chore.id);
+  assert.ok(before.plan);
+
+  h.clock('2026-11-12');
+  const receipt = await repository.recordPersonalChore(h.database, chore.id, '2026-11-10');
+  const stored = h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?').get(receipt.adaptiveOperationId);
+  const record = JSON.parse(stored.event_json);
+  assert.equal(record.localDate, '2026-11-10');
+  assert.equal(record.recordedAt, '2026-11-12T01:00:00.000Z');
+  const after = await readAdaptivePersonalInside(h.database, chore.id);
+  assert.equal(after.plan.originalBaseDate, '2026-11-13');
+  assert.equal(after.plan.displayedWindow, null);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, chore.id)).plan, before.plan);
 });
 
 test('actual two-week personal backlog retains its first missed round and frozen window after a month without treating missed slots as completed', async t => {

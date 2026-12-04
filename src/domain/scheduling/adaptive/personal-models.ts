@@ -26,7 +26,7 @@ export type PersonalCadenceRecommender = (input: {
   initialDays: number;
   scores: readonly Record<string, number>[];
 }) => PersonalCadenceRecommendation;
-export type PersonalCadenceLearner = (dates: readonly LocalDate[]) => { periodDays: number; nextDate: LocalDate } | undefined;
+export type PersonalCadenceLearner = (dates: readonly LocalDate[], repeatedLateRecords: boolean) => { periodDays: number; nextDate: LocalDate } | undefined;
 export interface PersonalAdaptiveRoundPlacement extends AdaptiveRoundPlacement {
   /** Original calendar phase used when the personal prediction moves the center. */
   ruleBaseDate?: LocalDate;
