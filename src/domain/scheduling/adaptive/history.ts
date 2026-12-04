@@ -29,6 +29,8 @@ export type AdaptiveHistoryEvent = HistoryOperation & (
       initialDays?: AdaptiveHistoryPolicy['initialDays']; policyVersion?: string; schedule?: PersonalChoreSchedule | null }
   | { type: 'complete'; completionId: string; roundId: string; localDate: LocalDate; timeZone: string;
       origin: 'personal' | 'shared'; mode: FrequencyMode; initialDays: number | null;
+      /** Earlier completion time, or start of the selected day when its time is unknown. */
+      completedAt?: string;
       /** null is genuinely date-only; missing means its frozen published version is unavailable. */
       displayedWindow: { revision: string; from: LocalDate; through: LocalDate } | null | 'missing';
       cadenceReference?: PersonalCadenceReference;
@@ -259,6 +261,12 @@ export function replayAdaptiveHistory(input: {
         pinnedClockAt(0, event.timeZone);
         validatedZones.add(event.timeZone);
       }
+      if (event.completedAt !== undefined) {
+        const completed = Date.parse(event.completedAt);
+        if (!Number.isFinite(completed) || completed > Date.parse(event.recordedAt)) {
+          throw new Error('実施時刻と記録時刻を確認してください。');
+        }
+      }
       if (event.ruleDate !== undefined) civilTime(event.ruleDate);
       if (event.displayedDate !== undefined) civilTime(event.displayedDate);
       if (event.cadenceReference !== undefined) {
@@ -461,7 +469,8 @@ export function replayAdaptiveHistory(input: {
         insertUnit(unit);
         const forecast = lastUnitOperationId ? validForecasts.get(lastUnitOperationId) : undefined;
         const prior = forecast && (forecast.forRoundId === event.roundId || sameDayForecastCarry.has(forecast.id)) && forecast.epoch === epoch
-          && forecast.sourceSequence < event.sequence && Date.parse(forecast.createdAt) < Date.parse(event.recordedAt) ? forecast : undefined;
+          && forecast.sourceSequence < event.sequence
+          && Date.parse(forecast.createdAt) < Date.parse(event.completedAt ?? event.recordedAt) ? forecast : undefined;
         const cadenceReference = cadenceReferenceFor(event);
         const errors = prior && priorForecastErrors(prior, event, cadenceReference);
         if (event.regularity === 1 && prior?.regularity && forecastPredatesCompletion(prior, event)) {

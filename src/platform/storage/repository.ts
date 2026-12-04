@@ -1752,8 +1752,8 @@ async function recordPersonalChoreImpl(database: SQLiteDatabase, choreId: Entity
       : { id: createId(historyOnly ? 'chore-history' : 'chore-record'), householdId: LOCAL_HOUSEHOLD_ID, choreId };
     const dateOnly = date !== today;
     const completedAt = new Date(dateOnly ? dayStart : now.getTime()).toISOString();
-    if (!await persistChoreCompletion(database, entry, completedAt, 'inApp', undefined, { localDate: date, timeZone, dateOnly, useRecordedDay: true, historyOnly,
-      ...(learning && !historyOnly ? { learnedCadenceRecordedAt: now.toISOString() } : {}) })) {
+    if (!await persistChoreCompletion(database, entry, completedAt, 'inApp', undefined, { localDate: date, timeZone,
+      dateOnly, useRecordedDay: true, historyOnly, recordedAt: now.toISOString() })) {
       throw new Error('予定が変わりました。家事を選び直してください。');
     }
     const row = await database.getFirstAsync<CompletionRow>('SELECT * FROM chore_completions WHERE schedule_entry_id=?', entry.id);
@@ -2059,7 +2059,7 @@ async function saveSeasonalChoreCacheInside(database: SQLiteDatabase, choreId: s
 }
 
 async function applyAdaptiveCompletionInside(database: SQLiteDatabase, entry: CompletionTarget, completionId: string,
-  completedAt: string, localDate: LocalDate, timeZone: string, learnedCadenceRecordedAt?: string): Promise<string | false | undefined> {
+  completedAt: string, localDate: LocalDate, timeZone: string, recordedAt?: string): Promise<string | false | undefined> {
   if (entry.id.startsWith('seasonal-round.')) {
     const current = await readPersonalSeasonalInside(database, entry.choreId);
     if (!current) return false;
@@ -2078,12 +2078,12 @@ async function applyAdaptiveCompletionInside(database: SQLiteDatabase, entry: Co
   const current = await readAdaptivePersonalInside(database, entry.choreId);
   if (!current) return undefined;
   const context = await readPersonalAdaptiveContextInside(database, { householdId: LOCAL_HOUSEHOLD_ID, memberId: LOCAL_MEMBER_ID,
-    now: learnedCadenceRecordedAt ? new Date(learnedCadenceRecordedAt) : new Date(), timeZone: getDeviceTimeZone() });
+    now: recordedAt ? new Date(recordedAt) : new Date(), timeZone: getDeviceTimeZone() });
   if (!context) throw new Error('個人家事の実施先を確認してください。');
   const shared = Boolean(parseSharedMirrorEntryId(entry.id));
   if (shared && !current.plan) return undefined;
   const roundId = shared ? current.plan!.id : entry.id;
-  const unplanned = learnedCadenceRecordedAt !== undefined && roundId.startsWith('chore-record-');
+  const unplanned = recordedAt !== undefined && roundId.startsWith('chore-record-');
   const versions = unplanned ? [] : await database.getAllAsync<{ revision: string; plan_json: string }>(
     'SELECT revision,plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? ORDER BY rowid DESC', entry.choreId, roundId);
   const matching = shared ? current.planRevision : versions.find(row => {
@@ -2096,7 +2096,8 @@ async function applyAdaptiveCompletionInside(database: SQLiteDatabase, entry: Co
     const chore = context.chores.find(chore => chore.id === entry.choreId);
     if (chore?.estimatedMinutes) context.fixedLoads = [...context.fixedLoads, { roundId: entry.id, date: localDate, minutes: chore.estimatedMinutes, load: chore.load, slot: null }];
   }
-  const result = await applyPersonalAdaptiveInside(database, context, entry.choreId, { operationId, recordedAt: learnedCadenceRecordedAt ?? completedAt, type: 'complete',
+  const result = await applyPersonalAdaptiveInside(database, context, entry.choreId, { operationId, recordedAt: recordedAt ?? completedAt, type: 'complete',
+    ...(recordedAt && recordedAt !== completedAt ? { completedAt } : {}),
     completionId, roundId, planRevision: unplanned ? null : matching ?? `missing.${sharedDocumentDigest(entry)}`,
     date: localDate, timeZone, origin: shared ? 'shared' : 'personal' });
   if (result.kind !== 'applied') return false;
@@ -2111,7 +2112,7 @@ async function persistChoreCompletion(
   completedAt: string,
   source: NonNullable<ChoreCompletion['source']>,
   memberId?: EntityId,
-  recorded?: { localDate: LocalDate; timeZone: string; dateOnly?: boolean; useRecordedDay?: boolean; historyOnly?: boolean; learnedCadenceRecordedAt?: string },
+  recorded?: { localDate: LocalDate; timeZone: string; dateOnly?: boolean; useRecordedDay?: boolean; historyOnly?: boolean; recordedAt?: string },
 ): Promise<boolean> {
   const instant = Date.parse(completedAt);
   if (!Number.isFinite(instant)) throw new Error('家事の実施日時を確認してください。');
@@ -2148,7 +2149,7 @@ async function persistChoreCompletion(
   if (existing?.outcome === 'completed') return false;
   const completionId = existing?.id ?? createId('completion');
   const adaptiveOperationId = recorded?.historyOnly ? undefined : await applyAdaptiveCompletionInside(database, entry, completionId, completedAt,
-    completedDate, completedTimeZone, recorded?.learnedCadenceRecordedAt);
+    completedDate, completedTimeZone, recorded?.recordedAt);
   if (adaptiveOperationId === false) return false;
   if (!adaptiveOperationId && !recorded?.historyOnly) await seedCompletionJournalInside(database, entry.choreId, getDeviceTimeZone());
   if (existing) {

@@ -281,6 +281,32 @@ test('learning from late records uses the receipt day without changing the actua
   assert.deepEqual((await readAdaptivePersonalInside(h.database, chore.id)).plan, before.plan);
 });
 
+test('a routine recorded later keeps its receipt time without scoring forecasts issued after the actual work', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
+  const [{ id }] = h.definitions;
+  h.clock('2026-11-12');
+  const first = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+  assert.ok(first?.adaptiveOperationId);
+  const firstPlan = await readAdaptivePersonalInside(h.database, id);
+  assert.ok(firstPlan.plan);
+  const issue = h.connection.prepare('SELECT forecast_json FROM personal_adaptive_forecasts WHERE chore_id=? ORDER BY source_sequence DESC LIMIT 1').get(id);
+  assert.equal(JSON.parse(issue.forecast_json).createdAt, '2026-11-12T01:00:00.000Z');
+
+  h.clock('2026-11-13');
+  const second = await repository.recordPersonalChore(h.database, id, '2026-11-08');
+  assert.ok(second?.adaptiveOperationId);
+  const stored = h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?').get(second.adaptiveOperationId);
+  const event = JSON.parse(stored.event_json);
+  assert.equal(event.localDate, '2026-11-08');
+  assert.equal(event.completedAt, second.completedAt);
+  assert.equal(event.recordedAt, '2026-11-13T01:00:00.000Z');
+  const later = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(later.state.lastPlanCompletion.date, '2026-11-08');
+  assert.ok(!later.state.scores.some(score => score.completionId === second.id));
+  assert.equal(await repository.undoCompletionReceipt(h.database, second), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, firstPlan.plan);
+});
+
 test('actual two-week personal backlog retains its first missed round and frozen window after a month without treating missed slots as completed', async t => {
   const h = await fixture(t, values => [values.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
   const first = (await h.snapshot()).scheduleEntries[0]; assert.ok(first);
