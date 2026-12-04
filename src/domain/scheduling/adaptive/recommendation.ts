@@ -1,6 +1,7 @@
 import type { PersonalCadenceDateSelector, PersonalCadenceRecommender, PersonalCadenceRecommendation } from './personal-models';
 import type { LocalDate } from '../../shared/types';
 import { predictChoreDate } from './recommendation/predict.mjs';
+import { selectCalibratedWindow } from './recommendation/calibrated-window.mjs';
 import { selectReceiptDate } from './recommendation/receipt-date.mjs';
 import { createIntervalFilter } from './recommendation/interval-filter.mjs';
 import { withDutyCalendar } from './recommendation/work-rotation-recommendation.mjs';
@@ -25,7 +26,13 @@ const ordinaryRecommendation: PersonalCadenceRecommender = (input): PersonalCade
   // A trimmed, undone or otherwise changed history starts over. Only an exact prefix can be reused.
   filterCache = { dates: [...input.dates], initialDays: input.initialDays, filter };
   const prediction = predictChoreDate({ ...input, filter });
-  return { date: prediction.date as LocalDate, alternatives: (prediction.shadow ?? {}) as Record<string, LocalDate> };
+  const evidence = prediction.windowEvidence;
+  return {
+    date: prediction.date as LocalDate,
+    alternatives: (prediction.shadow ?? {}) as Record<string, LocalDate>,
+    ...(evidence ? { selectEvidenceDate: (options: Parameters<PersonalCadenceDateSelector>[0]) =>
+      selectCalibratedWindow(options, evidence) as LocalDate | undefined } : {})
+  };
 };
 
 function selectSupportedMonthlyDate(options: Parameters<PersonalCadenceDateSelector>[0], selectedDate?: LocalDate) {

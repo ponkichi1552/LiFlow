@@ -9,6 +9,11 @@ const settings = {
   benefit: 0.12,
   movement: 1
 };
+/**
+ * @typedef {{ last: number, exact: number[][], reference?: number[][], filtered: number[] }} WindowEvidence
+ */
+
+/** @returns {{ date: string, shadow?: Record<string, string>, windowEvidence?: WindowEvidence }} */
 export function predictChoreDate(input) {
   if (!input.dates.length) return {
     date: input.baseline
@@ -25,17 +30,21 @@ export function predictChoreDate(input) {
     model: referenceModel,
     filter
   });
+  const filtered = filter.forecast(input.radius);
   const {
-    alternatives: [next]
+    alternatives: [next], scoresByDay
   } = possibleWindows({
     ...input,
     model: exactDayModel,
     reference: reference.date,
-    filtered: filter.forecast(input.radius)
+    filtered
   }, [settings.temperature]);
   const choose = next.movement > 0 && next.movement <= settings.movement && next.confidence >= settings.confidence && next.benefit >= settings.benefit;
-  return choose ? {
-    ...reference,
-    date: next.date
-  } : reference;
+  const prediction = choose ? { ...reference, date: next.date } : reference;
+  if (!scoresByDay) return prediction;
+  return {
+    ...prediction,
+    windowEvidence: { last: Date.parse(input.dates.at(-1)) / 86_400_000,
+      exact: scoresByDay, reference: reference.scoresByDay, filtered: filtered.support }
+  };
 }

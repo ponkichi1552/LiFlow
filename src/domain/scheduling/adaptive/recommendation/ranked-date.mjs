@@ -23,7 +23,8 @@ export function predictChoreDate({
   initialDays,
   scores,
   model,
-  filter
+  filter,
+  includeWindowEvidence
 }) {
   if (dates.length === 0 || !Number.isSafeInteger(radius) || radius < 0) return {
     date: baseline
@@ -38,11 +39,13 @@ export function predictChoreDate({
     baseGap,
     c
   } = buildFeatures(dates, baseline, radius, scores, filter.forecast(radius));
+  const scoresByDay = includeWindowEvidence ? [] : undefined;
   let baselineScore,
     bestScore = -Infinity,
     nextGap = baseGap;
   for (const [gap, features] of rows) {
     const s = likelihood(features, model);
+    scoresByDay?.push([last + gap, s]);
     if (gap === baseGap) baselineScore = s;
     if (s > bestScore) {
       bestScore = s;
@@ -63,6 +66,7 @@ export function predictChoreDate({
     date,
     baseline,
     radius,
-    shadow
+    shadow,
+    ...(scoresByDay ? { scoresByDay } : {})
   };
 }

@@ -25,7 +25,8 @@ export function possibleWindows({
   scores,
   filtered,
   initialDays,
-  model
+  model,
+  includeWindowEvidence
 }, temperatures) {
   const bundle = buildFeatures(dates, baseline, radius, scores, filtered, initialDays);
   const sourceDay = serial(dates.at(-1));
@@ -60,6 +61,7 @@ export function possibleWindows({
   });
   return {
     alternatives,
-    candidates: bundle.c
+    candidates: bundle.c,
+    ...(includeWindowEvidence ? { scoresByDay: raw.map(([gap, value]) => [sourceDay + gap, value]) } : {})
   };
 }

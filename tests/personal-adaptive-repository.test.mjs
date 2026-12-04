@@ -232,6 +232,35 @@ test('the first weekly plan follows its new weekday when the recommendation conf
   assert.equal(restored.planRevision, previous.planRevision);
 });
 
+test('a calibrated date includes the next completion without widening a personal period', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-06-19');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2023-06-18', 1], ['2023-06-25', 1], ['2023-07-09', 1], ['2023-07-23', 1],
+    ['2023-08-01', 6], ['2023-08-08', 6], ['2023-08-20', 1],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let prior;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    prior = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  const row = (await h.snapshot()).scheduleEntries.find(entry => entry.id === published.plan.id);
+  assert.equal(row.cycleBaseDate, '2023-08-28');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-08-27', through: '2023-08-29' });
+  assert.equal(published.plan.ruleBaseDate, '2023-08-30');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, prior.state.model);
+  assert.deepEqual(restored.plan, prior.plan);
+  assert.equal(restored.planRevision, prior.planRevision);
+});
+
 test('missed fortnightly records cannot push a new personal recommendation past an entire calendar month', async t => {
   const gaps = [0, 28, 14, 14, 14, 28, 14, 14, 14, 14, 14, 14, 14, 28, 14, 14, 14, 14,
     15, 13, 16, 12, 14, 13, 15, 14, 14, 14, 14, 13, 29, 14, 14, 42, 28, 14];

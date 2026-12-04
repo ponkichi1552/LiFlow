@@ -8,6 +8,7 @@ const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const { shorterCadenceBeforeDistantMonthEnd } = await import('../src/domain/scheduling/adaptive/personal-models.ts');
 const { recommendPersonalCadence } = await import('../src/domain/scheduling/adaptive/recommendation.ts');
 const { predictChoreDate } = await import('../src/domain/scheduling/adaptive/recommendation/predict.mjs');
+const { selectCalibratedWindow } = await import('../src/domain/scheduling/adaptive/recommendation/calibrated-window.mjs');
 const intervals = values => values.map((days, ordinal) => ({ days, ordinal }));
 function fit(values, change = {}) {
   return fitAdaptiveModels({ intervals: intervals(values), currentEpochIntervals: intervals(values), currentEpochDates: [], previousRepresentativeDays: 14, ...change });
@@ -97,4 +98,12 @@ test('a fortnightly correction leaves a real month-end routine and already reach
   const monthEnds = Array.from({ length: 14 }, (_, index) =>
     new Date(Date.UTC(2024, index + 2, 0)).toISOString().slice(0, 10));
   assert.equal(shorterCadenceBeforeDistantMonthEnd(monthEnds, '2025-05-31', '2025-05-31', monthEnds.at(-1)), undefined);
+});
+
+test('a newly recovered period keeps its date when the model only scored days already passed', () => {
+  const dates = ['2026-01-01', '2026-01-04', '2026-01-07'];
+  const window = { dates, date: '2026-01-15', recordedOn: '2026-01-12', radius: 0 };
+  const day = value => Date.parse(value) / 86_400_000;
+  const evidence = { last: day(dates.at(-1)), exact: [[day('2026-01-10'), .9], [day('2026-01-12'), .1]] };
+  assert.equal(selectCalibratedWindow(window, evidence), undefined);
 });

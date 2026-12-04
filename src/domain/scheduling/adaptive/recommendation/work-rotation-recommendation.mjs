@@ -24,6 +24,7 @@ export function withDutyCalendar(ordinaryRecommendation) {
     const alternative = isoOffset(ordinary.date, proposal.raw);
     return {
       date: proposal.adopted ? alternative : ordinary.date,
+      ...(proposal.adopted || !ordinary.selectEvidenceDate ? {} : { selectEvidenceDate: ordinary.selectEvidenceDate }),
       alternatives: {
         ...ordinary.alternatives,
         dutyPreviousRecommendation: ordinary.date,

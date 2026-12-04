@@ -684,12 +684,14 @@ export function replayAdaptiveHistory(input: {
           const reference = { date: regularBaseDate ?? dates[model.method]!,
             radius: adaptiveWindowRadius(personalAdaptiveNextIntervalDays(model, lastCompletedDate)) };
           const observations = predictionHistory(completions, lastPlanEvent.historyEvidenceDates);
-          const recommendation = input.recommendCadence({ dates: observations,
-            baseline: reference.date, radius: reference.radius,
-            initialDays, scores: recommendationScores });
           // Preserve a newly adopted calendar rule. The display adjustment below can use supported monthly slots.
           const calendarMethodAdopted = (model.method === 'weekly' || model.method === 'monthEnd')
             && epoch === `method:${last.operationId}:${model.method}`;
+          const includeWindowEvidence = !calendarMethodAdopted && !policy.schedule && input.recoveryWindowRadius === undefined
+            && Boolean(input.recommendCadence.selectDate) && observations.length >= 3 && reference.radius <= 3;
+          const recommendation = input.recommendCadence({ dates: observations,
+            baseline: reference.date, radius: reference.radius,
+            initialDays, scores: recommendationScores, ...(includeWindowEvidence ? { includeWindowEvidence } : {}) });
           if (!calendarMethodAdopted && recommendation.date > lastCompletedDate && recommendation.date !== reference.date) {
             cadenceRecommendation = { date: recommendation.date, reference };
           }
@@ -724,6 +726,7 @@ export function replayAdaptiveHistory(input: {
             // The display and the newly adopted weekday can differ. Restore the rule only when both forecasts select it.
             if (!date && calendarMethodAdopted && model.method === 'weekly' && ordinary !== options.ruleDate
               && input.recommendCadence.selectDate?.(options) === options.ruleDate) date = options.ruleDate;
+            date = recommendation.selectEvidenceDate?.({ ...options, date: date ?? ordinary }) ?? date;
             if (date) cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
           }
           if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0

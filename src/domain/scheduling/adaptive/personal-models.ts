@@ -31,6 +31,7 @@ export type PersonalCadenceDateSelector = (input: {
 export interface PersonalCadenceRecommendation {
   date: LocalDate;
   alternatives: Record<string, LocalDate>;
+  selectEvidenceDate?: PersonalCadenceDateSelector;
 }
 export type PersonalCadenceRecommender = ((input: {
   dates: readonly LocalDate[];
@@ -38,6 +39,7 @@ export type PersonalCadenceRecommender = ((input: {
   radius: number;
   initialDays: number;
   scores: readonly Record<string, number>[];
+  includeWindowEvidence?: boolean;
 }) => PersonalCadenceRecommendation) & {
   selectDate?: PersonalCadenceDateSelector;
   selectSupportedMonthlyDate?: PersonalCadenceDateSelector;
