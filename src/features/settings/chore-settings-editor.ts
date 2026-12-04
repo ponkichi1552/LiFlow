@@ -18,7 +18,7 @@ const cycleModeFor = (chore: ChoreDefinition): CycleMode => chore.userIntervalDa
 export function createChoreSettingsEditor(chore: ChoreDefinition, mode: FrequencyMode,
   savePatch: (patch: ChoreSettingsPatch, base: ChoreDefinition) => Promise<void>, current?: PersonalCadenceView) {
   const policy = usesPersonalAdaptivePlanner(chore) ? privateChoreHistoryPolicy(chore, mode) : undefined;
-  const canChangeCycleMode = policy?.kind === 'personal' && (policy.initialDays[mode] !== null || policy.learnFromHistory)
+  const canChangeCycleMode = policy?.kind === 'personal' && (policy.initialDays[mode] !== null || policy.learnFromHistory === true)
     && !chore.personalSchedule?.once && chore.personalSchedule?.monthlyDay === undefined;
   let draft = {
     cycleText: current?.mode === mode && !chore.personalSchedule?.monthlyDay ? current.days === null ? '' : String(current.days) : cycleTextFor(chore, mode),
