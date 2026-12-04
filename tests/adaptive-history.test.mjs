@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 const { replayAdaptiveHistory, adaptiveModeConversionDays } = await import('../src/domain/scheduling/adaptive/history.ts');
 const { adaptiveWindowRadius } = await import('../src/domain/scheduling/adaptive/models.ts');
 const { personalAdaptiveNextIntervalDays } = await import('../src/domain/scheduling/adaptive/personal-models.ts');
+const { selectRegularChoreMethod } = await import('../src/domain/scheduling/adaptive/regular-models.ts');
 const { addDays } = await import('../src/domain/scheduling/local-date.ts');
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const baseline = { choreId: 'personal-bathroom', kind: 'personal', mode: 'balanced',
@@ -41,6 +42,32 @@ function replayCadenceChange(intervals, options = {}, policy = baseline) {
   }
   return { events, forecasts, states };
 }
+
+test('personal regularity requires genuine forecasts from before the actual day', () => {
+  const gaps = [3, 5, 3, 5];
+  const policy = { ...baseline, initialDays: { ...baseline.initialDays, balanced: 4 } };
+  const options = every(gaps).map(() => ({ regularity: 1 }));
+  const fresh = replayCadenceChange(gaps, options, policy);
+  assert.equal(fresh.states.at(-1).regularBaseDate, '2026-01-20');
+  assert.equal(fresh.states.at(-1).forecast.regularity.radius, 0);
+
+  const legacy = replayCadenceChange(gaps, {}, policy);
+  assert.ok(legacy.states.every(state => state.regularBaseDate === undefined && state.forecast.regularity === undefined));
+
+  const backfilled = replayCadenceChange(gaps, options.map((option, index) => ({
+    ...option, recordedAt: `2026-02-01T12:0${index}:00.000Z`,
+  })), policy);
+  assert.ok(backfilled.states.at(-1).forecast.regularity);
+  assert.equal(backfilled.states.at(-1).regularBaseDate, undefined);
+});
+
+test('personal regularity pauses a candidate after a large miss even after a series of wins', () => {
+  const date = '2026-04-11';
+  const proposals = { cycle: date };
+  const wins = Array.from({ length: 8 }, () => ({ baseline: 2, loss: { cycle: 0 } }));
+  assert.equal(selectRegularChoreMethod(proposals, wins), 'cycle');
+  assert.equal(selectRegularChoreMethod(proposals, [...wins, { baseline: 0, loss: { cycle: 3 } }]), undefined);
+});
 
 test('cadence change needs three separated gaps and an independently issued win and Undo restores the preceding period', () => {
   const original = [14, 14, 14, 14, 14, 14];

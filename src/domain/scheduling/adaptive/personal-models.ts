@@ -4,11 +4,16 @@ import {
   adaptiveModelIsDaily, adaptiveNextIntervalDays, adaptiveRepresentativeDays, predictAdaptiveDate, weightedIntervalMedian,
 } from './models.ts';
 import type { AdaptiveForecastScore, AdaptiveMethod, AdaptiveModel } from './models';
+import type { AdaptiveRoundPlacement } from './placement';
 
 export type PersonalAdaptiveMethod = AdaptiveMethod | 'recentCadence';
 export type PersonalAdaptiveModel = AdaptiveModel | { method: 'recentCadence'; days: number };
 export interface PersonalAdaptiveForecastScore extends Omit<AdaptiveForecastScore, 'errors'> {
   errors: Partial<Record<PersonalAdaptiveMethod, number>>;
+}
+export interface PersonalAdaptiveRoundPlacement extends AdaptiveRoundPlacement {
+  /** Original calendar phase used when the personal prediction moves the center. */
+  ruleBaseDate?: LocalDate;
 }
 
 /** The new personal method chooses a different period with the same date and window rules. */

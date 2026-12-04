@@ -88,6 +88,34 @@ test('new-catalog exact completion replay is terminal without geometry recomputa
   } finally { h.connection.close(); }
 });
 
+test('personal completion uses the learned rotating day at standard width and Undo restores its published round', async () => {
+  const h = await fixture(all => [{ ...all[0], enabled: true, personalSchedule: undefined,
+    frequencyDaysByMode: { frequent: 3, balanced: 4, relaxed: 7 }, userWindowRadiusDays: undefined,
+    recommendedCycleDays: undefined, userIntervalDays: undefined }]);
+  try {
+    const choreId = h.context().chores[0].id;
+    await h.synchronize();
+    for (const offset of [0, 3, 8, 11, 16]) await h.complete(choreId, addDays('2026-11-01', offset));
+    const published = await store.readAdaptivePersonalInside(h.database, choreId);
+    assert.equal(published.plan.originalBaseDate, '2026-11-20');
+    assert.equal(published.plan.recommendedDate, '2026-11-20');
+    assert.equal(published.plan.displayedWindow, null);
+    assert.equal(published.plan.ruleBaseDate, '2026-11-22');
+
+    const { operation } = await h.complete(choreId, '2026-11-20');
+    const observed = await store.readAdaptivePersonalInside(h.database, choreId);
+    assert.equal(observed.state.lastPlanCompletion.date, '2026-11-20');
+    assert.equal(observed.state.lastPlanCompletion.ruleDate, '2026-11-22');
+    await h.inside(() => runtime.applyPersonalAdaptiveInside(h.database, h.context(), choreId, {
+      type: 'undo', operationId: 'undo-rotating-day', recordedAt: h.context().now,
+      completionId: operation.completionId, targetOperationId: operation.operationId,
+    }));
+    const restored = await store.readAdaptivePersonalInside(h.database, choreId);
+    assert.deepEqual(restored.plan, published.plan);
+    assert.equal(restored.planRevision, published.planRevision);
+  } finally { h.connection.close(); }
+});
+
 test('a busy interval change only replans the connected candidate dates and cannot move an unrelated distant round', async () => {
   const h = await fixture(all => {
     const a = { ...all.find(chore => chore.frequencyDaysByMode.balanced === 7 && initialAdaptiveBaseDate({ today: '2026-11-01',

@@ -3,7 +3,7 @@ import type { LocalDate } from '../../domain/shared/types';
 import { addDays, parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
 import type { AdaptiveHistoryEvent, AdaptiveHistoryPolicy, AdaptiveHistoryState, AdaptivePriorForecast } from '../../domain/scheduling/adaptive/history';
-import type { AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
+import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
 import { calendarChorePlacement, type ChoreCalendarTiming } from '../../domain/chores/calendar-timing.ts';
 
 type Fingerprint = (value: unknown) => string;
@@ -105,7 +105,9 @@ export async function moveAdaptivePersonalRoundInside(database: SQLiteDatabase, 
   const current = await readAdaptivePersonalInside(database, choreId);
   if (!current?.plan || !current.state.policy.enabled || current.plan.id !== input.roundId || current.planRevision !== input.planRevision) throw new Error('家事の予定が更新されました。選び直してください。');
   if (current.state.lastPlanCompletion && input.date <= current.state.lastPlanCompletion.date) throw new Error('前回の実施日より後の日付を選んでください。');
-  const plan: AdaptiveRoundPlacement = input.timing ? { ...calendarChorePlacement(current.plan.id, input.date, input.timing), originalBaseDate: current.plan.originalBaseDate } : { ...current.plan, placedBaseDate: input.date, recommendedDate: input.date, manualDate: input.date,
+  const { originalBaseDate, ruleBaseDate } = current.plan;
+  const plan: AdaptiveRoundPlacement = input.timing ? { ...calendarChorePlacement(current.plan.id, input.date, input.timing), originalBaseDate,
+    ...(ruleBaseDate ? { ruleBaseDate } : {}) } : { ...current.plan, placedBaseDate: input.date, recommendedDate: input.date, manualDate: input.date,
     basicWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) },
     displayedWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) }, slot: null, fallback: false };
   const revision = fingerprint(['adaptive-plan-v1', choreId, plan]); await assertCurrent();
@@ -185,6 +187,7 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
     previous: restored?.id === roundId ? restored : null, trigger }) : null;
   if (plan) {
     for (const date of [plan.originalBaseDate, plan.placedBaseDate, plan.recommendedDate]) parseLocalDate(date);
+    if (plan.ruleBaseDate) parseLocalDate(plan.ruleBaseDate);
     for (const window of [plan.basicWindow, plan.displayedWindow]) if (window) {
       parseLocalDate(window.from);
       parseLocalDate(window.through);
@@ -274,9 +277,10 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
       displayedWindow: plan ? plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow } : null : 'missing',
       ...(operation.origin === 'personal' ? { cadenceChange: plan && !plan.manualDate && !plan.manualTime ? 1 : false } : {}),
+      ...(operation.origin === 'personal' && plan && !plan.manualDate && !plan.manualTime ? { regularity: 1 } : {}),
       ...(operation.origin === 'personal' && plan && !plan.displayedWindow ? { displayedDate: plan.recommendedDate } : {}),
       ...(plan ? { planRevision: operation.planRevision } : {}),
-      ...(plan ? { ruleDate: plan.originalBaseDate } : {}) } as Omit<AdaptiveHistoryEvent, 'sequence'>;
+      ...(plan ? { ruleDate: plan.ruleBaseDate ?? plan.originalBaseDate } : {}) } as Omit<AdaptiveHistoryEvent, 'sequence'>;
   } else if (operation.type === 'undo') {
     const target = await database.getFirstAsync<{ completion_id: string; round_id: string; event_json: string; undone: number }>(`SELECT a.completion_id,a.round_id,a.event_json,
       EXISTS(SELECT 1 FROM personal_adaptive_actions u WHERE u.chore_id=a.chore_id AND u.action_type='undo'

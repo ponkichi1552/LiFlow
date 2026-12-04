@@ -12848,6 +12848,18 @@
     "tests": [
       {
         "file": "tests/adaptive-history.test.mjs",
+        "name": "personal regularity requires genuine forecasts from before the actual day"
+      },
+      {
+        "file": "tests/adaptive-history.test.mjs",
+        "name": "personal regularity pauses a candidate after a large miss even after a series of wins"
+      },
+      {
+        "file": "tests/personal-adaptive-planner.test.mjs",
+        "name": "personal completion uses the learned rotating day at standard width and Undo restores its published round"
+      },
+      {
+        "file": "tests/adaptive-history.test.mjs",
         "name": "cadence change needs three separated gaps and an independently issued win and Undo restores the preceding period"
       },
       {
@@ -14795,15 +14807,15 @@
     "tests": [
       {
         "file": "tests/home-additional-audit.test.mjs",
-        "name": "completion-only calendar and upcoming cards retain their frozen recording day after region changes"
+        "name": "completion-only calendar and Home day cards retain their frozen recording day after region changes"
       },
       {
         "file": "tests/home-additional-audit.test.mjs",
-        "name": "upcoming exact completion matching is linear while preserving first-match and legacy precedence"
+        "name": "Home upcoming excludes completed rounds in linear time and Home day preserves legacy precedence"
       },
       {
         "file": "tests/home-additional-audit.test.mjs",
-        "name": "upcoming keeps orphan completions and frozen dates after skipping unrelated history in the index"
+        "name": "Home day keeps orphan completions while upcoming excludes records on their frozen dates"
       }
     ]
   },

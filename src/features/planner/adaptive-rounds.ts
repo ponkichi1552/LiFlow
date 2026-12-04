@@ -5,13 +5,14 @@ import type { AdaptiveHistoryState } from '../../domain/scheduling/adaptive/hist
 import type { AdaptiveRoundPlacement, AdaptivePlacementLoad, AdaptivePlacementTask } from '../../domain/scheduling/adaptive/placement';
 import { initialAdaptiveBaseDate, placeAdaptiveRounds } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, predictPersonalAdaptiveDate, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
+import type { PersonalAdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
 import type { prepareAdaptivePlacementInput } from './adaptive-input';
 import { personalChoreUsesWeather, personalLaundryDryingWindow } from '../weather/chore-weather.ts';
 import { monthlyDateOnOrAfter, monthlyIntervalAt } from '../../domain/chores/personal-schedule.ts';
 import { calendarChorePlacement } from '../../domain/chores/calendar-timing.ts';
 
 export interface AdaptiveRoundRequest {
-  roundId: string; chore: ChoreDefinition; state: AdaptiveHistoryState; previous: AdaptiveRoundPlacement | null;
+  roundId: string; chore: ChoreDefinition; state: AdaptiveHistoryState; previous: PersonalAdaptiveRoundPlacement | null;
   trigger: 'initial' | 'replan' | 'settings' | 'complete' | 'undo';
   /** A whole-mode update protects today's/tomorrow's existing round, unlike a direct individual edit. */
   globalModeChange?: boolean;
@@ -20,7 +21,8 @@ export interface AdaptiveRoundRequest {
 export function planPersonalAdaptiveRounds(input: {
   requests: readonly AdaptiveRoundRequest[]; geometry: ReturnType<typeof prepareAdaptivePlacementInput>;
   spreadInitialLightChores?: boolean; ownerId: string; today: LocalDate; now: number; fixedLoads: readonly AdaptivePlacementLoad[]; fingerprint(value: unknown): string;
-}): Map<string, AdaptiveRoundPlacement> {
+}): Map<string, PersonalAdaptiveRoundPlacement> {
+  const ruleBases = new Map<string, LocalDate>();
   const tasks: AdaptivePlacementTask[] = input.requests.map(request => {
     const { state, chore, previous, trigger, roundId } = request; const model = state.model;
     if (!model || !state.policy.enabled || state.policy.kind !== 'personal') throw new Error('定期型の個人家事を確認してください。');
@@ -40,8 +42,13 @@ export function planPersonalAdaptiveRounds(input: {
     if (model.method === 'monthlyDate') periodDays = monthlyIntervalAt(baseDate, model.day);
     const newlyInitial = !anchor && !previous && !schedule;
     const purpose = newlyInitial ? 'initial' : trigger === 'replan' || trigger === 'settings' && request.globalModeChange ? 'automatic' : 'nextRound';
-    return { id: roundId, choreId: chore.id, baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
-      purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily: personalAdaptiveModelIsDaily(model),
+    const fixedDaily = personalAdaptiveModelIsDaily(model);
+    const protectedRound = previous && purpose === 'automatic' && (fixedDaily || previous.recommendedDate <= addDays(input.today, 1));
+    const preferredDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming
+      && chore.userWindowRadiusDays === undefined ? state.regularBaseDate : undefined;
+    if (preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
+    return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
+      purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
       windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();
@@ -56,7 +63,10 @@ export function planPersonalAdaptiveRounds(input: {
   })];
   const plans = placeAdaptiveRounds({ ...input.geometry, tasks: tasks.filter(task => !explicit.has(task.id)), today: input.today, now: input.now, fixedLoads,
     spreadInitialLightChores: input.spreadInitialLightChores });
-  return new Map([...explicit, ...plans.map(plan => [plan.id, plan] as const)]);
+  return new Map([...explicit, ...plans.map(plan => {
+    const ruleBaseDate = ruleBases.get(plan.id);
+    return [plan.id, ruleBaseDate ? { ...plan, ruleBaseDate } : plan] as const;
+  })]);
 }
 
 /** Project one durable pending round. Passage of time changes its status, never its identity or model. */

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { loadNativeModule } from './helpers/native-module.mjs';
 import * as dates from '../src/domain/scheduling/local-date.ts';
 import * as models from '../src/domain/scheduling/adaptive/models.ts';
+import * as personalModels from '../src/domain/scheduling/adaptive/personal-models.ts';
 import * as cycles from '../src/domain/chores/cycle-policy.ts';
 import * as matching from '../src/domain/scheduling/completion-matching.ts';
 const input = (model, base) => ({ chores: [{ id: 'annual', householdId: 'local-household', enabled: true, windowRadiusDays: 2,
@@ -16,12 +17,13 @@ test('distant calendar preview seeks directly to the next unfinished long round 
   const { personalLongCalendarPreviews } = loadNativeModule('src/features/calendar/long-cycle-preview.ts', {
     '../../domain/scheduling/local-date.ts': dates, '../../domain/chores/cycle-policy.ts': cycles,
     '../../domain/scheduling/completion-matching.ts': matching,
-    '../../domain/scheduling/adaptive/models.ts': { ...models, predictAdaptiveDate: (...args) => {
+    '../../domain/scheduling/adaptive/models.ts': models,
+    '../../domain/scheduling/adaptive/personal-models.ts': { ...personalModels, predictPersonalAdaptiveDate: (...args) => {
       predictions++;
-      return models.predictAdaptiveDate(...args);
+      return personalModels.predictPersonalAdaptiveDate(...args);
     } },
   });
-  for (const model of [{ method: 'median', days: 90 }, { method: 'exponential', days: 90 },
+  for (const model of [{ method: 'median', days: 90 }, { method: 'exponential', days: 90 }, { method: 'recentCadence', days: 90 },
     { method: 'weekly', weeks: 13, weekday: 4, anchor: '2016-01-07' },
     { method: 'monthEnd', months: 3, anchor: '2016-01-31' },
     { method: 'alternating', even: 90, odd: 100, nextOrdinal: 1 }]) {
@@ -29,7 +31,7 @@ test('distant calendar preview seeks directly to the next unfinished long round 
     let expected = base, phase = model;
     do {
       if (phase.method === 'alternating') phase = { ...phase, nextOrdinal: phase.nextOrdinal + 1 };
-      expected = models.predictAdaptiveDate(phase, expected);
+      expected = personalModels.predictPersonalAdaptiveDate(phase, expected);
     } while (dates.addDays(expected, 2) < '2026-11-07');
     predictions = 0;
     const row = personalLongCalendarPreviews(snapshot, '2026-11-07')[0];
