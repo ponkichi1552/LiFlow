@@ -120,6 +120,45 @@ test('a missing monthly completion does not move an established weekday out of t
   assert.equal(restored.planRevision, previous.planRevision);
 });
 
+test('a missing early-month completion does not skip the next early-month round', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2022-01-12');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2022-01-12', 0], ['2022-01-31', 0], ['2022-02-14', 0], ['2022-02-28', 0],
+    ['2022-03-14', 0], ['2022-03-28', 3], ['2022-04-12', 0], ['2022-04-30', 1],
+    ['2022-05-13', 0], ['2022-05-30', 0], ['2022-06-14', 0], ['2022-06-30', 0],
+    ['2022-07-31', 0], ['2022-08-16', 1], ['2022-08-31', 0], ['2022-09-14', 3],
+    ['2022-09-30', 0], ['2022-10-14', 3], ['2022-10-31', 0], ['2022-11-14', 3],
+    ['2022-12-14', 0], ['2022-12-31', 0], ['2023-01-14', 0], ['2023-01-31', 0],
+    ['2023-02-14', 3], ['2023-02-28', 2], ['2023-03-14', 1], ['2023-03-31', 0],
+    ['2023-04-30', 2], ['2023-05-14', 4], ['2023-05-31', 0],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(entry.cycleBaseDate, '2023-06-14');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-06-11', through: '2023-06-17' });
+
+  const older = await repository.recordPersonalChore(h.database, id, '2023-05-06');
+  assert.ok(older);
+  assert.deepEqual((await read()).plan, published.plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, older), true);
+  assert.deepEqual((await read()).plan, published.plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
 test('missed fortnightly records cannot push a new personal recommendation past an entire calendar month', async t => {
   const gaps = [0, 28, 14, 14, 14, 28, 14, 14, 14, 14, 14, 14, 14, 28, 14, 14, 14, 14,
     15, 13, 16, 12, 14, 13, 15, 14, 14, 14, 14, 13, 29, 14, 14, 42, 28, 14];
