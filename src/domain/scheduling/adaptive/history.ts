@@ -555,7 +555,10 @@ export function replayAdaptiveHistory(input: {
             radius: adaptiveWindowRadius(personalAdaptiveNextIntervalDays(model, lastCompletedDate)) };
           const recommendation = input.recommendCadence({ dates: completions, baseline: reference.date, radius: reference.radius,
             initialDays, scores: recommendationScores });
-          if (recommendation.date > lastCompletedDate && recommendation.date !== reference.date) {
+          // Publish the newly adopted calendar phase before considering a shift of its recommendation.
+          const calendarMethodAdopted = (model.method === 'weekly' || model.method === 'monthEnd')
+            && epoch === `method:${last.operationId}:${model.method}`;
+          if (!calendarMethodAdopted && recommendation.date > lastCompletedDate && recommendation.date !== reference.date) {
             cadenceRecommendation = { date: recommendation.date, reference };
           }
           if (Object.keys(recommendation.alternatives).length) {
