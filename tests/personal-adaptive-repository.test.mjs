@@ -100,6 +100,43 @@ test('a late completion retains the chosen slot and all future days of the next 
   assert.deepEqual(restored.plan, prior.plan);
 });
 
+for (const blocked of [false, true]) {
+  test(`a renewed two-day weekly habit ${blocked ? 'keeps the ordinary slot when fully booked' : 'picks the newly repeated weekday'}`, async t => {
+    const previousZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.after(() => {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    });
+    const h = await fixture(t, () => [], '2024-07-03');
+    const chore = await repository.addPersonalChore(h.database, { name: '検証用の家事', intervalDays: 4 });
+    for (const date of ['2024-07-03', '2024-07-07', '2024-07-10', '2024-07-14', '2024-07-17',
+      '2024-07-21', '2024-07-28', '2024-08-04', '2024-08-11', '2024-08-18', '2024-08-25',
+      '2024-09-03', '2024-09-06', '2024-09-10', '2024-09-13']) {
+      t.mock.timers.setTime(Date.parse(date + 'T10:00:00Z'));
+      assert.ok(await repository.recordPersonalChore(h.database, chore.id, date));
+    }
+    t.mock.timers.setTime(Date.parse('2024-09-17T10:00:00Z'));
+    if (blocked) for (const date of ['2024-09-19', '2024-09-20', '2024-09-21']) {
+      await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+        ...newEventDraft(date, 'Asia/Tokyo'), title: '検証用の予定', startMinute: 0, endMinute: 1439,
+      } });
+    }
+    const prior = await readAdaptivePersonalInside(h.database, chore.id);
+    const receipt = await repository.recordPersonalChore(h.database, chore.id, '2024-09-17');
+    const view = await readAdaptivePersonalInside(h.database, chore.id);
+    const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === view.plan.id);
+    assert.ok(view.plan.slot);
+    assert.equal(shown.suggestedDate, blocked ? '2024-09-22' : '2024-09-20');
+    assert.equal(view.plan.displayedWindow, null);
+    assert.equal(view.state.weeklyResumption, undefined);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await readAdaptivePersonalInside(h.database, chore.id);
+    assert.deepEqual(restored.plan, prior.plan);
+    assert.equal(restored.planRevision, prior.planRevision);
+  });
+}
+
 test('recording an every-other-week chore keeps its next period when an alternating fit lacks prior support', async t => {
   const dates = ['2023-06-04', '2023-06-17', '2023-07-02', '2023-07-16', '2023-08-01', '2023-08-13'];
   const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], dates[0]);

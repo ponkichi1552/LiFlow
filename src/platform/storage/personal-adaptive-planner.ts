@@ -71,7 +71,13 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
       if (prepared?.has(roundId)) return prepared.get(roundId)!;
       const chore = input.chores.find(chore => chore.id === state.policy.choreId);
       if (!chore) throw new Error('対象の個人家事が見つかりません。');
-      return allocate(input, typeof geometry === 'function' ? await geometry() : geometry, views, [{ chore, roundId, state, previous, trigger, globalModeChange }]).get(roundId)!;
+      const configured = typeof geometry === 'function' ? await geometry() : geometry;
+      const request = { chore, roundId, state, previous, trigger, globalModeChange };
+      const suggestion = allocate(input, configured, views, [request]).get(roundId)!;
+      if (suggestion.slot || previous || trigger !== 'complete' || !state.weeklyResumption) return suggestion;
+      // Recover the ordinary placement if the new weekday pattern has no available slot.
+      const ordinary = { ...state, cadenceRecommendation: state.weeklyResumption.originalRecommendation };
+      return allocate(input, configured, views, [{ ...request, state: ordinary }]).get(roundId)!;
     } };
 }
 function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {

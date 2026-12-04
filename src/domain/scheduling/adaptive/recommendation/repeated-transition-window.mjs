@@ -223,3 +223,28 @@ export function selectRepeatedTransitionWindow({ dates, date, radius, recordedOn
   }
   if (supported.has(selected) && best >= .52 && best - baseline >= .14) return asDate(selected);
 }
+
+// Detect a new two-day-per-week routine once both consecutive full weeks
+// confirm it and the prior weekly routine occupied a different day.
+export function selectResumedWeeklyPair({ dates, date, recordedOn, radius, initialDays }) {
+  if (!Number.isInteger(initialDays) || initialDays < 3 || initialDays > 6
+    || (radius !== 0 && radius !== 1) || dates.length < 8) return;
+  const issue = toDay(recordedOn);
+  const current = toDay(date);
+  const observed = dates.slice(-24).map(toDay);
+  const latest = observed.at(-1);
+  if (latest !== issue || !Number.isSafeInteger(current) || current - radius <= issue) return;
+  const [first, firstPartner, second, secondPartner] = observed.slice(-5, -1);
+  const gap = firstPartner - first;
+  if ((gap !== 3 && gap !== 4) || first !== latest - 14
+    || second !== latest - 7 || secondPartner !== second + gap) return;
+  const next = latest + gap;
+  if (next - radius <= issue || Math.abs(next - current) <= radius || Math.abs(next - current) > 3) return;
+  const before = observed.slice(0, -5).filter(day => day >= first - 35);
+  const old = before.at(-1);
+  if (before.length < 3 || first - old > 10 || (latest - old) % 7 === 0 || (next - old) % 7 === 0) return;
+  const tail = before.slice(-3);
+  const weekly = tail.slice(1).every((day, index) => day - tail[index] === 7 || day - tail[index] === 14);
+  if (!weekly) return;
+  return asDate(next);
+}

@@ -9,7 +9,7 @@ import type { ExpiredPersonalCadenceRecovery, PersonalAdaptiveForecastScore, Per
 import { regularChoreCandidates, selectRegularChoreMethod } from './regular-models.ts';
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
-import { selectRepeatedTransitionWindow } from './recommendation/repeated-transition-window.mjs';
+import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -80,6 +80,8 @@ export interface AdaptiveHistoryState {
     restoredWeeklySlot?: true;
     lateReceiptOriginalDate?: LocalDate;
   };
+  /** Used while placing one fresh round. The saved state retains only the accepted recommendation. */
+  weeklyResumption?: { originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation'] };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -701,6 +703,7 @@ export function replayAdaptiveHistory(input: {
   }
   let forecast: AdaptivePriorForecast | null = null;
   let cadenceRecommendation: AdaptiveHistoryState['cadenceRecommendation'];
+  let weeklyResumption: AdaptiveHistoryState['weeklyResumption'];
   if (capture) {
     const last = events.at(-1);
     const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(initialHistoryOperationId ?? lastPlanEvent?.operationId ?? null) : capture.forRoundId;
@@ -784,11 +787,18 @@ export function replayAdaptiveHistory(input: {
           if ((!calendarMethodAdopted || newlyWeekly) && !policy.schedule && useOrdinaryWindow
             && !cadenceRecommendation?.reference.recoveredAfterExpiry) {
             const date = cadenceRecommendation?.date ?? (matchingWindow ? dates[model.method]! : reference.date);
+            const receivedOn = pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date;
             const transition = selectRepeatedTransitionWindow({ dates: observations, date, radius: reference.radius, initialDays,
-              recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date }) as LocalDate | undefined;
+              recordedOn: receivedOn }) as LocalDate | undefined;
             const recoveredSecondSlot = newlyWeekly && date === addDays(lastCompletedDate, 7) && transition === addDays(lastCompletedDate, 4);
             if (transition && (!newlyWeekly || recoveredSecondSlot)) cadenceRecommendation = { date: transition,
               reference: cadenceRecommendation?.reference ?? reference, ...(recoveredSecondSlot ? { restoredWeeklySlot: true } : {}) };
+            const resumed = selectResumedWeeklyPair({ dates: observations, date: cadenceRecommendation?.date ?? date,
+              radius: reference.radius, initialDays, recordedOn: receivedOn }) as LocalDate | undefined;
+            if (resumed) {
+              weeklyResumption = { originalRecommendation: cadenceRecommendation };
+              cadenceRecommendation = { date: resumed, reference: cadenceRecommendation?.reference ?? reference, restoredWeeklySlot: true };
+            }
           }
           if (initialDays === 1 && (input.recoveryWindowRadius === undefined || input.recoveryWindowRadius === 0)
             && reference.radius === 0 && !policy.schedule && personalAdaptiveModelIsDaily(model)
@@ -823,5 +833,5 @@ export function replayAdaptiveHistory(input: {
     ...(initialHistoryOperationId ? { initialHistoryOperationId } : {}),
     ...(learnedBaseDate ? { learnedBaseDate } : {}),
     ...(regularBaseDate ? { regularBaseDate } : {}),
-    ...(cadenceRecommendation ? { cadenceRecommendation } : {}) };
+    ...(cadenceRecommendation ? { cadenceRecommendation } : {}), ...(weeklyResumption ? { weeklyResumption } : {}) };
 }
