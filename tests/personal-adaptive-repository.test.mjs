@@ -307,6 +307,46 @@ test('a routine recorded later keeps its receipt time without scoring forecasts 
   assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, firstPlan.plan);
 });
 
+test('older personal records inform a new prediction without moving the existing round or counting canceled work', async t => {
+  for (const learnCadenceFromHistory of [false, true]) await t.test(learnCadenceFromHistory ? 'initial interval unset' : 'configured interval', async test => {
+    const h = await fixture(test, chores => learnCadenceFromHistory ? []
+      : [chores.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
+    const { id } = learnCadenceFromHistory
+      ? await repository.addPersonalChore(h.database, { name: '寝具を整える', learnCadenceFromHistory }) : h.definitions[0];
+    h.clock('2026-11-02');
+    await repository.recordPersonalChore(h.database, id, '2026-11-02');
+    h.clock('2026-11-08');
+    await repository.recordPersonalChore(h.database, id, '2026-11-08');
+    const getState = () => readAdaptivePersonalInside(h.database, id);
+    const before = await getState();
+    assert.ok(before.plan);
+
+    h.clock('2026-11-09');
+    const known = await repository.recordPersonalChore(h.database, id, '2026-11-04');
+    const canceled = await repository.recordPersonalChore(h.database, id, '2026-11-06');
+    assert.ok(known && canceled && !known.adaptiveOperationId && !canceled.adaptiveOperationId);
+    assert.deepEqual((await getState()).plan, before.plan);
+    assert.equal(await repository.undoCompletionReceipt(h.database, canceled), true);
+
+    const record = receipt => JSON.parse(h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?')
+      .get(receipt.adaptiveOperationId).event_json);
+    const complete = async day => {
+      h.clock(day);
+      const entry = (await h.snapshot()).scheduleEntries.find(row => row.choreId === id);
+      return repository.completeChoreWithReceipt(h.database, entry);
+    };
+    const next = await complete('2026-11-15');
+    assert.deepEqual(record(next).historyEvidenceDates, ['2026-11-04']);
+    const published = await getState();
+    assert.equal(published.state.lastPlanCompletion.date, '2026-11-15');
+    assert.equal(await repository.undoCompletionReceipt(h.database, known), true);
+    assert.deepEqual((await getState()).plan, published.plan);
+    assert.equal(await repository.undoCompletionReceipt(h.database, next), true);
+    assert.deepEqual((await getState()).plan, before.plan);
+    assert.equal(record(await complete('2026-11-16')).historyEvidenceDates, undefined);
+  });
+});
+
 test('actual two-week personal backlog retains its first missed round and frozen window after a month without treating missed slots as completed', async t => {
   const h = await fixture(t, values => [values.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
   const first = (await h.snapshot()).scheduleEntries[0]; assert.ok(first);

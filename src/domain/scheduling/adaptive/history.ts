@@ -31,6 +31,8 @@ export type AdaptiveHistoryEvent = HistoryOperation & (
       origin: 'personal' | 'shared'; mode: FrequencyMode; initialDays: number | null;
       /** Earlier completion time, or start of the selected day when its time is unknown. */
       completedAt?: string;
+      /** Older private records available when this round was completed. These never close a round. */
+      historyEvidenceDates?: readonly LocalDate[];
       /** null is genuinely date-only; missing means its frozen published version is unavailable. */
       displayedWindow: { revision: string; from: LocalDate; through: LocalDate } | null | 'missing';
       cadenceReference?: PersonalCadenceReference;
@@ -91,6 +93,14 @@ function daysBetween(from: LocalDate, through: LocalDate) {
 export function personalCadenceUsesHistory(policy: AdaptiveHistoryPolicy) {
   return policy.kind === 'personal' && policy.enabled && policy.learnFromHistory === true
     && policy.fixedDays === null && policy.initialDays[policy.mode] === null && !policy.schedule;
+}
+function predictionHistory(dates: readonly LocalDate[], evidence: readonly LocalDate[] | undefined) {
+  if (!evidence?.length || dates.length < 2) return dates;
+  const lower = dates[Math.max(0, dates.length - 24)];
+  const upper = dates[dates.length - 1];
+  const combined = new Set(dates);
+  for (const date of evidence) if (date > lower && date < upper) combined.add(date);
+  return combined.size === dates.length ? dates : [...combined].sort();
 }
 function copyModel(model: PersonalAdaptiveModel | null): PersonalAdaptiveModel | null { return model ? { ...model } : null; }
 function initialModel(policy: AdaptiveHistoryPolicy): PersonalAdaptiveModel | null {
@@ -265,6 +275,14 @@ export function replayAdaptiveHistory(input: {
         const completed = Date.parse(event.completedAt);
         if (!Number.isFinite(completed) || completed > Date.parse(event.recordedAt)) {
           throw new Error('実施時刻と記録時刻を確認してください。');
+        }
+      }
+      if (event.historyEvidenceDates !== undefined) {
+        const evidence = event.historyEvidenceDates;
+        if (event.origin !== 'personal' || !Array.isArray(evidence) || evidence.length > 48) throw new Error('家事の過去の実施日を確認してください。');
+        for (const date of evidence) {
+          civilTime(date);
+          if (date >= event.localDate) throw new Error('家事の過去の実施日を確認してください。');
         }
       }
       if (event.ruleDate !== undefined) civilTime(event.ruleDate);
@@ -545,7 +563,9 @@ export function replayAdaptiveHistory(input: {
     } else if (event.type === 'undo') applied = true;
     if (applied) {
       appliedOperations.add(event.operationId);
-      revision = input.fingerprint([revision, event.operationId, policy, model]);
+      const revisionFacts: unknown[] = [revision, event.operationId, policy, model];
+      if (event.type === 'complete' && event.historyEvidenceDates?.length) revisionFacts.push(event.historyEvidenceDates);
+      revision = input.fingerprint(revisionFacts);
     }
     for (const forecast of forecastBySource.get(event.operationId) ?? []) {
       if (applied && forecast.sourceSequence === event.sequence && forecast.sourceRevision === revision && forecast.epoch === epoch
@@ -554,7 +574,9 @@ export function replayAdaptiveHistory(input: {
     }
   }
   const lastPlanEvent = [...active.values()].reduce<Extract<AdaptiveHistoryEvent, { type: 'complete' }> | null>((latest, event) => !latest || event.sequence > latest.sequence ? event : latest, null);
-  const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(learnedRecords.slice(-96).map(record => record.date),
+  const learned = personalCadenceUsesHistory(policy) ? input.learnCadence?.(
+    predictionHistory(learnedRecords.slice(-96).map(record => record.date),
+      learnedRecords.at(-1)?.date === lastPlanEvent?.localDate ? lastPlanEvent?.historyEvidenceDates : undefined),
     learnedRecords.slice(-8).filter(record => record.recordedLater).length >= 2) : undefined;
   if (learned) {
     civilTime(learned.nextDate);
@@ -604,7 +626,8 @@ export function replayAdaptiveHistory(input: {
         if (completions.at(-1) === lastCompletedDate) {
           const reference = { date: regularBaseDate ?? dates[model.method]!,
             radius: adaptiveWindowRadius(personalAdaptiveNextIntervalDays(model, lastCompletedDate)) };
-          const recommendation = input.recommendCadence({ dates: completions, baseline: reference.date, radius: reference.radius,
+          const recommendation = input.recommendCadence({ dates: predictionHistory(completions, lastPlanEvent.historyEvidenceDates),
+            baseline: reference.date, radius: reference.radius,
             initialDays, scores: recommendationScores });
           // Publish the newly adopted calendar phase before considering a shift of its recommendation.
           const calendarMethodAdopted = (model.method === 'weekly' || model.method === 'monthEnd')

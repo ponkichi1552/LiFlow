@@ -11,7 +11,8 @@ type Fingerprint = (value: unknown) => string;
 export type AdaptivePersonalOperation = { operationId: string; recordedAt: string } & (
   | { type: 'settings'; mode?: AdaptiveHistoryPolicy['mode']; enabled?: boolean; fixedDays?: number | null;
       initialDays?: AdaptiveHistoryPolicy['initialDays']; policyVersion?: string; schedule?: AdaptiveHistoryPolicy['schedule'] | null }
-  | { type: 'complete'; completionId: string; roundId: string; planRevision: string | null; date: LocalDate; completedAt?: string; timeZone: string; origin: 'personal' | 'shared' }
+  | { type: 'complete'; completionId: string; roundId: string; planRevision: string | null; date: LocalDate; completedAt?: string; timeZone: string; origin: 'personal' | 'shared';
+      historyEvidenceDates?: readonly LocalDate[] }
   | { type: 'undo'; completionId: string; targetOperationId: string }
 );
 export interface AdaptivePersonalReceipt {
@@ -287,9 +288,12 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
       && !policy.schedule?.calendarTiming && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined) {
       ({ recommendPersonalCadence: recommendCadence } = await import('../../domain/scheduling/adaptive/recommendation.ts'));
     }
+    const historyEvidenceDates = recommendCadence || (automaticallyPlanned || canRecordUnplanned) && personalCadenceUsesHistory(policy)
+      ? operation.historyEvidenceDates : undefined;
     event = { operationId: operation.operationId, recordedAt: operation.recordedAt, type: 'complete', completionId: operation.completionId,
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
       ...(operation.completedAt === undefined ? {} : { completedAt: operation.completedAt }),
+      ...(historyEvidenceDates?.length ? { historyEvidenceDates } : {}),
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
       displayedWindow: plan && plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow }
         : plan || unplanned ? null : 'missing',
