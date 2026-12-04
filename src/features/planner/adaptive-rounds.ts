@@ -64,7 +64,7 @@ export function planPersonalAdaptiveRounds(input: {
     const matchingWindow = explicitWidth !== undefined && !fixedDaily && state.policy.initialDays[state.policy.mode] !== 1
       && state.policy.fixedDays === null && !schedule && candidate?.reference.radius === explicitWidth;
     const freshRecommendation = matchingWindow && trigger === 'complete' && !previous && state.cadenceRecommendation
-      && Math.abs(daysBetween(baseDate, state.cadenceRecommendation.date)) <= (state.cadenceRecommendation.repeatedTransition ? 3 : 2)
+      && Math.abs(daysBetween(baseDate, state.cadenceRecommendation.date)) <= (state.cadenceRecommendation.restoredWeeklySlot ? 3 : 2)
       && addDays(baseDate, -explicitWidth) > input.today && addDays(state.cadenceRecommendation.date, -explicitWidth) > input.today;
     const retainedMatchingWindow = matchingWindow && trigger === 'replan' && previous?.cadenceReference?.radius === explicitWidth
       && candidate?.date === previous.originalBaseDate;

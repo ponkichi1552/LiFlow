@@ -73,7 +73,7 @@ export interface AdaptiveHistoryState {
   initialHistoryOperationId?: string;
   scores: PersonalAdaptiveForecastScore[]; forecast: AdaptivePriorForecast | null;
   regularBaseDate?: LocalDate;
-  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference; confirmedWeeklyBreak?: true; repeatedTransition?: true };
+  cadenceRecommendation?: { date: LocalDate; reference: PersonalCadenceReference; confirmedWeeklyBreak?: true; restoredWeeklySlot?: true };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -646,10 +646,11 @@ export function replayAdaptiveHistory(input: {
     if (!lastCompletedDate || learned.nextDate <= lastCompletedDate || !Number.isSafeInteger(learned.periodDays)
       || learned.periodDays < 1 || learned.periodDays > 3650) throw new Error('履歴から予測した周期を確認してください。');
     model = { method: 'median', days: learned.periodDays };
-    if (recordedOn && learnedDates.at(-1) === lastPlanEvent?.localDate) {
-      learnedBaseDate = input.recoverExpiredCadence?.({ dates: learnedDates, additionalDates: learnedEvidence,
-        initialDays: null, window: { date: learned.nextDate, radius: input.recoveryWindowRadius ?? 0 }, recordedOn }) ?? learned.nextDate;
-    }
+    const recovered = recordedOn && learnedDates.at(-1) === lastPlanEvent?.localDate
+      ? input.recoverExpiredCadence?.({ dates: learnedDates, additionalDates: learnedEvidence,
+        initialDays: null, window: { date: learned.nextDate, radius: input.recoveryWindowRadius ?? 0 }, recordedOn })
+      : undefined;
+    learnedBaseDate = recovered ?? learned.nextDate;
     const automaticallyRecorded = currentReceipt && (currentReceipt.regularity === 1
       || currentReceipt.planRevision === undefined && currentReceipt.displayedWindow === null && currentReceipt.cadenceChange === false);
     if (learned.selectDate && learnedHistory && learnedBaseDate && automaticallyRecorded
@@ -658,7 +659,7 @@ export function replayAdaptiveHistory(input: {
         recordedOn: pinnedClockAt(Date.parse(currentReceipt.recordedAt), currentReceipt.timeZone).date,
         initialDays: null, ruleDate: learnedBaseDate, alternatives: [[], [], []] as const };
       learnedBaseDate = learned.selectDate(options) ?? learnedBaseDate;
-      if (!policy.schedule) {
+      if (!policy.schedule && !recovered) {
         const transition = selectRepeatedTransitionWindow({ ...options, date: learnedBaseDate }) as LocalDate | undefined;
         learnedBaseDate = transition ?? learnedBaseDate;
       }
@@ -768,7 +769,7 @@ export function replayAdaptiveHistory(input: {
               recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date }) as LocalDate | undefined;
             const recoveredSecondSlot = newlyWeekly && date === addDays(lastCompletedDate, 7) && transition === addDays(lastCompletedDate, 4);
             if (transition && (!newlyWeekly || recoveredSecondSlot)) cadenceRecommendation = { date: transition,
-              reference: cadenceRecommendation?.reference ?? reference, repeatedTransition: true };
+              reference: cadenceRecommendation?.reference ?? reference, ...(recoveredSecondSlot ? { restoredWeeklySlot: true } : {}) };
           }
           if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0
             && !policy.schedule && personalAdaptiveModelIsDaily(model) && cadenceRecommendation

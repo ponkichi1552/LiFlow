@@ -277,3 +277,24 @@ test('same-day originals carry their first genuine prediction to the next effect
   assert.equal(result.validUnitCount, 2); assert.equal(result.scores.length, 1); assert.equal(result.scores[0].completionId, third.completionId);
   assert.equal(replay([first, second, third, undo(4, second)], { forecasts: [forecast] }).scores.length, 0);
 });
+
+test('an inferred routine retains its recovery date when a late receipt closes the original window', () => {
+  const dates = ['2023-09-07', '2023-09-10', '2023-09-13', '2023-09-17',
+    '2023-09-20', '2023-09-27', '2023-10-01', '2023-10-11'];
+  const events = dates.map((date, index) => complete(index + 1, date, {
+    initialDays: null, regularity: 1, completedAt: `${date}T09:00:00Z`,
+    ...(index === dates.length - 1 ? { recordedAt: '2023-10-14T10:00:00Z' } : {}),
+  }));
+  const last = events.at(-1);
+  const state = replay(events, {
+    policy: { ...baseline, initialDays: { frequent: null, balanced: null, relaxed: null }, learnFromHistory: true },
+    capture: { afterOperationId: last.operationId, forRoundId: 'next', createdAt: last.recordedAt },
+    learnCadence: () => ({ periodDays: 4, nextDate: '2023-10-12', selectDate: () => undefined }),
+    recoverExpiredCadence: ({ window, recordedOn }) => {
+      assert.deepEqual(window, { date: '2023-10-12', radius: 0 });
+      assert.equal(recordedOn, '2023-10-14');
+      return '2023-10-18';
+    },
+  });
+  assert.equal(state.learnedBaseDate, '2023-10-18');
+});
