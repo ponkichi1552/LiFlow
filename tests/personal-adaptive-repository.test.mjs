@@ -159,6 +159,41 @@ test('a missing early-month completion does not skip the next early-month round'
   assert.equal(restored.planRevision, previous.planRevision);
 });
 
+test('a new month-end model retains its rule date while the published round keeps the earlier slot', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-05-01');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2023-04-30', 1], ['2023-05-13', 2], ['2023-05-31', 5], ['2023-06-15', 4],
+    ['2023-07-13', 4], ['2023-08-31', 4], ['2023-09-13', 0], ['2023-09-30', 2],
+    ['2023-10-13', 3], ['2023-10-31', 6], ['2023-11-13', 0], ['2023-11-30', 4],
+    ['2023-12-15', 3], ['2024-01-13', 2], ['2024-01-31', 5], ['2024-02-13', 6],
+    ['2024-02-29', 4], ['2024-03-13', 5], ['2024-05-13', 0], ['2024-05-31', 0],
+    ['2024-06-30', 1],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.notEqual(previous.state.model.method, 'monthEnd');
+  assert.equal(published.state.model.method, 'monthEnd');
+  assert.equal(entry.cycleBaseDate, '2024-07-13');
+  assert.equal(published.plan.ruleBaseDate, '2024-07-31');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2024-07-10', through: '2024-07-16' });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, previous.state.model);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
 test('missed fortnightly records cannot push a new personal recommendation past an entire calendar month', async t => {
   const gaps = [0, 28, 14, 14, 14, 28, 14, 14, 14, 14, 14, 14, 14, 28, 14, 14, 14, 14,
     15, 13, 16, 12, 14, 13, 15, 14, 14, 14, 14, 13, 29, 14, 14, 42, 28, 14];

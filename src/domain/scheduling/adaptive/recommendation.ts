@@ -28,15 +28,17 @@ const ordinaryRecommendation: PersonalCadenceRecommender = (input): PersonalCade
   return { date: prediction.date as LocalDate, alternatives: (prediction.shadow ?? {}) as Record<string, LocalDate> };
 };
 
+function selectSupportedMonthlyDate(options: Parameters<PersonalCadenceDateSelector>[0], selectedDate?: LocalDate) {
+  return (retainMonthlyPattern(options, selectedDate) ?? selectHalfMonthSlot(options, selectedDate)) as LocalDate | undefined;
+}
+
 const selectDate: PersonalCadenceDateSelector = options => {
   const nearby = selectReceiptDate(options, undefined) as LocalDate | undefined;
   const adjusted = adjustForWeeklyRecordGaps({ ...options, date: nearby ?? options.date }) as LocalDate | undefined;
   const current = adjusted ?? nearby;
   const fortnightly = selectFortnightlySlot({ ...options, date: current ?? options.date }) as LocalDate | undefined;
   const selected = fortnightly ?? current;
-  const monthly = retainMonthlyPattern(options, selected) as LocalDate | undefined;
-  const adjustedMonthly = monthly ?? selected;
-  const halfMonth = selectHalfMonthSlot(options, adjustedMonthly) as LocalDate | undefined;
-  return halfMonth ?? adjustedMonthly;
+  return selectSupportedMonthlyDate(options, selected) ?? selected;
 };
-export const recommendPersonalCadence: PersonalCadenceRecommender = Object.assign(withDutyCalendar(ordinaryRecommendation), { selectDate });
+export const recommendPersonalCadence: PersonalCadenceRecommender = Object.assign(
+  withDutyCalendar(ordinaryRecommendation), { selectDate, selectSupportedMonthlyDate });

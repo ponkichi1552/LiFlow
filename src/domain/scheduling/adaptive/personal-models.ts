@@ -38,7 +38,10 @@ export type PersonalCadenceRecommender = ((input: {
   radius: number;
   initialDays: number;
   scores: readonly Record<string, number>[];
-}) => PersonalCadenceRecommendation) & { selectDate?: PersonalCadenceDateSelector };
+}) => PersonalCadenceRecommendation) & {
+  selectDate?: PersonalCadenceDateSelector;
+  selectSupportedMonthlyDate?: PersonalCadenceDateSelector;
+};
 export type ExpiredPersonalCadenceRecovery = (input: {
   dates: readonly LocalDate[];
   additionalDates?: readonly LocalDate[];

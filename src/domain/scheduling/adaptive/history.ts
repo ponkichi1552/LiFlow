@@ -674,7 +674,7 @@ export function replayAdaptiveHistory(input: {
           const recommendation = input.recommendCadence({ dates: observations,
             baseline: reference.date, radius: reference.radius,
             initialDays, scores: recommendationScores });
-          // Publish the newly adopted calendar phase before considering a shift of its recommendation.
+          // Preserve a newly adopted calendar rule. The display adjustment below can use supported monthly slots.
           const calendarMethodAdopted = (model.method === 'weekly' || model.method === 'monthEnd')
             && epoch === `method:${last.operationId}:${model.method}`;
           if (!calendarMethodAdopted && recommendation.date > lastCompletedDate && recommendation.date !== reference.date) {
@@ -699,9 +699,11 @@ export function replayAdaptiveHistory(input: {
               cadenceRecommendation?.date ?? reference.date, receivedOn);
             if (shorter) cadenceRecommendation = { date: shorter, reference: cadenceRecommendation?.reference ?? reference };
           }
-          if (input.recommendCadence.selectDate && !calendarMethodAdopted && !policy.schedule && input.recoveryWindowRadius === undefined) {
+          const selectDate = calendarMethodAdopted
+            ? input.recommendCadence.selectSupportedMonthlyDate : input.recommendCadence.selectDate;
+          if (selectDate && !policy.schedule && input.recoveryWindowRadius === undefined) {
             const ordinary = cadenceRecommendation?.date ?? reference.date;
-            const date = input.recommendCadence.selectDate({ dates: observations, date: ordinary, radius: reference.radius,
+            const date = selectDate({ dates: observations, date: ordinary, radius: reference.radius,
               recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date, initialDays,
               ruleDate: dates[model.method]!,
               alternatives: [Object.values(dates), Object.values(regularity?.dates ?? {}), Object.values(recommendation.alternatives)] });
