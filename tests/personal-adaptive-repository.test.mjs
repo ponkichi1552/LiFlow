@@ -194,6 +194,44 @@ test('a new month-end model retains its rule date while the published round keep
   assert.equal(restored.planRevision, previous.planRevision);
 });
 
+test('the first weekly plan follows its new weekday when the recommendation confirms it', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-06-01');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2023-05-30', 2], ['2023-06-15', 0], ['2023-06-27', 0], ['2023-07-13', 3],
+    ['2023-07-27', 0], ['2023-08-10', 0], ['2023-08-24', 0], ['2023-09-05', 0],
+    ['2023-09-19', 0], ['2023-10-07', 0], ['2023-11-02', 2], ['2023-11-14', 0],
+    ['2023-11-30', 0], ['2023-12-14', 1], ['2023-12-28', 0], ['2024-01-11', 0],
+    ['2024-01-18', 0], ['2024-01-25', 0], ['2024-01-31', 0], ['2024-02-08', 0],
+    ['2024-02-15', 1], ['2024-02-22', 0], ['2024-02-29', 0], ['2024-03-07', 4],
+    ['2024-03-14', 1], ['2024-03-21', 0], ['2024-04-11', 0], ['2024-04-16', 0],
+    ['2024-04-25', 0], ['2024-05-02', 0], ['2024-05-11', 0], ['2024-05-16', 0],
+    ['2024-05-30', 0], ['2024-06-04', 1], ['2024-06-13', 4], ['2024-06-20', 0],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  assert.notEqual(previous.state.model.method, 'weekly');
+  assert.deepEqual(published.state.model, { method: 'weekly', weeks: 1, weekday: 4, anchor: '2024-06-20' });
+  const row = (await h.snapshot()).scheduleEntries.find(entry => entry.id === published.plan.id);
+  assert.equal(row.cycleBaseDate, '2024-06-27');
+  assert.equal(published.plan.displayedWindow, null);
+  assert.deepEqual(published.plan.cadenceReference, { date: '2024-06-28', radius: 0 });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, previous.state.model);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
 test('missed fortnightly records cannot push a new personal recommendation past an entire calendar month', async t => {
   const gaps = [0, 28, 14, 14, 14, 28, 14, 14, 14, 14, 14, 14, 14, 28, 14, 14, 14, 14,
     15, 13, 16, 12, 14, 13, 15, 14, 14, 14, 14, 13, 29, 14, 14, 42, 28, 14];

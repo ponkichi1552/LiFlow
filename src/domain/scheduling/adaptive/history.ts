@@ -716,10 +716,14 @@ export function replayAdaptiveHistory(input: {
             ? input.recommendCadence.selectSupportedMonthlyDate : input.recommendCadence.selectDate;
           if (selectDate && !policy.schedule && input.recoveryWindowRadius === undefined) {
             const ordinary = cadenceRecommendation?.date ?? reference.date;
-            const date = selectDate({ dates: observations, date: ordinary, radius: reference.radius,
+            const options = { dates: observations, date: ordinary, radius: reference.radius,
               recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date, initialDays,
               ruleDate: dates[model.method]!,
-              alternatives: [Object.values(dates), Object.values(regularity?.dates ?? {}), Object.values(recommendation.alternatives)] });
+              alternatives: [Object.values(dates), Object.values(regularity?.dates ?? {}), Object.values(recommendation.alternatives)] as const };
+            let date = selectDate(options);
+            // The display and the newly adopted weekday can differ. Restore the rule only when both forecasts select it.
+            if (!date && calendarMethodAdopted && model.method === 'weekly' && ordinary !== options.ruleDate
+              && input.recommendCadence.selectDate?.(options) === options.ruleDate) date = options.ruleDate;
             if (date) cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
           }
           if (initialDays === 1 && input.recoveryWindowRadius === 0 && reference.radius === 0
