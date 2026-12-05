@@ -1,0 +1,146 @@
+{
+  "revision": "312d9f99f5168675745fee4420d8277ab68efc5e",
+  "node": "v24.22.1",
+  "runs": [
+    {
+      "family": "weekly",
+      "attempt": 0,
+      "recorded": 120,
+      "model": "median",
+      "choresInUse": 12,
+      "journalMode": "wal"
+    },
+    {
+      "family": "weekly",
+      "attempt": 1,
+      "recorded": 120,
+      "model": "median",
+      "choresInUse": 12,
+      "journalMode": "wal"
+    },
+    {
+      "family": "changed-cycle",
+      "attempt": 0,
+      "recorded": 120,
+      "model": "weekly",
+      "choresInUse": 12,
+      "journalMode": "wal"
+    },
+    {
+      "family": "changed-cycle",
+      "attempt": 1,
+      "recorded": 120,
+      "model": "weekly",
+      "choresInUse": 12,
+      "journalMode": "wal"
+    }
+  ],
+  "metrics": {
+    "1–9": {
+      "replay": {
+        "count": 36,
+        "medianMs": 0.427,
+        "p95Ms": 1.041,
+        "maximumMs": 2.002
+      },
+      "publish": {
+        "count": 36,
+        "medianMs": 1.954,
+        "p95Ms": 2.771,
+        "maximumMs": 2.858
+      },
+      "save": {
+        "count": 36,
+        "medianMs": 5.006,
+        "p95Ms": 7.09,
+        "maximumMs": 7.418
+      }
+    },
+    "10–29": {
+      "replay": {
+        "count": 80,
+        "medianMs": 2.111,
+        "p95Ms": 3.413,
+        "maximumMs": 3.996
+      },
+      "publish": {
+        "count": 80,
+        "medianMs": 2.009,
+        "p95Ms": 3.673,
+        "maximumMs": 4.54
+      },
+      "save": {
+        "count": 80,
+        "medianMs": 6.588,
+        "p95Ms": 10.191,
+        "maximumMs": 18.38
+      }
+    },
+    "30–59": {
+      "replay": {
+        "count": 120,
+        "medianMs": 5.224,
+        "p95Ms": 6.937,
+        "maximumMs": 7.69
+      },
+      "publish": {
+        "count": 120,
+        "medianMs": 2.011,
+        "p95Ms": 2.234,
+        "maximumMs": 2.979
+      },
+      "save": {
+        "count": 120,
+        "medianMs": 9.547,
+        "p95Ms": 11.273,
+        "maximumMs": 13.226
+      }
+    },
+    "60–89": {
+      "replay": {
+        "count": 120,
+        "medianMs": 9.125,
+        "p95Ms": 10.796,
+        "maximumMs": 11.625
+      },
+      "publish": {
+        "count": 120,
+        "medianMs": 2.046,
+        "p95Ms": 2.271,
+        "maximumMs": 3.987
+      },
+      "save": {
+        "count": 120,
+        "medianMs": 13.567,
+        "p95Ms": 15.311,
+        "maximumMs": 20.921
+      }
+    },
+    "90–119": {
+      "replay": {
+        "count": 120,
+        "medianMs": 12.819,
+        "p95Ms": 14.903,
+        "maximumMs": 15.839
+      },
+      "publish": {
+        "count": 120,
+        "medianMs": 2.091,
+        "p95Ms": 2.261,
+        "maximumMs": 3.202
+      },
+      "save": {
+        "count": 120,
+        "medianMs": 17.332,
+        "p95Ms": 19.92,
+        "maximumMs": 20.824
+      }
+    }
+  },
+  "warmSnapshot": {
+    "count": 40,
+    "medianMs": 1.954,
+    "p95Ms": 2.121,
+    "maximumMs": 2.683
+  }
+}

@@ -1,0 +1,923 @@
+{
+  "baseline": "571905240ce0dd3aeb4f7cebb26077d8d044aa4a",
+  "provenance": {
+    "32104435531": {
+      "data": {
+        "regular": "ea347987ba8d2b84766c354780b2b89919acce330dd9a42572a3256808566bb3",
+        "stress": "7c5066a0d71085a84423dea3044d3b5ecda9c399aa42362e5b8178058420045b"
+      },
+      "capture": "af17664e9750158a32dba59f2c14242e54abaab2b74c5ea0c7200eed2434d5a9"
+    },
+    "32304435557": {
+      "data": {
+        "regular": "82a31fb94cc8210d22c9a9de4a79b46c22572579b088e9a58e70fd7210e3dcac",
+        "stress": "166af247d9fbeaaa3fd4bab6db5c3d4c9f9ceb98c7399d8c0a4108c218b20088"
+      },
+      "capture": "8f39accd7b4fc06710df64031cfe9db34bf09b93c477e051e898a9e1af64f1ac"
+    }
+  },
+  "total": {
+    "regular": {
+      "issued": 6698,
+      "scored": 6520,
+      "base": 5718,
+      "proposed": 5718,
+      "notIssued": 29,
+      "changed": 0,
+      "wins": 0,
+      "losses": 0,
+      "missesWithCandidate": 561,
+      "missesWithTwoIntervals": 707,
+      "missesWithMatchingOutcome": 185,
+      "missesGained": 0,
+      "missesWithLateReceipt": 277,
+      "histogram": {
+        "under-three-dates": 95,
+        "six-or-more": 618,
+        "three-to-five": 89
+      }
+    },
+    "all": {
+      "issued": 17578,
+      "scored": 17128,
+      "base": 10048,
+      "proposed": 10050,
+      "notIssued": 75,
+      "changed": 3,
+      "wins": 2,
+      "losses": 0,
+      "missesWithCandidate": 4002,
+      "missesWithTwoIntervals": 6590,
+      "missesWithMatchingOutcome": 500,
+      "missesGained": 2,
+      "missesWithLateReceipt": 718,
+      "histogram": {
+        "under-three-dates": 490,
+        "six-or-more": 6028,
+        "three-to-five": 562
+      }
+    },
+    "profiles": {
+      "weekend-weekly": {
+        "issued": 480,
+        "scored": 471,
+        "base": 390,
+        "proposed": 390,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 74,
+        "missesWithTwoIntervals": 74,
+        "missesWithMatchingOutcome": 27,
+        "missesGained": 0,
+        "missesWithLateReceipt": 36,
+        "histogram": {
+          "under-three-dates": 7,
+          "six-or-more": 64,
+          "three-to-five": 10
+        }
+      },
+      "alternating-weeks": {
+        "issued": 464,
+        "scored": 452,
+        "base": 432,
+        "proposed": 432,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 12,
+        "missesWithTwoIntervals": 16,
+        "missesWithMatchingOutcome": 7,
+        "missesGained": 0,
+        "missesWithLateReceipt": 7,
+        "histogram": {
+          "three-to-five": 3,
+          "under-three-dates": 4,
+          "six-or-more": 13
+        }
+      },
+      "twice-weekly": {
+        "issued": 462,
+        "scored": 451,
+        "base": 386,
+        "proposed": 386,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 48,
+        "missesWithTwoIntervals": 57,
+        "missesWithMatchingOutcome": 13,
+        "missesGained": 0,
+        "missesWithLateReceipt": 17,
+        "histogram": {
+          "six-or-more": 49,
+          "under-three-dates": 8,
+          "three-to-five": 8
+        }
+      },
+      "workday-evenings": {
+        "issued": 466,
+        "scored": 451,
+        "base": 408,
+        "proposed": 408,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 16,
+        "missesWithTwoIntervals": 39,
+        "missesWithMatchingOutcome": 8,
+        "missesGained": 0,
+        "missesWithLateReceipt": 22,
+        "histogram": {
+          "under-three-dates": 4,
+          "three-to-five": 4,
+          "six-or-more": 35
+        }
+      },
+      "four-on-four-off": {
+        "issued": 482,
+        "scored": 469,
+        "base": 358,
+        "proposed": 358,
+        "notIssued": 1,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 79,
+        "missesWithTwoIntervals": 99,
+        "missesWithMatchingOutcome": 6,
+        "missesGained": 0,
+        "missesWithLateReceipt": 36,
+        "histogram": {
+          "three-to-five": 20,
+          "six-or-more": 79,
+          "under-three-dates": 12
+        }
+      },
+      "late-month-date-clamped": {
+        "issued": 338,
+        "scored": 326,
+        "base": 313,
+        "proposed": 313,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 11,
+        "missesWithTwoIntervals": 11,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 2,
+          "six-or-more": 11
+        }
+      },
+      "last-weekday-of-month": {
+        "issued": 332,
+        "scored": 321,
+        "base": 311,
+        "proposed": 311,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 6,
+        "missesWithTwoIntervals": 8,
+        "missesWithMatchingOutcome": 1,
+        "missesGained": 0,
+        "missesWithLateReceipt": 2,
+        "histogram": {
+          "six-or-more": 8,
+          "under-three-dates": 2
+        }
+      },
+      "ordinal-weekend-of-month": {
+        "issued": 332,
+        "scored": 320,
+        "base": 295,
+        "proposed": 295,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 11,
+        "missesWithTwoIntervals": 15,
+        "missesWithMatchingOutcome": 3,
+        "missesGained": 0,
+        "missesWithLateReceipt": 18,
+        "histogram": {
+          "under-three-dates": 10,
+          "three-to-five": 5,
+          "six-or-more": 10
+        }
+      },
+      "twice-monthly": {
+        "issued": 471,
+        "scored": 459,
+        "base": 418,
+        "proposed": 418,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 30,
+        "missesWithTwoIntervals": 33,
+        "missesWithMatchingOutcome": 5,
+        "missesGained": 0,
+        "missesWithLateReceipt": 8,
+        "histogram": {
+          "under-three-dates": 8,
+          "three-to-five": 8,
+          "six-or-more": 25
+        }
+      },
+      "weekly-frequency-change": {
+        "issued": 530,
+        "scored": 518,
+        "base": 454,
+        "proposed": 454,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 34,
+        "missesWithTwoIntervals": 55,
+        "missesWithMatchingOutcome": 18,
+        "missesGained": 0,
+        "missesWithLateReceipt": 20,
+        "histogram": {
+          "under-three-dates": 9,
+          "six-or-more": 50,
+          "three-to-five": 5
+        }
+      },
+      "weekday-phase-change": {
+        "issued": 533,
+        "scored": 522,
+        "base": 447,
+        "proposed": 447,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 60,
+        "missesWithTwoIntervals": 69,
+        "missesWithMatchingOutcome": 30,
+        "missesGained": 0,
+        "missesWithLateReceipt": 24,
+        "histogram": {
+          "six-or-more": 63,
+          "under-three-dates": 6,
+          "three-to-five": 6
+        }
+      },
+      "monthly-date-change": {
+        "issued": 372,
+        "scored": 360,
+        "base": 322,
+        "proposed": 322,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 21,
+        "missesWithTwoIntervals": 36,
+        "missesWithMatchingOutcome": 1,
+        "missesGained": 0,
+        "missesWithLateReceipt": 9,
+        "histogram": {
+          "six-or-more": 34,
+          "under-three-dates": 2,
+          "three-to-five": 2
+        }
+      },
+      "late-weekly-keep-phase": {
+        "issued": 452,
+        "scored": 440,
+        "base": 375,
+        "proposed": 375,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 53,
+        "missesWithTwoIntervals": 59,
+        "missesWithMatchingOutcome": 31,
+        "missesGained": 0,
+        "missesWithLateReceipt": 21,
+        "histogram": {
+          "six-or-more": 53,
+          "three-to-five": 6,
+          "under-three-dates": 6
+        }
+      },
+      "late-weekly-reset-phase": {
+        "issued": 461,
+        "scored": 449,
+        "base": 378,
+        "proposed": 378,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 55,
+        "missesWithTwoIntervals": 65,
+        "missesWithMatchingOutcome": 23,
+        "missesGained": 0,
+        "missesWithLateReceipt": 25,
+        "histogram": {
+          "six-or-more": 59,
+          "under-three-dates": 6,
+          "three-to-five": 6
+        }
+      },
+      "school-term-weekdays": {
+        "issued": 523,
+        "scored": 511,
+        "base": 431,
+        "proposed": 431,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 51,
+        "missesWithTwoIntervals": 71,
+        "missesWithMatchingOutcome": 12,
+        "missesGained": 0,
+        "missesWithLateReceipt": 32,
+        "histogram": {
+          "six-or-more": 65,
+          "under-three-dates": 9,
+          "three-to-five": 6
+        }
+      },
+      "rolling-four-to-six-days": {
+        "issued": 501,
+        "scored": 489,
+        "base": 254,
+        "proposed": 254,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 206,
+        "missesWithTwoIntervals": 217,
+        "missesWithMatchingOutcome": 26,
+        "missesGained": 0,
+        "missesWithLateReceipt": 74,
+        "histogram": {
+          "under-three-dates": 18,
+          "three-to-five": 26,
+          "six-or-more": 191
+        }
+      },
+      "seasonal-use": {
+        "issued": 571,
+        "scored": 560,
+        "base": 181,
+        "proposed": 181,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 232,
+        "missesWithTwoIntervals": 359,
+        "missesWithMatchingOutcome": 1,
+        "missesGained": 0,
+        "missesWithLateReceipt": 127,
+        "histogram": {
+          "under-three-dates": 20,
+          "three-to-five": 25,
+          "six-or-more": 334
+        }
+      },
+      "usage-dependent-with-weekend-preference": {
+        "issued": 412,
+        "scored": 402,
+        "base": 102,
+        "proposed": 102,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 46,
+        "missesWithTwoIntervals": 282,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 108,
+        "histogram": {
+          "under-three-dates": 18,
+          "six-or-more": 254,
+          "three-to-five": 28
+        }
+      },
+      "guest-laundry-volume": {
+        "issued": 421,
+        "scored": 410,
+        "base": 160,
+        "proposed": 160,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 151,
+        "missesWithTwoIntervals": 237,
+        "missesWithMatchingOutcome": 5,
+        "missesGained": 0,
+        "missesWithLateReceipt": 48,
+        "histogram": {
+          "under-three-dates": 13,
+          "six-or-more": 223,
+          "three-to-five": 14
+        }
+      },
+      "coffee-grounds-by-use": {
+        "issued": 375,
+        "scored": 363,
+        "base": 155,
+        "proposed": 157,
+        "notIssued": 2,
+        "changed": 3,
+        "wins": 2,
+        "losses": 0,
+        "missesWithCandidate": 169,
+        "missesWithTwoIntervals": 188,
+        "missesWithMatchingOutcome": 14,
+        "missesGained": 2,
+        "missesWithLateReceipt": 70,
+        "histogram": {
+          "under-three-dates": 20,
+          "three-to-five": 21,
+          "six-or-more": 167
+        }
+      },
+      "constraint-daylight-shift-laundry": {
+        "issued": 504,
+        "scored": 492,
+        "base": 230,
+        "proposed": 230,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 209,
+        "missesWithTwoIntervals": 243,
+        "missesWithMatchingOutcome": 58,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 19,
+          "three-to-five": 15,
+          "six-or-more": 228
+        }
+      },
+      "constraint-prolonged-rain": {
+        "issued": 492,
+        "scored": 480,
+        "base": 171,
+        "proposed": 171,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 248,
+        "missesWithTwoIntervals": 291,
+        "missesWithMatchingOutcome": 16,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 18,
+          "three-to-five": 19,
+          "six-or-more": 272
+        }
+      },
+      "constraint-no-drying-alternative": {
+        "issued": 468,
+        "scored": 456,
+        "base": 184,
+        "proposed": 184,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 227,
+        "missesWithTwoIntervals": 255,
+        "missesWithMatchingOutcome": 13,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 17,
+          "three-to-five": 17,
+          "six-or-more": 238
+        }
+      },
+      "constraint-shared-handover": {
+        "issued": 540,
+        "scored": 528,
+        "base": 218,
+        "proposed": 218,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 0,
+        "missesWithTwoIntervals": 287,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 23,
+          "three-to-five": 19,
+          "six-or-more": 268
+        }
+      },
+      "constraint-shared-personal-log": {
+        "issued": 336,
+        "scored": 336,
+        "base": 30,
+        "proposed": 30,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 0,
+        "missesWithTwoIntervals": 282,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 24,
+          "three-to-five": 33,
+          "six-or-more": 249
+        }
+      },
+      "constraint-shared-partial-work": {
+        "issued": 444,
+        "scored": 432,
+        "base": 96,
+        "proposed": 96,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 0,
+        "missesWithTwoIntervals": 317,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 19,
+          "three-to-five": 26,
+          "six-or-more": 291
+        }
+      },
+      "constraint-illness-and-recovery": {
+        "issued": 480,
+        "scored": 468,
+        "base": 121,
+        "proposed": 121,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 269,
+        "missesWithTwoIntervals": 334,
+        "missesWithMatchingOutcome": 7,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 13,
+          "three-to-five": 27,
+          "six-or-more": 307
+        }
+      },
+      "constraint-travel-and-return": {
+        "issued": 468,
+        "scored": 456,
+        "base": 314,
+        "proposed": 314,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 128,
+        "missesWithTwoIntervals": 138,
+        "missesWithMatchingOutcome": 16,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "six-or-more": 131,
+          "three-to-five": 7,
+          "under-three-dates": 4
+        }
+      },
+      "constraint-spill-driven": {
+        "issued": 444,
+        "scored": 432,
+        "base": 50,
+        "proposed": 50,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 54,
+        "missesWithTwoIntervals": 359,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 23,
+          "three-to-five": 33,
+          "six-or-more": 326
+        }
+      },
+      "constraint-cooling-season": {
+        "issued": 432,
+        "scored": 420,
+        "base": 244,
+        "proposed": 244,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 158,
+        "missesWithTwoIntervals": 174,
+        "missesWithMatchingOutcome": 30,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "six-or-more": 167,
+          "under-three-dates": 2,
+          "three-to-five": 7
+        }
+      },
+      "constraint-sparse-first-months": {
+        "issued": 312,
+        "scored": 300,
+        "base": 86,
+        "proposed": 86,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 106,
+        "missesWithTwoIntervals": 190,
+        "missesWithMatchingOutcome": 2,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 24,
+          "three-to-five": 36,
+          "six-or-more": 154
+        }
+      },
+      "constraint-missed-check-ins": {
+        "issued": 420,
+        "scored": 408,
+        "base": 137,
+        "proposed": 137,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 225,
+        "missesWithTwoIntervals": 248,
+        "missesWithMatchingOutcome": 14,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 23,
+          "three-to-five": 17,
+          "six-or-more": 231
+        }
+      },
+      "constraint-batched-check-ins": {
+        "issued": 464,
+        "scored": 452,
+        "base": 185,
+        "proposed": 185,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 249,
+        "missesWithTwoIntervals": 245,
+        "missesWithMatchingOutcome": 28,
+        "missesGained": 0,
+        "missesWithLateReceipt": 14,
+        "histogram": {
+          "under-three-dates": 22,
+          "three-to-five": 17,
+          "six-or-more": 228
+        }
+      },
+      "constraint-replaced-by-machine": {
+        "issued": 588,
+        "scored": 576,
+        "base": 214,
+        "proposed": 214,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 336,
+        "missesWithTwoIntervals": 338,
+        "missesWithMatchingOutcome": 26,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 24,
+          "three-to-five": 16,
+          "six-or-more": 322
+        }
+      },
+      "constraint-external-service-handoff": {
+        "issued": 408,
+        "scored": 396,
+        "base": 116,
+        "proposed": 116,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 213,
+        "missesWithTwoIntervals": 268,
+        "missesWithMatchingOutcome": 4,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "six-or-more": 251,
+          "under-three-dates": 12,
+          "three-to-five": 17
+        }
+      },
+      "constraint-fixed-manual-interval": {
+        "issued": 480,
+        "scored": 468,
+        "base": 125,
+        "proposed": 125,
+        "notIssued": 0,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 0,
+        "missesWithTwoIntervals": 326,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 17,
+          "three-to-five": 26,
+          "six-or-more": 300
+        }
+      },
+      "constraint-fixed-collection-day": {
+        "issued": 468,
+        "scored": 456,
+        "base": 388,
+        "proposed": 388,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 0,
+        "missesWithTwoIntervals": 66,
+        "missesWithMatchingOutcome": 0,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "three-to-five": 8,
+          "six-or-more": 58,
+          "under-three-dates": 2
+        }
+      },
+      "constraint-identical-14-day-silence": {
+        "issued": 420,
+        "scored": 408,
+        "base": 179,
+        "proposed": 179,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 215,
+        "missesWithTwoIntervals": 211,
+        "missesWithMatchingOutcome": 35,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "under-three-dates": 18,
+          "three-to-five": 15,
+          "six-or-more": 196
+        }
+      },
+      "constraint-late-schedule-cancellation": {
+        "issued": 432,
+        "scored": 420,
+        "base": 390,
+        "proposed": 390,
+        "notIssued": 2,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 0,
+        "missesWithTwoIntervals": 28,
+        "missesWithMatchingOutcome": 20,
+        "missesGained": 0,
+        "missesWithLateReceipt": 0,
+        "histogram": {
+          "six-or-more": 24,
+          "under-three-dates": 2,
+          "three-to-five": 4
+        }
+      }
+    },
+    "groups": {
+      "32104435531/regular": {
+        "issued": 3330,
+        "scored": 3240,
+        "base": 2863,
+        "proposed": 2863,
+        "notIssued": 14,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 252,
+        "missesWithTwoIntervals": 328,
+        "missesWithMatchingOutcome": 90,
+        "missesGained": 0,
+        "missesWithLateReceipt": 138,
+        "histogram": {
+          "under-three-dates": 49,
+          "six-or-more": 290,
+          "three-to-five": 38
+        }
+      },
+      "32104435531/stress": {
+        "issued": 5454,
+        "scored": 5316,
+        "base": 2172,
+        "proposed": 2172,
+        "notIssued": 23,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 1730,
+        "missesWithTwoIntervals": 2951,
+        "missesWithMatchingOutcome": 153,
+        "missesGained": 0,
+        "missesWithLateReceipt": 218,
+        "histogram": {
+          "under-three-dates": 193,
+          "three-to-five": 219,
+          "six-or-more": 2732
+        }
+      },
+      "32304435557/regular": {
+        "issued": 3368,
+        "scored": 3280,
+        "base": 2855,
+        "proposed": 2855,
+        "notIssued": 15,
+        "changed": 0,
+        "wins": 0,
+        "losses": 0,
+        "missesWithCandidate": 309,
+        "missesWithTwoIntervals": 379,
+        "missesWithMatchingOutcome": 95,
+        "missesGained": 0,
+        "missesWithLateReceipt": 139,
+        "histogram": {
+          "three-to-five": 51,
+          "six-or-more": 328,
+          "under-three-dates": 46
+        }
+      },
+      "32304435557/stress": {
+        "issued": 5426,
+        "scored": 5292,
+        "base": 2158,
+        "proposed": 2160,
+        "notIssued": 23,
+        "changed": 3,
+        "wins": 2,
+        "losses": 0,
+        "missesWithCandidate": 1711,
+        "missesWithTwoIntervals": 2932,
+        "missesWithMatchingOutcome": 162,
+        "missesGained": 2,
+        "missesWithLateReceipt": 223,
+        "histogram": {
+          "under-three-dates": 202,
+          "three-to-five": 254,
+          "six-or-more": 2678
+        }
+      }
+    }
+  }
+}

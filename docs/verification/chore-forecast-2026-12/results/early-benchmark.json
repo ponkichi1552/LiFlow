@@ -1,0 +1,1566 @@
+{
+  "split": "independent",
+  "splitSeed": 11013507,
+  "n": 36,
+  "timeMs": 225687,
+  "overall": {
+    "n": 55002,
+    "baseHits": 29792,
+    "hits": 31215,
+    "ownHits": 31360,
+    "baseDays": 76642,
+    "days": 74551,
+    "ownDays": 74378,
+    "helps": 3118,
+    "hurts": 1951,
+    "moved": 8470,
+    "maxHarm": 10
+  },
+  "stable": {
+    "n": 22084,
+    "baseHits": 16720,
+    "hits": 18169,
+    "ownHits": 18177,
+    "baseDays": 9890,
+    "days": 7278,
+    "ownDays": 7268,
+    "helps": 1824,
+    "hurts": 366,
+    "moved": 5144,
+    "maxHarm": 8
+  },
+  "all": [
+    {
+      "id": "weekend-weekly",
+      "metrics": {
+        "n": 1559,
+        "baseHits": 1119,
+        "hits": 1189,
+        "ownHits": 1194,
+        "baseDays": 601,
+        "days": 499,
+        "ownDays": 494,
+        "helps": 100,
+        "hurts": 24,
+        "moved": 186,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "twice-weekly",
+      "metrics": {
+        "n": 1710,
+        "baseHits": 1137,
+        "hits": 1378,
+        "ownHits": 1378,
+        "baseDays": 621,
+        "days": 415,
+        "ownDays": 415,
+        "helps": 260,
+        "hurts": 30,
+        "moved": 292,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "rolling-four-to-six-days",
+      "metrics": {
+        "n": 1665,
+        "baseHits": 814,
+        "hits": 824,
+        "ownHits": 824,
+        "baseDays": 1261,
+        "days": 1259,
+        "ownDays": 1259,
+        "helps": 76,
+        "hurts": 74,
+        "moved": 152,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "late-month-date-clamped",
+      "metrics": {
+        "n": 1040,
+        "baseHits": 1039,
+        "hits": 1035,
+        "ownHits": 1035,
+        "baseDays": 1,
+        "days": 5,
+        "ownDays": 5,
+        "helps": 0,
+        "hurts": 4,
+        "moved": 472,
+        "maxHarm": 1
+      },
+      "worsened": []
+    },
+    {
+      "id": "ordinal-weekend-of-month",
+      "metrics": {
+        "n": 1041,
+        "baseHits": 610,
+        "hits": 981,
+        "ownHits": 981,
+        "baseDays": 1545,
+        "days": 159,
+        "ownDays": 160,
+        "helps": 371,
+        "hurts": 3,
+        "moved": 782,
+        "maxHarm": 5
+      },
+      "worsened": [
+        {
+          "i": 12,
+          "step": 6,
+          "actual": "2023-12-09",
+          "base": {
+            "date": "2023-12-13",
+            "radius": 3,
+            "ruleDate": "2023-12-13"
+          },
+          "trial": {
+            "date": "2023-12-18",
+            "radius": 3,
+            "ruleDate": "2023-12-13"
+          },
+          "harm": 5,
+          "previous": [
+            "2023-06-09",
+            "2023-07-08",
+            "2023-08-12",
+            "2023-09-11",
+            "2023-10-14",
+            "2023-11-13"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weekly-frequency-change",
+      "metrics": {
+        "n": 1682,
+        "baseHits": 1274,
+        "hits": 1341,
+        "ownHits": 1340,
+        "baseDays": 1364,
+        "days": 1270,
+        "ownDays": 1268,
+        "helps": 76,
+        "hurts": 8,
+        "moved": 316,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "monthly-date-change",
+      "metrics": {
+        "n": 1165,
+        "baseHits": 1115,
+        "hits": 1108,
+        "ownHits": 1108,
+        "baseDays": 378,
+        "days": 371,
+        "ownDays": 372,
+        "helps": 22,
+        "hurts": 22,
+        "moved": 461,
+        "maxHarm": 8
+      },
+      "worsened": [
+        {
+          "i": 1,
+          "step": 21,
+          "actual": "2025-07-22",
+          "base": {
+            "date": "2025-07-22",
+            "radius": 3,
+            "ruleDate": "2025-07-22"
+          },
+          "trial": {
+            "date": "2025-07-11",
+            "radius": 2,
+            "ruleDate": "2025-07-11"
+          },
+          "harm": 8,
+          "previous": [
+            "2024-10-22",
+            "2024-11-22",
+            "2024-12-22",
+            "2025-01-24",
+            "2025-02-22",
+            "2025-03-21",
+            "2025-04-22",
+            "2025-05-22",
+            "2025-06-22"
+          ]
+        },
+        {
+          "i": 6,
+          "step": 17,
+          "actual": "2023-06-18",
+          "base": {
+            "date": "2023-06-18",
+            "radius": 3,
+            "ruleDate": "2023-06-18"
+          },
+          "trial": {
+            "date": "2023-06-10",
+            "radius": 3,
+            "ruleDate": "2023-06-18"
+          },
+          "harm": 5,
+          "previous": [
+            "2022-09-09",
+            "2022-10-07",
+            "2022-11-07",
+            "2022-12-06",
+            "2023-01-07",
+            "2023-02-07",
+            "2023-03-09",
+            "2023-04-18",
+            "2023-05-18"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usage-dependent-with-weekend-preference",
+      "metrics": {
+        "n": 1323,
+        "baseHits": 328,
+        "hits": 322,
+        "ownHits": 322,
+        "baseDays": 6034,
+        "days": 6046,
+        "ownDays": 6040,
+        "helps": 73,
+        "hurts": 68,
+        "moved": 119,
+        "maxHarm": 10
+      },
+      "worsened": [
+        {
+          "i": 23,
+          "step": 36,
+          "actual": "2024-09-16",
+          "base": {
+            "date": "2024-09-10",
+            "radius": 2,
+            "ruleDate": "2024-09-10"
+          },
+          "trial": {
+            "date": "2024-08-31",
+            "radius": 2,
+            "ruleDate": "2024-08-31"
+          },
+          "harm": 10,
+          "previous": [
+            "2024-04-13",
+            "2024-04-27",
+            "2024-05-04",
+            "2024-05-15",
+            "2024-06-01",
+            "2024-06-24",
+            "2024-07-17",
+            "2024-08-03",
+            "2024-08-24"
+          ]
+        },
+        {
+          "i": 30,
+          "step": 32,
+          "actual": "2024-04-02",
+          "base": {
+            "date": "2024-04-01",
+            "radius": 2,
+            "ruleDate": "2024-04-01"
+          },
+          "trial": {
+            "date": "2024-03-23",
+            "radius": 2,
+            "ruleDate": "2024-03-23"
+          },
+          "harm": 8,
+          "previous": [
+            "2023-11-24",
+            "2023-12-12",
+            "2023-12-17",
+            "2024-01-02",
+            "2024-01-13",
+            "2024-01-27",
+            "2024-02-09",
+            "2024-02-25",
+            "2024-03-16"
+          ]
+        },
+        {
+          "i": 30,
+          "step": 33,
+          "actual": "2024-04-27",
+          "base": {
+            "date": "2024-04-15",
+            "radius": 1,
+            "ruleDate": "2024-04-15"
+          },
+          "trial": {
+            "date": "2024-04-07",
+            "radius": 2,
+            "ruleDate": "2024-04-06"
+          },
+          "harm": 8,
+          "previous": [
+            "2023-12-12",
+            "2023-12-17",
+            "2024-01-02",
+            "2024-01-13",
+            "2024-01-27",
+            "2024-02-09",
+            "2024-02-25",
+            "2024-03-16",
+            "2024-04-02"
+          ]
+        },
+        {
+          "i": 26,
+          "step": 24,
+          "actual": "2024-10-12",
+          "base": {
+            "date": "2024-10-05",
+            "radius": 2,
+            "ruleDate": "2024-10-05"
+          },
+          "trial": {
+            "date": "2024-09-28",
+            "radius": 2,
+            "ruleDate": "2024-10-05"
+          },
+          "harm": 7,
+          "previous": [
+            "2024-05-13",
+            "2024-06-01",
+            "2024-06-08",
+            "2024-06-19",
+            "2024-07-06",
+            "2024-07-29",
+            "2024-08-24",
+            "2024-08-31",
+            "2024-09-22"
+          ]
+        },
+        {
+          "i": 33,
+          "step": 25,
+          "actual": "2024-06-01",
+          "base": {
+            "date": "2024-05-29",
+            "radius": 2,
+            "ruleDate": "2024-05-29"
+          },
+          "trial": {
+            "date": "2024-05-22",
+            "radius": 2,
+            "ruleDate": "2024-05-22"
+          },
+          "harm": 7,
+          "previous": [
+            "2023-12-30",
+            "2024-01-14",
+            "2024-01-29",
+            "2024-02-14",
+            "2024-03-04",
+            "2024-03-23",
+            "2024-04-10",
+            "2024-04-17",
+            "2024-05-11"
+          ]
+        },
+        {
+          "i": 35,
+          "step": 22,
+          "actual": "2024-09-28",
+          "base": {
+            "date": "2024-09-21",
+            "radius": 2,
+            "ruleDate": "2024-09-21"
+          },
+          "trial": {
+            "date": "2024-09-14",
+            "radius": 2,
+            "ruleDate": "2024-09-14"
+          },
+          "harm": 7,
+          "previous": [
+            "2024-05-11",
+            "2024-06-01",
+            "2024-06-15",
+            "2024-06-28",
+            "2024-07-15",
+            "2024-07-27",
+            "2024-08-05",
+            "2024-08-24",
+            "2024-09-11"
+          ]
+        },
+        {
+          "i": 13,
+          "step": 11,
+          "actual": "2024-05-25",
+          "base": {
+            "date": "2024-05-26",
+            "radius": 2,
+            "ruleDate": "2024-05-26"
+          },
+          "trial": {
+            "date": "2024-06-02",
+            "radius": 2,
+            "ruleDate": "2024-05-26"
+          },
+          "harm": 6,
+          "previous": [
+            "2023-12-31",
+            "2024-01-06",
+            "2024-01-27",
+            "2024-02-10",
+            "2024-02-21",
+            "2024-03-16",
+            "2024-04-06",
+            "2024-04-21",
+            "2024-05-11"
+          ]
+        },
+        {
+          "i": 21,
+          "step": 29,
+          "actual": "2024-10-06",
+          "base": {
+            "date": "2024-10-12",
+            "radius": 2,
+            "ruleDate": "2024-10-12"
+          },
+          "trial": {
+            "date": "2024-10-18",
+            "radius": 2,
+            "ruleDate": "2024-10-12"
+          },
+          "harm": 6,
+          "previous": [
+            "2024-06-04",
+            "2024-06-15",
+            "2024-06-29",
+            "2024-07-06",
+            "2024-07-29",
+            "2024-08-10",
+            "2024-08-17",
+            "2024-09-05",
+            "2024-09-28"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "late-weekly-reset-phase",
+      "metrics": {
+        "n": 1432,
+        "baseHits": 1128,
+        "hits": 1125,
+        "ownHits": 1125,
+        "baseDays": 407,
+        "days": 425,
+        "ownDays": 425,
+        "helps": 31,
+        "hurts": 36,
+        "moved": 73,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "school-term-weekdays",
+      "metrics": {
+        "n": 1756,
+        "baseHits": 1013,
+        "hits": 1166,
+        "ownHits": 1166,
+        "baseDays": 1372,
+        "days": 1305,
+        "ownDays": 1305,
+        "helps": 185,
+        "hurts": 78,
+        "moved": 275,
+        "maxHarm": 5
+      },
+      "worsened": [
+        {
+          "i": 33,
+          "step": 28,
+          "actual": "2024-09-06",
+          "base": {
+            "date": "2024-09-10",
+            "radius": 0,
+            "ruleDate": "2024-09-10"
+          },
+          "trial": {
+            "date": "2024-09-15",
+            "radius": 0,
+            "ruleDate": "2024-09-15"
+          },
+          "harm": 5,
+          "previous": [
+            "2024-07-18",
+            "2024-07-21",
+            "2024-07-28",
+            "2024-08-04",
+            "2024-08-11",
+            "2024-08-18",
+            "2024-08-25",
+            "2024-09-01",
+            "2024-09-03"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraint-daylight-shift-laundry",
+      "metrics": {
+        "n": 1476,
+        "baseHits": 611,
+        "hits": 603,
+        "ownHits": 603,
+        "baseDays": 1475,
+        "days": 1512,
+        "ownDays": 1512,
+        "helps": 81,
+        "hurts": 100,
+        "moved": 185,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-no-drying-alternative",
+      "metrics": {
+        "n": 1368,
+        "baseHits": 575,
+        "hits": 561,
+        "ownHits": 561,
+        "baseDays": 1462,
+        "days": 1503,
+        "ownDays": 1503,
+        "helps": 79,
+        "hurts": 104,
+        "moved": 186,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-shared-personal-log",
+      "metrics": {
+        "n": 972,
+        "baseHits": 227,
+        "hits": 227,
+        "ownHits": 227,
+        "baseDays": 1411,
+        "days": 1411,
+        "ownDays": 1411,
+        "helps": 0,
+        "hurts": 0,
+        "moved": 0,
+        "maxHarm": 0
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-illness-and-recovery",
+      "metrics": {
+        "n": 1404,
+        "baseHits": 349,
+        "hits": 332,
+        "ownHits": 332,
+        "baseDays": 2061,
+        "days": 2105,
+        "ownDays": 2105,
+        "helps": 123,
+        "hurts": 162,
+        "moved": 305,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-spill-driven",
+      "metrics": {
+        "n": 1296,
+        "baseHits": 161,
+        "hits": 166,
+        "ownHits": 166,
+        "baseDays": 14807,
+        "days": 14856,
+        "ownDays": 14856,
+        "helps": 16,
+        "hurts": 33,
+        "moved": 51,
+        "maxHarm": 7
+      },
+      "worsened": [
+        {
+          "i": 9,
+          "step": 31,
+          "actual": "2026-08-21",
+          "base": {
+            "date": "2026-09-12",
+            "radius": 2,
+            "ruleDate": "2026-09-12"
+          },
+          "trial": {
+            "date": "2026-09-19",
+            "radius": 2,
+            "ruleDate": "2026-09-12"
+          },
+          "harm": 7,
+          "previous": [
+            "2026-01-19",
+            "2026-01-30",
+            "2026-02-10",
+            "2026-03-17",
+            "2026-04-13",
+            "2026-05-10",
+            "2026-06-14",
+            "2026-07-11",
+            "2026-08-15"
+          ]
+        },
+        {
+          "i": 18,
+          "step": 29,
+          "actual": "2026-04-05",
+          "base": {
+            "date": "2026-03-19",
+            "radius": 2,
+            "ruleDate": "2026-03-19"
+          },
+          "trial": {
+            "date": "2026-03-12",
+            "radius": 2,
+            "ruleDate": "2026-03-19"
+          },
+          "harm": 7,
+          "previous": [
+            "2025-10-01",
+            "2025-10-28",
+            "2025-11-24",
+            "2025-12-29",
+            "2026-01-04",
+            "2026-01-31",
+            "2026-02-04",
+            "2026-02-10",
+            "2026-03-01"
+          ]
+        },
+        {
+          "i": 22,
+          "step": 36,
+          "actual": "2026-10-26",
+          "base": {
+            "date": "2026-11-14",
+            "radius": 2,
+            "ruleDate": "2026-11-14"
+          },
+          "trial": {
+            "date": "2026-11-21",
+            "radius": 2,
+            "ruleDate": "2026-11-14"
+          },
+          "harm": 7,
+          "previous": [
+            "2026-04-21",
+            "2026-05-26",
+            "2026-06-14",
+            "2026-07-19",
+            "2026-08-15",
+            "2026-08-18",
+            "2026-08-22",
+            "2026-09-18",
+            "2026-10-23"
+          ]
+        },
+        {
+          "i": 0,
+          "step": 34,
+          "actual": "2025-12-13",
+          "base": {
+            "date": "2025-12-24",
+            "radius": 2,
+            "ruleDate": "2025-12-24"
+          },
+          "trial": {
+            "date": "2025-12-30",
+            "radius": 2,
+            "ruleDate": "2025-12-24"
+          },
+          "harm": 6,
+          "previous": [
+            "2025-08-12",
+            "2025-08-31",
+            "2025-09-19",
+            "2025-09-22",
+            "2025-10-19",
+            "2025-10-30",
+            "2025-11-10",
+            "2025-11-29",
+            "2025-12-10"
+          ]
+        },
+        {
+          "i": 28,
+          "step": 25,
+          "actual": "2025-10-19",
+          "base": {
+            "date": "2025-10-17",
+            "radius": 1,
+            "ruleDate": "2025-10-17"
+          },
+          "trial": {
+            "date": "2025-10-12",
+            "radius": 1,
+            "ruleDate": "2025-10-17"
+          },
+          "harm": 5,
+          "previous": [
+            "2025-07-30",
+            "2025-08-02",
+            "2025-08-06",
+            "2025-08-10",
+            "2025-08-21",
+            "2025-08-27",
+            "2025-09-07",
+            "2025-10-04",
+            "2025-10-08"
+          ]
+        },
+        {
+          "i": 28,
+          "step": 27,
+          "actual": "2025-11-26",
+          "base": {
+            "date": "2025-10-31",
+            "radius": 1,
+            "ruleDate": "2025-10-31"
+          },
+          "trial": {
+            "date": "2025-10-26",
+            "radius": 1,
+            "ruleDate": "2025-10-31"
+          },
+          "harm": 5,
+          "previous": [
+            "2025-08-06",
+            "2025-08-10",
+            "2025-08-21",
+            "2025-08-27",
+            "2025-09-07",
+            "2025-10-04",
+            "2025-10-08",
+            "2025-10-19",
+            "2025-10-22"
+          ]
+        },
+        {
+          "i": 32,
+          "step": 35,
+          "actual": "2026-09-17",
+          "base": {
+            "date": "2026-09-25",
+            "radius": 2,
+            "ruleDate": "2026-09-25"
+          },
+          "trial": {
+            "date": "2026-09-30",
+            "radius": 2,
+            "ruleDate": "2026-09-25"
+          },
+          "harm": 5,
+          "previous": [
+            "2026-05-16",
+            "2026-06-04",
+            "2026-06-08",
+            "2026-06-12",
+            "2026-07-17",
+            "2026-08-05",
+            "2026-08-09",
+            "2026-08-15",
+            "2026-09-11"
+          ]
+        },
+        {
+          "i": 25,
+          "step": 26,
+          "actual": "2025-12-29",
+          "base": {
+            "date": "2025-12-26",
+            "radius": 1,
+            "ruleDate": "2025-12-26"
+          },
+          "trial": {
+            "date": "2025-12-22",
+            "radius": 1,
+            "ruleDate": "2025-12-26"
+          },
+          "harm": 4,
+          "previous": [
+            "2025-10-07",
+            "2025-10-13",
+            "2025-10-17",
+            "2025-10-20",
+            "2025-11-24",
+            "2025-11-30",
+            "2025-12-04",
+            "2025-12-15",
+            "2025-12-18"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraint-sparse-first-months",
+      "metrics": {
+        "n": 900,
+        "baseHits": 275,
+        "hits": 279,
+        "ownHits": 289,
+        "baseDays": 4328,
+        "days": 4320,
+        "ownDays": 4308,
+        "helps": 38,
+        "hurts": 34,
+        "moved": 84,
+        "maxHarm": 8
+      },
+      "worsened": [
+        {
+          "i": 2,
+          "step": 16,
+          "actual": "2025-07-24",
+          "base": {
+            "date": "2025-07-25",
+            "radius": 0,
+            "ruleDate": "2025-07-25"
+          },
+          "trial": {
+            "date": "2025-08-02",
+            "radius": 1,
+            "ruleDate": "2025-07-29"
+          },
+          "harm": 8,
+          "previous": [
+            "2025-06-12",
+            "2025-06-16",
+            "2025-06-21",
+            "2025-06-26",
+            "2025-06-30",
+            "2025-07-05",
+            "2025-07-11",
+            "2025-07-16",
+            "2025-07-20"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraint-batched-check-ins",
+      "metrics": {
+        "n": 1512,
+        "baseHits": 637,
+        "hits": 619,
+        "ownHits": 619,
+        "baseDays": 1184,
+        "days": 1243,
+        "ownDays": 1243,
+        "helps": 74,
+        "hurts": 116,
+        "moved": 198,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-external-service-handoff",
+      "metrics": {
+        "n": 1188,
+        "baseHits": 340,
+        "hits": 337,
+        "ownHits": 339,
+        "baseDays": 1499,
+        "days": 1578,
+        "ownDays": 1574,
+        "helps": 81,
+        "hurts": 126,
+        "moved": 225,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-fixed-collection-day",
+      "metrics": {
+        "n": 1368,
+        "baseHits": 1018,
+        "hits": 1018,
+        "ownHits": 1018,
+        "baseDays": 1008,
+        "days": 1008,
+        "ownDays": 1008,
+        "helps": 0,
+        "hurts": 0,
+        "moved": 0,
+        "maxHarm": 0
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-late-schedule-cancellation",
+      "metrics": {
+        "n": 1260,
+        "baseHits": 1188,
+        "hits": 1188,
+        "ownHits": 1188,
+        "baseDays": 432,
+        "days": 456,
+        "ownDays": 456,
+        "helps": 0,
+        "hurts": 24,
+        "moved": 84,
+        "maxHarm": 1
+      },
+      "worsened": []
+    },
+    {
+      "id": "alternating-weeks",
+      "metrics": {
+        "n": 1432,
+        "baseHits": 1415,
+        "hits": 1424,
+        "ownHits": 1424,
+        "baseDays": 23,
+        "days": 10,
+        "ownDays": 10,
+        "helps": 13,
+        "hurts": 4,
+        "moved": 184,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "workday-evenings",
+      "metrics": {
+        "n": 1920,
+        "baseHits": 1450,
+        "hits": 1453,
+        "ownHits": 1453,
+        "baseDays": 917,
+        "days": 914,
+        "ownDays": 914,
+        "helps": 4,
+        "hurts": 1,
+        "moved": 5,
+        "maxHarm": 1
+      },
+      "worsened": []
+    },
+    {
+      "id": "four-on-four-off",
+      "metrics": {
+        "n": 1682,
+        "baseHits": 866,
+        "hits": 1182,
+        "ownHits": 1182,
+        "baseDays": 1035,
+        "days": 628,
+        "ownDays": 628,
+        "helps": 398,
+        "hurts": 48,
+        "moved": 452,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "last-weekday-of-month",
+      "metrics": {
+        "n": 1051,
+        "baseHits": 1039,
+        "hits": 1025,
+        "ownHits": 1024,
+        "baseDays": 12,
+        "days": 29,
+        "ownDays": 30,
+        "helps": 8,
+        "hurts": 22,
+        "moved": 528,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "twice-monthly",
+      "metrics": {
+        "n": 1468,
+        "baseHits": 1213,
+        "hits": 1333,
+        "ownHits": 1336,
+        "baseDays": 436,
+        "days": 217,
+        "ownDays": 214,
+        "helps": 182,
+        "hurts": 50,
+        "moved": 894,
+        "maxHarm": 8
+      },
+      "worsened": [
+        {
+          "i": 9,
+          "step": 14,
+          "actual": "2023-12-17",
+          "base": {
+            "date": "2023-12-15",
+            "radius": 2,
+            "ruleDate": "2023-12-15"
+          },
+          "trial": {
+            "date": "2023-12-07",
+            "radius": 2,
+            "ruleDate": "2023-12-07"
+          },
+          "harm": 8,
+          "previous": [
+            "2023-07-31",
+            "2023-08-17",
+            "2023-08-31",
+            "2023-09-14",
+            "2023-09-30",
+            "2023-10-15",
+            "2023-10-31",
+            "2023-11-15",
+            "2023-11-30"
+          ]
+        },
+        {
+          "i": 27,
+          "step": 24,
+          "actual": "2023-01-16",
+          "base": {
+            "date": "2023-01-13",
+            "radius": 2,
+            "ruleDate": "2023-01-13"
+          },
+          "trial": {
+            "date": "2023-01-05",
+            "radius": 2,
+            "ruleDate": "2023-01-05"
+          },
+          "harm": 8,
+          "previous": [
+            "2022-08-31",
+            "2022-09-15",
+            "2022-09-30",
+            "2022-10-13",
+            "2022-10-29",
+            "2022-11-15",
+            "2022-11-30",
+            "2022-12-16",
+            "2022-12-29"
+          ]
+        },
+        {
+          "i": 30,
+          "step": 41,
+          "actual": "2024-05-31",
+          "base": {
+            "date": "2024-05-31",
+            "radius": 2,
+            "ruleDate": "2024-05-31"
+          },
+          "trial": {
+            "date": "2024-05-22",
+            "radius": 2,
+            "ruleDate": "2024-05-22"
+          },
+          "harm": 7,
+          "previous": [
+            "2024-01-12",
+            "2024-01-31",
+            "2024-02-14",
+            "2024-02-26",
+            "2024-03-13",
+            "2024-03-31",
+            "2024-04-13",
+            "2024-04-30",
+            "2024-05-13"
+          ]
+        },
+        {
+          "i": 5,
+          "step": 12,
+          "actual": "2023-05-15",
+          "base": {
+            "date": "2023-05-17",
+            "radius": 2,
+            "ruleDate": "2023-05-17"
+          },
+          "trial": {
+            "date": "2023-05-09",
+            "radius": 2,
+            "ruleDate": "2023-05-09"
+          },
+          "harm": 4,
+          "previous": [
+            "2022-12-31",
+            "2023-01-17",
+            "2023-01-31",
+            "2023-02-17",
+            "2023-02-28",
+            "2023-03-17",
+            "2023-03-31",
+            "2023-04-17",
+            "2023-04-30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weekday-phase-change",
+      "metrics": {
+        "n": 1714,
+        "baseHits": 1239,
+        "hits": 1291,
+        "ownHits": 1293,
+        "baseDays": 663,
+        "days": 610,
+        "ownDays": 607,
+        "helps": 77,
+        "hurts": 24,
+        "moved": 114,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "seasonal-use",
+      "metrics": {
+        "n": 1863,
+        "baseHits": 571,
+        "hits": 567,
+        "ownHits": 566,
+        "baseDays": 3991,
+        "days": 4068,
+        "ownDays": 4065,
+        "helps": 96,
+        "hurts": 112,
+        "moved": 204,
+        "maxHarm": 10
+      },
+      "worsened": [
+        {
+          "i": 24,
+          "step": 46,
+          "actual": "2024-04-22",
+          "base": {
+            "date": "2024-04-29",
+            "radius": 1,
+            "ruleDate": "2024-04-29"
+          },
+          "trial": {
+            "date": "2024-05-09",
+            "radius": 2,
+            "ruleDate": "2024-05-09"
+          },
+          "harm": 10,
+          "previous": [
+            "2024-01-07",
+            "2024-01-18",
+            "2024-02-02",
+            "2024-02-15",
+            "2024-03-02",
+            "2024-03-16",
+            "2024-03-30",
+            "2024-04-11",
+            "2024-04-17"
+          ]
+        },
+        {
+          "i": 16,
+          "step": 11,
+          "actual": "2024-02-05",
+          "base": {
+            "date": "2024-02-05",
+            "radius": 1,
+            "ruleDate": "2024-02-05"
+          },
+          "trial": {
+            "date": "2024-02-15",
+            "radius": 2,
+            "ruleDate": "2024-02-15"
+          },
+          "harm": 9,
+          "previous": [
+            "2023-10-17",
+            "2023-10-28",
+            "2023-11-10",
+            "2023-11-22",
+            "2023-12-07",
+            "2023-12-20",
+            "2023-12-31",
+            "2024-01-12",
+            "2024-01-24"
+          ]
+        },
+        {
+          "i": 24,
+          "step": 34,
+          "actual": "2023-11-24",
+          "base": {
+            "date": "2023-11-21",
+            "radius": 0,
+            "ruleDate": "2023-11-21"
+          },
+          "trial": {
+            "date": "2023-11-14",
+            "radius": 0,
+            "ruleDate": "2023-11-14"
+          },
+          "harm": 7,
+          "previous": [
+            "2023-09-09",
+            "2023-09-13",
+            "2023-09-18",
+            "2023-09-22",
+            "2023-09-27",
+            "2023-10-03",
+            "2023-10-17",
+            "2023-10-30",
+            "2023-11-11"
+          ]
+        },
+        {
+          "i": 24,
+          "step": 35,
+          "actual": "2023-12-07",
+          "base": {
+            "date": "2023-12-05",
+            "radius": 2,
+            "ruleDate": "2023-12-05"
+          },
+          "trial": {
+            "date": "2023-11-28",
+            "radius": 2,
+            "ruleDate": "2023-11-28"
+          },
+          "harm": 7,
+          "previous": [
+            "2023-09-13",
+            "2023-09-18",
+            "2023-09-22",
+            "2023-09-27",
+            "2023-10-03",
+            "2023-10-17",
+            "2023-10-30",
+            "2023-11-11",
+            "2023-11-24"
+          ]
+        },
+        {
+          "i": 21,
+          "step": 16,
+          "actual": "2023-12-24",
+          "base": {
+            "date": "2023-12-21",
+            "radius": 1,
+            "ruleDate": "2023-12-21"
+          },
+          "trial": {
+            "date": "2023-12-15",
+            "radius": 1,
+            "ruleDate": "2023-12-18"
+          },
+          "harm": 6,
+          "previous": [
+            "2023-09-15",
+            "2023-09-21",
+            "2023-09-27",
+            "2023-10-01",
+            "2023-10-14",
+            "2023-10-27",
+            "2023-11-10",
+            "2023-11-25",
+            "2023-12-08"
+          ]
+        },
+        {
+          "i": 15,
+          "step": 39,
+          "actual": "2023-12-19",
+          "base": {
+            "date": "2023-12-16",
+            "radius": 1,
+            "ruleDate": "2023-12-16"
+          },
+          "trial": {
+            "date": "2023-12-11",
+            "radius": 1,
+            "ruleDate": "2023-12-16"
+          },
+          "harm": 5,
+          "previous": [
+            "2023-09-16",
+            "2023-09-21",
+            "2023-09-27",
+            "2023-10-01",
+            "2023-10-14",
+            "2023-10-27",
+            "2023-11-09",
+            "2023-11-25",
+            "2023-12-06"
+          ]
+        },
+        {
+          "i": 3,
+          "step": 35,
+          "actual": "2024-05-09",
+          "base": {
+            "date": "2024-05-13",
+            "radius": 1,
+            "ruleDate": "2024-05-13"
+          },
+          "trial": {
+            "date": "2024-05-17",
+            "radius": 1,
+            "ruleDate": "2024-05-13"
+          },
+          "harm": 4,
+          "previous": [
+            "2024-02-10",
+            "2024-02-23",
+            "2024-03-08",
+            "2024-03-24",
+            "2024-04-09",
+            "2024-04-15",
+            "2024-04-19",
+            "2024-04-24",
+            "2024-05-03"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "late-weekly-keep-phase",
+      "metrics": {
+        "n": 1432,
+        "baseHits": 1063,
+        "hits": 1138,
+        "ownHits": 1138,
+        "baseDays": 515,
+        "days": 421,
+        "ownDays": 421,
+        "helps": 97,
+        "hurts": 12,
+        "moved": 110,
+        "maxHarm": 1
+      },
+      "worsened": []
+    },
+    {
+      "id": "guest-laundry-volume",
+      "metrics": {
+        "n": 1489,
+        "baseHits": 467,
+        "hits": 481,
+        "ownHits": 481,
+        "baseDays": 2347,
+        "days": 2331,
+        "ownDays": 2331,
+        "helps": 46,
+        "hurts": 40,
+        "moved": 101,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "coffee-grounds-by-use",
+      "metrics": {
+        "n": 1306,
+        "baseHits": 663,
+        "hits": 661,
+        "ownHits": 660,
+        "baseDays": 894,
+        "days": 905,
+        "ownDays": 906,
+        "helps": 76,
+        "hurts": 80,
+        "moved": 182,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-prolonged-rain",
+      "metrics": {
+        "n": 1440,
+        "baseHits": 490,
+        "hits": 483,
+        "ownHits": 483,
+        "baseDays": 2122,
+        "days": 2168,
+        "ownDays": 2168,
+        "helps": 89,
+        "hurts": 129,
+        "moved": 229,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-shared-handover",
+      "metrics": {
+        "n": 1584,
+        "baseHits": 688,
+        "hits": 688,
+        "ownHits": 688,
+        "baseDays": 1175,
+        "days": 1175,
+        "ownDays": 1175,
+        "helps": 0,
+        "hurts": 0,
+        "moved": 0,
+        "maxHarm": 0
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-shared-partial-work",
+      "metrics": {
+        "n": 1296,
+        "baseHits": 314,
+        "hits": 314,
+        "ownHits": 314,
+        "baseDays": 1543,
+        "days": 1543,
+        "ownDays": 1543,
+        "helps": 0,
+        "hurts": 0,
+        "moved": 0,
+        "maxHarm": 0
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-travel-and-return",
+      "metrics": {
+        "n": 1368,
+        "baseHits": 715,
+        "hits": 776,
+        "ownHits": 903,
+        "baseDays": 1284,
+        "days": 1201,
+        "ownDays": 1062,
+        "helps": 153,
+        "hurts": 75,
+        "moved": 494,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-cooling-season",
+      "metrics": {
+        "n": 1260,
+        "baseHits": 634,
+        "hits": 634,
+        "ownHits": 634,
+        "baseDays": 9705,
+        "days": 9705,
+        "ownDays": 9705,
+        "helps": 0,
+        "hurts": 0,
+        "moved": 0,
+        "maxHarm": 0
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-missed-check-ins",
+      "metrics": {
+        "n": 1224,
+        "baseHits": 408,
+        "hits": 395,
+        "ownHits": 395,
+        "baseDays": 2220,
+        "days": 2246,
+        "ownDays": 2246,
+        "helps": 64,
+        "hurts": 78,
+        "moved": 148,
+        "maxHarm": 3
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-replaced-by-machine",
+      "metrics": {
+        "n": 1728,
+        "baseHits": 639,
+        "hits": 632,
+        "ownHits": 632,
+        "baseDays": 1696,
+        "days": 1756,
+        "ownDays": 1756,
+        "helps": 63,
+        "hurts": 117,
+        "moved": 190,
+        "maxHarm": 2
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-fixed-manual-interval",
+      "metrics": {
+        "n": 1404,
+        "baseHits": 435,
+        "hits": 435,
+        "ownHits": 435,
+        "baseDays": 1749,
+        "days": 1749,
+        "ownDays": 1749,
+        "helps": 0,
+        "hurts": 0,
+        "moved": 0,
+        "maxHarm": 0
+      },
+      "worsened": []
+    },
+    {
+      "id": "constraint-identical-14-day-silence",
+      "metrics": {
+        "n": 1224,
+        "baseHits": 525,
+        "hits": 504,
+        "ownHits": 504,
+        "baseDays": 1064,
+        "days": 1129,
+        "ownDays": 1129,
+        "helps": 66,
+        "hurts": 113,
+        "moved": 189,
+        "maxHarm": 3
+      },
+      "worsened": []
+    }
+  ]
+}

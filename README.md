@@ -4,7 +4,7 @@ LiFlowは、家事と日々の予定を一緒に管理するiOS・Androidアプ�
 
 > 開発中です。基本の家事管理は端末内で使えます。グループ同期やPDF解析などは、利用する機能に応じて接続の設定が必要です。
 
-[使い方](#使い方) · [できること](#できること) · [データの取り扱い](#データの取り扱い) · [開発環境](#開発環境) · [検証の記録](#検証の記録)
+[使い方](#使い方) · [できること](#できること) · [データの取り扱い](#データの取り扱い) · [開発環境](#開発環境)
 
 ## 使い方
 
@@ -103,13 +103,7 @@ npx --yes firebase-tools@15.34.1 emulators:exec \
 | [`src/domain`](src/domain) · [`src/features`](src/features) | 家事・日程の計算と各機能の処理 |
 | [`src/platform`](src/platform) · [`modules`](modules) | SQLite、通知、ウィジェット、外部サービスとの接続 |
 | [`server`](server) · [`supabase`](supabase) | 家電解析、アカウント、配送、天気配信 |
-| [`tests`](tests) · [`docs`](docs) | テスト、仕様、検証記録 |
-
-## 検証の記録
-
-- **Daybreak。** 2026年12月1日にOpenAI Daybreakで、当時のリポジトリ全体のソースを対象とする自動セキュリティスキャンを実施しました。 [Daybreakの概要](https://openai.com/daybreak/) · [対象コミット](https://github.com/ponkichi1552/LiFlow/commit/c341bcc456dd28689f818842c826507ccf7e858b) · [対応コミット](https://github.com/ponkichi1552/LiFlow/commit/ae5de9d4d5a273390781398eea97c1cc99ad27cc)
-- **実機の起動計測。** 2026年11月19〜20日のReleaseビルドで、完全終了からホームの操作が反映されるまでを計測しました。結果は当時の端末とビルドの記録です。 [iOSの計測](https://github.com/ponkichi1552/LiFlow/commit/b08138e9fe87b24a5e4b344f94694ff06af769d8) · [Androidの計測](https://github.com/ponkichi1552/LiFlow/commit/7203720b4f993343792013001e37158e2b331e8b)
-- **サーバー。** 確認した範囲と修正内容を監査記録に残しています。 [サーバー監査記録](docs/audits/2026-12-02-server.md)
+| [`tests`](tests) · [`docs`](docs) | テスト、仕様、[検証結果と合成データ](docs/verification/index.md) |
 
 ## ライセンス
 
