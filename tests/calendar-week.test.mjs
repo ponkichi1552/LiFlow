@@ -1041,8 +1041,9 @@ for (const [platform, ...testNames] of [
     find(ui, 'calendar-week').props.onLayout({ nativeEvent: { layout: { width: 350 } } }); await ui.flush();
     ui.button('会議を編集').props.onLongPress(); await ui.flush(); card().props.onPanResponderGrant();
     assert.equal(find(ui, 'calendar-week-time-scroll').props.scrollEnabled, false);
-    const grid = find(ui, `calendar-week-time:${day}`);
-    const displayedHour = grid.children[1].props.style.at(-1).top - grid.children[0].props.style.at(-1).top;
+    // Clock labels are centered on their rules and may be drawn in a different column.
+    const cardStyle = Object.assign({}, ...card().props.style.flat(Infinity).filter(Boolean));
+    const displayedHour = cardStyle.top * 60 / local.snapshot.events[0].startMinute;
     card().props.onPanResponderRelease(null, { dx: 1000, dy: displayedHour }); await ui.flush();
     assert.equal(writes.length, 1); assert.equal(writes[0].value.startDate, '2026-11-14'); assert.equal(writes[0].value.startMinute, 660);
     assert.equal(find(ui, 'calendar-week-time-scroll').props.scrollEnabled, true);
