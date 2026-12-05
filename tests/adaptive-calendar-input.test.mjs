@@ -82,3 +82,30 @@ test('reused daily intervals stay isolated from consumers, timezone changes and 
   assert.deepEqual(tokyo.days[0].allowed, [span(`${date}T00:00Z`, `${date}T03:00Z`)]);
   assert.deepEqual(prepare(), expected);
 });
+
+test('daily bands remain attached to their civil weekdays across a skipped date', () => {
+  const geometry = prepare({ from: '2011-12-29', through: '2012-01-01', timeZone: 'Pacific/Apia',
+    preferences: { ...preferences, restDays: [6, 7],
+      allowedBands: [{ weekday: 4, startMinute: 540, endMinute: 600 }, { weekday: 6, startMinute: 720, endMinute: 780 }] } });
+  assert.deepEqual(geometry.unresolvedDates, ['2011-12-30']);
+  assert.deepEqual(geometry.days.map(day => [day.date, day.holiday, day.allowed]), [
+    ['2011-12-29', false, [span('2011-12-29T19:00Z', '2011-12-29T20:00Z')]],
+    ['2011-12-31', true, [span('2011-12-30T22:00Z', '2011-12-30T23:00Z')]],
+    ['2012-01-01', true, []],
+  ]);
+});
+
+test('reused private digests preserve the canonical values of historical and edited records', async () => {
+  const { adaptivePersonalDigest } = await import('../src/features/planner/adaptive-digest.ts');
+  const { sharedDocumentDigest } = await import('../src/features/sharing/crypto.ts');
+  const evidence = { values: [1, undefined], optional: undefined, prior: { date: '2026-12-06', enabled: true } };
+  const expected = () => sharedDocumentDigest(JSON.parse(JSON.stringify(evidence)));
+  const original = expected();
+  assert.equal(adaptivePersonalDigest(evidence), original);
+  assert.equal(adaptivePersonalDigest(structuredClone(evidence)), original);
+  evidence.prior.date = '2026-12-07';
+  assert.equal(adaptivePersonalDigest(evidence), expected());
+  assert.notEqual(adaptivePersonalDigest(evidence), original);
+  evidence.values[0] = Number.POSITIVE_INFINITY;
+  assert.throws(() => adaptivePersonalDigest(evidence), /計算値/);
+});

@@ -101,8 +101,10 @@ export function prepareAdaptivePlacementInput(input: {
   const defaultHoliday = own.allowedBands.length ? [] : defaultDayTypeBands('holiday');
   const bandKeys = new Map<readonly AdaptiveAllowedBand[], string>();
   const days: AdaptivePlacementDay[] = []; const unresolvedDates: LocalDate[] = [];
-  for (let date = input.from, nextDate = addDays(date, 1); date <= input.through; date = nextDate, nextDate = addDays(date, 1)) {
-    const override = overrides.get(date); const weekday = weekdayOf(date);
+  let weekday = weekdayOf(input.from);
+  for (let date = input.from, nextDate = addDays(date, 1); date <= input.through;
+    date = nextDate, nextDate = addDays(date, 1), weekday = (weekday % 7 + 1) as Weekday) {
+    const override = overrides.get(date);
     const holiday = override?.holiday ?? own.restDays.includes(weekday);
     const capacity = dayTypes?.[holiday ? 'holiday' : 'workday'];
     // Explicit empty bands forbid work; only unconfigured days use the approved initial hours.
@@ -122,6 +124,10 @@ export function prepareAdaptivePlacementInput(input: {
   const busy = unionInstantSpans([...localCalendarIntervals(input.events, input.exceptions, input.from, input.through, input.timeZone), ...(input.busy ?? [])]);
   const holidaysConfigured = own.restDays.length > 0 || days.some(day => day.holiday);
   // Exact intervals, not daily totals: moving an equally long event can invalidate a slot.
-  const revision = input.fingerprint(['adaptive-input-v1', input.timeZone, days, busy, holidaysConfigured]);
+  // The local input marker uses fixed positions for the validated daily values.
+  // Keep absolute boundaries in the marker, including days affected by civil-clock changes.
+  const dayValues = days.map(day => [day.date, day.bounds.start, day.bounds.end,
+    day.allowed.map(span => [span.start, span.end]), day.holiday, day.maximumMinutes, day.heavyLimit, day.normalLimit]);
+  const revision = input.fingerprint(['adaptive-input-v2', input.timeZone, dayValues, busy, holidaysConfigured]);
   return { days, busy, holidaysConfigured, unresolvedDates, revision, ...(input.weatherForecast ? { weatherForecast: input.weatherForecast } : {}) };
 }
