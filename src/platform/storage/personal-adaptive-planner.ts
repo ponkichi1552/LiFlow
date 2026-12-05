@@ -1,10 +1,11 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ChoreDefinition, ChoreScheduleEntry, ChoreState, FrequencyMode } from '../../domain/chores/types';
 import type { LocalDate } from '../../domain/shared/types';
-import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
+import type { AdaptivePlacementLoad } from '../../domain/scheduling/adaptive/placement';
+import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
 import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
-import { addDays } from '../../domain/scheduling/local-date.ts';
+import { addDays, daysBetween } from '../../domain/scheduling/local-date.ts';
 import { usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
 import { privateChoreHistoryPolicy } from '../../domain/chores/private-cadence-policy.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
@@ -61,8 +62,44 @@ function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: Rea
     const view = views.get(chore.id); const plan = view?.plan;
     return chore.enabled && !chore.archived && view?.state.policy.enabled && !input.suppressedChoreIds?.has(chore.id) && !ids.has(chore.id) && plan ? [loadFor(chore, plan)] : [];
   })];
-  return planPersonalAdaptiveRounds({ requests: tasks, geometry, ownerId: input.ownerId, today: input.today, now: Date.parse(input.now),
-    fixedLoads, fingerprint: input.fingerprint, spreadInitialLightChores });
+  const place = (requests: readonly AdaptiveRoundRequest[]) => planPersonalAdaptiveRounds({ requests, geometry,
+    ownerId: input.ownerId, today: input.today, now: Date.parse(input.now), fixedLoads, fingerprint: input.fingerprint, spreadInitialLightChores });
+  const ordinaryRequests = new Map<string, AdaptiveRoundRequest>();
+  const proposedRequests = tasks.map(request => {
+    const { roundId, state, trigger, previous } = request;
+    if (trigger === 'complete' && !previous && state.placementFallback?.preserveWindowWidth) {
+      ordinaryRequests.set(roundId, { ...request, state: { ...state, cadenceRecommendation: state.placementFallback.originalRecommendation } });
+    } else if (trigger === 'replan' && previous?.monthlyFallback && previous.cadenceReference) {
+      const { date, reference } = previous.monthlyFallback;
+      ordinaryRequests.set(roundId, { ...request,
+        previous: { ...previous, cadenceReference: undefined, monthlyFallback: undefined },
+        state: { ...state, cadenceRecommendation: reference ? { date, reference } : undefined,
+          regularBaseDate: reference ? state.regularBaseDate : date } });
+      return { ...request, state: { ...state,
+        cadenceRecommendation: { date: previous.originalBaseDate, reference: previous.cadenceReference } } };
+    }
+    return request;
+  });
+  const proposed = place(proposedRequests);
+  if (!ordinaryRequests.size) return proposed;
+
+  // Evaluate two complete sets of reservations. Taking rows from both could
+  // give two chores the same time slot or change a neighbouring chore's width.
+  const ordinary = place(tasks.map(request => ordinaryRequests.get(request.roundId) ?? request));
+  const width = (plan: AdaptiveRoundPlacement) => plan.displayedWindow
+    ? daysBetween(plan.displayedWindow.from, plan.displayedWindow.through) : 0;
+  for (const [roundId, plan] of proposed) {
+    const usual = ordinary.get(roundId)!;
+    if (width(plan) !== width(usual) || !plan.slot && (usual.slot || ordinaryRequests.has(roundId))) return ordinary;
+  }
+  for (const roundId of ordinaryRequests.keys()) {
+    const plan = proposed.get(roundId)!;
+    const usual = ordinary.get(roundId)!;
+    if (plan.originalBaseDate !== usual.originalBaseDate) proposed.set(roundId, { ...plan, monthlyFallback: {
+      date: usual.originalBaseDate, ...(usual.cadenceReference ? { reference: usual.cadenceReference } : {}),
+    } });
+  }
+  return proposed;
 }
 function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Geometry | Promise<Geometry>), views: Map<string, AdaptivePersonalView>, phase: string,
   prepared?: ReadonlyMap<string, AdaptiveRoundPlacement>, globalModeChange = false): AdaptivePersonalPlanning {
@@ -75,7 +112,7 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
       const request = { chore, roundId, state, previous, trigger, globalModeChange };
       const suggestion = allocate(input, configured, views, [request]).get(roundId)!;
       const fallback = state.placementFallback;
-      if (previous || trigger !== 'complete' || !fallback
+      if (previous || trigger !== 'complete' || !fallback || fallback.preserveWindowWidth
         || suggestion.slot && (!fallback.exactDate || suggestion.recommendedDate === fallback.exactDate)) return suggestion;
       const ordinary = { ...state, cadenceRecommendation: fallback.originalRecommendation };
       const original = allocate(input, configured, views, [{ ...request, state: ordinary }]).get(roundId)!;

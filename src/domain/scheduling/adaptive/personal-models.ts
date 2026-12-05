@@ -61,6 +61,8 @@ export interface PersonalAdaptiveRoundPlacement extends AdaptiveRoundPlacement {
   ruleBaseDate?: LocalDate;
   /** Cadence prediction made before the recommendation model chose a different date. */
   cadenceReference?: PersonalCadenceReference;
+  /** Ordinary placement to reuse if a more likely monthly slot loses its usable window. */
+  monthlyFallback?: { date: LocalDate; reference?: PersonalCadenceReference };
 }
 
 export function validatePersonalCadenceReference(reference: PersonalCadenceReference) {

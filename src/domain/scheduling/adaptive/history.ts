@@ -13,6 +13,7 @@ import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recom
 import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
+import { recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -85,7 +86,11 @@ export interface AdaptiveHistoryState {
     lateReceiptOriginalDate?: LocalDate;
   };
   /** Used while placing one fresh round. The saved state retains only the accepted recommendation. */
-  placementFallback?: { originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation']; exactDate?: LocalDate };
+  placementFallback?: {
+    originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation'];
+    exactDate?: LocalDate;
+    preserveWindowWidth?: true;
+  };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -861,6 +866,17 @@ export function replayAdaptiveHistory(input: {
             if (date) {
               placementFallback = { originalRecommendation: cadenceRecommendation, exactDate: date };
               cadenceRecommendation = { date, reference: cadenceRecommendation.reference };
+            }
+          }
+          if (initialDays >= 12 && initialDays <= 34 && !policy.schedule && !placementFallback
+            && input.recoveryWindowRadius === undefined && !cadenceRecommendation?.reference.recoveredAfterExpiry
+            && !cadenceRecommendation?.lateReceiptOriginalDate) {
+            const centre = recommendMonthlySlot({ dates: observations,
+              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date,
+              ordinary: cadenceRecommendation?.date ?? reference.date, initialDays, radius: reference.radius }) as LocalDate | undefined;
+            if (centre) {
+              placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true };
+              cadenceRecommendation = { date: centre, reference: cadenceRecommendation?.reference ?? reference };
             }
           }
           if (Object.keys(recommendation.alternatives).length) {

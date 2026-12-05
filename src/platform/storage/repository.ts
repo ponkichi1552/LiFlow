@@ -2093,13 +2093,16 @@ async function applyAdaptiveCompletionInside(database: SQLiteDatabase, entry: Co
   if (shared && !current.plan) return undefined;
   const roundId = shared ? current.plan!.id : entry.id;
   const unplanned = recordedAt !== undefined && roundId.startsWith('chore-record-');
-  const versions = unplanned ? [] : await database.getAllAsync<{ revision: string; plan_json: string }>(
-    'SELECT revision,plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? ORDER BY rowid DESC', entry.choreId, roundId);
-  const matching = shared ? current.planRevision : versions.find(row => {
-    const plan = JSON.parse(row.plan_json);
-    return plan.recommendedDate === entry.suggestedDate && (plan.displayedWindow?.from ?? plan.recommendedDate) === entry.windowStart
-      && (plan.displayedWindow?.through ?? plan.recommendedDate) === entry.windowEnd;
-  })?.revision;
+  const matchesEntry = (plan: NonNullable<typeof current.plan>) => plan.recommendedDate === entry.suggestedDate
+    && (plan.displayedWindow?.from ?? plan.recommendedDate) === entry.windowStart
+    && (plan.displayedWindow?.through ?? plan.recommendedDate) === entry.windowEnd;
+  const active = current.plan && current.plan.id === roundId && matchesEntry(current.plan);
+  let matching = shared || active ? current.planRevision : null;
+  if (!matching && !unplanned && !shared) {
+    const versions = await database.getAllAsync<{ revision: string; plan_json: string }>(
+      'SELECT revision,plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? ORDER BY rowid DESC', entry.choreId, roundId);
+    matching = versions.find(row => matchesEntry(JSON.parse(row.plan_json)))?.revision ?? null;
+  }
   const operationId = createId('adaptive-completion');
   if (!shared && localDate === context.today) {
     const chore = context.chores.find(chore => chore.id === entry.choreId);

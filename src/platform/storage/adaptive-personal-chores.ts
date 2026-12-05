@@ -114,6 +114,7 @@ export async function moveAdaptivePersonalRoundInside(database: SQLiteDatabase, 
     basicWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) },
     displayedWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) }, slot: null, fallback: false };
   delete plan.cadenceReference;
+  delete plan.monthlyFallback;
   const revision = fingerprint(['adaptive-plan-v1', choreId, plan]); await assertCurrent();
   await database.runAsync('INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?) ON CONFLICT(round_id,revision) DO NOTHING',
     plan.id, revision, choreId, JSON.stringify(plan), current.inputRevision, input.recordedAt);
@@ -193,6 +194,10 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
     for (const date of [plan.originalBaseDate, plan.placedBaseDate, plan.recommendedDate]) parseLocalDate(date);
     if (plan.ruleBaseDate) parseLocalDate(plan.ruleBaseDate);
     if (plan.cadenceReference) validatePersonalCadenceReference(plan.cadenceReference);
+    if (plan.monthlyFallback) {
+      parseLocalDate(plan.monthlyFallback.date);
+      if (plan.monthlyFallback.reference) validatePersonalCadenceReference(plan.monthlyFallback.reference);
+    }
     for (const window of [plan.basicWindow, plan.displayedWindow]) if (window) {
       parseLocalDate(window.from);
       parseLocalDate(window.through);
@@ -214,8 +219,11 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   const learnedBaseDate = state.learnedBaseDate && plan && plan === undoPlan
     ? plan.originalBaseDate : state.learnedBaseDate;
   const { placementFallback, cadenceRecommendation, ...persisted } = state;
-  const displayedRecommendation = placementFallback && cadenceRecommendation?.date !== plan?.originalBaseDate
+  let displayedRecommendation = placementFallback && cadenceRecommendation?.date !== plan?.originalBaseDate
     ? placementFallback.originalRecommendation : cadenceRecommendation;
+  if (trigger === 'replan' && previous?.plan?.monthlyFallback && plan && !plan.monthlyFallback) {
+    displayedRecommendation = plan.cadenceReference ? { date: plan.originalBaseDate, reference: plan.cadenceReference } : undefined;
+  }
   const projection = { ...persisted, ...(displayedRecommendation ? { cadenceRecommendation: displayedRecommendation } : {}),
     ...(learnedBaseDate ? { learnedBaseDate } : {}),
     scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
