@@ -26,9 +26,15 @@
 
 定期ジョブは期限切れ入力も削除する。取得時に結果やPDFを読み込まず、削除用の期限フィールドだけを取得し、バッチ上限内で処理する。Firebaseの有料TTL削除は今回有効化しない。
 
-端末には `EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY` として32バイトのX25519公開鍵を小文字16進数で設定する。公開HTTP APIには対応する公開鍵のSHA-256を `APPLIANCE_CARE_UPLOAD_KEY_IDS` に設定する。ワーカーには `APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS` として32バイトのX25519秘密鍵を小文字16進数のJSON配列で設定し、OpenAIの鍵もワーカー側に置く。1つの構成で最大4世代の鍵を扱える。
+X-Wing対応版の端末は `EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY` に1216バイトの公開鍵を小文字16進数で設定する。X-WingはX25519とML-KEM-768を組み合わせる。HPKEのKEM IDはIANAの `0x647a` で、本文にはAES-256-GCMを使う。旧端末は従来の `EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY` を使う。X-Wing設定が不正、または新方式で送信できない場合、新しい端末は旧方式で再送しない。[IANA HPKE登録](https://www.iana.org/assignments/hpke/)・[NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)
 
-鍵を更新するときは、先にワーカーへ新旧の秘密鍵を設定し、稼働確認を取る。次に受付APIで新しい識別子を許可し、アプリの公開鍵を更新する。旧アプリを受け付ける期間と既存受付の処理が終わってから、古い識別子と秘密鍵を外す。旧キュー形式を読む間は `APPLIANCE_CARE_QUEUE_KEYS` と `APPLIANCE_CARE_QUEUE_ACTIVE_KEY_ID` をワーカーだけに残す。
+公開HTTP APIには受け付ける公開鍵のSHA-256を `APPLIANCE_CARE_UPLOAD_KEY_IDS` に設定する。X-Wingの32バイトの秘密シードは、ワーカー専用の `APPLIANCE_CARE_XWING_PRIVATE_KEYS` に小文字16進数のJSON配列で設定する。従来のX25519秘密鍵を読む間は、ワーカー専用の `APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS` を残す。鍵数は両方式を合わせて最大4件。
+
+1. 全ワーカーで両方式を読み込める版を先に有効にし、各受け付け用の鍵で稼働確認を取る。
+2. 非公開バケットの上限を確認し、X-Wing対応の受付APIで新しい公開鍵IDを許可する。合成PDFで新旧の受け付け、ワーカー読み出し、受付IDの再利用を確認する。
+3. 新公開鍵を埋め込んだアプリを配る。新方式の受付を切り戻した場合も、その方式の処理待ちが終わるまでワーカーの復号機能と鍵を残す。旧方式の受付は、旧アプリを更新できる期間を確保した後に終了する。
+
+これより古い保存済みキューを読む間は `APPLIANCE_CARE_QUEUE_KEYS` と `APPLIANCE_CARE_QUEUE_ACTIVE_KEY_ID` もワーカーだけに残す。
 
 ## 検査
 

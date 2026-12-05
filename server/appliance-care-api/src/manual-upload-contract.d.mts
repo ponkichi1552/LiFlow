@@ -1,4 +1,15 @@
-export const MANUAL_UPLOAD_CONTENT_TYPE: string;
+export const MANUAL_UPLOAD_CONTENT_TYPE: 'application/vnd.liflow.manual-v1+octet-stream';
+export const HYBRID_MANUAL_UPLOAD_CONTENT_TYPE: 'application/vnd.liflow.manual-v2+octet-stream';
+type ManualUploadFormat = Readonly<{
+  contentType: typeof MANUAL_UPLOAD_CONTENT_TYPE | typeof HYBRID_MANUAL_UPLOAD_CONTENT_TYPE;
+  headerPrefix: string; keyOffset: number; encapsulationOffset: number; requestOffset: number;
+  flagsOffset: number; headerBytes: number; maximumBytes: number; minimumBytes: number;
+}>;
+export const LEGACY_MANUAL_UPLOAD: ManualUploadFormat;
+export const HYBRID_MANUAL_UPLOAD: ManualUploadFormat;
+export const HYBRID_MANUAL_PUBLIC_KEY_BYTES: number;
+export function manualUploadFormat(contentType: string): ManualUploadFormat | undefined;
+export function readManualUploadFormat(bytes: Uint8Array): ManualUploadFormat;
 export const MAX_MANUAL_BYTES: number;
 export const MANUAL_FIELDS: readonly ['manufacturer', 'productName', 'modelNumber', 'category'];
 export const MAX_UPLOADED_MODELS: number;
@@ -9,7 +20,7 @@ export const MAX_MANUAL_UPLOAD_BYTES: number;
 export const MIN_MANUAL_UPLOAD_BYTES: number;
 export function isManualIdentityText(value: unknown): value is string;
 export function isManualModelList(value: unknown): value is string;
-export function manualHpkeInfo(): Uint8Array;
+export function manualHpkeInfo(hybrid?: boolean): Uint8Array;
 export function manualUploadAad(jobId: string, header: Uint8Array): Uint8Array;
 type ManualIdentity = { identifyFromManual?: boolean; manufacturer?: string; productName?: string; modelNumber?: string; category?: string; manual?: { reference: string } };
 export function analysisRequestKey(request: ManualIdentity): string;

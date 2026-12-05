@@ -1,9 +1,10 @@
-// RFC 9180 base mode, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM.
-// The app uses its native AEAD, and the worker uses OpenSSL for DHKEM and AEAD.
+// HPKE base mode with HKDF-SHA256 and AES-256-GCM. The registered KEM
+// identifiers are 0x0020 for DHKEM(X25519) and 0x647a for X-Wing.
 const utf8 = new TextEncoder();
 const version = utf8.encode('HPKE-v1');
 const kemSuite = Uint8Array.of(0x4b, 0x45, 0x4d, 0x00, 0x20);
-const suite = Uint8Array.of(0x48, 0x50, 0x4b, 0x45, 0x00, 0x20, 0x00, 0x01, 0x00, 0x02);
+const legacySuite = Uint8Array.of(0x48, 0x50, 0x4b, 0x45, 0x00, 0x20, 0x00, 0x01, 0x00, 0x02);
+const hybridSuite = Uint8Array.of(0x48, 0x50, 0x4b, 0x45, 0x64, 0x7a, 0x00, 0x01, 0x00, 0x02);
 const empty = new Uint8Array();
 
 function concat(...parts) {
@@ -29,7 +30,8 @@ export function deriveManualKemSecret(dh, ephemeralPublic, recipientPublic, kdf)
   finally { eaePrk.fill(0); }
 }
 
-export function deriveManualAead(sharedSecret, info, kdf) {
+export function deriveManualAead(sharedSecret, info, kdf, hybrid = false) {
+  const suite = hybrid ? hybridSuite : legacySuite;
   const pskIdHash = labeledExtract(kdf, suite, empty, 'psk_id_hash', empty);
   const infoHash = labeledExtract(kdf, suite, empty, 'info_hash', info);
   const context = concat(Uint8Array.of(0), pskIdHash, infoHash);

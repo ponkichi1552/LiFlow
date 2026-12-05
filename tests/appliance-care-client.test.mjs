@@ -2,13 +2,17 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { generateKeyPairSync } from 'node:crypto';
+import { once } from 'node:events';
+import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import test from 'node:test';
 import {loadNativeModule} from './helpers/native-module.mjs';
 import { syntheticManual } from './helpers/synthetic-pdf.mjs';
-import { MANUAL_UPLOAD_CONTENT_TYPE } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
-import { readManualUploadEnvelope } from '../server/appliance-care-api/src/manual-upload-server.mjs';
+import { HYBRID_MANUAL_UPLOAD, LEGACY_MANUAL_UPLOAD, MANUAL_UPLOAD_CONTENT_TYPE } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
+import { readManualUploadEnvelope, readManualUploadPrivateKeys } from '../server/appliance-care-api/src/manual-upload-server.mjs';
 import { prepareEncryptedAnalysisQueueInput, decodeAnalysisQueueInput } from '../server/appliance-care-api/src/analysis-queue-input.mjs';
-import { publicJobId, publicKey } from '../server/appliance-care-api/src/public-access.mjs';
+import { createPublicApiAccess, publicJobId, publicKey } from '../server/appliance-care-api/src/public-access.mjs';
+import { createApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
+import { publicStoreFixture } from './helpers/appliance-public-store.mjs';
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier === 'react-native') return { url: 'data:text/javascript,export const Platform = { OS: "ios" };', shortCircuit: true };
@@ -18,6 +22,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
     import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
     export { randomUUID };
     export const getRandomBytesAsync = async length => randomBytes(length);
+    export const getRandomValues = bytes => { bytes.set(randomBytes(bytes.length)); return bytes; };
     export const CryptoDigestAlgorithm = { SHA256: 'SHA-256' };
     export const digestStringAsync = async (_algorithm, text) => createHash('sha256').update(text).digest('hex');
     export const AESEncryptionKey = { import: async bytes => bytes };
@@ -264,6 +269,79 @@ test('PDF-only mobile analysis submits no product fields and accepts the same-ca
     const invalid = await analyzeApplianceCareRequest({ ...input, manufacturer: 'partial' }, 'https://api.example.test');
     assert.equal(invalid.code, 'INVALID_REQUEST'); assert.equal(calls, 2, 'partial identity hints cannot trigger paid work');
   } finally { globalThis.fetch = original; }
+});
+
+test('a hybrid-configured mobile PDF survives the existing queue format and will not fall back to X25519', async t => {
+  configureManualUpload(t);
+  const envName = 'EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY';
+  const previous = process.env[envName];
+  const restoreKey = () => {
+    if (previous === undefined) delete process.env[envName];
+    else process.env[envName] = previous;
+  };
+  t.after(restoreKey);
+  const seed = new Uint8Array(32).fill(17);
+  process.env[envName] = Buffer.from(xwing.keygen(seed).publicKey).toString('hex');
+  const keys = readManualUploadPrivateKeys({ APPLIANCE_CARE_XWING_PRIVATE_KEYS: JSON.stringify([Buffer.from(seed).toString('hex')]) });
+  const manual = syntheticManual();
+  let posts = 0;
+  const owner = 'synthetic-owner';
+  const { decodeUploadedManual } = await import('../server/appliance-care-api/src/uploaded-manual.mjs');
+  const source = decodeUploadedManual(manual);
+  const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, writable: true, value: undefined });
+  t.after(() => {
+    if (cryptoDescriptor) Object.defineProperty(globalThis, 'crypto', cryptoDescriptor);
+    else delete globalThis.crypto;
+  });
+  let requestKey; let jobId; let serverAdmissions = 0;
+  const store = publicStoreFixture().store;
+  const access = createPublicApiAccess({ store: {
+    ...store,
+    async admit(admission) {
+      serverAdmissions++;
+      requestKey = admission.requestKey;
+      jobId = publicJobId(admission.principal, admission.idempotencyKey);
+      const { manifest, chunks } = prepareEncryptedAnalysisQueueInput(admission.encryptedInput, requestKey);
+      const context = { owner, jobId, requestDigest: publicKey(requestKey) };
+      assert.deepEqual(decodeAnalysisQueueInput(manifest, chunks, undefined, context, keys), { identifyFromManual: true, manual: source });
+      assert.throws(() => decodeAnalysisQueueInput(manifest, chunks, undefined, { ...context, jobId: 'f'.repeat(64) }, keys), /説明書PDF/u);
+      return { jobId };
+    },
+  },
+  verifyIdToken: async () => ({ uid: owner, firebase: { sign_in_provider: 'google.com' } }),
+  verifyDevice: async () => ({ uid: owner, anonymous: false, deviceId: publicKey('hybrid-pdf-device'),
+    installationId: 'synthetic-hybrid-installation', reinstallProtection: 'verified' }) });
+  const server = createApplianceCareHttpServer({ publicAccess: { ...access, uploadKeyIds: [...keys.keys()] }, dependencies: {} });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const endpoint = `http://127.0.0.1:${server.address().port}/api/appliance-care/jobs`;
+  const fetchBefore = globalThis.fetch;
+  t.after(() => { globalThis.fetch = fetchBefore; });
+  globalThis.fetch = async (_url, options) => {
+    if (options.method === 'POST') {
+      posts++;
+      const bytes = Buffer.from(options.body);
+      assert.equal(options.headers['content-type'], HYBRID_MANUAL_UPLOAD.contentType);
+      assert.equal(bytes.includes(source.bytes), false);
+      assert.throws(() => readManualUploadEnvelope(bytes, LEGACY_MANUAL_UPLOAD), /説明書PDF/u);
+      const mismatch = await fetchBefore(endpoint, { ...options, headers: { ...options.headers, 'content-type': LEGACY_MANUAL_UPLOAD.contentType } });
+      assert.equal(mismatch.status, 400);
+      await mismatch.body?.cancel();
+      return fetchBefore(endpoint, options);
+    }
+    assert.ok(_url.endsWith(jobId));
+    return Response.json({ done: true, stage: 'official_manual_analysis', result: { status: 'not_found', message: '合成した結果' } });
+  };
+  const input = { identifyFromManual: true, manual };
+  assert.equal((await analyzeApplianceCareRequest(input, 'https://hybrid-api.example.test')).status, 'not_found');
+  assert.equal(posts, 1);
+  assert.equal(serverAdmissions, 1);
+  assert.ok(requestKey.startsWith('encrypted-manual-v1:'), 'deduplication remains the same across upload formats');
+  process.env[envName] = 'invalid';
+  assert.equal((await analyzeApplianceCareRequest(input, 'https://hybrid-api.example.test')).code, 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE');
+  assert.equal(posts, 1);
 });
 
 test('PDF-only mobile results accept null identity when the care is bound to the uploaded manual', async t => {

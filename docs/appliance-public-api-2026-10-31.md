@@ -98,7 +98,7 @@ Googleのルート証明書の更新時は [Google公式のルート一覧](http
 
 ## Supabaseに暗号化PDFを一時保存する場合
 
-APIとワーカーの両方に `APPLIANCE_CARE_INPUT_SUPABASE_URL` と `APPLIANCE_CARE_INPUT_SUPABASE_SECRET` を設定する。専用の非公開バケット `manual-analysis-inputs` を作り、バージョニングは無効、最大6,303,861バイト、MIMEは `application/octet-stream` にする。端末向けのアクセス許可は追加しない。復号鍵とOpenAIのキーはワーカー専用。モバイルのAPI URL、認証、受付ID、利用枠、結果は既存の経路を使う。
+APIとワーカーの両方に `APPLIANCE_CARE_INPUT_SUPABASE_URL` と `APPLIANCE_CARE_INPUT_SUPABASE_SECRET` を設定する。専用の非公開バケット `manual-analysis-inputs` を作り、バージョニングは無効、最大6,304,965バイト（X-Wing対応版。旧形式のみは6,303,861バイト）、MIMEは `application/octet-stream` にする。端末向けのアクセス許可は追加しない。復号鍵とOpenAIのキーはワーカー専用。モバイルのAPI URL、認証、受付ID、利用枠、結果は既存の経路を使う。
 
 APIは暗号文の保存前に、ワーカーの稼働と月次・日次・同時受付の空きを確認し、Firestoreで最大2分の受付枠を確保する。確保した受付だけが暗号文をSupabaseに保存できる。保存後のトランザクションで参照と利用回数を確定し、ワーカーがジョブを取得できるようにする。同じ受付の再送は既存の結果や進行中の受付を参照する。確定しなかったことが分かれば保存コピーを削除し、確定応答を失った場合はワーカーまたは期限切れの整理に任せる。既存バージョンのジョブを処理できるワーカーを先に更新し、同じSupabaseプロジェクトへの対応を稼働通知で照合してから、新しい受付を有効にする。
 

@@ -6,7 +6,7 @@ import { isOfficialApplianceUrl } from '@/features/appliance-care/official-url';
 import { applianceCarePollDelay, waitForAppliancePoll } from './polling';
 import { isAnalysisRecord as isRecord, nonemptyAnalysisString as nonemptyString, isVerifiedApplianceAnalysis } from './analysis-validation';
 import { ANALYSIS_TIMEOUT_MS, analysisDeliveryJson, validAnalysisDelivery } from '../../../server/appliance-care-api/src/analysis-delivery-contract.mjs';
-import { MANUAL_UPLOAD_CONTENT_TYPE, isManualIdentityText, isManualModelList } from '../../../server/appliance-care-api/src/manual-upload-contract.mjs';
+import { isManualIdentityText, isManualModelList } from '../../../server/appliance-care-api/src/manual-upload-contract.mjs';
 import type { AnalysisDeliveryStore, SavedAnalysisDelivery } from './analysis-delivery';
 import type { ApplianceApiSession } from '../../platform/appliance-care/auth';
 
@@ -149,10 +149,10 @@ export async function analyzeApplianceCareRequest(
           const uploadHeaders = await jobHeaders();
           if (normalized.manual) {
             const { encryptManualUpload } = await import('./manual-upload-crypto');
-            const body = await encryptManualUpload({ ...normalized, manual: normalized.manual }, session.userId, admissionId ?? '');
+            const { body, contentType } = await encryptManualUpload({ ...normalized, manual: normalized.manual }, session.userId, admissionId ?? '');
             const native = await import('expo/fetch');
             controller.signal.throwIfAborted();
-            return send(() => native.fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': MANUAL_UPLOAD_CONTENT_TYPE }, body }));
+            return send(() => native.fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': contentType }, body }));
           }
           controller.signal.throwIfAborted();
           return send(() => fetch(endpoint, { ...options, headers: { ...uploadHeaders, 'content-type': 'application/json' }, body: JSON.stringify(normalized) }));

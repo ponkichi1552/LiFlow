@@ -8,7 +8,7 @@ import { analyzeUploadedManual, decodeUploadedManual, inspectUploadedManual, MAX
 import { PublicApiError, publicJobId } from './public-access.mjs';
 import { SubscriptionError } from './subscription-service.mjs';
 import { createFixedWindowRateLimit } from './rate-limit.mjs';
-import { MANUAL_UPLOAD_CONTENT_TYPE, MAX_MANUAL_UPLOAD_BYTES } from './manual-upload-contract.mjs';
+import { manualUploadFormat } from './manual-upload-contract.mjs';
 import { readManualUploadEnvelope, unavailableManualUpload } from './manual-upload-server.mjs';
 import { validAnalysisDelivery } from './analysis-delivery-contract.mjs';
 
@@ -203,24 +203,25 @@ export function createApplianceCareHttpServer({ dependencies, aiConfigured = tru
     const contentType = request.headers['content-type'] ?? '';
     if (encryptedOnly) {
       if (!aiConfigured || !uploadKeyIds.size) throw unavailableManualUpload();
-      if (contentType.trim().toLowerCase() !== MANUAL_UPLOAD_CONTENT_TYPE) {
+      const format = manualUploadFormat(contentType.trim().toLowerCase());
+      if (!format) {
         rejectRequest(request, response, 415, { status: 'error', code: 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE',
           message: '安全に説明書を送信するにはLiFlowを更新してください。' });
         return;
       }
       let encryptedInput;
       try {
-        if (Number(request.headers['content-length']) > MAX_MANUAL_UPLOAD_BYTES) {
+        if (Number(request.headers['content-length']) > format.maximumBytes) {
           throw Object.assign(new Error('Request body too large'), { code: 'BODY_TOO_LARGE' });
         }
-        encryptedInput = await readBody(request, MAX_MANUAL_UPLOAD_BYTES);
+        encryptedInput = await readBody(request, format.maximumBytes);
       } catch (error) {
         const tooLarge = error?.code === 'BODY_TOO_LARGE';
         rejectRequest(request, response, tooLarge ? 413 : 400, { status: 'error', code: 'INVALID_MANUAL',
           message: tooLarge ? 'PDFは6MiB以内で選んでください。' : '説明書PDFの送信を確認できませんでした。' });
         return;
       }
-      const { keyId, requestKey, forceReanalysis } = readManualUploadEnvelope(encryptedInput);
+      const { keyId, requestKey, forceReanalysis } = readManualUploadEnvelope(encryptedInput, format);
       if (!uploadKeyIds.has(keyId)) throw unavailableManualUpload();
       const admission = await publicAccess.store.admit({ principal, requestKey, forceReanalysis,
         idempotencyKey: request.headers['x-idempotency-key'], encryptedInput });

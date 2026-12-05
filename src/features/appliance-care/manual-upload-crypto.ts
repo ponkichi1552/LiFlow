@@ -2,8 +2,8 @@ import { x25519 } from '@noble/curves/ed25519.js';
 import { extract, expand } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
-import { MANUAL_FIELDS, MANUAL_HEADER_BYTES, MANUAL_METADATA_LIMIT, MANUAL_TAG_BYTES, manualHpkeInfo, manualUploadAad,
-  manualUploadIdentity } from '../../../server/appliance-care-api/src/manual-upload-contract.mjs';
+import { HYBRID_MANUAL_PUBLIC_KEY_BYTES, HYBRID_MANUAL_UPLOAD, LEGACY_MANUAL_UPLOAD, MANUAL_FIELDS, MANUAL_METADATA_LIMIT,
+  MANUAL_TAG_BYTES, manualHpkeInfo, manualUploadAad, manualUploadIdentity } from '../../../server/appliance-care-api/src/manual-upload-contract.mjs';
 import { deriveManualAead, deriveManualKemSecret } from '../../../server/appliance-care-api/src/manual-hpke.mjs';
 import { nativeSharingCrypto } from '../../platform/sharing/native-crypto';
 import { verifyManualContent } from './manual-document';
@@ -14,9 +14,21 @@ const kdf = {
   expand: (key: Uint8Array, info: Uint8Array, length: number) => expand(sha256, key, info, length),
 };
 
+async function ensureCryptoRandomValues() {
+  if (typeof globalThis.crypto?.getRandomValues === 'function') return;
+  const { getRandomValues } = await import('expo-crypto');
+  if (typeof getRandomValues !== 'function') throw new Error('Native cryptographic randomness is unavailable.');
+  if (globalThis.crypto) Object.defineProperty(globalThis.crypto, 'getRandomValues', { value: getRandomValues, configurable: true });
+  else Object.defineProperty(globalThis, 'crypto', { value: { getRandomValues }, configurable: true, writable: true });
+}
+
 export async function encryptManualUpload(request: ApplianceCareApiRequest & { manual: UploadedManualInput }, owner: string, admission: string) {
-  const configuredKey = process.env.EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY?.trim();
-  if (!configuredKey || !/^[a-f0-9]{64}$/u.test(configuredKey)) {
+  const hybridConfig = process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
+  const hybrid = hybridConfig !== undefined && hybridConfig !== '';
+  const format = hybrid ? HYBRID_MANUAL_UPLOAD : LEGACY_MANUAL_UPLOAD;
+  const keyBytes = hybrid ? HYBRID_MANUAL_PUBLIC_KEY_BYTES : 32;
+  const configuredKey = (hybrid ? hybridConfig : process.env.EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY)?.trim();
+  if (configuredKey?.length !== keyBytes * 2 || !/^[a-f0-9]+$/u.test(configuredKey)) {
     throw Object.assign(new Error('家電AIの暗号化設定を確認できません。'), { code: 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE' });
   }
   if (!owner || !/^[a-zA-Z0-9_-]{16,100}$/u.test(admission) || request.manual.rightsConfirmed !== true) {
@@ -41,23 +53,34 @@ export async function encryptManualUpload(request: ApplianceCareApiRequest & { m
   let secret: Uint8Array | undefined;
   let key: Uint8Array | undefined;
   try {
-    ephemeral = await nativeSharingCrypto.randomBytes(32);
-    const enc = x25519.getPublicKey(ephemeral);
-    dh = x25519.getSharedSecret(ephemeral, recipient);
-    secret = deriveManualKemSecret(dh, enc, recipient, kdf);
-    const aead = deriveManualAead(secret, manualHpkeInfo(), kdf);
+    await ensureCryptoRandomValues();
+    let encapsulated: Uint8Array;
+    if (hybrid) {
+      const { ml_kem768_x25519 } = await import('@noble/post-quantum/hybrid.js');
+      ephemeral = await nativeSharingCrypto.randomBytes(64);
+      const kem = ml_kem768_x25519.encapsulate(recipient, ephemeral);
+      encapsulated = kem.cipherText;
+      secret = kem.sharedSecret;
+    } else {
+      ephemeral = await nativeSharingCrypto.randomBytes(32);
+      encapsulated = x25519.getPublicKey(ephemeral);
+      dh = x25519.getSharedSecret(ephemeral, recipient);
+      secret = deriveManualKemSecret(dh, encapsulated, recipient, kdf);
+    }
+    const aead = deriveManualAead(secret, manualHpkeInfo(hybrid), kdf, hybrid);
     key = aead.key;
 
-    const body = new Uint8Array(MANUAL_HEADER_BYTES + plaintext.length + MANUAL_TAG_BYTES);
-    body.set(sha256(recipient), 0);
-    body.set(enc, 32);
-    body.set(sha256(utf8ToBytes(manualUploadIdentity(owner, { ...identity, manual: { reference: `liflow-manual://sha256/${manual.sha256}` } }))), 64);
-    body[96] = request.forceReanalysis === true ? 1 : 0;
+    const body = new Uint8Array(format.headerBytes + plaintext.length + MANUAL_TAG_BYTES);
+    body.set(utf8ToBytes(format.headerPrefix));
+    body.set(sha256(recipient), format.keyOffset);
+    body.set(encapsulated, format.encapsulationOffset);
+    body.set(sha256(utf8ToBytes(manualUploadIdentity(owner, { ...identity, manual: { reference: `liflow-manual://sha256/${manual.sha256}` } }))), format.requestOffset);
+    body[format.flagsOffset] = request.forceReanalysis === true ? 1 : 0;
     const jobId = bytesToHex(sha256(utf8ToBytes(JSON.stringify([owner, admission]))));
-    const ciphertext = await nativeSharingCrypto.encrypt(key, aead.nonce, plaintext, manualUploadAad(jobId, body.subarray(0, MANUAL_HEADER_BYTES)));
+    const ciphertext = await nativeSharingCrypto.encrypt(key, aead.nonce, plaintext, manualUploadAad(jobId, body.subarray(0, format.headerBytes)));
     if (ciphertext.length !== plaintext.length + MANUAL_TAG_BYTES) throw new Error('Invalid native ciphertext length');
-    body.set(ciphertext, MANUAL_HEADER_BYTES);
-    return body.buffer;
+    body.set(ciphertext, format.headerBytes);
+    return { body: body.buffer, contentType: format.contentType };
   } finally {
     plaintext.fill(0);
     ephemeral?.fill(0);

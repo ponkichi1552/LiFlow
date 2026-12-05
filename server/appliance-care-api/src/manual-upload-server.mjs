@@ -1,7 +1,8 @@
 import { createDecipheriv, createHmac, createPrivateKey, createPublicKey, decapsulate } from 'node:crypto';
 import { Buffer } from 'node:buffer';
-import { MANUAL_HEADER_BYTES, MANUAL_TAG_BYTES, MAX_MANUAL_UPLOAD_BYTES, MIN_MANUAL_UPLOAD_BYTES, manualHpkeInfo,
-  manualUploadAad, manualUploadIdentity } from './manual-upload-contract.mjs';
+import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
+import { HYBRID_MANUAL_UPLOAD, MANUAL_TAG_BYTES, manualHpkeInfo,
+  manualUploadAad, manualUploadIdentity, readManualUploadFormat } from './manual-upload-contract.mjs';
 import { deriveManualAead } from './manual-hpke.mjs';
 import { PublicApiError, publicKey } from './public-access.mjs';
 
@@ -21,31 +22,62 @@ export function readManualUploadKeyIds(env = process.env) {
   return Object.freeze(ids);
 }
 
+function readKeySeeds(value) {
+  if (value === undefined || value === '') return [];
+  const entries = JSON.parse(value);
+  if (!Array.isArray(entries) || !entries.length || entries.length > 4
+    || entries.some(entry => typeof entry !== 'string' || !hex.test(entry) || /^0+$/u.test(entry))) {
+    throw unavailableManualUpload();
+  }
+  return entries;
+}
+
 export function readManualUploadPrivateKeys(env = process.env) {
-  if (!env.APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS) return undefined;
+  if (!env.APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS && !env.APPLIANCE_CARE_XWING_PRIVATE_KEYS) return undefined;
+  const keys = new Map();
+  const hybridKeys = [];
   try {
-    const entries = JSON.parse(env.APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS);
-    if (!Array.isArray(entries) || !entries.length || entries.length > 4) throw unavailableManualUpload();
-    const keys = new Map();
-    for (const entry of entries) {
-      if (typeof entry !== 'string' || !hex.test(entry) || /^0+$/u.test(entry)) throw unavailableManualUpload();
-      const secret = Buffer.from(entry, 'hex');
+    const legacySeeds = readKeySeeds(env.APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS);
+    const hybridSeeds = readKeySeeds(env.APPLIANCE_CARE_XWING_PRIVATE_KEYS);
+    if (legacySeeds.length + hybridSeeds.length > 4) throw unavailableManualUpload();
+    for (const entry of legacySeeds) {
+      const seed = Buffer.from(entry, 'hex');
       try {
-        const key = createPrivateKey({ key: secret, format: 'raw-private', asymmetricKeyType: 'x25519' });
+        const key = createPrivateKey({ key: seed, format: 'raw-private', asymmetricKeyType: 'x25519' });
         const id = publicKey(createPublicKey(key).export({ format: 'raw-public' }));
         if (keys.has(id)) throw unavailableManualUpload();
         keys.set(id, key);
-      } finally { secret.fill(0); }
+      } finally { seed.fill(0); }
+    }
+    for (const entry of hybridSeeds) {
+      const seed = Buffer.from(entry, 'hex');
+      try {
+        const { publicKey: recipient, secretKey } = xwing.keygen(seed);
+        hybridKeys.push(secretKey);
+        const id = publicKey(recipient);
+        if (keys.has(id)) throw unavailableManualUpload();
+        keys.set(id, { format: HYBRID_MANUAL_UPLOAD, key: secretKey });
+      } finally { seed.fill(0); }
     }
     return keys;
-  } catch { throw unavailableManualUpload(); }
+  } catch {
+    for (const key of hybridKeys) key.fill(0);
+    throw unavailableManualUpload();
+  }
 }
 
-export function readManualUploadEnvelope(bytes) {
-  if (!Buffer.isBuffer(bytes) || bytes.length < MIN_MANUAL_UPLOAD_BYTES || bytes.length > MAX_MANUAL_UPLOAD_BYTES || bytes[96] > 1) {
+export function readManualUploadEnvelope(bytes, expectedFormat) {
+  if (!Buffer.isBuffer(bytes)) throw invalidManualUpload();
+  const format = readManualUploadFormat(bytes);
+  if ((expectedFormat && expectedFormat !== format)
+    || bytes.length < format.minimumBytes || bytes.length > format.maximumBytes || bytes[format.flagsOffset] > 1) {
     throw invalidManualUpload();
   }
-  return { keyId: bytes.toString('hex', 0, 32), requestKey: 'encrypted-manual-v1:' + bytes.toString('hex', 64, 96), forceReanalysis: bytes[96] === 1 };
+  return {
+    keyId: bytes.toString('hex', format.keyOffset, format.encapsulationOffset),
+    requestKey: 'encrypted-manual-v1:' + bytes.toString('hex', format.requestOffset, format.flagsOffset),
+    forceReanalysis: bytes[format.flagsOffset] === 1,
+  };
 }
 
 export function encryptedManualRequestKey(owner, request) {
@@ -57,17 +89,21 @@ export function decryptManualUpload(bytes, keyId, privateKeys, context) {
   if (envelope.keyId !== keyId || publicKey(envelope.requestKey) !== context.requestDigest) throw invalidManualUpload();
   const recipient = privateKeys?.get(keyId);
   if (!recipient) throw unavailableManualUpload();
+  const format = readManualUploadFormat(bytes);
+  const hybrid = format === HYBRID_MANUAL_UPLOAD;
+  if (hybrid ? recipient.format !== HYBRID_MANUAL_UPLOAD : recipient.asymmetricKeyType !== 'x25519') throw invalidManualUpload();
   let secret;
   let key;
   let plaintext;
   try {
-    secret = decapsulate(recipient, bytes.subarray(32, 64));
-    const aead = deriveManualAead(secret, manualHpkeInfo(), nodeKdf);
+    const encapsulated = bytes.subarray(format.encapsulationOffset, format.requestOffset);
+    secret = hybrid ? xwing.decapsulate(encapsulated, recipient.key) : decapsulate(recipient, encapsulated);
+    const aead = deriveManualAead(secret, manualHpkeInfo(hybrid), nodeKdf, hybrid);
     key = aead.key;
     const decipher = createDecipheriv('aes-256-gcm', key, aead.nonce, { authTagLength: MANUAL_TAG_BYTES });
-    decipher.setAAD(manualUploadAad(context.jobId, bytes.subarray(0, MANUAL_HEADER_BYTES)));
+    decipher.setAAD(manualUploadAad(context.jobId, bytes.subarray(0, format.headerBytes)));
     decipher.setAuthTag(bytes.subarray(-MANUAL_TAG_BYTES));
-    plaintext = decipher.update(bytes.subarray(MANUAL_HEADER_BYTES, -MANUAL_TAG_BYTES));
+    plaintext = decipher.update(bytes.subarray(format.headerBytes, -MANUAL_TAG_BYTES));
     decipher.final();
     return plaintext;
   } catch {

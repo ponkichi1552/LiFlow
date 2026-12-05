@@ -38,13 +38,18 @@ module.exports = ({ config }) => {
       ...(needsAppleStore ? ['EXPO_PUBLIC_APPLE_SUBSCRIPTION_PRODUCT_ID'] : []),
       ...(needsGoogleStore ? ['EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_PRODUCT_ID', 'EXPO_PUBLIC_GOOGLE_SUBSCRIPTION_BASE_PLAN_ID'] : []),
       'EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY',
-      'EXPO_PUBLIC_APPLIANCE_CARE_API_URL', 'EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY', 'EXPO_PUBLIC_LIFLOW_TERMS_URL', 'EXPO_PUBLIC_LIFLOW_PRIVACY_URL',
+      'EXPO_PUBLIC_APPLIANCE_CARE_API_URL', 'EXPO_PUBLIC_LIFLOW_TERMS_URL', 'EXPO_PUBLIC_LIFLOW_PRIVACY_URL',
       'EXPO_PUBLIC_FIREBASE_API_KEY', 'EXPO_PUBLIC_FIREBASE_PROJECT_ID', 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN', 'EXPO_PUBLIC_FIREBASE_APP_ID',
       'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID', 'EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID']) {
       if (!process.env[field]?.trim()) throw new Error(`Store billing configuration is required: ${field}`);
     }
     if (!/^[a-f0-9]{64}$/.test(process.env.EXPO_PUBLIC_SUBSCRIPTION_PUBLIC_KEY)) throw new Error('Invalid subscription verification public key.');
-    if (!/^[a-f0-9]{64}$/.test(process.env.EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY)) throw new Error('Invalid appliance manual encryption public key.');
+    const hybridManualKey = process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
+    if (hybridManualKey !== undefined && hybridManualKey !== '') {
+      if (!/^[a-f0-9]{2432}$/.test(hybridManualKey.trim())) throw new Error('Invalid appliance X-Wing encryption public key.');
+    } else if (!/^[a-f0-9]{64}$/.test(process.env.EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY ?? '')) {
+      throw new Error('Invalid appliance manual encryption public key.');
+    }
     for (const field of ['EXPO_PUBLIC_APPLIANCE_CARE_API_URL', 'EXPO_PUBLIC_LIFLOW_TERMS_URL', 'EXPO_PUBLIC_LIFLOW_PRIVACY_URL']) {
       const url = new URL(process.env[field]);
       if (url.protocol !== 'https:' || url.username || url.password || url.hash || field === 'EXPO_PUBLIC_APPLIANCE_CARE_API_URL' && url.search) throw new Error('Store services and legal links must use HTTPS.');
