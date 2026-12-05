@@ -14,6 +14,8 @@ import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
 import { recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
+import { additionalMonthlyDate } from './recommendation/monthly-cadence-transition.mjs';
+import { weeklyMultipleCandidate } from './recommendation/weekly-multiple.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -868,12 +870,17 @@ export function replayAdaptiveHistory(input: {
               cadenceRecommendation = { date, reference: cadenceRecommendation.reference };
             }
           }
-          if (initialDays >= 12 && initialDays <= 34 && !policy.schedule && !placementFallback
+          const monthlyInterval = initialDays >= 12 && initialDays <= 34;
+          const weeklyMultiple = initialDays >= 7 && initialDays <= 35 && initialDays % 7 === 0;
+          if ((monthlyInterval || weeklyMultiple) && !policy.schedule && !placementFallback
             && input.recoveryWindowRadius === undefined && !cadenceRecommendation?.reference.recoveredAfterExpiry
             && !cadenceRecommendation?.lateReceiptOriginalDate) {
-            const centre = recommendMonthlySlot({ dates: observations,
-              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date,
-              ordinary: cadenceRecommendation?.date ?? reference.date, initialDays, radius: reference.radius }) as LocalDate | undefined;
+            const options = { dates: observations, issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date,
+              ordinary: cadenceRecommendation?.date ?? reference.date, initialDays, radius: reference.radius };
+            const monthly = monthlyInterval ? recommendMonthlySlot(options) ?? additionalMonthlyDate(options) : undefined;
+            const earlier = weeklyMultiple && !monthly ? weeklyMultipleCandidate({ ...options, period: initialDays,
+              latestActual: lastCompletedDate }) : undefined;
+            const centre = (monthly ?? earlier) as LocalDate | undefined;
             if (centre) {
               placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true };
               cadenceRecommendation = { date: centre, reference: cadenceRecommendation?.reference ?? reference };

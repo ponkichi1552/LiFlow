@@ -240,6 +240,91 @@ test('a booked monthly recommendation falls back to the ordinary range without w
   assert.deepEqual(restored.plan, prior.plan);
 });
 
+for (const scenario of [
+  {
+    name: 'a fortnightly plan survives a doubled interval after prior 14-day completions',
+    zone: 'Europe/Zurich', period: 14,
+    dates: [
+      ['2023-05-19', '2023-05-22T17:00:00.000Z'],
+      ['2023-06-18', '2023-06-19T17:00:00.000Z'],
+      ['2023-07-02', '2023-07-02T17:00:00.000Z'],
+      ['2023-07-16', '2023-07-17T17:00:00.000Z'],
+      ['2023-07-29', '2023-07-31T17:00:00.000Z'],
+      ['2023-08-13', '2023-08-14T17:00:00.000Z'],
+      ['2023-08-25', '2023-08-28T17:00:00.000Z'],
+      ['2023-09-10', '2023-09-11T17:00:00.000Z'],
+      ['2023-10-09', '2023-10-09T17:00:00.000Z'],
+      ['2023-10-22', '2023-10-23T17:00:00.000Z'],
+      ['2023-12-03', '2023-12-04T18:00:00.000Z'],
+    ],
+    expected: ['2023-12-17', '2023-12-14', '2023-12-20'],
+  },
+  {
+    name: 'early records of two monthly slots recover an upcoming month-end',
+    zone: 'America/New_York', period: 14,
+    dates: [
+      ['2022-12-31', '2023-01-03T00:00:00.000Z'],
+      ['2023-01-31', '2023-02-07T00:00:00.000Z'],
+      ['2023-02-14', '2023-02-15T00:00:00.000Z'],
+      ['2023-02-28', '2023-03-01T00:00:00.000Z'],
+      ['2023-03-12', '2023-03-13T23:00:00.000Z'],
+    ],
+    expected: ['2023-03-31', '2023-03-29', '2023-04-02'],
+  },
+  {
+    name: 'repeated completions on a new monthly date update the recommendation',
+    zone: 'Pacific/Honolulu', period: 30,
+    dates: [
+      ['2022-04-08', '2022-04-09T05:00:00.000Z'],
+      ['2022-05-06', '2022-05-07T05:00:00.000Z'],
+      ['2022-06-06', '2022-06-07T05:00:00.000Z'],
+      ['2022-07-06', '2022-07-07T05:00:00.000Z'],
+      ['2022-08-05', '2022-08-06T05:00:00.000Z'],
+      ['2022-09-06', '2022-09-07T05:00:00.000Z'],
+      ['2022-10-04', '2022-10-05T05:00:00.000Z'],
+      ['2022-11-06', '2022-11-07T05:00:00.000Z'],
+      ['2023-01-07', '2023-01-12T05:00:00.000Z'],
+      ['2023-02-06', '2023-02-07T05:00:00.000Z'],
+      ['2023-03-06', '2023-03-08T05:00:00.000Z'],
+      ['2023-04-18', '2023-04-19T05:00:00.000Z'],
+      ['2023-05-18', '2023-05-19T05:00:00.000Z'],
+      ['2023-06-20', '2023-06-21T05:00:00.000Z'],
+    ],
+    expected: ['2023-07-18', '2023-07-15', '2023-07-21'],
+  },
+]) {
+  test(scenario.name, async t => {
+    const originalZone = process.env.TZ;
+    process.env.TZ = scenario.zone;
+    t.after(() => {
+      if (originalZone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalZone;
+    });
+    const h = await fixture(t,
+      chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === scenario.period && !chore.weatherSensitive)],
+      scenario.dates[0][1].slice(0, 10));
+    const [{ id }] = h.definitions;
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const [actualDate, recordedAt] of scenario.dates.slice(0, -1)) {
+      t.mock.timers.setTime(Date.parse(recordedAt));
+      assert.ok(await repository.recordPersonalChore(h.database, id, actualDate));
+    }
+    const [actualDate, recordedAt] = scenario.dates.at(-1);
+    t.mock.timers.setTime(Date.parse(recordedAt));
+    const before = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, actualDate);
+    assert.ok(receipt?.adaptiveOperationId);
+    const { plan } = await read();
+    const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === plan.id);
+    assert.deepEqual([shown.suggestedDate, shown.windowStart, shown.windowEnd], scenario.expected);
+    assert.ok(plan.slot);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.equal(restored.planRevision, before.planRevision);
+    assert.deepEqual(restored.plan, before.plan);
+  });
+}
+
 test('a missing monthly completion does not move an established weekday out of the next personal window', async t => {
   const h = await fixture(t, chores => [chores.find(chore =>
     chore.frequencyDaysByMode.balanced === 30 && !chore.weatherSensitive)], '2022-10-01');
