@@ -10,7 +10,7 @@ import { regularChoreCandidates, selectRegularChoreMethod } from './regular-mode
 import type { RegularCandidates, RegularScore } from './regular-models';
 import { pinnedClockAt } from '../zoned-clock.ts';
 import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
-import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
+import { coverMonthEnd, retainsLearnedLastWeekday } from './recommendation/retain-monthly-pattern.mjs';
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
 import { nextAfterCompletedWeeklySlot, recoverBeforeWeeklyAnchor } from './recommendation/early-weekly-rotation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
@@ -92,6 +92,7 @@ export interface AdaptiveHistoryState {
   /** Used while placing one fresh round. The saved state retains only the accepted recommendation. */
   placementFallback?: {
     originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation'];
+    originalLearnedBaseDate?: LocalDate;
     exactDate?: LocalDate;
     preserveWindowWidth?: true;
   };
@@ -677,6 +678,7 @@ export function replayAdaptiveHistory(input: {
   const learned = learnedHistory ? input.learnCadence?.(learnedHistory,
     learnedRecords.slice(-8).filter(record => record.recordedLater).length >= 2) : undefined;
   let learnedBaseDate = learned?.nextDate;
+  let originalLearnedBaseDate: LocalDate | undefined;
   if (learned) {
     civilTime(learned.nextDate);
     if (!lastCompletedDate || learned.nextDate <= lastCompletedDate || !Number.isSafeInteger(learned.periodDays)
@@ -694,10 +696,22 @@ export function replayAdaptiveHistory(input: {
       const options = { dates: learnedHistory, date: learnedBaseDate, radius: 0,
         recordedOn: pinnedClockAt(Date.parse(currentReceipt.recordedAt), currentReceipt.timeZone).date,
         initialDays: null, ruleDate: learnedBaseDate, alternatives: [[], [], []] as const };
-      learnedBaseDate = learned.selectDate(options) ?? learnedBaseDate;
+      const selected = learned.selectDate(options);
+      if (selected && selected !== learnedBaseDate) {
+        if (!policy.schedule && !recovered
+          && retainsLearnedLastWeekday(learnedHistory, learnedBaseDate, selected, options.recordedOn)) {
+          originalLearnedBaseDate = selected;
+        } else {
+          learnedBaseDate = selected;
+        }
+      }
       if (!policy.schedule && !recovered) {
         const transition = selectRepeatedTransitionWindow({ ...options, date: learnedBaseDate }) as LocalDate | undefined;
         learnedBaseDate = transition ?? learnedBaseDate;
+        if (originalLearnedBaseDate) {
+          const ordinary = selectRepeatedTransitionWindow({ ...options, date: originalLearnedBaseDate }) as LocalDate | undefined;
+          originalLearnedBaseDate = ordinary ?? originalLearnedBaseDate;
+        }
       }
     }
   }
@@ -718,7 +732,8 @@ export function replayAdaptiveHistory(input: {
   }
   let forecast: AdaptivePriorForecast | null = null;
   let cadenceRecommendation: AdaptiveHistoryState['cadenceRecommendation'];
-  let placementFallback: AdaptiveHistoryState['placementFallback'];
+  let placementFallback: AdaptiveHistoryState['placementFallback'] = originalLearnedBaseDate && originalLearnedBaseDate !== learnedBaseDate
+    ? { originalLearnedBaseDate, preserveWindowWidth: true } : undefined;
   if (capture) {
     const last = events.at(-1);
     const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(initialHistoryOperationId ?? lastPlanEvent?.operationId ?? null) : capture.forRoundId;

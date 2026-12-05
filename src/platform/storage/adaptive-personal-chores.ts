@@ -214,11 +214,12 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   const revision = (previous?.revision ?? 0) + 1;
   // Keep the display projection small. Original events and prior forecasts are
   // retained separately; ordinary screen reads never replay either collection.
-  // A reopened round keeps the learned date it originally published so a later
-  // calendar or weather refresh cannot replace a restored late-record prediction.
-  const learnedBaseDate = state.learnedBaseDate && plan && plan === undoPlan
-    ? plan.originalBaseDate : state.learnedBaseDate;
   const { placementFallback, cadenceRecommendation, ...persisted } = state;
+  // Keep the accepted learning date when undo or allocation restores another plan.
+  const learnedFallback = Boolean(placementFallback?.originalLearnedBaseDate
+    || trigger === 'replan' && previous?.plan?.monthlyFallback && !previous.plan.cadenceReference);
+  const learnedBaseDate = state.learnedBaseDate && plan && (plan === undoPlan || learnedFallback)
+    ? plan.originalBaseDate : state.learnedBaseDate;
   let displayedRecommendation = placementFallback && cadenceRecommendation?.date !== plan?.originalBaseDate
     ? placementFallback.originalRecommendation : cadenceRecommendation;
   if (trigger === 'replan' && previous?.plan?.monthlyFallback && plan && !plan.monthlyFallback) {

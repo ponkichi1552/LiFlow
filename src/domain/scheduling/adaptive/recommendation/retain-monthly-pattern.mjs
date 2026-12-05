@@ -28,6 +28,25 @@ const monthlyRules = [
   }),
 ];
 
+/** Retain the inferred last weekday only when observed monthly rules do not support the other date. */
+export function retainsLearnedLastWeekday(dates, forecast, selected, recordedOn) {
+  if (!selected || !forecast || forecast <= recordedOn || dates.length < 2) return false;
+  const history = dates.slice(-6).map(toDay);
+  const latest = history.at(-1);
+  if (latest > toDay(recordedOn)) return false;
+  const months = history.map(calendarMonth);
+  const nextMonth = months.at(-1) + 1;
+  if (toDay(forecast) !== businessDayFromEnd(nextMonth, 0)
+    || history.some((day, index) => day !== businessDayFromEnd(months[index], 0)
+      || index > 0 && months[index] !== months[index - 1] + 1)) return false;
+  if (history.every((day, index) => day === monthEnd(months[index]))
+    || history.every(day => weekday(day) === weekday(latest))) return false;
+  const other = toDay(selected);
+  if (monthlyRules.some(rule => rule(nextMonth) === other && history.every((day, index) => day === rule(months[index])))) return false;
+  const otherGap = other - latest;
+  return !history.slice(1).every((day, index) => day - history[index] === otherGap);
+}
+
 function matchingRules(months) {
   const ranked = [];
   const count = months.length;

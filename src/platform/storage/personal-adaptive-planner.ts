@@ -70,9 +70,17 @@ function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: Rea
   const proposedRequests = tasks.map(request => {
     const { roundId, state, trigger, previous } = request;
     if (trigger === 'complete' && !previous && state.placementFallback?.preserveWindowWidth) {
-      ordinaryRequests.set(roundId, { ...request, state: { ...state, cadenceRecommendation: state.placementFallback.originalRecommendation } });
-    } else if (trigger === 'replan' && previous?.monthlyFallback && previous.cadenceReference) {
+      const { originalRecommendation, originalLearnedBaseDate } = state.placementFallback;
+      ordinaryRequests.set(roundId, { ...request, state: { ...state, cadenceRecommendation: originalRecommendation,
+        ...(originalLearnedBaseDate ? { learnedBaseDate: originalLearnedBaseDate } : {}) } });
+    } else if (trigger === 'replan' && previous?.monthlyFallback) {
       const { date, reference } = previous.monthlyFallback;
+      if (!previous.cadenceReference) {
+        if (!state.learnedBaseDate) return request;
+        ordinaryRequests.set(roundId, { ...request, previous: { ...previous, monthlyFallback: undefined },
+          state: { ...state, learnedBaseDate: date } });
+        return request;
+      }
       ordinaryRequests.set(roundId, { ...request,
         previous: { ...previous, cadenceReference: undefined, monthlyFallback: undefined },
         state: { ...state, cadenceRecommendation: reference ? { date, reference } : undefined,
