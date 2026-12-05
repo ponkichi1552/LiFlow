@@ -1621,3 +1621,39 @@ for (const blocked of [false, true]) {
     assert.equal(restored.planRevision, before.planRevision);
   });
 }
+
+
+for (const blocked of [false, true]) {
+  test(`a confirmed return to a weekly chore ${blocked ? 'keeps the previous estimate when the restored day is busy' : 'retains the available date without widening the period'}`, async t => {
+    const previousZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.after(() => {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    });
+    const history = ['2024-03-03', '2024-03-09', '2024-03-16', '2024-03-23', '2024-03-30', '2024-04-06',
+      '2024-04-13', '2024-04-20', '2024-04-27', '2024-05-04', '2024-05-11', '2024-07-11', '2024-07-18'];
+    const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 7 && !chore.weatherSensitive)], history[0]);
+    const [{ id }] = h.definitions;
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const date of history) {
+      t.mock.timers.setTime(Date.parse(date + 'T10:00:00Z'));
+      assert.ok(await repository.recordPersonalChore(h.database, id, date));
+    }
+    t.mock.timers.setTime(Date.parse('2024-07-24T10:00:00Z'));
+    if (blocked) await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+      ...newEventDraft('2024-07-31', 'Asia/Tokyo'), title: '検証用の終日予定', startMinute: 0, endMinute: 1439,
+    } });
+    const before = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, '2024-07-24');
+    const after = await read();
+    const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === after.plan.id);
+    assert.equal(shown.suggestedDate, blocked ? '2024-08-01' : '2024-07-31');
+    assert.equal(after.plan.displayedWindow, null);
+    assert.ok(after.plan.slot);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, before.plan);
+    assert.equal(restored.planRevision, before.planRevision);
+  });
+}

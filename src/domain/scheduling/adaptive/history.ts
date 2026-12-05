@@ -12,6 +12,7 @@ import { pinnedClockAt } from '../zoned-clock.ts';
 import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
 import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
+import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -84,7 +85,7 @@ export interface AdaptiveHistoryState {
     lateReceiptOriginalDate?: LocalDate;
   };
   /** Used while placing one fresh round. The saved state retains only the accepted recommendation. */
-  placementFallback?: { originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation'] };
+  placementFallback?: { originalRecommendation?: AdaptiveHistoryState['cadenceRecommendation']; exactDate?: LocalDate };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
 }
@@ -847,6 +848,19 @@ export function replayAdaptiveHistory(input: {
             if (date) {
               placementFallback = { originalRecommendation: cadenceRecommendation };
               cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference, restoredAlternatingSlot: true };
+            }
+          }
+          if (initialDays >= 2 && initialDays <= 12 && reference.radius === 0 && useOrdinaryWindow
+            && observations.length >= 11
+            && !policy.schedule && !placementFallback && cadenceRecommendation && !cadenceRecommendation.reference.recoveredAfterExpiry
+            && !cadenceRecommendation.lateReceiptOriginalDate && !cadenceRecommendation.confirmedWeeklyBreak
+            && !cadenceRecommendation.restoredWeeklySlot && !cadenceRecommendation.restoredAlternatingSlot) {
+            const date = confirmedResumption({ dates: observations, ordinary: cadenceRecommendation.date,
+              rule: dates[model.method]!, radius: reference.radius,
+              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date }) as LocalDate | undefined;
+            if (date) {
+              placementFallback = { originalRecommendation: cadenceRecommendation, exactDate: date };
+              cadenceRecommendation = { date, reference: cadenceRecommendation.reference };
             }
           }
           if (Object.keys(recommendation.alternatives).length) {
