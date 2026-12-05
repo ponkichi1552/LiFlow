@@ -45,6 +45,7 @@ function dailyGeometry(today) {
 function createPlanning(today, now, revision, trigger, definition) {
   const geometry = dailyGeometry(today);
   return { today, now, inputRevision: revision, assertInputsCurrent() {},
+    ...(trigger === 'complete' ? { recoveryWindowRadius: definition.userWindowRadiusDays } : {}),
     plan({ roundId, state, previous }) {
       return planPersonalAdaptiveRounds({ requests: [{ roundId, state, previous, trigger, chore: definition }],
         geometry, ownerId, today, now: Date.parse(now), fixedLoads: [], fingerprint }).get(roundId);

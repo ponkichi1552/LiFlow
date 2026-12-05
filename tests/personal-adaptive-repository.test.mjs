@@ -717,13 +717,15 @@ test('explicit history-based scheduling creates a date after two private records
 
 test('the personal recording screen publishes the same first learned date and cancels either receipt in either input order', async t => {
   const dates = ['2026-11-02', '2026-11-09'];
+  const platform = process.env.HOUSEWORK_TEST_PLATFORM ?? 'ios';
   for (const reversed of [false, true]) for (const undoOlderFirst of [false, true]) {
     await t.test(`save ${reversed ? 'newer' : 'older'} first, undo ${undoOlderFirst ? 'older' : 'newer'} first`, async t => {
       const h = await fixture(t, () => [], '2026-11-10');
       const chore = await repository.addPersonalChore(h.database, { name: '初回予測を確認する家事', learnCadenceFromHistory: true });
       let snapshot = await h.snapshot();
+      let androidPicker;
       const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
-        exportName: 'RecordChoreScreen', props: { onBack() {} }, mocks: {
+        exportName: 'RecordChoreScreen', platform, datePicker: picker => { androidPicker = picker; }, props: { onBack() {} }, mocks: {
           '@/hooks/use-planner-data': { usePlannerData: () => ({ database: h.database, snapshot,
             refresh: async () => { snapshot = await h.snapshot(); } }) },
           '@/features/google-sync/coordinator': { syncGoogleTasksAfterLocalCompletion() {} },
@@ -735,9 +737,19 @@ test('the personal recording screen publishes the same first learned date and ca
       const row = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === chore.name);
       const toggle = async (date, done) => {
         await screen.press('実施日を選択');
-        screen.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({ type: 'set' }, new Date(date + 'T12:00:00Z'));
-        await screen.flush();
-        await screen.press('実施日の選択を完了');
+        const selectedDate = new Date(date + 'T12:00:00Z');
+        if (platform === 'android') {
+          assert.ok(androidPicker, 'Android opened its native date picker');
+          androidPicker.onValueChange({ type: 'set' }, selectedDate);
+          androidPicker = undefined;
+          await screen.flush();
+        } else {
+          const picker = screen.nodes().find(node => node.type === 'DateTimePicker');
+          assert.ok(picker, 'iOS displayed its date picker');
+          picker.props.onValueChange({ type: 'set' }, selectedDate);
+          await screen.flush();
+          await screen.press('実施日の選択を完了');
+        }
         assert.equal(row().props.accessibilityState.checked, !done);
         row().props.onPress();
         await screen.flush();
