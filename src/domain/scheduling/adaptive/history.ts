@@ -451,6 +451,17 @@ export function replayAdaptiveHistory(input: {
   let regularScores: RegularScore[] = [];
   let recommendationScores: Record<string, number>[] = [];
   let latestCandidates: AdaptiveModel[] = [];
+  // A restored published round keeps the forecast that actually preceded its
+  // completion. Older journals can also contain a second forecast issued by Undo.
+  function reopensPriorForecast(event: AdaptiveHistoryEvent, roundId: string, sourceUnitId: string) {
+    if (event.type !== 'undo') return false;
+    const prior = validForecasts.get(sourceUnitId);
+    const target = completedByOperation.get(event.targetOperationId);
+    if (!prior || !target || target.origin !== 'personal' || target.regularity !== 1 || target.cadenceChange !== 1
+      || target.displayedWindow === 'missing' || !(target.planRevision || target.displayedWindow?.revision)) return false;
+    return target.roundId === roundId && prior.forRoundId === roundId && prior.epoch === epoch
+      && prior.sourceSequence < target.sequence && Date.parse(prior.createdAt) < Date.parse(target.completedAt ?? target.recordedAt);
+  }
   const eligible = () => policy.kind === 'personal' && policy.enabled && policy.fixedDays === null && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined && policy.initialDays[policy.mode] !== null;
   const fit = (previous: number) => {
     const base = policy.initialDays[policy.mode]; if (base === null) return [];
@@ -653,7 +664,8 @@ export function replayAdaptiveHistory(input: {
     for (const forecast of forecastBySource.get(event.operationId) ?? []) {
       if (applied && forecast.sourceSequence === event.sequence && forecast.sourceRevision === revision && forecast.epoch === epoch
         && forecast.sourceUnitOperationId === lastUnitOperationId
-        && Date.parse(forecast.createdAt) >= Date.parse(event.recordedAt)) validForecasts.set(forecast.sourceUnitOperationId, forecast);
+        && Date.parse(forecast.createdAt) >= Date.parse(event.recordedAt)
+        && !reopensPriorForecast(event, forecast.forRoundId, forecast.sourceUnitOperationId)) validForecasts.set(forecast.sourceUnitOperationId, forecast);
     }
   }
   // A first prediction may be unlocked by an earlier physical day received after the latest one.
@@ -741,7 +753,8 @@ export function replayAdaptiveHistory(input: {
     const forRoundId = typeof capture.forRoundId === 'function' ? capture.forRoundId(initialHistoryOperationId ?? lastPlanEvent?.operationId ?? null) : capture.forRoundId;
     if (!last || capture.afterOperationId !== last.operationId || !forRoundId || !Number.isFinite(Date.parse(capture.createdAt))
       || Date.parse(capture.createdAt) < Date.parse(last.recordedAt)) throw new Error('過去の事前予測は作成できません。');
-    if (appliedOperations.has(last.operationId) && eligible() && model && lastCompletedDate && lastUnitOperationId && lastPlanEvent?.origin !== 'shared') {
+    if (appliedOperations.has(last.operationId) && eligible() && model && lastCompletedDate && lastUnitOperationId && lastPlanEvent?.origin !== 'shared'
+      && !reopensPriorForecast(last, forRoundId, lastUnitOperationId)) {
       const dates: AdaptivePriorForecast['dates'] = {};
       for (const candidate of latestCandidates) dates[candidate.method] = predictPersonalAdaptiveDate(candidate, lastCompletedDate);
       // The adopted method is its actual frozen model, never a newly fitted shadow version.

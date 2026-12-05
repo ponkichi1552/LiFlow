@@ -1912,3 +1912,34 @@ test('an older private record keeps the current round and can restore the second
   assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
   assert.equal((await read()).planRevision, original.planRevision);
 });
+
+test('redoing a backdated personal completion scores the forecast from before its actual day', async t => {
+  const oldZone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  t.after(() => { if (oldZone === undefined) delete process.env.TZ; else process.env.TZ = oldZone; });
+  const h = await fixture(t, () => [], '2025-05-05');
+  const { id } = await repository.addPersonalChore(h.database, { name: '再入力の確認', intervalDays: 4 });
+  const records = [
+    ['05-02', '05-05'], ['05-06', '05-06'], ['05-13', '05-19'], ['05-16', '05-19'], ['05-30', '06-02'],
+    ['06-03', '06-09'], ['06-06', '06-09'], ['06-13', '06-13'], ['06-10', '06-16'], ['06-18', '06-23'],
+    ['06-20', '06-23'], ['06-24', '06-30'], ['07-02', '07-07'], ['07-08', '07-08'], ['07-18', '07-18'],
+    ['07-15', '07-21'], ['07-20', '07-21'],
+  ];
+  for (const [actual, recorded] of records) {
+    t.mock.timers.setTime(Date.parse(`2025-${recorded}T23:00:00Z`));
+    await repository.recordPersonalChore(h.database, id, `2025-${actual}`);
+  }
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  const before = await read();
+  t.mock.timers.setTime(Date.parse('2025-07-28T23:00:00Z'));
+  const close = () => repository.recordPersonalChore(h.database, id, '2025-07-27');
+  const receipt = await close();
+  const first = await read();
+  assert.equal(first.plan.recommendedDate, '2025-07-31');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.equal((await read()).planRevision, before.planRevision);
+  await close();
+  const redone = await read();
+  assert.deepEqual(redone.state.model, first.state.model);
+  assert.equal(redone.plan.recommendedDate, first.plan.recommendedDate);
+});
