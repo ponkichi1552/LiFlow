@@ -1,13 +1,17 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ChoreDefinition, ChoreScheduleEntry, ChoreState, FrequencyMode } from '../../domain/chores/types';
 import type { LocalDate } from '../../domain/shared/types';
-import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
-import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
+import type { AdaptivePlacementLoad } from '../../domain/scheduling/adaptive/placement';
+import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
+import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans,
+  weeklyAvailabilityDates } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { addDays, daysBetween } from '../../domain/scheduling/local-date.ts';
-import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { privateChoreHistoryPolicy } from '../../domain/chores/private-cadence-policy.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
-import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
+import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, personalAdaptiveSearchesNextWeeklySlot,
+  planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
 import type { AdaptiveRoundRequest } from '../../features/planner/adaptive-rounds';
 import type { prepareAdaptivePlacementInput } from '../../features/planner/adaptive-input';
 import { adaptivePersonalRoundId, applyAdaptivePersonalOperationInside, initializeAdaptivePersonalChoreInside,
@@ -60,8 +64,61 @@ function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: Rea
     const view = views.get(chore.id); const plan = view?.plan;
     return chore.enabled && !chore.archived && view?.state.policy.enabled && !input.suppressedChoreIds?.has(chore.id) && !ids.has(chore.id) && plan ? [loadFor(chore, plan)] : [];
   })];
-  return planPersonalAdaptiveRounds({ requests: tasks, geometry, ownerId: input.ownerId, today: input.today, now: Date.parse(input.now),
-    fixedLoads, fingerprint: input.fingerprint, spreadInitialLightChores });
+  const place = (requests: readonly AdaptiveRoundRequest[]) => planPersonalAdaptiveRounds({ requests, geometry,
+    ownerId: input.ownerId, today: input.today, now: Date.parse(input.now), fixedLoads, fingerprint: input.fingerprint, spreadInitialLightChores });
+  const ordinaryRequests = new Map<string, AdaptiveRoundRequest>();
+  const requireNominalWindow = new Set<string>();
+  const proposedRequests = tasks.map(request => {
+    const { roundId, state, trigger, previous } = request;
+    if (trigger === 'complete' && !previous && state.placementFallback?.preserveWindowWidth) {
+      const { originalRecommendation, originalLearnedBaseDate } = state.placementFallback;
+      if (state.placementFallback.requireNominalWindow) requireNominalWindow.add(roundId);
+      ordinaryRequests.set(roundId, { ...request, state: { ...state, cadenceRecommendation: originalRecommendation,
+        ...(originalLearnedBaseDate ? { learnedBaseDate: originalLearnedBaseDate } : {}) } });
+    } else if (trigger === 'replan' && previous?.monthlyFallback) {
+      const { date, reference } = previous.monthlyFallback;
+      if (previous.monthlyFallback.requireNominalWindow) requireNominalWindow.add(roundId);
+      if (!previous.cadenceReference) {
+        if (!state.learnedBaseDate) return request;
+        ordinaryRequests.set(roundId, { ...request, previous: { ...previous, monthlyFallback: undefined },
+          state: { ...state, learnedBaseDate: date } });
+        return request;
+      }
+      ordinaryRequests.set(roundId, { ...request,
+        previous: { ...previous, cadenceReference: undefined, monthlyFallback: undefined },
+        state: { ...state, cadenceRecommendation: reference ? { date, reference } : undefined,
+          regularBaseDate: reference ? state.regularBaseDate : date } });
+      return { ...request, state: { ...state,
+        cadenceRecommendation: { date: previous.originalBaseDate, reference: previous.cadenceReference } } };
+    }
+    return request;
+  });
+  const proposed = place(proposedRequests);
+  if (!ordinaryRequests.size) return proposed;
+
+  // Evaluate two complete sets of reservations. Taking rows from both could
+  // give two chores the same time slot or change a neighbouring chore's width.
+  const ordinary = place(tasks.map(request => ordinaryRequests.get(request.roundId) ?? request));
+  const width = (plan: AdaptiveRoundPlacement) => plan.displayedWindow
+    ? daysBetween(plan.displayedWindow.from, plan.displayedWindow.through) : 0;
+  for (const [roundId, plan] of proposed) {
+    const usual = ordinary.get(roundId)!;
+    if (width(plan) !== width(usual) || !plan.slot && (usual.slot || ordinaryRequests.has(roundId))) return ordinary;
+    if (usual.slot && requireNominalWindow.has(roundId)) {
+      const from = plan.basicWindow?.from ?? plan.originalBaseDate;
+      const through = plan.basicWindow?.through ?? plan.originalBaseDate;
+      if (plan.recommendedDate < from || plan.recommendedDate > through) return ordinary;
+    }
+  }
+  for (const roundId of ordinaryRequests.keys()) {
+    const plan = proposed.get(roundId)!;
+    const usual = ordinary.get(roundId)!;
+    if (plan.originalBaseDate !== usual.originalBaseDate) proposed.set(roundId, { ...plan, monthlyFallback: {
+      date: usual.originalBaseDate, ...(usual.cadenceReference ? { reference: usual.cadenceReference } : {}),
+      ...(requireNominalWindow.has(roundId) ? { requireNominalWindow: true } : {}),
+    } });
+  }
+  return proposed;
 }
 function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Geometry | Promise<Geometry>), views: Map<string, AdaptivePersonalView>, phase: string,
   prepared?: ReadonlyMap<string, AdaptiveRoundPlacement>, globalModeChange = false): AdaptivePersonalPlanning {
@@ -70,19 +127,31 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
       if (prepared?.has(roundId)) return prepared.get(roundId)!;
       const chore = input.chores.find(chore => chore.id === state.policy.choreId);
       if (!chore) throw new Error('対象の個人家事が見つかりません。');
-      return allocate(input, typeof geometry === 'function' ? await geometry() : geometry, views, [{ chore, roundId, state, previous, trigger, globalModeChange }]).get(roundId)!;
+      const configured = typeof geometry === 'function' ? await geometry() : geometry;
+      const request = { chore, roundId, state, previous, trigger, globalModeChange };
+      const suggestion = allocate(input, configured, views, [request]).get(roundId)!;
+      const fallback = state.placementFallback;
+      if (previous || trigger !== 'complete' || !fallback || fallback.preserveWindowWidth
+        || suggestion.slot && (!fallback.exactDate || suggestion.recommendedDate === fallback.exactDate)) return suggestion;
+      const ordinary = { ...state, cadenceRecommendation: fallback.originalRecommendation };
+      const original = allocate(input, configured, views, [{ ...request, state: ordinary }]).get(roundId)!;
+      return suggestion.slot && !original.slot ? suggestion : original;
     } };
 }
-function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
+function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition, today: LocalDate,
+  configuredDays: Parameters<typeof weeklyAvailabilityDates>[0]) {
   if (!view.plan || !view.state.model) return null;
   const anchor = view.state.lastPlanCompletion?.date ?? view.state.policy.planningAnchorDate;
   const period = anchor ? personalAdaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(view.state.model);
-  const radius = chore.userWindowRadiusDays ?? adaptiveWindowRadius(period);
+  const radius = chore.userWindowRadiusDays ?? (view.state.learnedBaseDate ? 0 : adaptiveWindowRadius(period));
   const extent = adaptivePlacementSearchExtent(radius, Boolean(anchor) && personalAdaptiveSearchesNearby(chore, view.state.policy));
   const from = addDays(view.plan.originalBaseDate, -extent);
   const through = addDays(view.plan.originalBaseDate, extent);
-  return { from: from < view.plan.recommendedDate ? from : view.plan.recommendedDate,
-    through: through > view.plan.recommendedDate ? through : view.plan.recommendedDate };
+  const weekly = radius === 0 && chore.estimatedMinutes !== undefined && personalAdaptiveSearchesNextWeeklySlot(chore, view.state)
+    && !view.plan.cadenceReference?.recoveredAfterExpiry
+    ? weeklyAvailabilityDates(configuredDays, view.plan.originalBaseDate, today, chore.estimatedMinutes)?.alternate.date : undefined;
+  const dates = [from, through, view.plan.recommendedDate, ...(weekly ? [weekly] : [])].sort();
+  return { from: dates[0], through: dates[dates.length - 1] };
 }
 function changedGeometryDates(before: Geometry | null, after: Geometry, fingerprint: Fingerprint): Set<LocalDate> {
   const result = new Set<LocalDate>();
@@ -125,10 +194,12 @@ function affected(input: PersonalAdaptiveContext, views: ReadonlyMap<string, Ada
   const newWeather = createMetWeatherEvaluator(geometry.weatherForecast);
   const weatherDays = geometry.weatherForecast ? weatherChangeDays(geometry.days, previous?.geometry?.weatherForecast,
     geometry.weatherForecast, input.fingerprint) : [];
+  const configuredDays = new Map(geometry.days.map(day => [day.date, day]));
   const candidates = input.chores.flatMap(chore => {
     const view = views.get(chore.id);
-    if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived || adaptiveRoundIsProtected(view.plan, input.today, personalAdaptiveModelIsDaily(view.state.model))) return [];
-    const range = searchableDates(view, chore)!;
+    if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived) return [];
+    if (adaptiveRoundIsProtected(view.plan, input.today, !view.state.learnedBaseDate && personalAdaptiveModelIsDaily(view.state.model))) return [];
+    const range = searchableDates(view, chore, input.today, configuredDays)!;
     const outdoorDrying = personalLaundryDryingWindow(chore);
     const through = outdoorDrying ? addDays(range.through, 1) : range.through;
     const weatherChanged = newWeather && personalChoreUsesWeather(chore) && weatherDays.some(date => date >= range.from && date <= through)
@@ -163,12 +234,12 @@ async function saveInput(database: SQLiteDatabase, input: PersonalAdaptiveContex
 /** Initial generation and legitimate input changes only. Render/day passage reads the durable projection. */
 export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase, input: PersonalAdaptiveContext, firstSetup = false) {
   await requireTransaction(database); const views = await readAllAdaptivePersonalInside(database);
-  const ownChores = input.chores.filter(chore => usesPersonalAdaptivePlanner(chore) && !chore.archived && personalChoreHistoryPolicy(chore, input.mode).kind === 'personal');
+  const ownChores = input.chores.filter(chore => usesPersonalAdaptivePlanner(chore) && !chore.archived && privateChoreHistoryPolicy(chore, input.mode).kind === 'personal');
   if (!ownChores.length) return views;
   const missing = ownChores.filter(chore => chore.enabled && !views.has(chore.id));
   const policyChanged = ownChores.filter(chore => {
     const view = views.get(chore.id); if (!view) return false;
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     return view.state.policy.mode !== input.mode || view.state.policy.enabled !== policy.enabled
       || view.state.policy.fixedDays !== policy.fixedDays || view.state.policy.version !== policy.version
       || JSON.stringify(view.state.policy.schedule ?? null) !== JSON.stringify(policy.schedule ?? null)
@@ -189,7 +260,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   const geometry = await input.prepareGeometry(); const changedIds = new Set<string>();
   const initialRequests = missing.flatMap(chore => {
     if (input.suppressedChoreIds?.has(chore.id)) return [];
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     if (policy.kind !== 'personal') return [];
     const anchor = input.states.find(state => state.choreId === chore.id)?.lastCompletedDate;
     if (anchor) policy.planningAnchorDate = anchor;
@@ -198,7 +269,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   });
   const initialPlans = allocate(input, geometry, views, initialRequests, firstSetup);
   for (const chore of missing) {
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     if (policy.kind !== 'personal') continue;
     const anchor = input.states.find(state => state.choreId === chore.id)?.lastCompletedDate;
     if (anchor) policy.planningAnchorDate = anchor;
@@ -208,7 +279,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   for (const chore of policyChanged) {
     const current = views.get(chore.id)!;
     const globalModeChange = current.state.policy.mode !== input.mode;
-    const policy = personalChoreHistoryPolicy(chore, input.mode);
+    const policy = privateChoreHistoryPolicy(chore, input.mode);
     const operation: AdaptivePersonalOperation = { operationId: `adaptive-settings.${input.fingerprint([chore.id, current.revision, policy])}`,
       type: 'settings', recordedAt: input.now, mode: input.mode, enabled: policy.enabled, fixedDays: policy.fixedDays,
       initialDays: policy.initialDays, policyVersion: policy.version, schedule: policy.schedule ?? null };
@@ -230,7 +301,7 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
 async function reopenPersonalPlan(database: SQLiteDatabase, input: PersonalAdaptiveContext,
   views: Map<string, AdaptivePersonalView>, previous: AdaptiveRoundPlacement, state: AdaptivePersonalView['state'], completionOperationId: string) {
   if (!state.model || state.policy.fixedDays !== null || state.policy.schedule || previous.manualTime
-    || adaptiveRoundIsProtected(previous, input.today, personalAdaptiveModelIsDaily(state.model))
+    || adaptiveRoundIsProtected(previous, input.today, !state.learnedBaseDate && personalAdaptiveModelIsDaily(state.model))
     || (previous.displayedWindow?.from ?? previous.recommendedDate) <= input.today
     || input.suppressedChoreIds?.has(state.policy.choreId)) return previous;
   const chore = input.chores.find(item => item.id === state.policy.choreId);
@@ -260,6 +331,9 @@ export async function applyPersonalAdaptiveInside(database: SQLiteDatabase, inpu
   const views = await readAllAdaptivePersonalInside(database); const current = views.get(choreId);
   if (!current) throw new Error('実施対象の個人家事を初期化してください。');
   const currentPlanning = planning(input, input.prepareGeometry, views, operation.operationId);
+  if (operation.type === 'complete') {
+    currentPlanning.recoveryWindowRadius = input.chores.find(chore => chore.id === choreId)?.userWindowRadiusDays;
+  }
   if (operation.type === 'undo') currentPlanning.reopenPersonalPlan = (previous, state, completionOperationId) =>
     reopenPersonalPlan(database, input, views, previous, state, completionOperationId);
   const result = await applyAdaptivePersonalOperationInside(database, choreId, operation, currentPlanning, input.fingerprint);

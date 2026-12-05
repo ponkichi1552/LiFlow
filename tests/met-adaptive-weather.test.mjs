@@ -412,6 +412,20 @@ test('laundry checks the weather after washing for the full drying window and st
   assert.equal(rainDuringWork.slot.end, Date.parse('2026-11-10T10:00:00Z'), 'start washing during the last part of a shower if the drying window is clear');
 });
 
+test('an opted-in holiday within a laundry window does not take precedence over drying conditions', () => {
+  const task = { id: 'round', choreId: 'laundry', baseDate: '2026-11-10', periodDays: 8, minutes: 30,
+    load: 'normal', fixedDaily: false, purpose: 'nextRound', weatherSensitive: true,
+    outdoorDrying: { minutes: 240, allowsIndoor: true }, preferHolidayWithinWindow: true };
+  const days = geometry('2026-11-05', 12).map(day => ({ ...day, holiday: day.date === '2026-11-11' }));
+  const input = { days, tasks: [task], today: '2026-11-05', now: start, busy: [], fixedLoads: [], holidaysConfigured: true };
+  const [dry] = placeAdaptiveRounds({ ...input, weatherForecast: forecast('2026-11-09') });
+  assert.equal(dry.recommendedDate, '2026-11-11');
+  const [rain] = placeAdaptiveRounds({ ...input,
+    weatherForecast: forecast('2026-11-09', hour => hour >= 57 && hour <= 63) });
+  assert.equal(rain.recommendedDate, '2026-11-10');
+  assert.deepEqual(rain.displayedWindow, dry.displayedWindow);
+});
+
 test('nearby laundry recovery respects both calendar conflicts and rain throughout drying', () => {
   const weatherForecast = forecast('2026-11-05', hour => hour >= 72 && hour < 168, 12);
   const busy = [{ start: Date.parse('2026-11-12T09:00:00Z'), end: Date.parse('2026-11-12T12:00:00Z') }];
@@ -1275,4 +1289,35 @@ test('home calendar and details share a committed regional forecast while one lo
   assert.equal(peekRegionalWeather(database, first.regionId), next);
   finish(first);
   assert.equal(await reading, next, 'a stale read cannot replace a more recent published forecast');
+});
+
+test('an incomplete weather symbol gives contained numeric rain evidence without changing the last available laundry slot', () => {
+  const baseline = forecast('2026-11-10', () => false, 1);
+  const midnight = Date.parse('2026-11-10T00:00:00Z'), at = h => midnight + h * HOUR;
+  const withAmount = (from, hours, mm) => ({ start: at(from), end: at(from + hours),
+    precipitationMm: mm, precipitationProbability: 80, symbol: null });
+  const report = { ...baseline, intervals: [
+    ...baseline.intervals.filter(row => row.start !== at(17) && row.start !== at(10)), withAmount(10, 1, null),
+  ] };
+  const task = { id: 'r', choreId: 'wash', baseDate: '2026-11-10', periodDays: 7, minutes: 30, load: 'normal',
+    fixedDaily: false, purpose: 'nextRound', searchNearbyIfBlocked: true, weatherSensitive: true, outdoorDrying: { minutes: 360, allowsIndoor: false } };
+  const run = (value, finishes = 360, busy = []) => placeAdaptiveRounds({ tasks: [{...task, outdoorDrying: { minutes: finishes, allowsIndoor: false }}],
+    days: geometry('2026-11-10', 1).map(day => ({ ...day, allowed: [{start: at(8), end: at(8.5)}, {start: at(14), end: at(14.5)}] })),
+    busy, fixedLoads: [], today: '2026-11-05', now: start, holidaysConfigured: false, weatherForecast: value })[0];
+  const plus = interval => ({...report, intervals: [...report.intervals, interval]});
+  assert.equal(run(report).slot.start, at(8));
+  assert.equal(run(plus(withAmount(6, 6, 4))).slot.start, at(8));
+  assert.equal(run(plus(withAmount(4, 12, 4))).slot.start, at(8));
+  const contained = plus(withAmount(8.5, 6, 4));
+  assert.equal(run(contained).slot.start, at(14));
+  assert.equal(run(contained, 240).slot.start, at(8));
+  assert.equal(run(contained, 360, [{start: at(14), end: at(14.5)}]).slot.start, at(8));
+  assert.equal(createMetWeatherEvaluator(report, true).containsUnclassifiedRain, undefined);
+  assert.equal(createMetWeatherEvaluator(contained).containsUnclassifiedRain, undefined);
+  const index = createMetWeatherEvaluator(contained, true);
+  assert.equal(index.containsUnclassifiedRain(at(8.5), at(14.5)), true);
+  assert.equal(index.containsUnclassifiedRain(at(8.5), at(12.5)), false);
+  const onlyNumericRain = { ...baseline, intervals: baseline.intervals.map(row => ({ ...row, precipitationMm: 2, symbol: null })) };
+  assert.equal(run(onlyNumericRain).slot.start, at(8));
+  assert.equal(run(forecast('2026-11-10', () => true, 1)).slot, null);
 });

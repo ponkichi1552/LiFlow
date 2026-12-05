@@ -277,3 +277,59 @@ test('same-day originals carry their first genuine prediction to the next effect
   assert.equal(result.validUnitCount, 2); assert.equal(result.scores.length, 1); assert.equal(result.scores[0].completionId, third.completionId);
   assert.equal(replay([first, second, third, undo(4, second)], { forecasts: [forecast] }).scores.length, 0);
 });
+
+test('an inferred routine retains its recovery date when a late receipt closes the original window', () => {
+  const dates = ['2023-09-07', '2023-09-10', '2023-09-13', '2023-09-17',
+    '2023-09-20', '2023-09-27', '2023-10-01', '2023-10-11'];
+  const events = dates.map((date, index) => complete(index + 1, date, {
+    initialDays: null, regularity: 1, completedAt: `${date}T09:00:00Z`,
+    ...(index === dates.length - 1 ? { recordedAt: '2023-10-14T10:00:00Z' } : {}),
+  }));
+  const last = events.at(-1);
+  const state = replay(events, {
+    policy: { ...baseline, initialDays: { frequent: null, balanced: null, relaxed: null }, learnFromHistory: true },
+    capture: { afterOperationId: last.operationId, forRoundId: 'next', createdAt: last.recordedAt },
+    learnCadence: () => ({ periodDays: 4, nextDate: '2023-10-12', selectDate: () => undefined }),
+    recoverExpiredCadence: ({ window, recordedOn }) => {
+      assert.deepEqual(window, { date: '2023-10-12', radius: 0 });
+      assert.equal(recordedOn, '2023-10-14');
+      return '2023-10-18';
+    },
+  });
+  assert.equal(state.learnedBaseDate, '2023-10-18');
+});
+
+test('Undo reuses the pre-completion forecast for its restored revision, including journals with an older duplicate', () => {
+  const first = complete(1, '2026-01-01');
+  const actual = complete(2, '2026-01-15', { recordedAt: '2026-01-18T09:00:00Z', completedAt: '2026-01-15T00:00:00Z',
+    cadenceChange: 1, regularity: 1, planRevision: 'frozen-plan', displayedDate: '2026-01-15' });
+  const cancel = { ...undo(3, actual), recordedAt: '2026-01-18T10:00:00Z' };
+  const again = { ...actual, sequence: 4, operationId: 'repeat', completionId: 'repeated-completion', recordedAt: '2026-01-18T11:00:00Z' };
+  const capture = event => ({ afterOperationId: event.operationId, forRoundId: actual.roundId, createdAt: event.recordedAt });
+  const original = replay([first], { capture: capture(first) }).forecast;
+  const closed = replay([first, actual], { forecasts: [original] });
+  assert.equal(closed.scores.length, 1);
+  const reopened = replay([first, actual, cancel], { forecasts: [original], capture: capture(cancel) });
+  assert.equal(reopened.forecast, null);
+  const oldDuplicate = { ...original, id: 'legacy-undo-forecast', sourceOperationId: cancel.operationId,
+    sourceSequence: cancel.sequence, sourceRevision: reopened.revision, createdAt: cancel.recordedAt };
+  for (const forecasts of [[original], [original, oldDuplicate]]) {
+    const redone = replay([first, actual, cancel, again], { forecasts });
+    assert.deepEqual(redone.model, closed.model);
+    assert.deepEqual(redone.scores.map(x => x.errors), closed.scores.map(x => x.errors));
+  }
+  // A restore without a trustworthy original can still issue a prospective forecast.
+  assert.ok(replay([first, actual, cancel], { capture: capture(cancel) }).forecast);
+  for (const changed of [
+    { ...actual, displayedWindow: 'missing' },
+    { ...actual, planRevision: undefined },
+    { ...actual, origin: 'shared', cadenceChange: undefined, regularity: undefined },
+    { ...actual, cadenceChange: false, regularity: undefined },
+  ]) assert.ok(replay([first, changed, cancel], { forecasts: [original], capture: capture(cancel) }).forecast);
+  const oldWindow = { ...actual, planRevision: undefined, displayedWindow: {
+    from: '2026-01-13', through: '2026-01-17', revision: 'legacy-window-revision' } };
+  assert.equal(replay([first, oldWindow, cancel], { forecasts: [original], capture: capture(cancel) }).forecast, null);
+  const changedSettings = { ...settings(3, { mode: 'relaxed' }), recordedAt: '2026-01-18T10:00:00Z' };
+  const laterUndo = { ...cancel, sequence: 4, operationId: 'later-undo', recordedAt: '2026-01-18T11:00:00Z' };
+  assert.ok(replay([first, actual, changedSettings, laterUndo], { forecasts: [original], capture: capture(laterUndo) }).forecast);
+});

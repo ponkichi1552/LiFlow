@@ -27,11 +27,13 @@ export interface AdaptivePlacementTask {
   purpose: 'initial' | 'nextRound' | 'automatic' | 'direct'; previous?: AdaptiveRoundPlacement;
   lastCompletedDate?: LocalDate; fixedDaily: boolean; windowRadiusDays?: number;
   holidayPriority?: boolean;
+  preferHolidayWithinWindow?: boolean;
   weatherSensitive?: boolean;
   outdoorDrying?: LaundryDryingWindow;
   /** When reopening an automatically allocated round, keep its feasible issued slot. */
   retainFeasibleSlot?: boolean;
   searchNearbyIfBlocked?: boolean;
+  searchWeeklyIfBooked?: boolean;
 }
 export interface LaundryDryingWindow { minutes: number; allowsIndoor: boolean }
 export interface AdaptivePlacementLoad {
@@ -53,7 +55,8 @@ function firstWeatherBoundaryAtOrAfter(boundaries: readonly number[], time: numb
   return low;
 }
 
-export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: InstantSpan, drying: LaundryDryingWindow): boolean | null {
+export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: InstantSpan, drying: LaundryDryingWindow, partial?: { dry: boolean }): boolean | null {
+  if (partial) partial.dry = false;
   const from = slot.end;
   const through = from + drying.minutes * minute;
   const full = weather.evaluate(from, through).suitable;
@@ -63,7 +66,11 @@ export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: Insta
   for (let i = first; i < weather.boundaries.length && weather.boundaries[i - 1] < through; i++) {
     const start = Math.max(from, weather.boundaries[i - 1]);
     const end = Math.min(through, weather.boundaries[i]);
-    if (start < end && weather.evaluate(start, end).suitable === false) return false;
+    if (start < end) {
+      const result = weather.evaluate(start, end).suitable;
+      if (result === false) return false;
+      if (partial && result === true) partial.dry = true;
+    }
   }
   return null;
 }
@@ -138,6 +145,25 @@ export function adaptivePlacementSearchExtent(radius: number, searchNearby = fal
   return radius + movement + extra + (searchNearby ? adaptiveNearbySearchDays : 0);
 }
 
+/** Find the two occurrences of a single configured working day around the rule date. */
+export function weeklyAvailabilityDates(days: ReadonlyMap<LocalDate, AdaptivePlacementDay>, baseDate: LocalDate,
+  today: LocalDate, minutes: number) {
+  let pair: { near: AdaptivePlacementDay; alternate: AdaptivePlacementDay } | undefined;
+  for (let offset = -6; offset <= 0; offset++) {
+    const before = days.get(addDays(baseDate, offset));
+    const after = days.get(addDays(baseDate, offset + 7));
+    if (!before || !after) return;
+    if (before.maximumMinutes === 0 && after.maximumMinutes === 0) continue;
+    if (pair || [before, after].some(day => (day.maximumMinutes ?? Infinity) < minutes
+      || !day.allowed.some(span => span.end - span.start >= minutes * minute))) return;
+    pair = offset >= -3 ? { near: before, alternate: after } : { near: after, alternate: before };
+  }
+  const tomorrow = addDays(today, 1);
+  if (!pair || pair.near.date <= tomorrow || pair.alternate.date <= tomorrow
+    || daysBetween(today, pair.alternate.date) > 14 || pair.near.date === baseDate) return;
+  return pair;
+}
+
 function* placementWindowCandidates(baseDate: LocalDate, radius: number): Generator<WindowCandidate> {
   const baseTime = parseLocalDate(baseDate).getTime();
   if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('家事の実施期間を確認してください。');
@@ -192,7 +218,11 @@ export function placeAdaptiveRounds(input: {
   // repeatedly inserting into a growing sorted array across a long horizon.
   const reserved = unionInstantSpans([...input.busy, ...input.fixedLoads.flatMap(load => load.slot ? [load.slot] : [])]);
   const result = new Map<string, AdaptiveRoundPlacement>();
-  const weather = createMetWeatherEvaluator(input.weatherForecast);
+  const single = input.tasks.length === 1 ? input.tasks[0] : undefined;
+  const refineDryingTime = single?.purpose === 'nextRound' && !single.previous && !single.fixedDaily
+    && single.searchNearbyIfBlocked && single.weatherSensitive && !!single.outdoorDrying && !single.outdoorDrying.allowsIndoor;
+  const weather = createMetWeatherEvaluator(input.weatherForecast, refineDryingTime);
+  const partial = weather?.containsUnclassifiedRain ? { dry: false } : undefined;
   for (const day of input.days) {
     parseLocalDate(day.date);
     if (dayByDate.has(day.date) || !validSpan(day.bounds) || day.maximumMinutes !== undefined && !nonnegative(day.maximumMinutes)
@@ -360,7 +390,7 @@ export function placeAdaptiveRounds(input: {
         const start = Math.max(span.start, day.bounds.start, day.date === input.today ? input.now : -Infinity);
         if (start < span.end && start < day.bounds.end) windows.push({ start, end: span.end });
       }
-      let choice: { day: AdaptivePlacementDay; slot: InstantSpan; initialDisplay: WindowCandidate | undefined; score: number[]; weatherRank: number } | undefined;
+      let choice: { day: AdaptivePlacementDay; slot: InstantSpan; initialDisplay: WindowCandidate | undefined; score: number[]; weatherRank: number; forecastRain: boolean } | undefined;
       const drying = task.outdoorDrying;
       for (const free of subtractInstantSpans(windows, reserved)) {
         // A continuous band may cross midnight. Daily caps can make a later
@@ -389,11 +419,18 @@ export function placeAdaptiveRounds(input: {
           if (Math.abs(represented - minutes) > 1e-7 || portions.some(part => readLoad(part.day.date).minutes + part.minutes > capacity(part.day) + 1e-7)) continue;
           const own = portions.find(part => part.day.date === day.date)?.minutes ?? 0;
           const suitable = task.weatherSensitive && weather ? drying
-            ? adaptiveDryingSuitability(weather, slot, drying)
+            ? adaptiveDryingSuitability(weather, slot, drying, partial)
             : weather.evaluate(slot.start, slot.end).suitable : null;
           if (suitable === false && !drying?.allowsIndoor) continue;
           const weatherRank = !drying || suitable === true ? 0 : suitable === null ? 1 : 2;
-          if (choice && choice.weatherRank <= weatherRank) continue;
+          const forecastRain = weatherRank === 1 && !!drying
+            && weather?.containsUnclassifiedRain?.(slot.end, slot.end + drying.minutes * minute) === true;
+          if (choice && choice.weatherRank <= weatherRank) {
+            // Keep the already chosen date and work duration. A last-resort slot is still available.
+            const alternative = choice.weatherRank === 1 && weatherRank === 1 && choice.forecastRain && !forecastRain
+              && partial?.dry && choice.slot.end <= day.bounds.end && slot.end <= day.bounds.end;
+            if (!alternative) continue;
+          }
           const score = [(load.minutes + own) / capacity(day), load.heavy + Number(task.load === 'heavy'),
             load.normal + Number(task.load === 'normal'), load.count + 1];
           // During onboarding a longer free band should not collect every flexible light chore on that day.
@@ -401,7 +438,7 @@ export function placeAdaptiveRounds(input: {
             score.unshift(load.count - load.heavy - load.normal);
           }
           if (drying) score.unshift(weatherRank);
-          choice = { day, slot, initialDisplay, score, weatherRank };
+          choice = { day, slot, initialDisplay, score, weatherRank, forecastRain };
           if (weatherRank === 0 || !weather) break;
         }
         if (choice && (choice.weatherRank === 0 || !weather)) break;
@@ -424,7 +461,15 @@ export function placeAdaptiveRounds(input: {
       recommendedDate: selected.day.date, basicWindow, displayedWindow: task.radius ? { from: displayed.from, through: displayed.through } : null,
       slot: selected.slot, fallback: false };
     }
-    else if (task.previous && (task.baseDate < input.today || task.purpose === 'automatic' && task.baseDate <= tomorrow)) plan = { ...task.previous };
+    else if (task.previous && (task.baseDate < input.today || task.purpose === 'automatic' && task.baseDate <= tomorrow)) {
+      plan = { ...task.previous };
+      const slot = plan.slot;
+      if (slot && !plan.manualDate && !plan.manualTime
+        && !subtractInstantSpans([slot], reserved).some(free => free.start === slot.start && free.end === slot.end)) {
+        plan.slot = null;
+        plan.fallback = true;
+      }
+    }
     else {
       if (task.lastCompletedDate && task.baseDate <= task.lastCompletedDate) throw new Error('次回は実施日より後にしてください。');
       plan = { id: task.id, originalBaseDate: task.baseDate, placedBaseDate: task.baseDate, recommendedDate: task.baseDate,
@@ -458,6 +503,19 @@ export function placeAdaptiveRounds(input: {
       });
       if (candidates.length) { selected = candidates[0]; chosen = window; break; }
     }
+    if (task.preferHolidayWithinWindow && (task.purpose === 'nextRound' || task.purpose === 'automatic') && !task.fixedDaily
+      && selected && chosen && !selected.day.holiday && chosen.from > input.today) {
+      const ordinary = selected;
+      const window = chosen;
+      const holiday = choices.filter(choice => choice.day.holiday && choice.day.date >= window.from && choice.day.date <= window.through
+        && choice.weatherRank <= ordinary.weatherRank && (!choice.forecastRain || ordinary.forecastRain)
+        && Math.abs(daysBetween(ordinary.day.date, choice.day.date)) <= adaptiveNearbySearchDays)
+        .sort((a, b) => a.weatherRank - b.weatherRank
+          || Number(a.forecastRain) - Number(b.forecastRain)
+          || Math.abs(daysBetween(ordinary.day.date, a.day.date)) - Math.abs(daysBetween(ordinary.day.date, b.day.date))
+          || compareKey(a.day.date, b.day.date))[0];
+      if (holiday) selected = holiday;
+    }
     if (!selected && task.searchNearbyIfBlocked && task.minutes !== null && !task.fixedDaily && !task.previous?.manualDate
       && (task.purpose === 'nextRound' || task.purpose === 'automatic')) blocked.push(task);
     else reservePlan(task, selected, chosen);
@@ -476,7 +534,23 @@ export function placeAdaptiveRounds(input: {
       }
     }
     const selected = optionsFor(task, [...windows.keys()].map(date => dayByDate.get(date)!))[0];
-    reservePlan(task, selected, selected && windows.get(selected.day.date));
+    if (selected) {
+      reservePlan(task, selected, windows.get(selected.day.date));
+      continue;
+    }
+    if (task.searchWeeklyIfBooked && task.radius === 0 && task.minutes !== null) {
+      const duration = task.minutes * minute;
+      const weekly = weeklyAvailabilityDates(dayByDate, task.baseDate, input.today, task.minutes);
+      if (weekly && !subtractInstantSpans(weekly.near.allowed, reserved).some(span => span.end - span.start >= duration)) {
+        const choice = optionsFor(task, [weekly.alternate])[0];
+        if (choice) {
+          const date = choice.day.date;
+          reservePlan(task, choice, { base: date, from: date, through: date });
+          continue;
+        }
+      }
+    }
+    reservePlan(task);
   }
   return input.tasks.map(task => result.get(task.id)!);
 }

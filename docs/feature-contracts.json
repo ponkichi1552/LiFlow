@@ -13027,6 +13027,14 @@
       {
         "file": "tests/adaptive-personal-store.test.mjs",
         "name": "a later necessary-only setting remains effective when an earlier regular completion is undone"
+      },
+      {
+        "file": "tests/fortnightly-completion-slot.test.mjs",
+        "name": "the expected midpoint has to be a future, unambiguous and previously unsupported recommendation"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "a completion between established fortnightly slots can share its next date with a weekly schedule"
       }
     ]
   },
@@ -13070,6 +13078,22 @@
       {
         "file": "tests/personal-adaptive-repository.test.mjs",
         "name": "actual personal repository generates new-catalog rounds through the adaptive adapter without the legacy repeated schedule or fake completion history"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "explicit history-based scheduling creates a date after two private records and Undo removes or restores the exact round"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "work rotation keeps the normal period width and Undo restores the adopted day"
+      },
+      {
+        "file": "tests/personal-adaptive-repository.test.mjs",
+        "name": "learning from late records uses the receipt day without changing the actual completion day"
+      },
+      {
+        "file": "tests/custom-chore-creation.test.mjs",
+        "name": "${platform} personal creation opts into a date learned from private records without requiring a starting cycle"
       },
       {
         "file": "tests/personal-adaptive-repository.test.mjs",
@@ -13431,6 +13455,14 @@
       {
         "file": "tests/met-adaptive-weather.test.mjs",
         "name": "drying tolerates missing forecasts without treating forecast rain as clear and permits the indoor option"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "an incomplete weather symbol gives contained numeric rain evidence without changing the last available laundry slot"
+      },
+      {
+        "file": "tests/personal-adaptive-planner.test.mjs",
+        "name": "personal laundry completion persists the same date and chooses a same-day alternative to quantified rain without symbols, then undo restores the old round"
       },
       {
         "file": "tests/met-adaptive-weather.test.mjs",

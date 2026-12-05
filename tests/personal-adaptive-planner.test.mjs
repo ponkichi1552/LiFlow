@@ -233,3 +233,39 @@ test('a connected replan batches writes and rolls back every projection and plan
     }
   } finally { h.connection.close(); }
 });
+
+test('personal laundry completion persists the same date and chooses a same-day alternative to quantified rain without symbols, then undo restores the old round', async () => {
+  const h = await fixture(all => [{ ...all.find(chore => chore.personalRecipeId === 'liflow-catalog-6.007'), enabled: true,
+    estimatedMinutes: 30, frequencyDaysByMode: { frequent: 7, balanced: 7, relaxed: 7 }, laundryDryingPreference: 'outdoors',
+    personalSchedule: undefined, userWindowRadiusDays: undefined, userIntervalDays: undefined, recommendedCycleDays: undefined }]);
+  try {
+    const choreId = h.context().chores[0].id;
+    const previous = (await h.synchronize()).get(choreId);
+    const target = addDays(h.context().today, previous.state.policy.initialDays.balanced);
+    const midnight = Date.parse(target + 'T00:00:00Z'), hour = 3_600_000;
+    const time = value => midnight + value * hour;
+    const weatherForecast = { transformVersion: 1, generatedAt: h.context().now, from: new Date(midnight).toISOString(),
+      through: new Date(time(24)).toISOString(), intervals: Array.from({ length: 24 }, (_, n) => ({
+        start: time(n), end: time(n + 1), precipitationMm: n === 10 ? 2 : 0,
+        precipitationProbability: n === 10 ? 90 : 5, symbol: n === 10 ? null : 'cloudy' })).filter(row => row.start !== time(17)) };
+    const context = h.context();
+    const geometry = context.prepareGeometry();
+    geometry.weatherForecast = weatherForecast;
+    geometry.days = geometry.days.map(day => day.date === target ? { ...day,
+      allowed: [{ start: time(8), end: time(8.5) }, { start: time(14), end: time(14.5) }] } : day);
+    const operation = { operationId: 'partial-weather-complete', type: 'complete', completionId: 'laundry-on-first',
+      recordedAt: context.now, date: context.today, timeZone: 'UTC', origin: 'personal', roundId: previous.plan.id, planRevision: previous.planRevision };
+    await h.inside(() => runtime.applyPersonalAdaptiveInside(h.database, { ...context, prepareGeometry: () => geometry }, choreId, operation));
+    const views = await store.readAllAdaptivePersonalInside(h.database), updated = views.get(choreId);
+    assert.equal(updated.plan.originalBaseDate, target);
+    assert.equal(updated.plan.recommendedDate, target);
+    assert.equal(updated.plan.displayedWindow, null);
+    assert.deepEqual(updated.plan.slot, { start: time(14), end: time(14.5) });
+    const [entry] = runtime.personalAdaptiveEntries(context, views);
+    assert.equal(entry.suggestedDate, target);
+    assert.equal(entry.calendarTime, undefined);
+    await h.inside(() => runtime.applyPersonalAdaptiveInside(h.database, context, choreId, { type: 'undo', operationId: 'undo-partial-weather',
+      completionId: operation.completionId, targetOperationId: operation.operationId, recordedAt: context.now }));
+    assert.deepEqual((await store.readAdaptivePersonalInside(h.database, choreId)).plan, previous.plan);
+  } finally { h.connection.close(); }
+});

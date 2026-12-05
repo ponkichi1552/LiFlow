@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const { adaptiveReferenceLimit, roundedAdaptiveDays, weightedIntervalMedian, finiteExponentialMean, fitAdaptiveModels,
   nearestMonthEnd, predictAdaptiveDate, adaptiveRepresentativeDays, chooseAdaptiveMethod } = await import('../src/domain/scheduling/adaptive/models.ts');
+const { regularChoreCandidates } = await import('../src/domain/scheduling/adaptive/regular-models.ts');
+const { addDays } = await import('../src/domain/scheduling/local-date.ts');
+const { shorterCadenceBeforeDistantMonthEnd } = await import('../src/domain/scheduling/adaptive/personal-models.ts');
+const { recommendPersonalCadence } = await import('../src/domain/scheduling/adaptive/recommendation.ts');
+const { predictChoreDate } = await import('../src/domain/scheduling/adaptive/recommendation/predict.mjs');
+const { selectCalibratedWindow } = await import('../src/domain/scheduling/adaptive/recommendation/calibrated-window.mjs');
 const intervals = values => values.map((days, ordinal) => ({ days, ordinal }));
 function fit(values, change = {}) {
   return fitAdaptiveModels({ intervals: intervals(values), currentEpochIntervals: intervals(values), currentEpochDates: [], previousRepresentativeDays: 14, ...change });
@@ -37,6 +43,22 @@ test('adaptive alternating models retain global interval parity through a moving
   assert.equal(fit([7.1, 7.9, 7.1, 7.9], { retainingAlternating: true }).some(value => value.method === 'alternating'), true);
   assert.equal(fit([7, 21, 7]).some(value => value.method === 'alternating'), false);
 });
+test('a repeated sequence of five intervals remains eligible even when its intervals cluster around two weeks', () => {
+  const dates = ['2024-01-01'];
+  const gaps = [16, 16, 13, 13, 12];
+  for (let index = 0; index < 14; index++) dates.push(addDays(dates.at(-1), gaps[index % gaps.length]));
+  const baseline = addDays(dates.at(-1), 14);
+  assert.equal(regularChoreCandidates(dates, baseline, 2).cycle, '2024-07-29');
+});
+test('the recommendation filter can reuse completed dates and starts over after an Undo or another chore', () => {
+  const observed = ['2026-01-01', '2026-01-04', '2026-01-09', '2026-01-12', '2026-01-17', '2026-01-20'];
+  for (const dates of [observed.slice(0, 4), observed, observed.slice(0, 5),
+    [...observed.slice(0, 5), '2026-01-21'], ['2026-01-01', '2026-01-05', '2026-01-09']]) {
+    const input = { dates, baseline: addDays(dates.at(-1), 4), radius: 0, initialDays: 4, scores: [] };
+    const fresh = predictChoreDate(input);
+    assert.deepEqual(recommendPersonalCadence(input), { date: fresh.date, alternatives: fresh.shadow });
+  }
+});
 test('adaptive weekly candidates use only current-mode dates and choose the latest completed weekday on a weighted tie', () => {
   const model = fit([8, 7, 6], { currentEpochDates: ['2026-10-03', '2026-10-11', '2026-10-18', '2026-10-24'] }).find(value => value.method === 'weekly');
   assert.deepEqual(model, { method: 'weekly', weeks: 1, weekday: 6, anchor: '2026-10-24' });
@@ -63,4 +85,25 @@ test('adaptive method comparisons use pairwise prior forecasts in the same epoch
   const common = scores([10, 10, 10], [1, 1, 1]);
   common.splice(1, 0, { epoch: 'epoch-a', completionId: 'no-exponential', errors: { median: 0, monthEnd: 0 } });
   assert.equal(chooseAdaptiveMethod('median', common, 'epoch-a', ['exponential', 'monthEnd']), 'exponential');
+});
+
+
+test('a fortnightly correction leaves a real month-end routine and already reached dates alone', () => {
+  const fortnightly = Array.from({ length: 13 }, (_, index) => addDays('2025-02-02', index * 14));
+  const distant = '2025-08-31';
+  assert.equal(fortnightly.at(-1), '2025-07-20');
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(fortnightly, distant, distant, '2025-07-20'), '2025-08-03');
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(fortnightly, distant, distant, '2025-08-03'), undefined);
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(fortnightly, distant, distant, '2025-08-08'), undefined);
+  const monthEnds = Array.from({ length: 14 }, (_, index) =>
+    new Date(Date.UTC(2024, index + 2, 0)).toISOString().slice(0, 10));
+  assert.equal(shorterCadenceBeforeDistantMonthEnd(monthEnds, '2025-05-31', '2025-05-31', monthEnds.at(-1)), undefined);
+});
+
+test('a newly recovered period keeps its date when the model only scored days already passed', () => {
+  const dates = ['2026-01-01', '2026-01-04', '2026-01-07'];
+  const window = { dates, date: '2026-01-15', recordedOn: '2026-01-12', radius: 0 };
+  const day = value => Date.parse(value) / 86_400_000;
+  const evidence = { last: day(dates.at(-1)), exact: [[day('2026-01-10'), .9], [day('2026-01-12'), .1]] };
+  assert.equal(selectCalibratedWindow(window, evidence), undefined);
 });

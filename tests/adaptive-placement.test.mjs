@@ -16,6 +16,24 @@ function place(tasks, change = {}) {
     today: '2026-11-01', now: instant('2026-11-01T00:00'), holidaysConfigured: false, ...change });
 }
 
+test('automatic fallback releases a future slot blocked by a newly received calendar event', () => {
+  const previous = { id: 'moving', originalBaseDate: '2026-11-07', placedBaseDate: '2026-11-08',
+    recommendedDate: '2026-11-08', basicWindow: null, displayedWindow: null, fallback: false,
+    slot: span('2026-11-08T09:00', '2026-11-08T09:30') };
+  const incoming = [span('2026-11-08T09:00', '2026-11-08T19:00')];
+  const input = { today: '2026-11-06', now: instant('2026-11-06T13:00'),
+    days: ['2026-11-06', '2026-11-07', '2026-11-08'].map(value => day(value)), busy: incoming };
+  const moving = task('moving', { baseDate: '2026-11-07', periodDays: 5, purpose: 'automatic',
+    previous, searchNearbyIfBlocked: true });
+  const [withoutAlternative] = place([moving], input);
+  assert.deepEqual(withoutAlternative, { ...previous, slot: null, fallback: true });
+  const [withAlternative] = place([moving], { ...input, days: [...input.days, day('2026-11-09')] });
+  assert.equal(withAlternative.recommendedDate, '2026-11-09');
+  assert.ok(withAlternative.slot);
+  const [protectedPlan] = place([moving], { ...input, today: '2026-11-07', now: instant('2026-11-07T13:00') });
+  assert.deepEqual(protectedPlan, previous);
+});
+
 test('unknown appliance working time keeps a date-only fallback and consumes conservative capacity without inventing a duration or free slot', () => {
   const unknown = task('unknown', { minutes: null }); const known = task('known');
   const result = place([unknown, known], { days: Array.from({ length: 25 }, (_, i) => day(addDays('2026-11-01', i), { maximumMinutes: 60 })) });

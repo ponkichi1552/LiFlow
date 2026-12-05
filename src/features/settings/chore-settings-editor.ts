@@ -6,7 +6,8 @@ import { createAutosaveQueue } from './autosave-queue.ts';
 import { createDraftNavigation } from './draft-navigation.ts';
 import { hasChoreScheduleSettings, registeredChoreCycleDays } from '../../domain/chores/cycle-policy.ts';
 import type { PersonalCadenceView } from '../planner/adaptive-cadence';
-import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
+import { privateChoreHistoryPolicy } from '../../domain/chores/private-cadence-policy.ts';
 import { isManualCalendarRecipe } from '../chores/manual-calendar-recipes.ts';
 
 const cycleTextFor = (chore: ChoreDefinition, mode: FrequencyMode) => String(registeredChoreCycleDays(chore, mode) ?? '');
@@ -16,8 +17,8 @@ const cycleModeFor = (chore: ChoreDefinition): CycleMode => chore.userIntervalDa
 /** Document-owned draft and retry queue survive a virtual row being unmounted. */
 export function createChoreSettingsEditor(chore: ChoreDefinition, mode: FrequencyMode,
   savePatch: (patch: ChoreSettingsPatch, base: ChoreDefinition) => Promise<void>, current?: PersonalCadenceView) {
-  const policy = usesPersonalAdaptivePlanner(chore) ? personalChoreHistoryPolicy(chore, mode) : undefined;
-  const canChangeCycleMode = policy?.kind === 'personal' && policy.initialDays[mode] !== null
+  const policy = usesPersonalAdaptivePlanner(chore) ? privateChoreHistoryPolicy(chore, mode) : undefined;
+  const canChangeCycleMode = policy?.kind === 'personal' && (policy.initialDays[mode] !== null || policy.learnFromHistory === true)
     && !chore.personalSchedule?.once && chore.personalSchedule?.monthlyDay === undefined;
   let draft = {
     cycleText: current?.mode === mode && !chore.personalSchedule?.monthlyDay ? current.days === null ? '' : String(current.days) : cycleTextFor(chore, mode),

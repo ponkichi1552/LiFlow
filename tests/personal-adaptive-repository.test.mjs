@@ -1,18 +1,20 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { screenHarness } from './helpers/screen-harness.mjs';
 import { createDatabase } from './helpers/sqlite.mjs';
 const repository = await import('../src/platform/storage/repository.ts');
 const { createPersonalChoreDefinitions } = await import('../src/domain/chores/personal-catalog.ts');
 const { readAdaptivePersonalInside } = await import('../src/platform/storage/adaptive-personal-chores.ts');
-const { addDays, localDateFromDate } = await import('../src/domain/scheduling/local-date.ts');
+const { addDays, daysBetween, localDateFromDate } = await import('../src/domain/scheduling/local-date.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
 const { createCalendarQueryRange, aggregateBusyMinutes, getDeviceTimeZone } = await import('../src/features/google-sync/calendar-availability.ts');
 const { selectDateTasks } = await import('../src/domain/scheduling/date-tasks.ts');
 const { projectV2PrivateTasks } = await import('../src/features/sharing/v2-ui/private-overlay.ts');
 const { connectPersonalGoogleCalendar, updatePersonalGoogleCalendarStatus } = await import('../src/platform/storage/personal-google-calendar.ts');
-const { saveCalendarEvent } = await import('../src/platform/storage/calendar-events.ts');
+const { deleteCalendarEvent, saveCalendarEvent } = await import('../src/platform/storage/calendar-events.ts');
 const { newEventDraft } = await import('../src/domain/calendar/events.ts');
+const { sharedDocumentDigest } = await import('../src/features/sharing/crypto.ts');
 const house = repository.LOCAL_HOUSEHOLD_ID;
 
 async function fixture(t, select = values => values.slice(0, 8), initialDay = '2026-11-01', restDays = [1, 2, 3, 4, 5, 6, 7]) {
@@ -68,6 +70,547 @@ test('the personal recording entry point adopts a confirmed changed cycle and Un
   const undone = await readAdaptivePersonalInside(h.database, id);
   assert.deepEqual(undone.state.model, preChange.state.model);
   assert.deepEqual(undone.plan, preChange.plan);
+});
+
+test('a late completion retains the chosen slot and all future days of the next three-day window', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 7 && !chore.weatherSensitive)], '2024-01-01');
+  const [{ id }] = h.definitions;
+  for (const [actualDate, recordOn] of [['2024-01-01', '2024-01-01'], ['2024-01-09', '2024-01-15'], ['2024-01-15', '2024-01-15']]) {
+    t.mock.timers.setTime(Date.parse(recordOn + 'T10:00:00Z'));
+    assert.ok(await repository.recordPersonalChore(h.database, id, actualDate));
+  }
+  const prior = await readAdaptivePersonalInside(h.database, id);
+  t.mock.timers.setTime(Date.parse('2024-01-29T10:00:00Z'));
+  const receipt = await repository.recordPersonalChore(h.database, id, '2024-01-23');
+  const { plan } = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(plan.originalBaseDate, '2024-01-29');
+  assert.equal(plan.recommendedDate, '2024-01-30');
+  assert.ok(plan.slot);
+  assert.deepEqual(plan.displayedWindow, { from: '2024-01-29', through: '2024-01-31' });
+  const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === plan.id);
+  assert.deepEqual([shown.windowStart, shown.windowEnd], ['2024-01-29', '2024-01-31']);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(restored.planRevision, prior.planRevision);
+  assert.deepEqual(restored.plan, prior.plan);
+});
+
+for (const blocked of [false, true]) {
+  test(`a renewed two-day weekly habit ${blocked ? 'keeps the ordinary slot when fully booked' : 'picks the newly repeated weekday'}`, async t => {
+    const previousZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.after(() => {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    });
+    const h = await fixture(t, () => [], '2024-07-03');
+    const chore = await repository.addPersonalChore(h.database, { name: '検証用の家事', intervalDays: 4 });
+    for (const date of ['2024-07-03', '2024-07-07', '2024-07-10', '2024-07-14', '2024-07-17',
+      '2024-07-21', '2024-07-28', '2024-08-04', '2024-08-11', '2024-08-18', '2024-08-25',
+      '2024-09-03', '2024-09-06', '2024-09-10', '2024-09-13']) {
+      t.mock.timers.setTime(Date.parse(date + 'T10:00:00Z'));
+      assert.ok(await repository.recordPersonalChore(h.database, chore.id, date));
+    }
+    t.mock.timers.setTime(Date.parse('2024-09-17T10:00:00Z'));
+    if (blocked) for (const date of ['2024-09-19', '2024-09-20', '2024-09-21']) {
+      await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+        ...newEventDraft(date, 'Asia/Tokyo'), title: '検証用の予定', startMinute: 0, endMinute: 1439,
+      } });
+    }
+    const prior = await readAdaptivePersonalInside(h.database, chore.id);
+    const receipt = await repository.recordPersonalChore(h.database, chore.id, '2024-09-17');
+    const view = await readAdaptivePersonalInside(h.database, chore.id);
+    const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === view.plan.id);
+    assert.ok(view.plan.slot);
+    assert.equal(shown.suggestedDate, blocked ? '2024-09-22' : '2024-09-20');
+    assert.equal(view.plan.displayedWindow, null);
+    assert.equal(view.state.placementFallback, undefined);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await readAdaptivePersonalInside(h.database, chore.id);
+    assert.deepEqual(restored.plan, prior.plan);
+    assert.equal(restored.planRevision, prior.planRevision);
+  });
+}
+
+test('recording an every-other-week chore keeps its next period when an alternating fit lacks prior support', async t => {
+  const dates = ['2023-06-04', '2023-06-17', '2023-07-02', '2023-07-16', '2023-08-01', '2023-08-13'];
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], dates[0]);
+  const [{ id }] = h.definitions;
+  let receipt;
+  let previous;
+  for (const date of dates) {
+    h.clock(date);
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, date);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const [round] = (await h.snapshot()).scheduleEntries;
+  assert.equal(round.cycleBaseDate, '2023-08-27');
+  assert.equal(round.windowStart, '2023-08-25');
+  assert.equal(round.windowEnd, '2023-08-29');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, previous.plan);
+});
+
+test('a monthly calendar slot adapts to the number of days in the month without widening the issued window', async t => {
+  const originalZone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  t.after(() => {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  });
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 30 && !chore.weatherSensitive)], '2022-11-01');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const [actualDate, receivedAt] of [
+    ['2022-10-31', '2022-10-31T23:00:00.000Z'],
+    ['2022-11-30', '2022-12-06T00:00:00.000Z'],
+    ['2022-12-29', '2023-01-03T00:00:00.000Z'],
+    ['2023-01-31', '2023-02-07T00:00:00.000Z'],
+  ]) {
+    t.mock.timers.setTime(Date.parse(receivedAt));
+    assert.ok(await repository.recordPersonalChore(h.database, id, actualDate));
+  }
+  t.mock.timers.setTime(Date.parse('2023-04-03T23:00:00.000Z'));
+  const prior = await read();
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-03-31');
+  assert.ok(receipt?.adaptiveOperationId);
+  const { plan } = await read();
+  const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === plan.id);
+  assert.deepEqual([shown.suggestedDate, shown.windowStart, shown.windowEnd],
+    ['2023-04-29', '2023-04-26', '2023-05-02']);
+  assert.ok(plan.slot);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, prior.planRevision);
+  assert.deepEqual(restored.plan, prior.plan);
+});
+
+test('a booked monthly recommendation falls back to the ordinary range without widening or losing its slot', async t => {
+  const originalZone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.after(() => {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  });
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 30 && !chore.weatherSensitive)], '2022-10-17');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const [day, delay] of [
+    ['2022-10-15', 2], ['2022-11-19', 2], ['2022-12-19', 0], ['2023-01-21', 2], ['2023-02-18', 0],
+    ['2023-04-16', 1], ['2023-05-20', 2], ['2023-06-17', 2], ['2023-07-14', 3], ['2023-08-19', 2],
+    ['2023-10-21', 2], ['2023-11-18', 2], ['2023-12-16', 2], ['2024-01-22', 0], ['2024-02-17', 2],
+    ['2024-03-16', 0], ['2024-07-22', 0], ['2024-08-17', 2], ['2024-09-21', 2], ['2024-11-16', 0],
+  ]) {
+    t.mock.timers.setTime(Date.parse(addDays(day, delay) + 'T10:00:00Z'));
+    assert.ok(await repository.recordPersonalChore(h.database, id, day));
+  }
+  t.mock.timers.setTime(Date.parse('2025-01-20T10:00:00Z'));
+  const prior = await read();
+  const receipt = await repository.recordPersonalChore(h.database, id, '2025-01-18');
+  assert.ok(receipt?.adaptiveOperationId);
+  const recommendation = (await read()).plan;
+  assert.equal(recommendation.recommendedDate, '2025-02-17');
+  assert.deepEqual(recommendation.displayedWindow, { from: '2025-02-14', through: '2025-02-20' });
+  assert.ok(recommendation.slot);
+
+  const eventIds = [];
+  for (let offset = -7; offset <= 7; offset++) {
+    const day = addDays('2025-02-17', offset);
+    eventIds.push(await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+      ...newEventDraft(day, 'Asia/Tokyo'), title: '検証用の予定', startMinute: 0, endMinute: 1439,
+    } }));
+  }
+  const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === recommendation.id);
+  assert.deepEqual([shown.suggestedDate, shown.windowStart, shown.windowEnd],
+    ['2025-03-15', '2025-03-12', '2025-03-18']);
+  assert.ok((await read()).plan.slot);
+
+  for (const eventId of eventIds) await deleteCalendarEvent(h.database, { id: eventId, expectedRevision: 1 });
+  assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.id === recommendation.id).suggestedDate, '2025-03-15');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, prior.planRevision);
+  assert.deepEqual(restored.plan, prior.plan);
+});
+
+for (const scenario of [
+  {
+    name: 'a fortnightly plan survives a doubled interval after prior 14-day completions',
+    zone: 'Europe/Zurich', period: 14,
+    dates: [
+      ['2023-05-19', '2023-05-22T17:00:00.000Z'],
+      ['2023-06-18', '2023-06-19T17:00:00.000Z'],
+      ['2023-07-02', '2023-07-02T17:00:00.000Z'],
+      ['2023-07-16', '2023-07-17T17:00:00.000Z'],
+      ['2023-07-29', '2023-07-31T17:00:00.000Z'],
+      ['2023-08-13', '2023-08-14T17:00:00.000Z'],
+      ['2023-08-25', '2023-08-28T17:00:00.000Z'],
+      ['2023-09-10', '2023-09-11T17:00:00.000Z'],
+      ['2023-10-09', '2023-10-09T17:00:00.000Z'],
+      ['2023-10-22', '2023-10-23T17:00:00.000Z'],
+      ['2023-12-03', '2023-12-04T18:00:00.000Z'],
+    ],
+    expected: ['2023-12-17', '2023-12-14', '2023-12-20'],
+  },
+  {
+    name: 'early records of two monthly slots recover an upcoming month-end',
+    zone: 'America/New_York', period: 14,
+    dates: [
+      ['2022-12-31', '2023-01-03T00:00:00.000Z'],
+      ['2023-01-31', '2023-02-07T00:00:00.000Z'],
+      ['2023-02-14', '2023-02-15T00:00:00.000Z'],
+      ['2023-02-28', '2023-03-01T00:00:00.000Z'],
+      ['2023-03-12', '2023-03-13T23:00:00.000Z'],
+    ],
+    expected: ['2023-03-31', '2023-03-29', '2023-04-02'],
+  },
+  {
+    name: 'repeated completions on a new monthly date update the recommendation',
+    zone: 'Pacific/Honolulu', period: 30,
+    dates: [
+      ['2022-04-08', '2022-04-09T05:00:00.000Z'],
+      ['2022-05-06', '2022-05-07T05:00:00.000Z'],
+      ['2022-06-06', '2022-06-07T05:00:00.000Z'],
+      ['2022-07-06', '2022-07-07T05:00:00.000Z'],
+      ['2022-08-05', '2022-08-06T05:00:00.000Z'],
+      ['2022-09-06', '2022-09-07T05:00:00.000Z'],
+      ['2022-10-04', '2022-10-05T05:00:00.000Z'],
+      ['2022-11-06', '2022-11-07T05:00:00.000Z'],
+      ['2023-01-07', '2023-01-12T05:00:00.000Z'],
+      ['2023-02-06', '2023-02-07T05:00:00.000Z'],
+      ['2023-03-06', '2023-03-08T05:00:00.000Z'],
+      ['2023-04-18', '2023-04-19T05:00:00.000Z'],
+      ['2023-05-18', '2023-05-19T05:00:00.000Z'],
+      ['2023-06-20', '2023-06-21T05:00:00.000Z'],
+    ],
+    expected: ['2023-07-18', '2023-07-15', '2023-07-21'],
+  },
+]) {
+  test(scenario.name, async t => {
+    const originalZone = process.env.TZ;
+    process.env.TZ = scenario.zone;
+    t.after(() => {
+      if (originalZone === undefined) delete process.env.TZ;
+      else process.env.TZ = originalZone;
+    });
+    const h = await fixture(t,
+      chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === scenario.period && !chore.weatherSensitive)],
+      scenario.dates[0][1].slice(0, 10));
+    const [{ id }] = h.definitions;
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const [actualDate, recordedAt] of scenario.dates.slice(0, -1)) {
+      t.mock.timers.setTime(Date.parse(recordedAt));
+      assert.ok(await repository.recordPersonalChore(h.database, id, actualDate));
+    }
+    const [actualDate, recordedAt] = scenario.dates.at(-1);
+    t.mock.timers.setTime(Date.parse(recordedAt));
+    const before = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, actualDate);
+    assert.ok(receipt?.adaptiveOperationId);
+    const { plan } = await read();
+    const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === plan.id);
+    assert.deepEqual([shown.suggestedDate, shown.windowStart, shown.windowEnd], scenario.expected);
+    assert.ok(plan.slot);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.equal(restored.planRevision, before.planRevision);
+    assert.deepEqual(restored.plan, before.plan);
+  });
+}
+
+test('a missing monthly completion does not move an established weekday out of the next personal window', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 30 && !chore.weatherSensitive)], '2022-10-01');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2022-10-01', 0], ['2022-11-06', 0], ['2022-12-04', 3], ['2023-01-01', 4],
+    ['2023-02-05', 0], ['2023-03-05', 2], ['2023-04-02', 0], ['2023-05-07', 0],
+    ['2023-06-04', 0], ['2023-07-02', 0], ['2023-08-05', 0], ['2023-09-03', 0],
+    ['2023-11-05', 0], ['2023-12-03', 2], ['2024-01-08', 1], ['2024-02-04', 0],
+  ];
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    const received = addDays(performed, delay);
+    t.mock.timers.setTime(new Date(received + 'T18:00:00').getTime());
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(entry.cycleBaseDate, '2024-03-06');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2024-03-03', through: '2024-03-09' });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
+test('a missing early-month completion does not skip the next early-month round', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2022-01-12');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2022-01-12', 0], ['2022-01-31', 0], ['2022-02-14', 0], ['2022-02-28', 0],
+    ['2022-03-14', 0], ['2022-03-28', 3], ['2022-04-12', 0], ['2022-04-30', 1],
+    ['2022-05-13', 0], ['2022-05-30', 0], ['2022-06-14', 0], ['2022-06-30', 0],
+    ['2022-07-31', 0], ['2022-08-16', 1], ['2022-08-31', 0], ['2022-09-14', 3],
+    ['2022-09-30', 0], ['2022-10-14', 3], ['2022-10-31', 0], ['2022-11-14', 3],
+    ['2022-12-14', 0], ['2022-12-31', 0], ['2023-01-14', 0], ['2023-01-31', 0],
+    ['2023-02-14', 3], ['2023-02-28', 2], ['2023-03-14', 1], ['2023-03-31', 0],
+    ['2023-04-30', 2], ['2023-05-14', 4], ['2023-05-31', 0],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(entry.cycleBaseDate, '2023-06-14');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-06-11', through: '2023-06-17' });
+
+  const older = await repository.recordPersonalChore(h.database, id, '2023-05-06');
+  assert.ok(older);
+  assert.deepEqual((await read()).plan, published.plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, older), true);
+  assert.deepEqual((await read()).plan, published.plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
+test('a new month-end model retains its rule date while the published round keeps the earlier slot', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-05-01');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2023-04-30', 1], ['2023-05-13', 2], ['2023-05-31', 5], ['2023-06-15', 4],
+    ['2023-07-13', 4], ['2023-08-31', 4], ['2023-09-13', 0], ['2023-09-30', 2],
+    ['2023-10-13', 3], ['2023-10-31', 6], ['2023-11-13', 0], ['2023-11-30', 4],
+    ['2023-12-15', 3], ['2024-01-13', 2], ['2024-01-31', 5], ['2024-02-13', 6],
+    ['2024-02-29', 4], ['2024-03-13', 5], ['2024-05-13', 0], ['2024-05-31', 0],
+    ['2024-06-30', 1],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.notEqual(previous.state.model.method, 'monthEnd');
+  assert.equal(published.state.model.method, 'monthEnd');
+  assert.equal(entry.cycleBaseDate, '2024-07-13');
+  assert.equal(published.plan.ruleBaseDate, '2024-07-31');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2024-07-10', through: '2024-07-16' });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, previous.state.model);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
+test('the first weekly plan follows its new weekday when the recommendation confirms it', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-06-01');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2023-05-30', 2], ['2023-06-15', 0], ['2023-06-27', 0], ['2023-07-13', 3],
+    ['2023-07-27', 0], ['2023-08-10', 0], ['2023-08-24', 0], ['2023-09-05', 0],
+    ['2023-09-19', 0], ['2023-10-07', 0], ['2023-11-02', 2], ['2023-11-14', 0],
+    ['2023-11-30', 0], ['2023-12-14', 1], ['2023-12-28', 0], ['2024-01-11', 0],
+    ['2024-01-18', 0], ['2024-01-25', 0], ['2024-01-31', 0], ['2024-02-08', 0],
+    ['2024-02-15', 1], ['2024-02-22', 0], ['2024-02-29', 0], ['2024-03-07', 4],
+    ['2024-03-14', 1], ['2024-03-21', 0], ['2024-04-11', 0], ['2024-04-16', 0],
+    ['2024-04-25', 0], ['2024-05-02', 0], ['2024-05-11', 0], ['2024-05-16', 0],
+    ['2024-05-30', 0], ['2024-06-04', 1], ['2024-06-13', 4], ['2024-06-20', 0],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let previous;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  assert.notEqual(previous.state.model.method, 'weekly');
+  assert.deepEqual(published.state.model, { method: 'weekly', weeks: 1, weekday: 4, anchor: '2024-06-20' });
+  const row = (await h.snapshot()).scheduleEntries.find(entry => entry.id === published.plan.id);
+  assert.equal(row.cycleBaseDate, '2024-06-27');
+  assert.equal(published.plan.displayedWindow, null);
+  assert.deepEqual(published.plan.cadenceReference, { date: '2024-06-28', radius: 0 });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, previous.state.model);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
+test('a calibrated date includes the next completion without widening a personal period', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-06-19');
+  const [{ id }] = h.definitions;
+  const records = [
+    ['2023-06-18', 1], ['2023-06-25', 1], ['2023-07-09', 1], ['2023-07-23', 1],
+    ['2023-08-01', 6], ['2023-08-08', 6], ['2023-08-20', 1],
+  ];
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let prior;
+  let receipt;
+  for (const [performed, delay] of records) {
+    t.mock.timers.setTime(new Date(addDays(performed, delay) + 'T18:00:00').getTime());
+    prior = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await read();
+  const row = (await h.snapshot()).scheduleEntries.find(entry => entry.id === published.plan.id);
+  assert.equal(row.cycleBaseDate, '2023-08-28');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-08-27', through: '2023-08-29' });
+  assert.equal(published.plan.ruleBaseDate, '2023-08-30');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, prior.state.model);
+  assert.deepEqual(restored.plan, prior.plan);
+  assert.equal(restored.planRevision, prior.planRevision);
+});
+
+test('missed fortnightly records cannot push a new personal recommendation past an entire calendar month', async t => {
+  const gaps = [0, 28, 14, 14, 14, 28, 14, 14, 14, 14, 14, 14, 14, 28, 14, 14, 14, 14,
+    15, 13, 16, 12, 14, 13, 15, 14, 14, 14, 14, 13, 29, 14, 14, 42, 28, 14];
+  const receiptDelays = [0, 5, 0, 0, 0, 7, 0, 0, 1, 6, 8, 0, 0, 0, 0, 1, 0, 5,
+    0, 2, 7, 0, 0, 0, 5, 4, 0, 0, 0, 5, 0, 0, 0, 0, 5, 0];
+  let performed = '2023-12-10';
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], performed);
+  const [{ id }] = h.definitions;
+  let previous;
+  let receipt;
+  for (const [index, gap] of gaps.entries()) {
+    performed = addDays(performed, gap);
+    const received = addDays(performed, receiptDelays[index]);
+    t.mock.timers.setTime(new Date(received + 'T18:00:00').getTime());
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(performed, '2025-07-20');
+  assert.equal(published.state.model.method, 'monthEnd');
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(entry.cycleBaseDate, '2025-08-03');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2025-07-31', through: '2025-08-06' });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
+test('a completion between established fortnightly slots can share its next date with a weekly schedule', async t => {
+  const h = await fixture(t, chores => [chores.find(chore =>
+    chore.frequencyDaysByMode.balanced === 14 && !chore.weatherSensitive)], '2023-01-16');
+  const [{ id }] = h.definitions;
+  const gaps = [0, 16, 14, 14, 14, 28, 12, 16, 13, 16, 13, 14, 14, 30, 5];
+  const receiptDelays = [6, 4, 4, 4, 4, 4, 6, 4, 5, 3, 4, 4, 4, 0, 0];
+  let performed = '2023-01-10';
+  let previous, receipt;
+  for (const [index, gap] of gaps.entries()) {
+    performed = addDays(performed, gap);
+    const received = addDays(performed, receiptDelays[index]);
+    t.mock.timers.setTime(new Date(received + 'T18:00:00').getTime());
+    previous = await readAdaptivePersonalInside(h.database, id);
+    receipt = await repository.recordPersonalChore(h.database, id, performed);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === published.plan.id);
+  assert.equal(performed, '2023-08-17');
+  assert.equal(entry.cycleBaseDate, '2023-08-26');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-08-24', through: '2023-08-28' });
+  assert.equal(published.state.model.days, 14);
+  assert.equal(published.plan.ruleBaseDate, '2023-08-31');
+  assert.deepEqual(published.plan.cadenceReference, { date: '2023-08-31', radius: 2 });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.deepEqual(restored.plan, previous.plan);
+  assert.equal(restored.planRevision, previous.planRevision);
+});
+
+test('a learned recommendation keeps the displayed plan and its cadence reference through completion and Undo', async t => {
+  const dates = ['2023-09-08', '2023-09-15'];
+  const h = await fixture(t, chores => [chores.find(chore => chore.id === 'liflow-catalog-6.013')], dates[0]);
+  const [{ id }] = h.definitions;
+  for (const date of dates) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  const published = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(published.plan.recommendedDate, '2023-09-22');
+  assert.deepEqual(published.plan.displayedWindow, { from: '2023-09-20', through: '2023-09-24' });
+  assert.deepEqual(published.plan.cadenceReference, { date: '2023-09-29', radius: 2 });
+  h.clock('2023-09-22');
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-09-22');
+  const event = JSON.parse(h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?')
+    .get(receipt.adaptiveOperationId).event_json);
+  assert.deepEqual(event.displayedWindow, { ...published.plan.displayedWindow, revision: published.planRevision });
+  assert.equal(event.planRevision, published.planRevision);
+  assert.deepEqual(event.cadenceReference, published.plan.cadenceReference);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(restored.planRevision, published.planRevision);
+  assert.deepEqual(restored.plan, published.plan);
+
+  const round = await repository.readPersonalChoreDate(h.database, id, restored.plan.id);
+  await repository.movePersonalChoreDate(h.database, { operationId: 'calendar-intent.move-cadence-example',
+    choreId: id, roundId: round.roundId, planRevision: round.planRevision, definition: round.signature,
+    date: '2023-09-23', recordedAt: new Date().toISOString() });
+  assert.equal((await readAdaptivePersonalInside(h.database, id)).plan.cadenceReference, undefined);
+});
+
+test('personal chore completion and Undo keep the active saved version when archived versions have the same dates', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 30 && !chore.weatherSensitive)], '2024-05-01');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const date of ['2024-05-01', '2024-06-01', '2024-07-01']) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  const current = await read();
+  const archived = { ...current.plan, monthlyFallback: { date: '2024-08-16' } };
+  const archivedRevision = sharedDocumentDigest(['adaptive-plan-v1', id, archived]);
+  assert.notEqual(archivedRevision, current.planRevision);
+  await h.database.runAsync('INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?)',
+    archived.id, archivedRevision, id, JSON.stringify(archived), current.inputRevision, new Date().toISOString());
+
+  h.clock(current.plan.recommendedDate);
+  const receipt = await repository.recordPersonalChore(h.database, id, current.plan.recommendedDate);
+  assert.ok(receipt?.adaptiveOperationId);
+  const action = h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?').get(receipt.adaptiveOperationId);
+  assert.equal(JSON.parse(action.event_json).planRevision, current.planRevision);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, current.planRevision);
+  assert.deepEqual(restored.plan, current.plan);
 });
 
 test('a dated private record works for an unscheduled catalog chore and Undo leaves it unregistered', async t => {
@@ -129,6 +672,444 @@ test('actual personal repository generates new-catalog rounds through the adapti
   assert.equal(h.connection.prepare('SELECT count(*) n FROM personal_adaptive_actions').get().n, 0);
   assert.equal(selectDateTasks(overdue.scheduleEntries, overdue.completions, '2027-11-01', 3, overdue.chores, true).length, 8);
   assert.equal(selectDateTasks(overdue.scheduleEntries, overdue.completions, '2027-11-01', 0, overdue.chores).length, 0, 'calendar recommendations do not multiply expired work over future dates');
+});
+
+test('explicit history-based scheduling creates a date after two private records and Undo removes or restores the exact round', async t => {
+  const h = await fixture(t, () => []);
+  const learned = await repository.addPersonalChore(h.database, { name: '布巾の交換', learnCadenceFromHistory: true });
+  const manual = await repository.addPersonalChore(h.database, { name: 'つまみの交換' });
+  const getPlan = () => readAdaptivePersonalInside(h.database, learned.id);
+  assert.equal((await getPlan()).plan, null);
+  assert.deepEqual((await getPlan()).state.policy.initialDays, { frequent: null, balanced: null, relaxed: null });
+  const first = await repository.recordPersonalChore(h.database, learned.id, '2026-11-01');
+  await repository.recordPersonalChore(h.database, manual.id, '2026-11-01');
+  assert.equal((await getPlan()).plan, null);
+  assert.equal((await getPlan()).state.issues.length, 0);
+
+  h.clock('2026-11-08');
+  const second = await repository.recordPersonalChore(h.database, learned.id, '2026-11-08');
+  await repository.recordPersonalChore(h.database, manual.id, '2026-11-08');
+  const { plan } = await getPlan();
+  assert.equal(plan.originalBaseDate, '2026-11-15');
+  assert.equal(plan.displayedWindow, null);
+  assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.choreId === learned.id).suggestedDate, '2026-11-15');
+  assert.ok(!(await h.snapshot()).scheduleEntries.some(entry => entry.choreId === manual.id));
+  assert.equal(await repository.recordPersonalChore(h.database, learned.id, '2026-11-08'), undefined);
+
+  h.clock('2026-11-09');
+  await repository.setChoreEnabled(h.database, learned.id, false);
+  await repository.recordPersonalChore(h.database, learned.id, '2026-11-09');
+  assert.equal((await getPlan()).plan, null);
+  await repository.setChoreEnabled(h.database, learned.id, true);
+  assert.deepEqual((await getPlan()).plan, plan);
+
+  h.clock('2026-11-15');
+  const scheduled = (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === learned.id);
+  const third = await repository.completeChoreWithReceipt(h.database, scheduled);
+  assert.equal((await getPlan()).plan.originalBaseDate, '2026-11-22');
+  assert.equal(await repository.undoCompletionReceipt(h.database, third), true);
+  assert.deepEqual((await getPlan()).plan, plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, second), true);
+  assert.equal((await getPlan()).plan, null);
+  assert.ok(!(await h.snapshot()).scheduleEntries.some(entry => entry.choreId === learned.id));
+  assert.equal(await repository.undoCompletionReceipt(h.database, first), true);
+});
+
+test('the personal recording screen publishes the same first learned date and cancels either receipt in either input order', async t => {
+  const dates = ['2026-11-02', '2026-11-09'];
+  for (const reversed of [false, true]) for (const undoOlderFirst of [false, true]) {
+    await t.test(`save ${reversed ? 'newer' : 'older'} first, undo ${undoOlderFirst ? 'older' : 'newer'} first`, async t => {
+      const h = await fixture(t, () => [], '2026-11-10');
+      const chore = await repository.addPersonalChore(h.database, { name: '初回予測を確認する家事', learnCadenceFromHistory: true });
+      let snapshot = await h.snapshot();
+      const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
+        exportName: 'RecordChoreScreen', props: { onBack() {} }, mocks: {
+          '@/hooks/use-planner-data': { usePlannerData: () => ({ database: h.database, snapshot,
+            refresh: async () => { snapshot = await h.snapshot(); } }) },
+          '@/features/google-sync/coordinator': { syncGoogleTasksAfterLocalCompletion() {} },
+          '@/platform/storage/repository': repository,
+        },
+      });
+      t.after(() => screen.unmount());
+      await screen.change('家事名を検索', chore.name);
+      const row = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === chore.name);
+      const toggle = async (date, done) => {
+        await screen.press('実施日を選択');
+        screen.nodes().find(node => node.type === 'DateTimePicker').props.onValueChange({ type: 'set' }, new Date(date + 'T12:00:00Z'));
+        await screen.flush();
+        await screen.press('実施日の選択を完了');
+        assert.equal(row().props.accessibilityState.checked, !done);
+        row().props.onPress();
+        await screen.flush();
+        assert.equal(row().props.accessibilityState.checked, done);
+        assert.equal(snapshot.completions.some(item => item.choreId === chore.id && item.completedLocalDate === date && item.outcome === 'completed'), done);
+      };
+      const check = async (physical, predicted) => {
+        const { state, plan } = await readAdaptivePersonalInside(h.database, chore.id);
+        assert.equal(state.lastPlanCompletion?.date ?? null, physical);
+        assert.equal(state.lastCompletedDate, physical);
+        assert.equal(h.connection.prepare('SELECT last_completed_date AS date FROM chore_state WHERE chore_id=?').get(chore.id).date, physical);
+        assert.equal(plan?.recommendedDate ?? null, predicted);
+        assert.equal(plan?.displayedWindow ?? null, null);
+        const entries = snapshot.scheduleEntries.filter(entry => entry.choreId === chore.id);
+        assert.deepEqual(entries.map(entry => [entry.suggestedDate, entry.windowStart, entry.windowEnd]), predicted ? [[predicted, predicted, predicted]] : []);
+        assert.equal(selectDateTasks(snapshot.scheduleEntries, snapshot.completions, '2026-11-16', 0, snapshot.chores)
+          .some(task => task.choreId === chore.id && !task.completed), Boolean(predicted));
+      };
+      const [first, second] = reversed ? dates.toReversed() : dates;
+      await toggle(first, true);
+      await check(first, null);
+      await toggle(second, true);
+      await check(dates[1], '2026-11-16');
+      const [remove, remaining] = undoOlderFirst ? dates : dates.toReversed();
+      await toggle(remove, false);
+      await check(remaining, null);
+      await toggle(remaining, false);
+      await check(null, null);
+    });
+  }
+});
+
+test('after the first reversed pair a dated history entry cannot resize or replace a published round', async t => {
+  const h = await fixture(t, () => [], '2026-11-10');
+  const { id } = await repository.addPersonalChore(h.database, { name: '窓枠を拭く', learnCadenceFromHistory: true, windowRadiusDays: 2 });
+  const view = () => readAdaptivePersonalInside(h.database, id);
+  const save = date => repository.recordPersonalChore(h.database, id, date);
+  const newer = await save('2026-11-09');
+  const older = await save('2026-11-02');
+  const initial = await view();
+  const initialEntry = (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id);
+  assert.deepEqual(initial.plan.displayedWindow, { from: '2026-11-14', through: '2026-11-18' });
+  assert.equal(initial.state.lastPlanCompletion.operationId, newer.adaptiveOperationId);
+  assert.equal(await save('2026-11-02'), undefined);
+  const past = await save('2026-11-01');
+  assert.ok(past && !past.adaptiveOperationId);
+  assert.deepEqual(await view(), initial);
+  assert.equal(await repository.undoCompletionReceipt(h.database, past), true);
+  assert.deepEqual(await view(), initial);
+  h.clock('2026-11-16');
+  const following = await save('2026-11-16');
+  assert.equal(await repository.undoCompletionReceipt(h.database, following), true);
+  assert.deepEqual((await view()).plan, initial.plan);
+  assert.equal(await repository.undoCompletionReceipt(h.database, older), true);
+  assert.equal((await view()).plan, null);
+  const different = await save('2026-11-05');
+  assert.ok(different?.adaptiveOperationId);
+  const control = await repository.addPersonalChore(h.database, { name: '同じ履歴の家事', learnCadenceFromHistory: true, windowRadiusDays: 2 });
+  for (const date of ['2026-11-05', '2026-11-09']) await repository.recordPersonalChore(h.database, control.id, date);
+  const ordered = await readAdaptivePersonalInside(h.database, control.id);
+  assert.equal((await view()).plan.originalBaseDate, ordered.plan.originalBaseDate);
+  assert.notEqual((await view()).plan.id, initial.plan.id);
+  assert.equal(await repository.completeChoreWithReceipt(h.database, initialEntry), undefined);
+  assert.equal((await view()).state.lastPlanCompletion.operationId, newer.adaptiveOperationId);
+});
+
+test('fixed dates, unscheduled chores and shared facts cannot start a private history forecast from a reversed pair', async t => {
+  const h = await fixture(t, () => [], '2026-11-10');
+  const fixed = await repository.registerPersonalCalendarChore(h.database, {
+    operationId: 'calendar-intent.initial-order', name: '集荷', date: '2026-11-09', repeat: false,
+  });
+  const manual = await repository.addPersonalChore(h.database, { name: '必要な時に掃除する' });
+  const sharedTarget = await repository.addPersonalChore(h.database, { name: '家族で座布団を干す', learnCadenceFromHistory: true });
+  const shared = { ...sharedTarget, id: 'group-cushions' };
+  const original = await readAdaptivePersonalInside(h.database, fixed.id);
+  const receipts = [];
+  for (const date of ['2026-11-09', '2026-11-02']) {
+    receipts.push(await repository.recordPersonalChore(h.database, fixed.id, date));
+    assert.ok(await repository.recordPersonalChore(h.database, manual.id, date));
+    const count = await repository.mirrorSharedChoreCompletions(h.database, { groupId: 'test-group', chores: [shared], completions: [{
+      id: 'remote-' + date, householdId: house, choreId: shared.id, completedAt: date + 'T01:00:00Z',
+      outcome: 'completed', source: 'inApp', scheduleEntryId: 'round-' + date,
+    }] }, () => {});
+    assert.equal(count, 1);
+  }
+  assert.equal((await h.snapshot()).scheduleEntries.length, 0);
+  assert.equal((await readAdaptivePersonalInside(h.database, sharedTarget.id)).state.lastPlanCompletion, null);
+  assert.equal((await readAdaptivePersonalInside(h.database, fixed.id)).state.lastPlanCompletion.date, '2026-11-09');
+  assert.equal(receipts[1].adaptiveOperationId, undefined);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipts[1]), true);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipts[0]), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, fixed.id)).plan, original.plan);
+});
+
+test('a new history-based date is published by normal completion and Undo restores its frozen plan and width', async t => {
+  const dates = ['2026-01-10', '2026-01-13', '2026-01-16', '2026-01-18', '2026-01-21'];
+  for (const radius of [undefined, 2]) {
+    await t.test(radius === undefined ? 'automatic width' : 'explicit width', async t => {
+      const h = await fixture(t, () => [], dates[0]);
+      const { id } = await repository.addPersonalChore(h.database, {
+        name: 'ふきんを交換する', learnCadenceFromHistory: true, ...(radius === undefined ? {} : { windowRadiusDays: radius }),
+      });
+      const read = () => readAdaptivePersonalInside(h.database, id);
+      for (const date of dates.slice(0, -1)) {
+        h.clock(date);
+        assert.ok((await repository.recordPersonalChore(h.database, id, date))?.adaptiveOperationId);
+      }
+      const previous = await read();
+      h.clock(dates.at(-1));
+      const receipt = await repository.recordPersonalChore(h.database, id, dates.at(-1));
+      assert.ok(receipt?.adaptiveOperationId);
+      const published = await read();
+      const expected = radius === undefined ? '2026-01-24' : '2026-01-23';
+      assert.equal(published.state.lastPlanCompletion.date, dates.at(-1));
+      assert.equal(published.plan.originalBaseDate, expected);
+      assert.deepEqual(published.plan.displayedWindow, radius === undefined ? null : { from: '2026-01-21', through: '2026-01-25' });
+      assert.equal((await h.snapshot()).scheduleEntries.find(row => row.choreId === id).cycleBaseDate, expected);
+      assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+      const restored = await read();
+      assert.equal(restored.planRevision, previous.planRevision);
+      assert.deepEqual(restored.plan, previous.plan);
+      assert.equal(restored.state.learnedBaseDate, previous.state.learnedBaseDate);
+    });
+  }
+});
+
+test('a missed weekly record does not move the next personal chore to a fortnight and Undo restores its published round', async t => {
+  const dates = ['2023-07-02', '2023-07-09', '2023-07-16', '2023-07-23', '2023-07-30', '2023-08-08',
+    '2023-08-13', '2023-08-20', '2023-08-27', '2023-09-03', '2023-09-10', '2023-09-24'];
+  const delays = [3, 0, 3, 3, 0, 0, 0, 0, 0, 1, 0, 0];
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 7 && !chore.weatherSensitive)], dates[0]);
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+
+  let previous;
+  let receipt;
+  for (const [i, date] of dates.entries()) {
+    t.mock.timers.setTime(new Date(addDays(date, delays[i]) + 'T19:00:00').getTime());
+    previous = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, date);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const view = await read();
+  assert.equal(view.state.lastPlanCompletion.date, '2023-09-24');
+  assert.equal(view.plan.originalBaseDate, '2023-10-01');
+  assert.equal(view.plan.displayedWindow, null);
+  assert.equal((await h.snapshot()).scheduleEntries.find(row => row.choreId === id).cycleBaseDate, '2023-10-01');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, previous.planRevision);
+  assert.deepEqual(restored.plan, previous.plan);
+});
+
+test('work rotation keeps the normal period width and Undo restores the adopted day', async t => {
+  const cases = [
+    { interval: 3, radius: 0, dates: '2024-01-15 2024-01-17 2024-01-22 2024-01-28 2024-01-30 2024-02-04 2024-02-10 2024-02-12 2024-02-17 2024-02-23 2024-02-25 2024-03-01 2024-03-07 2024-03-09 2024-03-14 2024-03-20 2024-03-22 2024-03-27 2024-04-02'.split(' ') },
+    { interval: 7, radius: 1, dates: '2023-05-07 2023-05-12 2023-05-19 2023-05-23 2023-05-28 2023-06-04 2023-06-08 2023-06-24 2023-06-29 2023-07-06 2023-07-15 2023-07-21 2023-07-26 2023-07-31 2023-08-23 2023-08-27 2023-09-01 2023-09-12 2023-09-17 2023-09-24 2023-09-28'.split(' ') },
+  ];
+  for (const { interval, radius, dates } of cases) await t.test(`half-width ${radius}`, async test => {
+    const h = await fixture(test, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === interval)], dates[0]);
+    const id = h.definitions[0].id;
+    for (const day of dates.slice(0, -1)) {
+      h.clock(day);
+      assert.ok((await repository.recordPersonalChore(h.database, id, day)).adaptiveOperationId);
+    }
+    const before = await readAdaptivePersonalInside(h.database, id);
+    const target = dates.at(-1);
+    assert.equal(before.plan.originalBaseDate, target);
+    const window = before.plan.displayedWindow;
+    assert.equal(window ? daysBetween(window.from, window.through) : 0, radius * 2);
+    if (radius) {
+      assert.equal(before.plan.cadenceReference?.radius, radius);
+      const stored = h.connection.prepare('SELECT forecast_json FROM personal_adaptive_forecasts WHERE chore_id=? ORDER BY source_sequence DESC LIMIT 1').get(id);
+      const alternatives = JSON.parse(stored.forecast_json).cadenceRecommendation.alternatives;
+      assert.equal(alternatives.dutyPositionCalendar, target);
+      assert.notEqual(alternatives.dutyPreviousRecommendation, target);
+    }
+
+    h.clock(target);
+    const entry = (await h.snapshot()).scheduleEntries.find(row => row.id === before.plan.id);
+    const receipt = await repository.completeChoreWithReceipt(h.database, entry);
+    assert.ok(receipt?.adaptiveOperationId);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await readAdaptivePersonalInside(h.database, id);
+    assert.equal(restored.planRevision, before.planRevision);
+    assert.deepEqual(restored.plan, before.plan);
+  });
+});
+
+test('learning from late records uses the receipt day without changing the actual completion day', async t => {
+  const h = await fixture(t, () => []);
+  const chore = await repository.addPersonalChore(h.database, { name: '玄関マットの交換', learnCadenceFromHistory: true });
+  await repository.recordPersonalChore(h.database, chore.id, '2026-11-01');
+  h.clock('2026-11-05');
+  await repository.recordPersonalChore(h.database, chore.id, '2026-11-04');
+  const before = await readAdaptivePersonalInside(h.database, chore.id);
+  assert.ok(before.plan);
+
+  h.clock('2026-11-12');
+  const receipt = await repository.recordPersonalChore(h.database, chore.id, '2026-11-10');
+  const stored = h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?').get(receipt.adaptiveOperationId);
+  const record = JSON.parse(stored.event_json);
+  assert.equal(record.localDate, '2026-11-10');
+  assert.equal(record.recordedAt, '2026-11-12T01:00:00.000Z');
+  const after = await readAdaptivePersonalInside(h.database, chore.id);
+  assert.equal(after.plan.originalBaseDate, '2026-11-13');
+  assert.equal(after.plan.displayedWindow, null);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, chore.id)).plan, before.plan);
+});
+
+test('a routine recorded later keeps its receipt time without scoring forecasts issued after the actual work', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
+  const [{ id }] = h.definitions;
+  h.clock('2026-11-12');
+  const first = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+  assert.ok(first?.adaptiveOperationId);
+  const firstPlan = await readAdaptivePersonalInside(h.database, id);
+  assert.ok(firstPlan.plan);
+  const issue = h.connection.prepare('SELECT forecast_json FROM personal_adaptive_forecasts WHERE chore_id=? ORDER BY source_sequence DESC LIMIT 1').get(id);
+  assert.equal(JSON.parse(issue.forecast_json).createdAt, '2026-11-12T01:00:00.000Z');
+
+  h.clock('2026-11-13');
+  const second = await repository.recordPersonalChore(h.database, id, '2026-11-08');
+  assert.ok(second?.adaptiveOperationId);
+  const stored = h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?').get(second.adaptiveOperationId);
+  const event = JSON.parse(stored.event_json);
+  assert.equal(event.localDate, '2026-11-08');
+  assert.equal(event.completedAt, second.completedAt);
+  assert.equal(event.recordedAt, '2026-11-13T01:00:00.000Z');
+  const later = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(later.state.lastPlanCompletion.date, '2026-11-08');
+  assert.ok(!later.state.scores.some(score => score.completionId === second.id));
+  assert.equal(await repository.undoCompletionReceipt(h.database, second), true);
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, firstPlan.plan);
+});
+
+test('a late record with an expired next window reopens the weekly routine and Undo restores its prior plan', async t => {
+  for (const learnCadenceFromHistory of [false, true]) await t.test(learnCadenceFromHistory ? 'initial interval unset' : 'configured interval', async t => {
+    const h = await fixture(t, chores => learnCadenceFromHistory ? []
+      : [chores.find(chore => chore.frequencyDaysByMode.balanced === 7)], '2026-09-28');
+    const { id } = learnCadenceFromHistory
+      ? await repository.addPersonalChore(h.database, { name: '寝具を整える', learnCadenceFromHistory }) : h.definitions[0];
+    const view = () => readAdaptivePersonalInside(h.database, id);
+    for (const day of ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']) {
+      h.clock(day);
+      assert.ok((await repository.recordPersonalChore(h.database, id, day))?.adaptiveOperationId);
+    }
+    const before = await view();
+    assert.equal(before.plan.originalBaseDate, '2026-11-02');
+
+    h.clock('2026-11-09');
+    const today = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+    assert.ok(today?.adaptiveOperationId);
+    assert.equal((await view()).plan.originalBaseDate, '2026-11-09');
+    assert.equal(await repository.undoCompletionReceipt(h.database, today), true);
+    assert.deepEqual((await view()).plan, before.plan);
+
+    h.clock('2026-11-10');
+    const late = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+    assert.ok(late?.adaptiveOperationId);
+    assert.equal(late.completedLocalDate, '2026-11-02');
+    const next = await view();
+    assert.equal(next.plan.originalBaseDate, '2026-11-16');
+    assert.equal(next.plan.displayedWindow, null);
+    assert.equal(next.state.lastPlanCompletion.date, '2026-11-02');
+
+    h.clock('2026-11-11');
+    const following = await repository.recordPersonalChore(h.database, id, '2026-11-11');
+    assert.ok(following?.adaptiveOperationId);
+    assert.equal(await repository.undoCompletionReceipt(h.database, following), true);
+    const reopened = await view();
+    assert.deepEqual(reopened.plan, next.plan);
+    if (learnCadenceFromHistory) assert.equal(reopened.state.learnedBaseDate, next.plan.originalBaseDate);
+
+    await repository.updatePlannerSettings(h.database, {
+      frequencyMode: 'balanced', restDays: [1, 3, 5], heavyDailyLimit: 2, normalDailyLimit: 3,
+    });
+    assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id).cycleBaseDate, '2026-11-16');
+
+    assert.equal(await repository.undoCompletionReceipt(h.database, late), true);
+    const restored = await view();
+    assert.equal(restored.planRevision, before.planRevision);
+    assert.deepEqual(restored.plan, before.plan);
+  });
+});
+
+test('custom automatic chores recover expired recommendations at their own execution width', async t => {
+  for (const { radius, learnCadence } of [{ radius: 0 }, { radius: 2 }, { radius: 2, learnCadence: true }]) {
+    await t.test(`half-width ${radius}, ${learnCadence ? 'inferred' : 'configured'}`, async t => {
+      const h = await fixture(t, () => [], '2026-09-28');
+      const { id } = await repository.addPersonalChore(h.database, {
+        name: '寝具を整える', windowRadiusDays: radius,
+        ...(learnCadence ? { learnCadenceFromHistory: true } : { intervalDays: 7 }),
+      });
+      const view = () => readAdaptivePersonalInside(h.database, id);
+      for (const date of ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26']) {
+        h.clock(date);
+        assert.ok((await repository.recordPersonalChore(h.database, id, date))?.adaptiveOperationId);
+      }
+      const previous = await view();
+      h.clock(addDays('2026-11-09', radius));
+      const inWindow = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+      assert.ok(inWindow?.adaptiveOperationId);
+      assert.equal((await view()).plan.originalBaseDate, '2026-11-09');
+      assert.equal(await repository.undoCompletionReceipt(h.database, inWindow), true);
+      assert.deepEqual((await view()).plan, previous.plan);
+
+      h.clock(addDays('2026-11-09', radius + 1));
+      const expired = await repository.recordPersonalChore(h.database, id, '2026-11-02');
+      assert.ok(expired?.adaptiveOperationId);
+      const recovered = await view();
+      assert.equal(recovered.plan.originalBaseDate, '2026-11-16');
+      assert.deepEqual(recovered.plan.displayedWindow, radius ? { from: '2026-11-14', through: '2026-11-18' } : null);
+      assert.equal(recovered.state.lastPlanCompletion.date, '2026-11-02');
+
+      h.clock('2026-11-13');
+      const following = await repository.recordPersonalChore(h.database, id, '2026-11-13');
+      assert.ok(following?.adaptiveOperationId);
+      assert.equal(await repository.undoCompletionReceipt(h.database, following), true);
+      assert.deepEqual((await view()).plan, recovered.plan);
+      await repository.updatePlannerSettings(h.database, {
+        frequencyMode: 'balanced', restDays: [1, 3, 5], heavyDailyLimit: 2, normalDailyLimit: 3,
+      });
+      const stored = (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id);
+      assert.equal(stored.cycleBaseDate, '2026-11-16');
+      assert.equal(daysBetween(stored.windowStart, stored.windowEnd), radius * 2);
+
+      assert.equal(await repository.undoCompletionReceipt(h.database, expired), true);
+      assert.deepEqual((await view()).plan, previous.plan);
+    });
+  }
+});
+
+test('older personal records inform a new prediction without moving the existing round or counting canceled work', async t => {
+  for (const learnCadenceFromHistory of [false, true]) await t.test(learnCadenceFromHistory ? 'initial interval unset' : 'configured interval', async test => {
+    const h = await fixture(test, chores => learnCadenceFromHistory ? []
+      : [chores.find(chore => chore.frequencyDaysByMode.balanced === 14)]);
+    const { id } = learnCadenceFromHistory
+      ? await repository.addPersonalChore(h.database, { name: '寝具を整える', learnCadenceFromHistory }) : h.definitions[0];
+    h.clock('2026-11-02');
+    await repository.recordPersonalChore(h.database, id, '2026-11-02');
+    h.clock('2026-11-08');
+    await repository.recordPersonalChore(h.database, id, '2026-11-08');
+    const getState = () => readAdaptivePersonalInside(h.database, id);
+    const before = await getState();
+    assert.ok(before.plan);
+
+    h.clock('2026-11-09');
+    const known = await repository.recordPersonalChore(h.database, id, '2026-11-04');
+    const canceled = await repository.recordPersonalChore(h.database, id, '2026-11-06');
+    assert.ok(known && canceled && !known.adaptiveOperationId && !canceled.adaptiveOperationId);
+    assert.deepEqual((await getState()).plan, before.plan);
+    assert.equal(await repository.undoCompletionReceipt(h.database, canceled), true);
+
+    const record = receipt => JSON.parse(h.connection.prepare('SELECT event_json FROM personal_adaptive_actions WHERE operation_id=?')
+      .get(receipt.adaptiveOperationId).event_json);
+    const complete = async day => {
+      h.clock(day);
+      const entry = (await h.snapshot()).scheduleEntries.find(row => row.choreId === id);
+      return repository.completeChoreWithReceipt(h.database, entry);
+    };
+    const next = await complete('2026-11-15');
+    assert.deepEqual(record(next).historyEvidenceDates, ['2026-11-04']);
+    const published = await getState();
+    assert.equal(published.state.lastPlanCompletion.date, '2026-11-15');
+    assert.equal(await repository.undoCompletionReceipt(h.database, known), true);
+    assert.deepEqual((await getState()).plan, published.plan);
+    assert.equal(await repository.undoCompletionReceipt(h.database, next), true);
+    assert.deepEqual((await getState()).plan, before.plan);
+    assert.equal(record(await complete('2026-11-16')).historyEvidenceDates, undefined);
+  });
 });
 
 test('actual two-week personal backlog retains its first missed round and frozen window after a month without treating missed slots as completed', async t => {
@@ -601,4 +1582,405 @@ test('Undo reopens a future automatic round under the current holiday budget and
   const unchanged = await undoAfterEdit(0, 15);
   assert.deepEqual(unchanged.plan, reopened.plan);
   assert.equal(unchanged.planRevision, reopened.planRevision);
+});
+
+test('a confirmed five-day routine publishes the existing zero-width recommendation after its weekly break', async t => {
+  const start = '2026-01-05';
+  const h = await fixture(t, () => [], start);
+  const { id } = await repository.addPersonalChore(h.database, { name: '弁当箱を片付ける', intervalDays: 1, windowRadiusDays: 0 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  let receipt, prior;
+  for (let offset = 0; offset < 40; offset++) {
+    if (offset % 7 >= 5) continue;
+    const actual = addDays(start, offset);
+    t.mock.timers.setTime(new Date(actual + 'T18:00:00').getTime());
+    if (offset === 39) prior = await read();
+    receipt = await repository.recordPersonalChore(h.database, id, actual);
+    assert.ok(receipt?.adaptiveOperationId);
+  }
+  const next = await read();
+  assert.equal(next.state.policy.fixedDays, null);
+  assert.equal(next.plan.ruleBaseDate, '2026-02-14');
+  assert.equal(next.plan.originalBaseDate, '2026-02-16');
+  assert.equal(next.plan.displayedWindow, null);
+  const snapshot = await h.snapshot();
+  assert.equal(snapshot.scheduleEntries.find(row => row.choreId === id).cycleBaseDate, '2026-02-16');
+  assert.equal(selectDateTasks(snapshot.scheduleEntries, snapshot.completions, '2026-02-14', 0, snapshot.chores)
+    .some(row => row.choreId === id && !row.completed), false);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, prior.plan);
+  assert.equal(restored.planRevision, prior.planRevision);
+});
+
+test('recording a custom automatic chore uses a supported next date while retaining its configured width and Undo', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Europe/Zurich';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const history = [
+    ['07-16', '07-16'], ['07-14', '07-17'], ['07-20', '07-24'], ['07-23', '07-24'],
+    ['07-27', '07-31'], ['07-30', '07-31'], ['08-05', '08-07'], ['08-10', '08-14'],
+    ['08-13', '08-14'], ['08-21', '08-21'], ['08-24', '08-28'], ['08-27', '08-28'],
+    ['08-31', '09-04'], ['09-03', '09-04'], ['09-07', '09-07'], ['09-10', '09-11'],
+    ['09-14', '09-14'], ['09-17', '09-18'], ['09-21', '09-25'], ['09-24', '09-25'],
+    ['09-28', '10-02'], ['10-05', '10-09'],
+  ];
+  const h = await fixture(t, () => [], '2023-07-16');
+  t.mock.timers.setTime(Date.parse('2023-07-16T17:00:00Z'));
+  const { id } = await repository.addPersonalChore(h.database, { name: '資源を仕分ける', intervalDays: 4 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const [performed, received] of history) {
+    t.mock.timers.setTime(Date.parse(`2023-${received}T17:00:00Z`));
+    assert.ok(await repository.recordPersonalChore(h.database, id, `2023-${performed}`));
+  }
+  const before = await read();
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-10-08');
+  assert.ok(receipt?.adaptiveOperationId);
+  const next = await read();
+  assert.equal(next.state.policy.fixedDays, null);
+  assert.equal(next.plan.ruleBaseDate, '2023-10-11');
+  assert.equal(next.plan.originalBaseDate, '2023-10-12');
+  assert.equal(next.plan.displayedWindow, null);
+  assert.equal((await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id).suggestedDate, '2023-10-12');
+
+  await repository.updatePlannerSettings(h.database, {
+    frequencyMode: 'balanced', restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3,
+  });
+  assert.equal((await read()).plan.originalBaseDate, '2023-10-12');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, before.plan);
+  assert.equal(restored.planRevision, before.planRevision);
+});
+
+test('a confirmed second weekly slot remains visible after gaps in the completion log', async t => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = 'Asia/Tokyo';
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  const h = await fixture(t, () => [], '2023-09-07');
+  t.mock.timers.setTime(Date.parse('2023-09-07T10:00:00Z'));
+  const { id } = await repository.addPersonalChore(h.database, { name: '間隔を空けて行う家事', intervalDays: 4 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  const history = [
+    ['09-07', '09-07'], ['09-13', '09-13'], ['09-10', '09-14'], ['09-17', '09-17'],
+    ['09-20', '09-20'], ['09-27', '09-27'], ['10-01', '10-04'],
+  ];
+  for (const [performed, received] of history) {
+    t.mock.timers.setTime(Date.parse(`2023-${received}T10:00:00Z`));
+    assert.ok(await repository.recordPersonalChore(h.database, id, `2023-${performed}`));
+  }
+  const before = await read();
+  t.mock.timers.setTime(Date.parse('2023-10-11T10:00:00Z'));
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-10-11');
+  assert.ok(receipt?.adaptiveOperationId);
+  const entry = (await h.snapshot()).scheduleEntries.find(row => row.choreId === id);
+  assert.equal(entry.suggestedDate, '2023-10-15');
+  assert.equal(entry.windowStart, entry.windowEnd);
+  assert.equal((await read()).plan.ruleBaseDate, '2023-10-18');
+
+  await repository.updatePlannerSettings(h.database, {
+    frequencyMode: 'balanced', restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3,
+  });
+  assert.equal((await read()).plan.originalBaseDate, '2023-10-15');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.plan, before.plan);
+  assert.equal(restored.planRevision, before.planRevision);
+});
+
+test('personal holiday preference selects an available day without widening the window and Undo restores the prior round', async t => {
+  const history = ['2026-09-05', '2026-09-19', '2026-10-03', '2026-10-17', '2026-10-30'];
+  const scenarios = [
+    { name: 'first completion and a holiday in the existing window', dates: ['2026-11-06'], radius: 2, replan: true,
+      enabled: true, date: '2026-11-21', from: '2026-11-18', through: '2026-11-22' },
+    { name: 'recorded holidays do not move an existing period boundary', dates: history, radius: 0,
+      enabled: true, date: '2026-11-13', from: '2026-11-13', through: '2026-11-13' },
+    { name: 'a holiday in the window cannot be used when it is closed', dates: ['2026-11-06'], radius: 2,
+      enabled: true, closed: '2026-11-21', date: '2026-11-20', from: '2026-11-18', through: '2026-11-22' },
+    { name: 'holiday preference is off', dates: history, radius: 0,
+      enabled: false, date: '2026-11-13', from: '2026-11-13', through: '2026-11-13' },
+    { name: 'one completion does not support shifting a window', dates: ['2026-11-06'], radius: 0,
+      enabled: true, date: '2026-11-20', from: '2026-11-20', through: '2026-11-20' },
+  ];
+  for (const scenario of scenarios) {
+    await t.test(scenario.name, async subtest => {
+      const h = await fixture(subtest, () => [], scenario.dates[0], [6]);
+      const old = await repository.loadPersonalPlacementPreferences(h.database);
+      const day = { allowedBands: [{ startMinute: 540, endMinute: 1020 }] };
+      await repository.savePersonalPlacementPreferences(h.database, { ...old,
+        dayTypes: { workday: day, holiday: day },
+        dayOverrides: scenario.closed ? [{ date: scenario.closed, maximumMinutes: 0 }] : [],
+      }, old);
+      const chore = await repository.addPersonalChore(h.database, { name: '休日の実施記録', intervalDays: 14 });
+      await repository.updateChoreSettings(h.database, chore.id, { load: 'normal',
+        holidayPriority: scenario.enabled, windowRadiusDays: scenario.radius });
+      for (const date of scenario.dates.slice(0, -1)) {
+        h.clock(date);
+        assert.ok(await repository.recordPersonalChore(h.database, chore.id, date));
+      }
+      const read = () => readAdaptivePersonalInside(h.database, chore.id);
+      const before = await read();
+      const actual = scenario.dates.at(-1);
+      h.clock(actual);
+      const receipt = await repository.recordPersonalChore(h.database, chore.id, actual);
+      assert.ok(receipt?.adaptiveOperationId);
+      const after = await read();
+      const entry = (await h.snapshot()).scheduleEntries.find(item => item.id === after.plan.id);
+      assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], [scenario.date, scenario.from, scenario.through]);
+      assert.equal(after.plan.originalBaseDate, scenario.dates.length === 1 ? '2026-11-20' : '2026-11-13');
+      assert.equal(after.plan.fallback, false);
+      if (scenario.replan) {
+        await repository.updatePlannerSettings(h.database, { frequencyMode: 'balanced',
+          restDays: [6], heavyDailyLimit: 2, normalDailyLimit: 2 });
+        const replanned = await read();
+        assert.notEqual(replanned.inputRevision, after.inputRevision);
+        assert.equal(replanned.plan.recommendedDate, scenario.date);
+        assert.deepEqual(replanned.plan.displayedWindow, after.plan.displayedWindow);
+      }
+      assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+      const restored = await read();
+      assert.deepEqual(restored.plan, before.plan);
+      assert.equal(restored.planRevision, before.planRevision);
+    });
+  }
+});
+
+test('a repeated weekly break with a missing weekday moves only the automatic zero-width recommendation', async t => {
+  const start = '2026-01-05';
+  const cases = [
+    { name: 'one observed break', days: 12, fixed: false, recommended: '2026-01-17' },
+    { name: 'two observed breaks', days: 19, fixed: false, recommended: '2026-01-26' },
+    { name: 'explicitly fixed daily', days: 19, fixed: true, recommended: '2026-01-24' },
+  ];
+  for (const scenario of cases) {
+    await t.test(scenario.name, async subtest => {
+      const h = await fixture(subtest, () => [], start);
+      const { id } = await repository.addPersonalChore(h.database, { name: '平日に繰り返す家事', intervalDays: 1, windowRadiusDays: 0 });
+      if (scenario.fixed) await repository.updateChoreSettings(h.database, id, { cycleDays: 1 });
+      const read = () => readAdaptivePersonalInside(h.database, id);
+      let before, receipt;
+      for (let offset = 0; offset < scenario.days; offset++) {
+        if (offset % 7 >= 5 || offset % 7 === 2) continue;
+        const actual = addDays(start, offset);
+        subtest.mock.timers.setTime(new Date(actual + 'T18:00:00').getTime());
+        if (offset === scenario.days - 1) before = await read();
+        receipt = await repository.recordPersonalChore(h.database, id, actual);
+        assert.ok(receipt?.adaptiveOperationId);
+      }
+      const after = await read();
+      const snapshot = await h.snapshot();
+      const scheduled = snapshot.scheduleEntries.find(entry => entry.id === after.plan.id);
+      assert.deepEqual([scheduled.suggestedDate, scheduled.windowStart, scheduled.windowEnd],
+        [scenario.recommended, scenario.recommended, scenario.recommended]);
+      if (scenario.name === 'two observed breaks') assert.equal(after.plan.ruleBaseDate, '2026-01-24');
+      assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+      const restored = await read();
+      assert.equal(restored.planRevision, before.planRevision);
+      assert.deepEqual(restored.plan, before.plan);
+    });
+  }
+});
+
+test('changing global frequency keeps a calendar date chosen for this round, including after completion and Undo', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.id === 'liflow-catalog-6.013')], '2023-09-08');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const date of ['2023-09-08', '2023-09-15']) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  h.clock('2023-09-16');
+  const limits = { restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3 };
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'frequent' });
+
+  const current = await read();
+  const target = await repository.readPersonalChoreDate(h.database, id, current.plan.id);
+  const chosen = '2023-09-25';
+  await repository.movePersonalChoreDate(h.database, { operationId: 'calendar-intent.manual-date-across-frequency',
+    choreId: id, roundId: target.roundId, planRevision: target.planRevision, definition: target.signature,
+    date: chosen, recordedAt: new Date().toISOString() });
+  const edited = await read();
+  assert.equal(edited.plan.manualDate, chosen);
+
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'balanced' });
+  const kept = await read();
+  assert.equal(kept.state.policy.mode, 'balanced');
+  assert.equal(kept.planRevision, edited.planRevision);
+  assert.deepEqual(kept.plan, edited.plan);
+  const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === edited.plan.id);
+  assert.deepEqual([shown.suggestedDate, shown.windowStart, shown.windowEnd], [chosen, chosen, chosen]);
+
+  h.clock(chosen);
+  const receipt = await repository.recordPersonalChore(h.database, id, chosen);
+  assert.ok(receipt?.adaptiveOperationId);
+  const next = await read();
+  assert.notEqual(next.plan.id, edited.plan.id);
+  assert.equal(next.plan.manualDate, undefined);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, edited.planRevision);
+  assert.deepEqual(restored.plan, edited.plan);
+});
+
+test('resuming an alternating personal cycle advances its interval on the first recorded completion', async t => {
+  const history = ['2025-01-01', '2025-01-04', '2025-01-09', '2025-01-12', '2025-01-17',
+    '2025-01-20', '2025-01-25', '2025-01-28', '2025-02-02'];
+  const h = await fixture(t, () => [], history[0]);
+  const { id } = await repository.addPersonalChore(h.database, { name: '交互の周期で行う家事', intervalDays: 4 });
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const date of history) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  assert.equal((await read()).state.model.method, 'alternating');
+  h.clock('2025-02-03');
+  const limits = { restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3 };
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'frequent' });
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'balanced' });
+  const before = await read();
+  assert.equal(before.state.model.method, 'alternating');
+
+  h.clock('2025-02-05');
+  const receipt = await repository.recordPersonalChore(h.database, id, '2025-02-05');
+  const after = await read();
+  assert.equal(after.state.model.nextOrdinal, before.state.model.nextOrdinal + 1);
+  assert.equal(after.plan.recommendedDate, '2025-02-10');
+  assert.equal(after.plan.displayedWindow, null);
+  assert.ok(after.plan.slot);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.deepEqual(restored.state.model, before.state.model);
+  assert.deepEqual(restored.plan, before.plan);
+  assert.equal(restored.planRevision, before.planRevision);
+});
+
+for (const blocked of [false, true]) {
+  test(`an observed return to alternating intervals ${blocked ? 'keeps the ordinary slot if the new dates are booked' : 'keeps the next phase after an omitted slot'}`, async t => {
+    const previousZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.after(() => {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    });
+    const history = ['2025-01-24', '2025-01-31', '2025-02-11', '2025-02-18', '2025-03-01', '2025-03-08',
+      '2025-03-19', '2025-03-26', '2025-04-06', '2025-04-13', '2025-04-24', '2025-05-01', '2025-05-12', '2025-05-30'];
+    const h = await fixture(t, () => [], history[0]);
+    const { id } = await repository.addPersonalChore(h.database, { name: '交互に繰り返す家事', intervalDays: 9 });
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const date of history) {
+      h.clock(date);
+      assert.ok(await repository.recordPersonalChore(h.database, id, date));
+    }
+    h.clock('2025-06-06');
+    if (blocked) for (let day = 14; day <= 20; day++) {
+      await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+        ...newEventDraft(`2025-06-${day}`, 'Asia/Tokyo'), title: '検証用の終日予定', startMinute: 0, endMinute: 1439,
+      } });
+    }
+    const before = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, '2025-06-06');
+    const after = await read();
+    const shown = (await h.snapshot()).scheduleEntries.find(item => item.id === after.plan.id);
+    assert.equal(shown.suggestedDate, blocked ? '2025-06-13' : '2025-06-17');
+    assert.equal(after.plan.displayedWindow, null);
+    assert.ok(after.plan.slot);
+    assert.equal(after.state.placementFallback, undefined);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, before.plan);
+    assert.equal(restored.planRevision, before.planRevision);
+  });
+}
+
+
+for (const blocked of [false, true]) {
+  test(`a confirmed return to a weekly chore ${blocked ? 'keeps the previous estimate when the restored day is busy' : 'retains the available date without widening the period'}`, async t => {
+    const previousZone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    t.after(() => {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    });
+    const history = ['2024-03-03', '2024-03-09', '2024-03-16', '2024-03-23', '2024-03-30', '2024-04-06',
+      '2024-04-13', '2024-04-20', '2024-04-27', '2024-05-04', '2024-05-11', '2024-07-11', '2024-07-18'];
+    const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 7 && !chore.weatherSensitive)], history[0]);
+    const [{ id }] = h.definitions;
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const date of history) {
+      t.mock.timers.setTime(Date.parse(date + 'T10:00:00Z'));
+      assert.ok(await repository.recordPersonalChore(h.database, id, date));
+    }
+    t.mock.timers.setTime(Date.parse('2024-07-24T10:00:00Z'));
+    if (blocked) await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+      ...newEventDraft('2024-07-31', 'Asia/Tokyo'), title: '検証用の終日予定', startMinute: 0, endMinute: 1439,
+    } });
+    const before = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, '2024-07-24');
+    const after = await read();
+    const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === after.plan.id);
+    assert.equal(shown.suggestedDate, blocked ? '2024-08-01' : '2024-07-31');
+    assert.equal(after.plan.displayedWindow, null);
+    assert.ok(after.plan.slot);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, before.plan);
+    assert.equal(restored.planRevision, before.planRevision);
+  });
+}
+
+test('an older private record keeps the current round and can restore the second weekday on the next completion', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 3 && !chore.weatherSensitive)], '2023-05-12');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  await repository.recordPersonalChore(h.database, id, '2023-05-12');
+  const original = await read();
+  h.clock('2023-05-15');
+  await repository.recordPersonalChore(h.database, id, '2023-05-09');
+  const afterHistory = await read();
+  assert.deepEqual(afterHistory.plan, original.plan);
+  assert.equal(afterHistory.planRevision, original.planRevision);
+  h.clock('2023-05-19');
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-05-19');
+  const entry = (await h.snapshot()).scheduleEntries.find(chore => chore.choreId === id);
+  assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], ['2023-05-23', '2023-05-23', '2023-05-23']);
+  assert.deepEqual((await read()).plan.cadenceReference, { date: '2023-05-22', radius: 0 });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.equal((await read()).planRevision, original.planRevision);
+});
+
+test('redoing a backdated personal completion scores the forecast from before its actual day', async t => {
+  const oldZone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  t.after(() => { if (oldZone === undefined) delete process.env.TZ; else process.env.TZ = oldZone; });
+  const h = await fixture(t, () => [], '2025-05-05');
+  const { id } = await repository.addPersonalChore(h.database, { name: '再入力の確認', intervalDays: 4 });
+  const records = [
+    ['05-02', '05-05'], ['05-06', '05-06'], ['05-13', '05-19'], ['05-16', '05-19'], ['05-30', '06-02'],
+    ['06-03', '06-09'], ['06-06', '06-09'], ['06-13', '06-13'], ['06-10', '06-16'], ['06-18', '06-23'],
+    ['06-20', '06-23'], ['06-24', '06-30'], ['07-02', '07-07'], ['07-08', '07-08'], ['07-18', '07-18'],
+    ['07-15', '07-21'], ['07-20', '07-21'],
+  ];
+  for (const [actual, recorded] of records) {
+    t.mock.timers.setTime(Date.parse(`2025-${recorded}T23:00:00Z`));
+    await repository.recordPersonalChore(h.database, id, `2025-${actual}`);
+  }
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  const before = await read();
+  t.mock.timers.setTime(Date.parse('2025-07-28T23:00:00Z'));
+  const close = () => repository.recordPersonalChore(h.database, id, '2025-07-27');
+  const receipt = await close();
+  const first = await read();
+  assert.equal(first.plan.recommendedDate, '2025-07-31');
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.equal((await read()).planRevision, before.planRevision);
+  await close();
+  const redone = await read();
+  assert.deepEqual(redone.state.model, first.state.model);
+  assert.equal(redone.plan.recommendedDate, first.plan.recommendedDate);
 });

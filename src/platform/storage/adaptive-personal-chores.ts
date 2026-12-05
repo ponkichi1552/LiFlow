@@ -1,16 +1,18 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { LocalDate } from '../../domain/shared/types';
 import { addDays, parseLocalDate } from '../../domain/scheduling/local-date.ts';
-import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
+import { personalCadenceUsesHistory, replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
 import type { AdaptiveHistoryEvent, AdaptiveHistoryPolicy, AdaptiveHistoryState, AdaptivePriorForecast } from '../../domain/scheduling/adaptive/history';
 import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
+import { validatePersonalCadenceReference } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { calendarChorePlacement, type ChoreCalendarTiming } from '../../domain/chores/calendar-timing.ts';
 
 type Fingerprint = (value: unknown) => string;
 export type AdaptivePersonalOperation = { operationId: string; recordedAt: string } & (
   | { type: 'settings'; mode?: AdaptiveHistoryPolicy['mode']; enabled?: boolean; fixedDays?: number | null;
       initialDays?: AdaptiveHistoryPolicy['initialDays']; policyVersion?: string; schedule?: AdaptiveHistoryPolicy['schedule'] | null }
-  | { type: 'complete'; completionId: string; roundId: string; planRevision: string; date: LocalDate; timeZone: string; origin: 'personal' | 'shared' }
+  | { type: 'complete'; completionId: string; roundId: string; planRevision: string | null; date: LocalDate; completedAt?: string; timeZone: string; origin: 'personal' | 'shared';
+      historyEvidenceDates?: readonly LocalDate[] }
   | { type: 'undo'; completionId: string; targetOperationId: string }
 );
 export interface AdaptivePersonalReceipt {
@@ -22,6 +24,7 @@ export interface AdaptivePersonalView {
 }
 export interface AdaptivePersonalPlanning {
   today: LocalDate; now: string; inputRevision: string;
+  recoveryWindowRadius?: number;
   /** Same SQLite transaction/input version as the caller's completion, definition and Google Outbox writes. */
   plan(input: { roundId: string; state: AdaptiveHistoryState; previous: AdaptiveRoundPlacement | null;
     trigger: 'initial' | 'replan' | AdaptivePersonalOperation['type'] }): Promise<AdaptiveRoundPlacement> | AdaptiveRoundPlacement;
@@ -112,6 +115,8 @@ export async function moveAdaptivePersonalRoundInside(database: SQLiteDatabase, 
     ...(ruleBaseDate ? { ruleBaseDate } : {}) } : { ...current.plan, placedBaseDate: input.date, recommendedDate: input.date, manualDate: input.date,
     basicWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) },
     displayedWindow: { from: addDays(input.date, -input.radius), through: addDays(input.date, input.radius) }, slot: null, fallback: false };
+  delete plan.cadenceReference;
+  delete plan.monthlyFallback;
   const revision = fingerprint(['adaptive-plan-v1', choreId, plan]); await assertCurrent();
   await database.runAsync('INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?) ON CONFLICT(round_id,revision) DO NOTHING',
     plan.id, revision, choreId, JSON.stringify(plan), current.inputRevision, input.recordedAt);
@@ -153,7 +158,7 @@ export async function readAllAdaptivePersonalInside(database: SQLiteDatabase): P
   return new Map(rows.map(row => [row.chore_id, viewFromRow(row)]));
 }
 export function adaptivePersonalRoundId(choreId: string, state: AdaptiveHistoryState, fingerprint: Fingerprint): string {
-  return roundIdFor(choreId, state.policy.version, state.lastPlanCompletion?.operationId ?? null, fingerprint);
+  return roundIdFor(choreId, state.policy.version, state.initialHistoryOperationId ?? state.lastPlanCompletion?.operationId ?? null, fingerprint);
 }
 function roundIdFor(choreId: string, policyVersion: string, operationId: string | null, fingerprint: Fingerprint) {
   return `personal-round.${fingerprint(['adaptive-round-v1', choreId, operationId ?? `initial:${policyVersion}`])}`;
@@ -190,6 +195,11 @@ async function preparePublication(database: SQLiteDatabase, choreId: string, sta
   if (plan) {
     for (const date of [plan.originalBaseDate, plan.placedBaseDate, plan.recommendedDate]) parseLocalDate(date);
     if (plan.ruleBaseDate) parseLocalDate(plan.ruleBaseDate);
+    if (plan.cadenceReference) validatePersonalCadenceReference(plan.cadenceReference);
+    if (plan.monthlyFallback) {
+      parseLocalDate(plan.monthlyFallback.date);
+      if (plan.monthlyFallback.reference) validatePersonalCadenceReference(plan.monthlyFallback.reference);
+    }
     for (const window of [plan.basicWindow, plan.displayedWindow]) if (window) {
       parseLocalDate(window.from);
       parseLocalDate(window.through);
@@ -203,7 +213,20 @@ async function preparePublication(database: SQLiteDatabase, choreId: string, sta
   const revision = (previous?.revision ?? 0) + 1;
   // Keep the display projection small. Original events and prior forecasts are
   // retained separately; ordinary screen reads never replay either collection.
-  const projection = { ...state, scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
+  const { placementFallback, cadenceRecommendation, ...persisted } = state;
+  // Keep the accepted learning date when undo or allocation restores another plan.
+  const learnedFallback = Boolean(placementFallback?.originalLearnedBaseDate
+    || trigger === 'replan' && previous?.plan?.monthlyFallback && !previous.plan.cadenceReference);
+  const learnedBaseDate = state.learnedBaseDate && plan && (plan === undoPlan || learnedFallback)
+    ? plan.originalBaseDate : state.learnedBaseDate;
+  let displayedRecommendation = placementFallback && cadenceRecommendation?.date !== plan?.originalBaseDate
+    ? placementFallback.originalRecommendation : cadenceRecommendation;
+  if (trigger === 'replan' && previous?.plan?.monthlyFallback && plan && !plan.monthlyFallback) {
+    displayedRecommendation = plan.cadenceReference ? { date: plan.originalBaseDate, reference: plan.cadenceReference } : undefined;
+  }
+  const projection = { ...persisted, ...(displayedRecommendation ? { cadenceRecommendation: displayedRecommendation } : {}),
+    ...(learnedBaseDate ? { learnedBaseDate } : {}),
+    scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
   return { view: { revision, plan, planRevision, state: projection, inputRevision: planning.inputRevision }, roundId,
     stateJson: JSON.stringify(projection),
     planJson: plan && (previous?.plan?.id !== roundId || previous.planRevision !== planRevision) ? JSON.stringify(plan) : null };
@@ -316,24 +339,49 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     return receipt;
   }
   let event: Omit<AdaptiveHistoryEvent, 'sequence'>; let restoreNonPeriodicRoundId: string | undefined;
+  let recommendCadence: Parameters<typeof replayAdaptiveHistory>[0]['recommendCadence'];
+  let recoverExpiredCadence: Parameters<typeof replayAdaptiveHistory>[0]['recoverExpiredCadence'];
   let undoPlan: AdaptiveRoundPlacement | undefined;
   let personalUndo = false;
   if (operation.type === 'complete') {
-    if (!operation.completionId || !operation.roundId || !operation.planRevision) throw new Error('実施対象の家事回を確認してください。');
-    if (!current.plan || current.plan.id !== operation.roundId) {
+    if (!operation.completionId || !operation.roundId || operation.planRevision !== null && !operation.planRevision)
+      throw new Error('実施対象の家事回を確認してください。');
+    const unplanned = operation.planRevision === null;
+    const last = current.state.lastPlanCompletion;
+    const olderUnplanned = Boolean(last && operation.date < last.date);
+    const canRecordUnplanned = unplanned && (!olderUnplanned || last?.origin === 'personal') && !current.plan && operation.origin === 'personal'
+      && operation.roundId.startsWith('chore-record-') && personalCadenceUsesHistory(current.state.policy);
+    if (unplanned ? !canRecordUnplanned : current.plan?.id !== operation.roundId) {
       const done = await database.getFirstAsync<{ completion_id: string }>(`SELECT completion_id FROM personal_adaptive_actions a WHERE a.chore_id=?
         AND a.round_id=? AND a.action_type='complete' AND NOT EXISTS(SELECT 1 FROM personal_adaptive_actions u WHERE
         u.chore_id=a.chore_id AND u.action_type='undo' AND u.target_operation_id=a.operation_id) ORDER BY a.sequence DESC LIMIT 1`, choreId, operation.roundId);
       return finishWithoutEvent(done ? 'alreadyCompleted' : 'staleRound', done?.completion_id);
     }
-    const frozen = await database.getFirstAsync<{ plan_json: string }>('SELECT plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? AND revision=?', choreId, operation.roundId, operation.planRevision);
+    const frozen = unplanned ? null : await database.getFirstAsync<{ plan_json: string }>(
+      'SELECT plan_json FROM personal_adaptive_plans WHERE chore_id=? AND round_id=? AND revision=?', choreId, operation.roundId, operation.planRevision);
     const plan = frozen ? JSON.parse(frozen.plan_json) as AdaptiveRoundPlacement : null;
+    const automaticallyPlanned = operation.origin === 'personal' && plan && !plan.manualDate && !plan.manualTime;
+    const policy = current.state.policy;
+    if (automaticallyPlanned && policy.fixedDays === null && policy.initialDays[policy.mode] !== null
+      && !policy.schedule?.calendarTiming && !policy.schedule?.once && policy.schedule?.monthlyDay === undefined) {
+      ({ recommendPersonalCadence: recommendCadence } = await import('../../domain/scheduling/adaptive/recommendation.ts'));
+    }
+    const usesLearning = Boolean(recommendCadence)
+      || Boolean(automaticallyPlanned || canRecordUnplanned) && personalCadenceUsesHistory(policy);
+    if (usesLearning && operation.completedAt && operation.date < planning.today) {
+      ({ recoverExpiredPersonalCadence: recoverExpiredCadence } = await import('../../domain/scheduling/adaptive/expired-cadence.ts'));
+    }
+    const historyEvidenceDates = usesLearning ? operation.historyEvidenceDates : undefined;
     event = { operationId: operation.operationId, recordedAt: operation.recordedAt, type: 'complete', completionId: operation.completionId,
       roundId: operation.roundId, localDate: operation.date, timeZone: operation.timeZone, origin: operation.origin,
+      ...(operation.completedAt === undefined ? {} : { completedAt: operation.completedAt }),
+      ...(unplanned && olderUnplanned ? { initialHistoryBackfill: true } : {}),
+      ...(historyEvidenceDates?.length ? { historyEvidenceDates } : {}),
       mode: current.state.policy.mode, initialDays: current.state.policy.initialDays[current.state.policy.mode],
-      displayedWindow: plan ? plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow } : null : 'missing',
-      ...(operation.origin === 'personal' ? { cadenceChange: plan && !plan.manualDate && !plan.manualTime ? 1 : false } : {}),
-      ...(operation.origin === 'personal' && plan && !plan.manualDate && !plan.manualTime ? { regularity: 1 } : {}),
+      displayedWindow: plan && plan.displayedWindow ? { revision: operation.planRevision, ...plan.displayedWindow }
+        : plan || unplanned ? null : 'missing',
+      ...(operation.origin === 'personal' ? { cadenceChange: automaticallyPlanned ? 1 : false } : {}),
+      ...(automaticallyPlanned ? { regularity: 1, ...(plan.cadenceReference ? { cadenceReference: plan.cadenceReference } : {}) } : {}),
       ...(operation.origin === 'personal' && plan && !plan.displayedWindow ? { displayedDate: plan.recommendedDate } : {}),
       ...(plan ? { planRevision: operation.planRevision } : {}),
       ...(plan ? { ruleDate: plan.ruleBaseDate ?? plan.originalBaseDate } : {}) } as Omit<AdaptiveHistoryEvent, 'sequence'>;
@@ -362,8 +410,13 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   digest, JSON.stringify(event), '{}');
   const sequence = inserted.lastInsertRowId;
   const history = await historyInside(database, choreId);
-  const state = replayAdaptiveHistory({ ...history, fingerprint, capture: { afterOperationId: operation.operationId,
-    forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
+  const learnCadence = history.policy.learnFromHistory
+    && (operation.type === 'settings' || personalCadenceUsesHistory(current.state.policy))
+    && history.events.filter(event => event.type === 'complete' && event.origin === 'personal').length >= 2
+    ? (await import('../../domain/scheduling/adaptive/learn-cadence.ts')).inferPersonalCadence : undefined;
+  const state = replayAdaptiveHistory({ ...history, fingerprint, recommendCadence, learnCadence, recoverExpiredCadence,
+    recoveryWindowRadius: planning.recoveryWindowRadius, capture: { afterOperationId: operation.operationId,
+      forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
   if (personalUndo && operation.type === 'undo' && undoPlan && planning.reopenPersonalPlan
     && undoPlan.id === adaptivePersonalRoundId(choreId, state, fingerprint)) {
     undoPlan = await planning.reopenPersonalPlan(undoPlan, state, operation.targetOperationId);
