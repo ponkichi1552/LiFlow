@@ -36,6 +36,20 @@ X-Wing対応版の端末は `EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY` に121
 
 これより古い保存済みキューを読む間は `APPLIANCE_CARE_QUEUE_KEYS` と `APPLIANCE_CARE_QUEUE_ACTIVE_KEY_ID` もワーカーだけに残す。
 
+### X-Wing切り替え時の容量と復旧
+
+受付の最大サイズは、6 MiBのPDFに製品メタデータ12 KiBと暗号化ヘッダーなどを加えた値。旧形式は6,303,861バイト、新形式は6,304,965バイトになる。設定前後に家電専用プロジェクトの `manual-analysis-inputs` で、容量・非公開・MIME `application/octet-stream`・バージョニング無効を読み取る。天気用のプロジェクトは対象外。
+
+```sql
+SELECT id, public, file_size_limit, allowed_mime_types, versioning_status
+FROM storage.buckets
+WHERE id = 'manual-analysis-inputs';
+```
+
+上限を設定する場合は、管理権限のあるStorageクライアントから既存バケットの `PUT /storage/v1/bucket/manual-analysis-inputs` に `{"file_size_limit":6304965}` を送る。更新前に読み取った値を記録し、更新後に同じ項目を照合する。切り戻しでは新方式の受付を止め、受付済みの両方式を処理し終えてから、上限を変更前の値へ戻す。[Supabaseの更新API](https://supabase.com/docs/reference/javascript/storage-updatebucket)・[StorageのHTTPルート](https://github.com/supabase/storage/blob/master/src/http/routes/bucket/updateBucket.ts)
+
+`node --test --test-name-pattern='maximum PDF envelopes' tests/appliance-care-client.test.mjs` は、最大サイズの合成PDFを旧・新形式で暗号化し、通常のHTTP受付から独立ワーカーの復号と1ページの読取まで検査する。ローカルのFirestoreエミュレーターを起動済みなら `FIRESTORE_EMULATOR_HOST=127.0.0.1:<port>` を指定すると、新しいテスト専用プロジェクトで同じ検査を実行できる。StorageのHTTP応答、モバイルのネイティブ暗号、本人・端末確認、AIの受領・結果はテスト用の代替を使う。実配備前には、署名済み端末の通常入口、利用権、新旧の鍵に対応する実ワーカー、受付後の入力削除を合成PDFで別途確認する。
+
 ## 検査
 
 暗号化を含む変更箇所の67件、Firestore実SDKの14件がPASS。最大PDF・700KiB近い結果・二重起動・停止地点・旧claim・別の本人／受付・tag／nonce／digest改ざん・鍵世代変更・キー未設定を検査した。実OpenAIは呼んでいない。暗号化追加前に全3,048件とCloud131件も通過したが、以後は利用者の指定に従い変更箇所だけを検査し、最終全件検査は作業完了時に行う。

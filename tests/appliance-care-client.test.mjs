@@ -1,17 +1,21 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import { generateKeyPairSync } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { createRequire, registerHooks } from 'node:module';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import test from 'node:test';
 import {loadNativeModule} from './helpers/native-module.mjs';
-import { syntheticManual } from './helpers/synthetic-pdf.mjs';
-import { HYBRID_MANUAL_UPLOAD, LEGACY_MANUAL_UPLOAD, MANUAL_UPLOAD_CONTENT_TYPE } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
+import { syntheticManual, syntheticPdf } from './helpers/synthetic-pdf.mjs';
+import { HYBRID_MANUAL_UPLOAD, LEGACY_MANUAL_UPLOAD, MANUAL_METADATA_LIMIT, MANUAL_UPLOAD_CONTENT_TYPE, MAX_MANUAL_BYTES } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
 import { readManualUploadEnvelope, readManualUploadPrivateKeys } from '../server/appliance-care-api/src/manual-upload-server.mjs';
 import { prepareEncryptedAnalysisQueueInput, decodeAnalysisQueueInput } from '../server/appliance-care-api/src/analysis-queue-input.mjs';
 import { createPublicApiAccess, publicJobId, publicKey } from '../server/appliance-care-api/src/public-access.mjs';
 import { createApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
+import { createSupabaseAnalysisInputStore } from '../server/appliance-care-api/src/supabase-analysis-input.mjs';
+import { createFirestoreUsageStore } from '../server/appliance-care-api/src/firestore-usage-store.mjs';
+import { runAnalysisQueueBatch } from '../server/appliance-care-api/src/analysis-queue-worker.mjs';
 import { publicStoreFixture } from './helpers/appliance-public-store.mjs';
 
 registerHooks({ resolve(specifier, context, nextResolve) {
@@ -272,32 +276,32 @@ test('PDF-only mobile analysis submits no product fields and accepts the same-ca
   } finally { globalThis.fetch = original; }
 });
 
+async function syntheticXWingEncapsulation(recipient) {
+  const { cipherText, sharedSecret } = xwing.encapsulate(recipient);
+  const result = new Uint8Array(cipherText.length + sharedSecret.length);
+  result.set(cipherText);
+  result.set(sharedSecret, cipherText.length);
+  sharedSecret.fill(0);
+  return result;
+}
+
 test('a hybrid-configured mobile PDF survives the existing queue format and will not fall back to X25519', async t => {
   configureManualUpload(t);
-  const envName = 'EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY';
-  const previous = process.env[envName];
+  const previous = process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
   const restoreKey = () => {
-    if (previous === undefined) delete process.env[envName];
-    else process.env[envName] = previous;
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
+    else process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY = previous;
   };
   t.after(restoreKey);
   const seed = new Uint8Array(32).fill(17);
-  process.env[envName] = Buffer.from(xwing.keygen(seed).publicKey).toString('hex');
+  process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY = Buffer.from(xwing.keygen(seed).publicKey).toString('hex');
   const keys = readManualUploadPrivateKeys({ APPLIANCE_CARE_XWING_PRIVATE_KEYS: JSON.stringify([Buffer.from(seed).toString('hex')]) });
   const manual = syntheticManual();
   let posts = 0;
   const owner = 'synthetic-owner';
   const { decodeUploadedManual } = await import('../server/appliance-care-api/src/uploaded-manual.mjs');
   const source = decodeUploadedManual(manual);
-  const nativeKem = async recipient => {
-    const { cipherText, sharedSecret } = xwing.encapsulate(recipient);
-    const result = new Uint8Array(cipherText.length + sharedSecret.length);
-    result.set(cipherText);
-    result.set(sharedSecret, cipherText.length);
-    sharedSecret.fill(0);
-    return result;
-  };
-  globalThis.syntheticPdfXWing = nativeKem;
+  globalThis.syntheticPdfXWing = syntheticXWingEncapsulation;
   t.after(() => { delete globalThis.syntheticPdfXWing; });
   let requestKey; let jobId; let serverAdmissions = 0;
   const store = publicStoreFixture().store;
@@ -346,10 +350,148 @@ test('a hybrid-configured mobile PDF survives the existing queue format and will
   assert.ok(requestKey.startsWith('encrypted-manual-v1:'), 'deduplication remains the same across upload formats');
   delete globalThis.syntheticPdfXWing;
   assert.equal((await analyzeApplianceCareRequest(input, 'https://hybrid-api.example.test')).code, 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE');
-  globalThis.syntheticPdfXWing = nativeKem;
-  process.env[envName] = 'invalid';
+  globalThis.syntheticPdfXWing = syntheticXWingEncapsulation;
+  process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY = 'invalid';
   assert.equal((await analyzeApplianceCareRequest(input, 'https://hybrid-malformed.example.test')).code, 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE');
   assert.equal(posts, 1);
+});
+
+test('maximum PDF envelopes pass the public upload route, key-specific worker lease and private bucket limit', async t => {
+  const { encryptManualUpload } = await import('../src/features/appliance-care/manual-upload-crypto.ts');
+  const legacyKeys = configureManualUpload(t);
+  const seed = Buffer.alloc(32, 23);
+  const hybridKeys = readManualUploadPrivateKeys({ APPLIANCE_CARE_XWING_PRIVATE_KEYS: JSON.stringify([seed.toString('hex')]) });
+  const allKeys = new Map([...legacyKeys, ...hybridKeys]);
+  const previousHybrid = process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
+  t.after(() => {
+    if (previousHybrid === undefined) delete process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
+    else process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY = previousHybrid;
+    delete globalThis.syntheticPdfXWing;
+  });
+  delete process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY;
+  globalThis.syntheticPdfXWing = syntheticXWingEncapsulation;
+
+  // Whitespace before the trailer fills one PDF page without changing the xref offsets.
+  const original = syntheticPdf();
+  const trailer = original.indexOf('trailer');
+  const pdf = Buffer.concat([original.subarray(0, trailer), Buffer.alloc(MAX_MANUAL_BYTES - original.length, 32), original.subarray(trailer)]);
+  const manual = { base64: pdf.toString('base64'), rightsConfirmed: true };
+  const principal = { uid: 'synthetic-max-owner', anonymous: false, deviceId: publicKey('synthetic-max-device'),
+    installationId: 'synthetic-max-installation', reinstallProtection: 'verified' };
+  let firestore;
+  if (process.env.FIRESTORE_EMULATOR_HOST) {
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST, /^127\.0\.0\.1:\d+$/u);
+    const serverRequire = createRequire(new URL('../server/appliance-care-api/package.json', import.meta.url));
+    const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+    const { getFirestore } = serverRequire('firebase-admin/firestore');
+    const projectId = 'demo-pdf-' + randomUUID().slice(0, 8);
+    const app = initializeApp({ projectId }, projectId);
+    firestore = getFirestore(app);
+    t.after(async () => { await firestore.terminate(); await deleteApp(app); });
+  } else {
+    firestore = publicStoreFixture().firestore;
+  }
+  const objects = new Map();
+  assert.equal(LEGACY_MANUAL_UPLOAD.maximumBytes, 6_303_861);
+  assert.equal(HYBRID_MANUAL_UPLOAD.maximumBytes, 6_304_965);
+  let limit = LEGACY_MANUAL_UPLOAD.maximumBytes;
+  let puts = 0;
+  const analysisInputStore = createSupabaseAnalysisInputStore({
+    APPLIANCE_CARE_INPUT_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    APPLIANCE_CARE_INPUT_SUPABASE_SECRET: 'sb_secret_synthetic',
+  }, async (url, options) => {
+    const path = new URL(url).pathname;
+    const name = path.split('/').at(-1);
+    if (options.method === 'POST') {
+      assert.equal(options.headers['content-type'], 'application/octet-stream');
+      assert.match(path, /^\/storage\/v1\/object\/manual-analysis-inputs\/[0-9a-f-]+\.bin$/u);
+      puts++;
+      if (options.body.length > limit) return new Response(null, { status: 413 });
+      objects.set(name, Buffer.from(options.body));
+      return new Response(null, { status: 200 });
+    }
+    if (options.method === 'DELETE') {
+      for (const key of JSON.parse(options.body).prefixes) objects.delete(key);
+      return new Response(null, { status: 200 });
+    }
+    assert.match(path, /^\/storage\/v1\/object\/authenticated\/manual-analysis-inputs\//u);
+    assert.ok(objects.has(name));
+    return new Response(objects.get(name));
+  });
+  const gateway = createFirestoreUsageStore({ firestore, analysisInputStore });
+  const oldWorker = createFirestoreUsageStore({ firestore, analysisInputStore, manualUploadPrivateKeys: legacyKeys });
+  const worker = createFirestoreUsageStore({ firestore, analysisInputStore, manualUploadPrivateKeys: allKeys });
+  const access = createPublicApiAccess({ store: gateway,
+    verifyIdToken: async () => ({ uid: principal.uid, firebase: { sign_in_provider: 'google.com' } }),
+    verifyDevice: async () => principal });
+  const server = createApplianceCareHttpServer({ publicAccess: { ...access, uploadKeyIds: [...allKeys.keys()] }, dependencies: {} });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const route = 'http://127.0.0.1:' + server.address().port + '/api/appliance-care/jobs';
+  await oldWorker.heartbeatAnalysisWorker();
+
+  for (const [label, format] of [['v1', LEGACY_MANUAL_UPLOAD], ['v2', HYBRID_MANUAL_UPLOAD]]) {
+    await t.test(label, async () => {
+      const admission = 'synthetic-maximum-envelope-' + label;
+      const identity = { manufacturer: 'Fixture', productName: 'PDF', modelNumber: label };
+      // The client preserves product metadata bytes. A benign space-padded field exercises its exact 12 KiB ceiling.
+      identity.manufacturer += ' '.repeat(MANUAL_METADATA_LIMIT - Buffer.byteLength(JSON.stringify(identity)));
+      if (format === HYBRID_MANUAL_UPLOAD) {
+        process.env.EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY = Buffer.from(xwing.keygen(seed).publicKey).toString('hex');
+      }
+      const { body, contentType } = await encryptManualUpload({ ...identity, manual }, principal.uid, admission);
+      assert.equal(body.byteLength, format.maximumBytes);
+      assert.equal(contentType, format.contentType);
+      const post = () => fetch(route, { method: 'POST', headers: { authorization: 'Bearer synthetic-test',
+        'x-idempotency-key': admission, 'content-type': contentType }, body });
+      const initialUsage = (await gateway.usage(principal)).used;
+      if (format === HYBRID_MANUAL_UPLOAD) {
+        const initialPuts = puts;
+        const noLease = await post();
+        assert.equal(noLease.status, 503);
+        assert.equal((await noLease.json()).code, 'ANALYSIS_WORKER_UNAVAILABLE');
+        assert.equal(puts, initialPuts);
+        await worker.heartbeatAnalysisWorker();
+        for (const undersizedLimit of [LEGACY_MANUAL_UPLOAD.maximumBytes, format.maximumBytes - 1]) {
+          limit = undersizedLimit;
+          const tooLarge = await post();
+          assert.equal(tooLarge.status, 503);
+          assert.equal((await tooLarge.json()).code, 'TEMPORARY_NETWORK_ERROR');
+        }
+        assert.equal(objects.size, 0);
+        assert.equal((await gateway.usage(principal)).used, initialUsage);
+        assert.equal(await gateway.lookupAdmission(principal, admission), null);
+        limit = format.maximumBytes;
+      }
+      const beforePuts = puts;
+      const accepted = await post();
+      assert.equal(accepted.status, 202);
+      const { jobId } = await accepted.json();
+      const retry = await post();
+      assert.equal(retry.status, 202);
+      assert.equal((await retry.json()).jobId, jobId);
+      assert.equal(puts, beforePuts + 1);
+      assert.equal(objects.size, 1);
+      assert.equal((await gateway.usage(principal)).used, initialUsage + 1);
+      if (format === HYBRID_MANUAL_UPLOAD) assert.equal(await oldWorker.claimAnalysis(jobId), null);
+      let calls = 0;
+      const result = await runAnalysisQueueBatch({ store: format === LEGACY_MANUAL_UPLOAD ? oldWorker : worker,
+        authorize: async () => {}, createDependencies: (_signal, options) => options,
+        async analyze(input, { onInputAccepted }) {
+          calls++;
+          assert.equal(input.manual.pages, 1);
+          assert.deepEqual(input.manual.bytes, pdf);
+          assert.equal(input.modelNumber, label);
+          onInputAccepted();
+          return { status: 'verified', synthetic: true };
+        }, monitor() {} });
+      assert.equal(calls, 1);
+      assert.equal(result.settled, 1);
+      assert.equal((await gateway.read(principal, jobId)).result.status, 'verified');
+      assert.equal(objects.size, 0);
+    });
+  }
 });
 
 test('PDF-only mobile results accept null identity when the care is bound to the uploaded manual', async t => {
