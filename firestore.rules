@@ -365,6 +365,48 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
         allow delete: if ownerOf(group(groupId));
       }
+      // A server-owned opt-in stages encrypted candidates only. This exchange never grants group access or writes active keys.
+      match /familyKeyEnrollment/{id} {
+        allow get: if id == 'policy' && memberOf(group(groupId));
+      }
+      match /familyKeyStages/{enrollmentId} {
+        function currentStage(g) {
+          let p = get(/databases/$(database)/documents/sharingGroups/$(groupId)/familyKeyEnrollment/policy).data;
+          return memberOf(g) && g.schemaVersion == 2 && !g.rotationRequired && g.revokedUserIds.size() == 0
+            && p.schemaVersion == 1 && p.enabled == true && validProofDigest(enrollmentId) && p.enrollmentId == enrollmentId
+            && p.keyVersion == g.keyVersion && p.baseRosterDigest == hashing.sha256(g.rosterJson).toHexString().lower();
+        }
+        function validStageRecord(d, g, maxSize) {
+          return d.schemaVersion == 1 && d.baseRosterDigest == hashing.sha256(g.rosterJson).toHexString().lower()
+            && d.keyVersion == g.keyVersion + 1 && d.createdAt == request.time
+            && d.recordJson is string && d.recordJson.size() > 0 && d.recordJson.size() <= maxSize
+            && d.digest == hashing.sha256(d.recordJson).toHexString().lower();
+        }
+        function authorizedDevice(g, deviceId) {
+          return deviceId in g.deviceOwners && g.deviceOwners[deviceId] == request.auth.uid;
+        }
+        function readableDevice(deviceId) {
+          let g = group(groupId);
+          return currentStage(g) && deviceId in g.deviceOwners && (request.auth.uid == g.ownerUserId || authorizedDevice(g, deviceId));
+        }
+        allow get: if currentStage(group(groupId));
+        allow create: if currentStage(afterGroup(groupId)) && ownerOf(afterGroup(groupId))
+          && request.resource.data.keys().hasOnly(['schemaVersion','baseRosterDigest','keyVersion','createdAt','recordJson','digest','deviceId'])
+          && request.resource.data.deviceId == afterGroup(groupId).ownerDeviceId && validStageRecord(request.resource.data, afterGroup(groupId), 420000);
+        match /capabilities/{deviceId} {
+          allow get: if readableDevice(deviceId);
+          allow create: if currentStage(afterGroup(groupId)) && authorizedDevice(afterGroup(groupId), deviceId)
+            && request.resource.data.keys().hasOnly(['schemaVersion','baseRosterDigest','keyVersion','createdAt','recordJson','digest','deviceId'])
+            && request.resource.data.deviceId == deviceId && validStageRecord(request.resource.data, afterGroup(groupId), 4000);
+        }
+        match /receipts/{deviceId} {
+          allow get: if readableDevice(deviceId);
+          allow create: if currentStage(afterGroup(groupId)) && authorizedDevice(afterGroup(groupId), deviceId)
+            && request.resource.data.keys().hasOnly(['schemaVersion','baseRosterDigest','keyVersion','createdAt','recordJson','digest','deviceId','proposalDigest'])
+            && request.resource.data.deviceId == deviceId && validStageRecord(request.resource.data, afterGroup(groupId), 1200)
+            && request.resource.data.proposalDigest == get(/databases/$(database)/documents/sharingGroups/$(groupId)/familyKeyStages/$(enrollmentId)).data.digest;
+        }
+      }
       // Negotiated, temporary delivery. Only the Admin worker can activate erasure;
       // it independently requires every current device to have seeded its local archive.
       match /deliveryControl/{id} {

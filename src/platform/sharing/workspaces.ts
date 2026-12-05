@@ -785,8 +785,29 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
     };
     const synchronize = sync;
     const maintenanceFollowups = new WeakSet<Promise<unknown>>();
+    let enrollmentFollowup: Promise<unknown> | undefined;
+    async function prepareKeyEnrollment() {
+      access.assertWritable();
+      const current = access.archive()?.at(-1);
+      if (!current?.body.members.find(member => member.userId === userId)?.devices.some(device => device.identity.deviceId === identity.deviceId)) return;
+      const { getNativeSharingXWing } = await import('./native-xwing.ts');
+      const kem = getNativeSharingXWing();
+      if (!kem) return;
+      const { createFamilyKeyEnrollment } = await import('./family-key-enrollment.ts');
+      access.assertWritable();
+      const preparation = createFamilyKeyEnrollment({ firestore: getSharingServices().firestore, current, identity, userId,
+        checkAccount: access.assertWritable, crypto: nativeSharingCrypto, kem, vault: sharingSecureVault });
+      await preparation.advance();
+    }
     sync = options => {
       const task = synchronize(options);
+      if (process.env.EXPO_PUBLIC_SHARING_KEY_ENROLLMENT === '1' && options?.force && options.budgetMs === undefined && !enrollmentFollowup) {
+        const followup = task.then(async result => {
+          if (!result.waitingForApproval && result.complete) await prepareKeyEnrollment();
+        });
+        enrollmentFollowup = followup;
+        void followup.catch(() => undefined).finally(() => { if (enrollmentFollowup === followup) enrollmentFollowup = undefined; });
+      }
       if (options?.budgetMs === undefined && !maintenanceFollowups.has(task)) {
         maintenanceFollowups.add(task);
         void task.then(result => {

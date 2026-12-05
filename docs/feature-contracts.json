@@ -18065,5 +18065,73 @@
         "name": "${platform} Back during a pending shared permission request never enables notifications from a departed editor"
       }
     ]
+  },
+  {
+    "feature": "x-wing-device-enrollment",
+    "tests": [
+      {
+        "file": "tests/sharing-xwing-key-delivery.test.mjs",
+        "name": "device enrollment survives restarts, keeps separate scoped keys and does not replace a lost registered seed"
+      },
+      {
+        "file": "tests/sharing-xwing-key-delivery.test.mjs",
+        "name": "a capability is published only after the generated seed is durably saved"
+      }
+    ]
+  },
+  {
+    "feature": "family-x-wing-readiness-and-legacy-history",
+    "tests": [
+      {
+        "file": "tests/sharing-family-key-generation.test.mjs",
+        "name": "every device of every member confirms the same fresh hybrid key; old generations remain recoverable on the old reader"
+      },
+      {
+        "file": "tests/sharing-family-key-generation.test.mjs",
+        "name": "commit requires individually signed decryption proofs for precisely this proposal and the unchanged roster"
+      }
+    ],
+    "cloudTests": [
+      {
+        "file": "tests/sharing-family-key-enrollment.integration.mjs",
+        "name": "staging uses the real Firestore exchange and freshly reopened vaults while preserving active family data"
+      }
+    ]
+  },
+  {
+    "feature": "private-calendar-x-wing-readiness-and-legacy-history",
+    "tests": [
+      {
+        "file": "tests/sharing-private-calendar-hybrid.test.mjs",
+        "name": "private device settings retain old keys and data while mixed, then rotate a fresh hybrid-only generation after every device decrypts the issuer challenge"
+      },
+      {
+        "file": "tests/sharing-private-calendar-hybrid.test.mjs",
+        "name": "private Calendar verifies the actual challenge preimage and bounded sixteen-device authority before publication"
+      },
+      {
+        "file": "tests/sharing-private-calendar-hybrid.test.mjs",
+        "name": "private Calendar rejects signed same-epoch classical delivery, recipient key substitution and lost seeds without rewriting approved state"
+      }
+    ],
+    "cloudTests": [
+      {
+        "file": "tests/sharing-private-calendar-cloud.integration.mjs",
+        "name": "private calendar hybrid enrollment is opt-in, bound to the current approved device and immutable"
+      },
+      {
+        "file": "tests/sharing-private-calendar-hybrid-authority.integration.mjs",
+        "name": "private authority service refuses production cutover and commits an isolated transition only after matching all immutable issuer challenges and confirmations"
+      }
+    ]
+  },
+  {
+    "feature": "x-wing-pdf-upload-maximum-envelope",
+    "tests": [
+      {
+        "file": "tests/appliance-care-client.test.mjs",
+        "name": "maximum PDF envelopes pass the public upload route, key-specific worker lease and private bucket limit"
+      }
+    ]
   }
 ]
