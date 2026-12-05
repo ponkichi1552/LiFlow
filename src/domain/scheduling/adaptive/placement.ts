@@ -29,6 +29,8 @@ export interface AdaptivePlacementTask {
   holidayPriority?: boolean;
   weatherSensitive?: boolean;
   outdoorDrying?: LaundryDryingWindow;
+  /** When reopening an automatically allocated round, keep its feasible issued slot. */
+  retainFeasibleSlot?: boolean;
   searchNearbyIfBlocked?: boolean;
 }
 export interface LaundryDryingWindow { minutes: number; allowsIndoor: boolean }
@@ -306,7 +308,7 @@ export function placeAdaptiveRounds(input: {
       && (task.purpose !== 'automatic' || date > tomorrow) && (task.purpose !== 'direct' || date === task.baseDate)
       && (!task.fixedDaily || date === task.baseDate);
   }
-  function optionsFor(task: typeof tasks[number], nearbyDays?: readonly AdaptivePlacementDay[]) {
+  function optionsFor(task: typeof tasks[number], nearbyDays?: readonly AdaptivePlacementDay[], exact?: InstantSpan) {
     if (task.minutes === null || (!nearbyDays && !task.windows.length)) return [];
     const minutes = task.minutes;
     const earliest = task.windows.reduce((date, window) => date < window.from ? date : window.from, task.baseDate);
@@ -344,8 +346,9 @@ export function placeAdaptiveRounds(input: {
           const start = drying ? boundary - minutes * minute : boundary;
           if (start >= free.start && start < free.end) starts.add(start);
         }
-        for (const start of [...starts].sort((a, b) => a - b)) {
+        for (const start of exact ? [exact.start] : [...starts].sort((a, b) => a - b)) {
           const slot = { start, end: start + minutes * minute };
+          if (exact && slot.end !== exact.end) continue;
           if (slot.start < free.start || slot.end > free.end || slot.start >= day.bounds.end) continue;
           const portions = charges({ roundId: task.id, date: day.date, minutes: task.minutes, load: task.load, slot });
           const represented = portions.reduce((sum, part) => sum + part.minutes, 0);
@@ -399,6 +402,13 @@ export function placeAdaptiveRounds(input: {
   }
   const blocked: typeof available = [];
   for (const task of available) {
+    const previous = task.retainFeasibleSlot ? task.previous : undefined;
+    const day = previous && dayByDate.get(previous.recommendedDate);
+    if (previous?.slot && day && optionsFor(task, [day], previous.slot).length) {
+      result.set(task.id, previous);
+      reserve({ roundId: task.id, date: previous.recommendedDate, minutes: task.minutes, load: task.load, slot: previous.slot });
+      continue;
+    }
     const choices = optionsFor(task);
     let selected: PlacementChoice | undefined;
     let chosen: WindowCandidate | undefined;

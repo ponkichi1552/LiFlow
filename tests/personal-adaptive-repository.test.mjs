@@ -561,3 +561,44 @@ test('a write on the same cold connection invalidates captured rows before the p
   assert.equal(current.chores.find(chore => chore.id === removed).enabled, false);
   assert.ok(!current.scheduleEntries.some(entry => entry.choreId === removed));
 });
+
+test('Undo reopens a future automatic round under the current holiday budget and preserves the issued window', async t => {
+  const h = await fixture(t, () => [], '2026-11-01', [7]);
+  const chore = await repository.addPersonalChore(h.database, { name: '週次の家事', intervalDays: 7, windowRadiusDays: 1 });
+  await repository.recordPersonalChore(h.database, chore.id, '2026-11-01');
+  h.clock('2026-11-02');
+  const read = () => readAdaptivePersonalInside(h.database, chore.id);
+  const setBudget = async (workday, holiday) => {
+    const previous = await repository.loadPersonalPlacementPreferences(h.database);
+    await repository.savePersonalPlacementPreferences(h.database, { ...previous, dayTypes: {
+      workday: { maximumMinutes: workday }, holiday: { maximumMinutes: holiday },
+    } }, previous);
+  };
+  const undoAfterEdit = async (workday, holiday) => {
+    const receipt = await repository.recordPersonalChore(h.database, chore.id, '2026-11-02');
+    assert.ok(receipt);
+    await setBudget(workday, holiday);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const current = await read();
+    const entry = (await h.snapshot()).scheduleEntries.find(item => item.choreId === chore.id);
+    assert.equal(entry.suggestedDate, current.plan.recommendedDate);
+    return current;
+  };
+  const before = await read();
+  assert.equal(before.plan.recommendedDate, '2026-11-08');
+  assert.ok(before.plan.slot);
+  const shifted = await undoAfterEdit(45, 0);
+  assert.equal(shifted.plan.recommendedDate, '2026-11-07');
+  assert.ok(shifted.plan.slot);
+  assert.equal(shifted.plan.id, before.plan.id);
+  assert.deepEqual(shifted.plan.displayedWindow, before.plan.displayedWindow);
+  const blocked = await undoAfterEdit(0, 0);
+  assert.equal(blocked.plan.slot, null);
+  assert.deepEqual(blocked.plan.displayedWindow, before.plan.displayedWindow);
+  const reopened = await undoAfterEdit(0, 15);
+  assert.equal(reopened.plan.recommendedDate, '2026-11-08');
+  assert.ok(reopened.plan.slot);
+  const unchanged = await undoAfterEdit(0, 15);
+  assert.deepEqual(unchanged.plan, reopened.plan);
+  assert.equal(unchanged.planRevision, reopened.planRevision);
+});

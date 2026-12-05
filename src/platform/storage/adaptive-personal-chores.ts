@@ -25,6 +25,8 @@ export interface AdaptivePersonalPlanning {
   /** Same SQLite transaction/input version as the caller's completion, definition and Google Outbox writes. */
   plan(input: { roundId: string; state: AdaptiveHistoryState; previous: AdaptiveRoundPlacement | null;
     trigger: 'initial' | 'replan' | AdaptivePersonalOperation['type'] }): Promise<AdaptiveRoundPlacement> | AdaptiveRoundPlacement;
+  /** Revalidate a receipt's automatic reservation against later scheduling inputs. */
+  reopenPersonalPlan?(previous: AdaptiveRoundPlacement, state: AdaptiveHistoryState, completionOperationId: string): Promise<AdaptiveRoundPlacement>;
   assertInputsCurrent(): Promise<void> | void;
 }
 
@@ -262,6 +264,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   }
   let event: Omit<AdaptiveHistoryEvent, 'sequence'>; let restoreNonPeriodicRoundId: string | undefined;
   let undoPlan: AdaptiveRoundPlacement | undefined;
+  let personalUndo = false;
   if (operation.type === 'complete') {
     if (!operation.completionId || !operation.roundId || !operation.planRevision) throw new Error('実施対象の家事回を確認してください。');
     if (!current.plan || current.plan.id !== operation.roundId) {
@@ -289,6 +292,7 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
     if (!target || target.completion_id !== operation.completionId) throw new Error('取り消す個人家事を確認してください。');
     if (target.undone) return finishWithoutEvent('alreadyUndone', operation.completionId);
     const completed = JSON.parse(target.event_json) as Extract<AdaptiveHistoryEvent, { type: 'complete' }>;
+    personalUndo = completed.origin === 'personal';
     if (completed.initialDays === null) restoreNonPeriodicRoundId = target.round_id;
     const revision = completed.planRevision ?? (completed.displayedWindow && completed.displayedWindow !== 'missing' ? completed.displayedWindow.revision : undefined);
     const frozen = revision
@@ -307,6 +311,10 @@ export async function applyAdaptivePersonalOperationInside(database: SQLiteDatab
   const history = await historyInside(database, choreId);
   const state = replayAdaptiveHistory({ ...history, fingerprint, capture: { afterOperationId: operation.operationId,
     forRoundId: operationId => roundIdFor(choreId, history.policy.version, operationId, fingerprint), createdAt: planning.now } });
+  if (personalUndo && operation.type === 'undo' && undoPlan && planning.reopenPersonalPlan
+    && undoPlan.id === adaptivePersonalRoundId(choreId, state, fingerprint)) {
+    undoPlan = await planning.reopenPersonalPlan(undoPlan, state, operation.targetOperationId);
+  }
   const next = await publishInside(database, choreId, state, current, planning, operation.type, fingerprint, restoreNonPeriodicRoundId, undoPlan);
   if (next.roundId) {
     const captured = state.forecast;

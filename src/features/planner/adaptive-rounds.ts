@@ -14,6 +14,7 @@ import { calendarChorePlacement } from '../../domain/chores/calendar-timing.ts';
 export interface AdaptiveRoundRequest {
   roundId: string; chore: ChoreDefinition; state: AdaptiveHistoryState; previous: PersonalAdaptiveRoundPlacement | null;
   trigger: 'initial' | 'replan' | 'settings' | 'complete' | 'undo';
+  retainFeasibleSlot?: boolean;
   /** A whole-mode update protects today's/tomorrow's existing round, unlike a direct individual edit. */
   globalModeChange?: boolean;
 }
@@ -55,7 +56,7 @@ export function planPersonalAdaptiveRounds(input: {
       && chore.userWindowRadiusDays === undefined ? state.regularBaseDate : undefined;
     if (preferredDate && preferredDate !== baseDate) ruleBases.set(roundId, baseDate);
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
-      purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
+      purpose, retainFeasibleSlot: request.retainFeasibleSlot, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
       searchNearbyIfBlocked: Boolean(anchor) && personalAdaptiveSearchesNearby(chore, state.policy),
       windowRadiusDays: chore.userWindowRadiusDays, holidayPriority: chore.holidayPriority, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });

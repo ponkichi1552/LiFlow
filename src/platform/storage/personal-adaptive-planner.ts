@@ -4,7 +4,7 @@ import type { LocalDate } from '../../domain/shared/types';
 import type { AdaptivePlacementLoad, AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/placement';
 import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
-import { addDays } from '../../domain/scheduling/local-date.ts';
+import { addDays, daysBetween } from '../../domain/scheduling/local-date.ts';
 import { personalChoreHistoryPolicy, usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
 import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
@@ -223,14 +223,42 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   return views;
 }
 
+async function reopenPersonalPlan(database: SQLiteDatabase, input: PersonalAdaptiveContext,
+  views: Map<string, AdaptivePersonalView>, previous: AdaptiveRoundPlacement, state: AdaptivePersonalView['state'], completionOperationId: string) {
+  if (!state.model || state.policy.fixedDays !== null || state.policy.schedule || previous.manualTime
+    || adaptiveRoundIsProtected(previous, input.today, personalAdaptiveModelIsDaily(state.model))
+    || (previous.displayedWindow?.from ?? previous.recommendedDate) <= input.today
+    || input.suppressedChoreIds?.has(state.policy.choreId)) return previous;
+  const chore = input.chores.find(item => item.id === state.policy.choreId);
+  if (!chore || !chore.enabled || chore.archived) return previous;
+
+  // The first publication of the next round records the input version used
+  // by this completion. Later replacements and Undo must not change this evidence.
+  const next = await database.getFirstAsync<{ input_revision: string }>(`SELECT p.input_revision
+    FROM personal_adaptive_actions a JOIN personal_adaptive_plans p ON p.chore_id=a.chore_id
+      AND p.round_id=json_extract(a.receipt_json,'$.activeRoundId') AND p.round_id<>a.round_id
+    WHERE a.operation_id=? ORDER BY p.rowid LIMIT 1`, completionOperationId);
+  if (!next || next.input_revision === input.fingerprint([input.sourceRevision, completionOperationId])) return previous;
+  const geometry = await input.prepareGeometry();
+  if (!geometry.days.some(day => day.date === previous.recommendedDate)) return previous;
+  const plan = allocate(input, geometry, views, [{ chore, state, previous, roundId: previous.id, trigger: 'replan',
+    retainFeasibleSlot: true }]).get(previous.id)!;
+  if (previous.slot && plan.slot?.start === previous.slot.start && plan.slot.end === previous.slot.end) return previous;
+  const width = (value: AdaptiveRoundPlacement) => value.displayedWindow ? daysBetween(value.displayedWindow.from, value.displayedWindow.through) : 0;
+  if (plan.slot && width(plan) === width(previous)) return plan;
+  return previous.slot ? { ...previous, slot: null, fallback: true } : previous;
+}
+
 /** Same transaction as the completion projection and Google pending status; no whole-app refresh or network here. */
 export async function applyPersonalAdaptiveInside(database: SQLiteDatabase, input: PersonalAdaptiveContext, choreId: string,
   operation: AdaptivePersonalOperation): Promise<AdaptivePersonalReceipt> {
   await requireTransaction(database);
   const views = await readAllAdaptivePersonalInside(database); const current = views.get(choreId);
   if (!current) throw new Error('実施対象の個人家事を初期化してください。');
-  const result = await applyAdaptivePersonalOperationInside(database, choreId, operation,
-    planning(input, input.prepareGeometry, views, operation.operationId), input.fingerprint);
+  const currentPlanning = planning(input, input.prepareGeometry, views, operation.operationId);
+  if (operation.type === 'undo') currentPlanning.reopenPersonalPlan = (previous, state, completionOperationId) =>
+    reopenPersonalPlan(database, input, views, previous, state, completionOperationId);
+  const result = await applyAdaptivePersonalOperationInside(database, choreId, operation, currentPlanning, input.fingerprint);
   // Do not refill other rounds after a completion/Undo. Their next legitimate
   // calendar/settings input change will use the new current reservations.
   return result;
