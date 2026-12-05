@@ -935,6 +935,24 @@ export function replayAdaptiveHistory(input: {
               cadenceRecommendation = { date: next, reference: cadenceRecommendation?.reference ?? reference };
             }
           }
+          // With just two advancing completions, an older history-only day can
+          // precede both. Keep the first round frozen and use it only on this new issue.
+          const older = lastPlanEvent.historyEvidenceDates;
+          if (completions.length === 2 && active.size === 2 && older?.length === 1 && older[0] < completions[0]
+            && initialDays >= 2 && initialDays <= 6 && !policy.schedule && !placementFallback && useOrdinaryWindow
+            && reference.radius === 0 && !cadenceRecommendation?.reference.recoveredAfterExpiry
+            && !cadenceRecommendation?.lateReceiptOriginalDate && daysBetween(completions[0], lastCompletedDate) === 7
+            && (cadenceRecommendation?.date ?? reference.date) === addDays(lastCompletedDate, 7)
+            && events.every(event => event.type !== 'settings' && (event.type !== 'complete' || event.origin === 'personal'))) {
+            const nextGap = 7 - daysBetween(older[0], completions[0]);
+            if (nextGap >= 2 && nextGap <= 5 && Math.abs(nextGap - initialDays) <= 1) {
+              const date = addDays(lastCompletedDate, nextGap);
+              if (date > pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date) {
+                placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
+                cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
+              }
+            }
+          }
           if (Object.keys(recommendation.alternatives).length) {
             forecast.cadenceRecommendation = { ...reference, alternatives: recommendation.alternatives };
           }

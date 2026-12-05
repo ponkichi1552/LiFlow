@@ -1892,3 +1892,23 @@ for (const blocked of [false, true]) {
     assert.equal(restored.planRevision, before.planRevision);
   });
 }
+
+test('an older private record keeps the current round and can restore the second weekday on the next completion', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.frequencyDaysByMode.balanced === 3 && !chore.weatherSensitive)], '2023-05-12');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  await repository.recordPersonalChore(h.database, id, '2023-05-12');
+  const original = await read();
+  h.clock('2023-05-15');
+  await repository.recordPersonalChore(h.database, id, '2023-05-09');
+  const afterHistory = await read();
+  assert.deepEqual(afterHistory.plan, original.plan);
+  assert.equal(afterHistory.planRevision, original.planRevision);
+  h.clock('2023-05-19');
+  const receipt = await repository.recordPersonalChore(h.database, id, '2023-05-19');
+  const entry = (await h.snapshot()).scheduleEntries.find(chore => chore.choreId === id);
+  assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], ['2023-05-23', '2023-05-23', '2023-05-23']);
+  assert.deepEqual((await read()).plan.cadenceReference, { date: '2023-05-22', radius: 0 });
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  assert.equal((await read()).planRevision, original.planRevision);
+});
