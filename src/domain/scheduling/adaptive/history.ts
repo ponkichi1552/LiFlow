@@ -12,7 +12,7 @@ import { pinnedClockAt } from '../zoned-clock.ts';
 import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
 import { coverMonthEnd } from './recommendation/retain-monthly-pattern.mjs';
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
-import { recoverBeforeWeeklyAnchor } from './recommendation/early-weekly-rotation.mjs';
+import { nextAfterCompletedWeeklySlot, recoverBeforeWeeklyAnchor } from './recommendation/early-weekly-rotation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
 import { recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
 import { additionalMonthlyDate } from './recommendation/monthly-cadence-transition.mjs';
@@ -890,11 +890,14 @@ export function replayAdaptiveHistory(input: {
           }
           if (!policy.schedule && !placementFallback && useOrdinaryWindow && reference.radius === 0
             && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate) {
-            const restored = recoverBeforeWeeklyAnchor({ dates: observations, initialDays, ordinary: cadenceRecommendation?.date ?? reference.date,
-              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date, radius: reference.radius, model }) as LocalDate | undefined;
-            if (restored) {
+            const options = { dates: observations, initialDays, ordinary: cadenceRecommendation?.date ?? reference.date,
+              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date, radius: reference.radius, model };
+            const restored = recoverBeforeWeeklyAnchor(options) as LocalDate | undefined;
+            const date = restored ?? nextAfterCompletedWeeklySlot({ ...options, slots: recommendation.alternatives.slots });
+            if (date) {
               placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true };
-              cadenceRecommendation = { date: restored, reference: cadenceRecommendation?.reference ?? reference, restoredBeforeWeeklyAnchor: true };
+              cadenceRecommendation = { date: date as LocalDate, reference: cadenceRecommendation?.reference ?? reference,
+                ...(restored ? { restoredBeforeWeeklyAnchor: true } : {}) };
             }
           }
           if (Object.keys(recommendation.alternatives).length) {

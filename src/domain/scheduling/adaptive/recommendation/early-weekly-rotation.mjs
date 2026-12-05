@@ -3,6 +3,33 @@ import { longRotationPoint } from './work-rotation.mjs';
 
 const dayNumber = date => Date.parse(date) / 86_400_000;
 
+/** Prefer the next weekly occurrence when the received day fits the impending slot. */
+export function nextAfterCompletedWeeklySlot({ dates, issuedOn, ordinary, slots, initialDays }) {
+  if (!slots || initialDays < 5 || initialDays > 9 || dates.length < 5 || dates.at(-1) !== issuedOn) return;
+  const current = dayNumber(ordinary);
+  const ahead = current - dayNumber(issuedOn);
+  if (ahead < 1 || ahead > 2 || dayNumber(slots) !== current + 7) return;
+
+  const recent = dates.slice(-9, -1);
+  let previous;
+  let directWeeks = 0;
+  let exact = 0;
+  for (const date of recent) {
+    const day = dayNumber(date);
+    const offset = ((day - current + 3) % 7 + 7) % 7 - 3;
+    if (Math.abs(offset) > 2) return;
+    const slot = day - offset;
+    if (previous !== undefined) {
+      const gap = slot - previous;
+      if (gap !== 7 && gap !== 14) return;
+      if (gap === 7) directWeeks++;
+    }
+    if (offset === 0) exact++;
+    previous = slot;
+  }
+  if (current - previous === 14 && directWeeks >= 3 && exact >= recent.length * .625) return slots;
+}
+
 /** Check a saved future weekday against a rotation confirmed after an earlier skipped slot. */
 export function recoverBeforeWeeklyAnchor({ dates, initialDays, ordinary, issuedOn, radius, model }) {
   if (radius !== 0 || model?.method !== 'weekly' || model.weeks !== 1 || dates.length < 12
