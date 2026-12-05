@@ -1984,3 +1984,32 @@ test('redoing a backdated personal completion scores the forecast from before it
   assert.deepEqual(redone.state.model, first.state.model);
   assert.equal(redone.plan.recommendedDate, first.plan.recommendedDate);
 });
+
+test('Undo retains a learned weekday round and clears its slot when the new daily budget is zero', async t => {
+  const h = await fixture(t, () => [], '2025-01-06', [6, 7]);
+  const { id } = await repository.addPersonalChore(h.database, { name: '布巾を交換する', learnCadenceFromHistory: true });
+  for (let offset = 0; offset < 5; offset++) {
+    const date = addDays('2025-01-06', offset);
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  const before = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(before.state.model.days, 1);
+  assert.equal(before.plan.recommendedDate, '2025-01-13');
+  assert.ok(before.plan.slot);
+
+  const early = '2025-01-11';
+  h.clock(early);
+  const receipt = await repository.recordPersonalChore(h.database, id, early);
+  assert.ok(receipt);
+  const preferences = await repository.loadPersonalPlacementPreferences(h.database);
+  await repository.savePersonalPlacementPreferences(h.database,
+    { ...preferences, dayTypes: { workday: { maximumMinutes: 0 }, holiday: { maximumMinutes: 0 } } }, preferences);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+
+  const restored = await readAdaptivePersonalInside(h.database, id);
+  assert.equal(restored.plan.id, before.plan.id);
+  assert.equal(restored.plan.recommendedDate, before.plan.recommendedDate);
+  assert.deepEqual(restored.plan.displayedWindow, before.plan.displayedWindow);
+  assert.equal(restored.plan.slot, null);
+});
