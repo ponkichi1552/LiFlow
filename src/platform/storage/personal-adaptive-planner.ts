@@ -3,13 +3,15 @@ import type { ChoreDefinition, ChoreScheduleEntry, ChoreState, FrequencyMode } f
 import type { LocalDate } from '../../domain/shared/types';
 import type { AdaptivePlacementLoad } from '../../domain/scheduling/adaptive/placement';
 import type { PersonalAdaptiveRoundPlacement as AdaptiveRoundPlacement } from '../../domain/scheduling/adaptive/personal-models';
-import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans } from '../../domain/scheduling/adaptive/placement.ts';
+import { adaptiveDryingSuitability, adaptivePlacementSearchExtent, adaptiveWindowRadius, unionInstantSpans,
+  weeklyAvailabilityDates } from '../../domain/scheduling/adaptive/placement.ts';
 import { personalAdaptiveRepresentativeDays, personalAdaptiveNextIntervalDays, personalAdaptiveModelIsDaily } from '../../domain/scheduling/adaptive/personal-models.ts';
 import { addDays, daysBetween } from '../../domain/scheduling/local-date.ts';
 import { usesPersonalAdaptivePlanner } from '../../domain/chores/personal-catalog.ts';
 import { privateChoreHistoryPolicy } from '../../domain/chores/private-cadence-policy.ts';
 import { replayAdaptiveHistory } from '../../domain/scheduling/adaptive/history.ts';
-import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
+import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesNearby, personalAdaptiveSearchesNextWeeklySlot,
+  planPersonalAdaptiveRounds } from '../../features/planner/adaptive-rounds.ts';
 import type { AdaptiveRoundRequest } from '../../features/planner/adaptive-rounds';
 import type { prepareAdaptivePlacementInput } from '../../features/planner/adaptive-input';
 import { adaptivePersonalRoundId, applyAdaptivePersonalOperationInside, initializeAdaptivePersonalChoreInside,
@@ -119,7 +121,8 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
       return suggestion.slot && !original.slot ? suggestion : original;
     } };
 }
-function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
+function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition, today: LocalDate,
+  configuredDays: Parameters<typeof weeklyAvailabilityDates>[0]) {
   if (!view.plan || !view.state.model) return null;
   const anchor = view.state.lastPlanCompletion?.date ?? view.state.policy.planningAnchorDate;
   const period = anchor ? personalAdaptiveNextIntervalDays(view.state.model, anchor, view.state.model.method === 'monthlyDate' ? view.state.lastPlanCompletion?.ruleDate : undefined) : personalAdaptiveRepresentativeDays(view.state.model);
@@ -127,8 +130,11 @@ function searchableDates(view: AdaptivePersonalView, chore: ChoreDefinition) {
   const extent = adaptivePlacementSearchExtent(radius, Boolean(anchor) && personalAdaptiveSearchesNearby(chore, view.state.policy));
   const from = addDays(view.plan.originalBaseDate, -extent);
   const through = addDays(view.plan.originalBaseDate, extent);
-  return { from: from < view.plan.recommendedDate ? from : view.plan.recommendedDate,
-    through: through > view.plan.recommendedDate ? through : view.plan.recommendedDate };
+  const weekly = radius === 0 && chore.estimatedMinutes !== undefined && personalAdaptiveSearchesNextWeeklySlot(chore, view.state)
+    && !view.plan.cadenceReference?.recoveredAfterExpiry
+    ? weeklyAvailabilityDates(configuredDays, view.plan.originalBaseDate, today, chore.estimatedMinutes)?.alternate.date : undefined;
+  const dates = [from, through, view.plan.recommendedDate, ...(weekly ? [weekly] : [])].sort();
+  return { from: dates[0], through: dates[dates.length - 1] };
 }
 function changedGeometryDates(before: Geometry | null, after: Geometry, fingerprint: Fingerprint): Set<LocalDate> {
   const result = new Set<LocalDate>();
@@ -167,11 +173,12 @@ function affected(input: PersonalAdaptiveContext, views: ReadonlyMap<string, Ada
   const newWeather = createMetWeatherEvaluator(geometry.weatherForecast);
   const weatherDays = geometry.weatherForecast ? weatherChangeDays(geometry.days, previous?.geometry?.weatherForecast,
     geometry.weatherForecast, input.fingerprint) : [];
+  const configuredDays = new Map(geometry.days.map(day => [day.date, day]));
   const candidates = input.chores.flatMap(chore => {
     const view = views.get(chore.id);
     if (input.suppressedChoreIds?.has(chore.id) || !view?.state.model || !view.plan || !chore.enabled || chore.archived) return [];
     if (adaptiveRoundIsProtected(view.plan, input.today, !view.state.learnedBaseDate && personalAdaptiveModelIsDaily(view.state.model))) return [];
-    const range = searchableDates(view, chore)!;
+    const range = searchableDates(view, chore, input.today, configuredDays)!;
     const outdoorDrying = personalLaundryDryingWindow(chore);
     const through = outdoorDrying ? addDays(range.through, 1) : range.through;
     const weatherChanged = newWeather && personalChoreUsesWeather(chore) && weatherDays.some(date => date >= range.from && date <= through)

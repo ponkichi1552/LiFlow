@@ -24,6 +24,17 @@ export function personalAdaptiveSearchesNearby(chore: ChoreDefinition, policy: A
     && !schedule?.once && schedule?.monthlyDay === undefined && !schedule?.calendarTiming;
 }
 
+export function personalAdaptiveSearchesNextWeeklySlot(chore: ChoreDefinition, state: AdaptiveHistoryState) {
+  const { model, policy } = state;
+  if (!(state.validUnitCount >= 4) || state.lastPlanCompletion?.origin !== 'personal'
+    || policy.kind !== 'personal' || policy.fixedDays !== null || policy.schedule || chore.userWindowRadiusDays !== undefined
+    || !model || model.method === 'monthlyDate' || model.method === 'monthEnd' || personalAdaptiveModelIsDaily(model)
+    || chore.estimatedMinutes === undefined || chore.applianceId || chore.applianceCareSource || personalChoreUsesWeather(chore)
+    || state.placementFallback || state.cadenceRecommendation?.reference.recoveredAfterExpiry) return false;
+  const initial = policy.initialDays[policy.mode];
+  return initial !== null && initial >= 2 && initial <= 10;
+}
+
 /** These are allocation slots, never a requested user start time or a new calendar event. */
 export function planPersonalAdaptiveRounds(input: {
   requests: readonly AdaptiveRoundRequest[]; geometry: ReturnType<typeof prepareAdaptivePlacementInput>;
@@ -88,6 +99,9 @@ export function planPersonalAdaptiveRounds(input: {
     return { id: roundId, choreId: chore.id, baseDate: preferredDate ?? baseDate, periodDays, minutes: chore.estimatedMinutes ?? null, load: chore.load,
       purpose, ...(previous ? { previous } : {}), ...(anchor ? { lastCompletedDate: anchor } : {}), fixedDaily,
       searchNearbyIfBlocked: Boolean(anchor) && personalAdaptiveSearchesNearby(chore, state.policy),
+      searchWeeklyIfBooked: Boolean((trigger === 'complete' && !previous || trigger === 'replan')
+        && !previous?.manualTime && !recommendation?.reference.recoveredAfterExpiry
+        && personalAdaptiveSearchesNextWeeklySlot(chore, state)),
       windowRadiusDays: chore.userWindowRadiusDays ?? (state.learnedBaseDate ? 0 : undefined),
       holidayPriority: chore.holidayPriority, preferHolidayWithinWindow, weatherSensitive: personalChoreUsesWeather(chore), outdoorDrying: personalLaundryDryingWindow(chore) };
   });

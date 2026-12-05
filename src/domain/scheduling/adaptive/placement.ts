@@ -31,6 +31,7 @@ export interface AdaptivePlacementTask {
   weatherSensitive?: boolean;
   outdoorDrying?: LaundryDryingWindow;
   searchNearbyIfBlocked?: boolean;
+  searchWeeklyIfBooked?: boolean;
 }
 export interface LaundryDryingWindow { minutes: number; allowsIndoor: boolean }
 export interface AdaptivePlacementLoad {
@@ -128,6 +129,25 @@ function placementExpansion(radius: number) {
 export function adaptivePlacementSearchExtent(radius: number, searchNearby = false) {
   const { movement, extra } = placementExpansion(radius);
   return radius + movement + extra + (searchNearby ? adaptiveNearbySearchDays : 0);
+}
+
+/** Find the two occurrences of a single configured working day around the rule date. */
+export function weeklyAvailabilityDates(days: ReadonlyMap<LocalDate, AdaptivePlacementDay>, baseDate: LocalDate,
+  today: LocalDate, minutes: number) {
+  let pair: { near: AdaptivePlacementDay; alternate: AdaptivePlacementDay } | undefined;
+  for (let offset = -6; offset <= 0; offset++) {
+    const before = days.get(addDays(baseDate, offset));
+    const after = days.get(addDays(baseDate, offset + 7));
+    if (!before || !after) return;
+    if (before.maximumMinutes === 0 && after.maximumMinutes === 0) continue;
+    if (pair || [before, after].some(day => (day.maximumMinutes ?? Infinity) < minutes
+      || !day.allowed.some(span => span.end - span.start >= minutes * minute))) return;
+    pair = offset >= -3 ? { near: before, alternate: after } : { near: after, alternate: before };
+  }
+  const tomorrow = addDays(today, 1);
+  if (!pair || pair.near.date <= tomorrow || pair.alternate.date <= tomorrow
+    || daysBetween(today, pair.alternate.date) > 14 || pair.near.date === baseDate) return;
+  return pair;
 }
 
 function* placementWindowCandidates(baseDate: LocalDate, radius: number): Generator<WindowCandidate> {
@@ -469,7 +489,23 @@ export function placeAdaptiveRounds(input: {
       }
     }
     const selected = optionsFor(task, [...windows.keys()].map(date => dayByDate.get(date)!))[0];
-    reservePlan(task, selected, selected && windows.get(selected.day.date));
+    if (selected) {
+      reservePlan(task, selected, windows.get(selected.day.date));
+      continue;
+    }
+    if (task.searchWeeklyIfBooked && task.radius === 0 && task.minutes !== null) {
+      const duration = task.minutes * minute;
+      const weekly = weeklyAvailabilityDates(dayByDate, task.baseDate, input.today, task.minutes);
+      if (weekly && !subtractInstantSpans(weekly.near.allowed, reserved).some(span => span.end - span.start >= duration)) {
+        const choice = optionsFor(task, [weekly.alternate])[0];
+        if (choice) {
+          const date = choice.day.date;
+          reservePlan(task, choice, { base: date, from: date, through: date });
+          continue;
+        }
+      }
+    }
+    reservePlan(task);
   }
   return input.tasks.map(task => result.get(task.id)!);
 }
