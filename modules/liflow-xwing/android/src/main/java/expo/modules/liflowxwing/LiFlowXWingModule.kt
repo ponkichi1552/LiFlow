@@ -11,6 +11,24 @@ class LiFlowXWingModule : Module() {
     AsyncFunction("encapsulate") { publicKey: ByteArray ->
       XWingBridge.encapsulate(publicKey)
     }
+
+    AsyncFunction("publicKey") { seed: ByteArray ->
+      require(seed.size == 32) { "Invalid X-Wing seed length" }
+      try {
+        XWingBridge.publicKey(seed)
+      } finally {
+        seed.fill(0)
+      }
+    }
+
+    AsyncFunction("decapsulate") { ciphertext: ByteArray, seed: ByteArray ->
+      require(seed.size == 32) { "Invalid X-Wing seed length" }
+      try {
+        XWingBridge.decapsulate(ciphertext, seed)
+      } finally {
+        seed.fill(0)
+      }
+    }
   }
 }
 
@@ -20,4 +38,6 @@ internal object XWingBridge {
   }
 
   external fun encapsulate(publicKey: ByteArray): ByteArray
+  external fun publicKey(seed: ByteArray): ByteArray
+  external fun decapsulate(ciphertext: ByteArray, seed: ByteArray): ByteArray
 }

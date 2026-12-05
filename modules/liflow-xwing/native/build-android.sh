@@ -52,14 +52,14 @@ build_abi() {
     return 1
   fi
   "$cc" -std=c11 -Wall -Wextra -Werror -O2 -shared -fPIC -fvisibility=hidden \
-    -I "$source_dir/src/libsodium/include" \
-    "$module_dir/android/src/main/cpp/xwing_jni.c" "$work/src/libsodium/.libs/libsodium.a" \
+    -I "$source_dir/src/libsodium/include" -I "$module_dir/ios" \
+    "$module_dir/android/src/main/cpp/xwing_jni.c" "$module_dir/ios/liflow_xwing.c" "$work/src/libsodium/.libs/libsodium.a" \
     -Wl,--gc-sections,--exclude-libs,ALL,-z,defs,-z,max-page-size=16384,--build-id=sha1 \
     -Wl,-soname,libliflow_xwing.so -ldl -lm -o "$output"
   "$toolchain/bin/llvm-strip" --strip-unneeded "$output"
-  local exported_symbol
-  exported_symbol=$("$toolchain/bin/llvm-nm" -D --defined-only --format=just-symbols "$output")
-  [[ "$exported_symbol" == Java_expo_modules_liflowxwing_XWingBridge_encapsulate ]]
+  local prefix=Java_expo_modules_liflowxwing_XWingBridge
+  diff -u <(printf '%s\n' "${prefix}_decapsulate" "${prefix}_encapsulate" "${prefix}_publicKey") \
+    <("$toolchain/bin/llvm-nm" -D --defined-only --format=just-symbols "$output" | sort)
   "$toolchain/bin/llvm-readelf" -lW "$output" | awk \
     '$1 == "LOAD" { count++; if ($NF != "0x4000") bad=1 } END { exit !(count && !bad) }'
 }
