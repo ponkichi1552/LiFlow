@@ -18,6 +18,7 @@ import { recommendMonthlySlot } from './recommendation/monthly-slot-distribution
 import { additionalMonthlyDate } from './recommendation/monthly-cadence-transition.mjs';
 import { weeklyMultipleCandidate } from './recommendation/weekly-multiple.mjs';
 import { supportedRefit } from './recommendation/supported-monthly-refit.mjs';
+import { corroboratedMonthlyPair } from './recommendation/corroborated-monthly-pair.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -964,6 +965,19 @@ export function replayAdaptiveHistory(input: {
                 placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
                 cadenceRecommendation = { date, reference: cadenceRecommendation?.reference ?? reference };
               }
+            }
+          }
+          if (initialDays >= 10 && initialDays <= 21 && reference.radius >= 2 && reference.radius <= 3
+            && observations.length >= 9 && !policy.schedule && !placementFallback && input.recoveryWindowRadius === undefined
+            && !calendarMethodAdopted && !cadenceRecommendation?.reference.recoveredAfterExpiry
+            && !cadenceRecommendation?.lateReceiptOriginalDate
+            && events.every(event => event.type !== 'settings' && (event.type !== 'complete' || event.origin === 'personal'))) {
+            const next = corroboratedMonthlyPair({ dates: observations, initialDays, radius: reference.radius,
+              ordinary: cadenceRecommendation?.date ?? reference.date,
+              issuedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date }) as LocalDate | undefined;
+            if (next) {
+              placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
+              cadenceRecommendation = { date: next, reference: cadenceRecommendation?.reference ?? reference };
             }
           }
           if (Object.keys(recommendation.alternatives).length) {
