@@ -164,19 +164,15 @@ export function weeklyAvailabilityDates(days: ReadonlyMap<LocalDate, AdaptivePla
   return pair;
 }
 
-function* placementWindowCandidates(baseDate: LocalDate, radius: number): Generator<WindowCandidate> {
-  const baseTime = parseLocalDate(baseDate).getTime();
-  if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('家事の実施期間を確認してください。');
-  const { movement, extra } = placementExpansion(radius); const centers = [0];
+type WindowOffsets = { base: number; from: number; through: number };
+const windowOffsetsByRadius = new Map<number, WindowOffsets[]>();
+
+function placementWindowOffsets(radius: number) {
+  const cached = windowOffsetsByRadius.get(radius);
+  if (cached) return cached;
+  const { movement, extra } = placementExpansion(radius);
+  const centers = [0];
   for (let step = 1; step <= movement; step++) centers.push(-step, step);
-  const dates = new Map<number, LocalDate>([[0, baseDate]]);
-  const dateAt = (offset: number) => {
-    const cached = dates.get(offset);
-    if (cached !== undefined) return cached;
-    const date = new Date(baseTime + offset * 24 * 60 * minute).toISOString().slice(0, 10) as LocalDate;
-    dates.set(offset, date);
-    return date;
-  };
   const sidesByAmount = Array.from({ length: extra + 1 }, (_, amount) => {
     const sides = new Set<number>();
     for (let offset = 0; sides.size < amount + 1; offset++) {
@@ -186,21 +182,54 @@ function* placementWindowCandidates(baseDate: LocalDate, radius: number): Genera
     }
     return sides;
   });
+  // A shift changes the dates but preserves interval identity and search order.
   const seen = new Set<string>();
-  for (const movement of centers) {
-    const base = dateAt(movement);
-    // Keep the date-range check that used to happen when shifting each center.
-    parseLocalDate(base);
+  const windows: WindowOffsets[] = [];
+  for (const base of centers) {
     for (let amount = 0; amount <= extra; amount++) {
       for (const before of sidesByAmount[amount]) {
-        const from = dateAt(movement - radius - before);
-        const through = dateAt(movement + radius + amount - before);
+        const from = base - radius - before;
+        const through = base + radius + amount - before;
         const key = `${from}/${through}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        yield { base, from, through };
+        windows.push({ base, from, through });
       }
     }
+  }
+  windowOffsetsByRadius.set(radius, windows);
+  return windows;
+}
+
+function* placementWindowCandidates(baseDate: LocalDate, radius: number): Generator<WindowCandidate> {
+  const baseTime = parseLocalDate(baseDate).getTime();
+  if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('家事の実施期間を確認してください。');
+  const dates = new Map<number, LocalDate>([[0, baseDate]]);
+  const dateAt = (offset: number) => {
+    const cached = dates.get(offset);
+    if (cached !== undefined) return cached;
+    const date = new Date(baseTime + offset * 24 * 60 * minute).toISOString().slice(0, 10) as LocalDate;
+    dates.set(offset, date);
+    return date;
+  };
+  // Beyond 9999 the ISO form expands. Preserve validation and deduplication
+  // of the formatted dates at the boundaries of the supported calendar.
+  const boundaryDates = baseDate.startsWith('0100-') || baseDate.startsWith('9999-') ? new Set<string>() : undefined;
+  let validatedCenter: number | undefined;
+  for (const offsets of placementWindowOffsets(radius)) {
+    const base = dateAt(offsets.base);
+    const from = dateAt(offsets.from);
+    const through = dateAt(offsets.through);
+    if (boundaryDates) {
+      if (offsets.base !== validatedCenter) {
+        parseLocalDate(base);
+        validatedCenter = offsets.base;
+      }
+      const key = `${from}/${through}`;
+      if (boundaryDates.has(key)) continue;
+      boundaryDates.add(key);
+    }
+    yield { base, from, through };
   }
 }
 
