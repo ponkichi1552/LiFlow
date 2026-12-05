@@ -1552,6 +1552,47 @@ test('a repeated weekly break with a missing weekday moves only the automatic ze
   }
 });
 
+test('changing global frequency keeps a calendar date chosen for this round, including after completion and Undo', async t => {
+  const h = await fixture(t, chores => [chores.find(chore => chore.id === 'liflow-catalog-6.013')], '2023-09-08');
+  const [{ id }] = h.definitions;
+  const read = () => readAdaptivePersonalInside(h.database, id);
+  for (const date of ['2023-09-08', '2023-09-15']) {
+    h.clock(date);
+    assert.ok(await repository.recordPersonalChore(h.database, id, date));
+  }
+  h.clock('2023-09-16');
+  const limits = { restDays: [1, 2, 3, 4, 5, 6, 7], heavyDailyLimit: 2, normalDailyLimit: 3 };
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'frequent' });
+
+  const current = await read();
+  const target = await repository.readPersonalChoreDate(h.database, id, current.plan.id);
+  const chosen = '2023-09-25';
+  await repository.movePersonalChoreDate(h.database, { operationId: 'calendar-intent.manual-date-across-frequency',
+    choreId: id, roundId: target.roundId, planRevision: target.planRevision, definition: target.signature,
+    date: chosen, recordedAt: new Date().toISOString() });
+  const edited = await read();
+  assert.equal(edited.plan.manualDate, chosen);
+
+  await repository.updatePlannerSettings(h.database, { ...limits, frequencyMode: 'balanced' });
+  const kept = await read();
+  assert.equal(kept.state.policy.mode, 'balanced');
+  assert.equal(kept.planRevision, edited.planRevision);
+  assert.deepEqual(kept.plan, edited.plan);
+  const shown = (await h.snapshot()).scheduleEntries.find(entry => entry.id === edited.plan.id);
+  assert.deepEqual([shown.suggestedDate, shown.windowStart, shown.windowEnd], [chosen, chosen, chosen]);
+
+  h.clock(chosen);
+  const receipt = await repository.recordPersonalChore(h.database, id, chosen);
+  assert.ok(receipt?.adaptiveOperationId);
+  const next = await read();
+  assert.notEqual(next.plan.id, edited.plan.id);
+  assert.equal(next.plan.manualDate, undefined);
+  assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+  const restored = await read();
+  assert.equal(restored.planRevision, edited.planRevision);
+  assert.deepEqual(restored.plan, edited.plan);
+});
+
 test('resuming an alternating personal cycle advances its interval on the first recorded completion', async t => {
   const history = ['2025-01-01', '2025-01-04', '2025-01-09', '2025-01-12', '2025-01-17',
     '2025-01-20', '2025-01-25', '2025-01-28', '2025-02-02'];

@@ -93,6 +93,14 @@ export function planPersonalAdaptiveRounds(input: {
   });
   const explicit = new Map<string, AdaptiveRoundPlacement>();
   for (const [i, request] of input.requests.entries()) {
+    // A date or time chosen for this occurrence remains a fixed load on automatic replanning.
+    if (request.previous?.manualDate && request.previous.manualDate === request.previous.recommendedDate
+      && (!request.previous.slot || request.previous.manualTime) && request.previous.id === request.roundId
+      && request.state.policy.kind === 'personal' && !request.state.policy.schedule
+      && (request.trigger === 'replan' || request.trigger === 'settings' && request.globalModeChange)) {
+      explicit.set(request.roundId, request.previous);
+      continue;
+    }
     const timing = request.state.policy.schedule?.calendarTiming; if (!timing) continue;
     const previous = request.previous;
     explicit.set(request.roundId, previous && (request.trigger === 'replan' || request.trigger === 'undo') ? previous : calendarChorePlacement(request.roundId, tasks[i].baseDate, timing, true));
