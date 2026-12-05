@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { toolchainSecurityInventory } from '../scripts/toolchain-security-inventory.mjs';
 const require = createRequire(import.meta.url);
 const { verify } = require('../scripts/verify-glob-security.cjs');
-const modernMinimatchVersion = '11.0.8';
+const modernMinimatchVersion = '11.0.10';
 for (const format of ['commonjs', 'esm']) {
   const directory = name => join(import.meta.dirname, '../node_modules', name, 'dist', format);
   const minimatch = format === 'commonjs' ? require(join(directory('minimatch'), 'index.js')) : await import(pathToFileURL(join(directory('minimatch'), 'index.js')).href);

@@ -41,6 +41,7 @@ test('a shared date instruction is explained only for its own matching pending s
 });
 
 test('Home and Calendar open the same saved round explanation while library and stale links omit it', async t => {
+  const platform = process.env.HOUSEWORK_TEST_PLATFORM === 'android' ? 'android' : 'ios';
   const today = '2026-12-03';
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(today + 'T00:00:00Z') });
   const h = createDatabase();
@@ -60,7 +61,7 @@ test('Home and Calendar open the same saved round explanation while library and 
   const reasonText = personalDayReason(plan).text;
   assert.ok(reasonText.includes(formatJapaneseDate(scheduledDate)));
   const routes = [];
-  const options = { database: h.database, snapshot: () => snapshot, navigate: (_method, route) => routes.push(route) };
+  const options = { platform, database: h.database, snapshot: () => snapshot, navigate: (_method, route) => routes.push(route) };
   const home = screenHarness('src/app/(tabs)/index.tsx', options);
   await home.press(chore.name + 'の説明を開く');
   const { pathname, params } = routes.pop();
@@ -92,7 +93,9 @@ test('Home and Calendar open the same saved round explanation while library and 
   const edit = routes.pop();
   assert.equal(edit.pathname, '/calendar-chore-date');
   assert.deepEqual(edit.params, { choreId: chore.id, entryId: plan.id });
+  let androidPicker;
   const sheet = screenHarness('src/app/calendar-chore-date.tsx', {
+    platform, datePicker: value => { androidPicker = value; },
     effectDependencies: true, effect: callback => callback(), mocks: {
       'expo-router': { router: { back() {} }, Stack: { Screen: 'StackScreen' }, useLocalSearchParams: () => edit.params },
       '../../hooks/use-planner-data': { usePlannerData: () => ({ database: h.database, snapshot, refresh() {} }) },
@@ -100,8 +103,10 @@ test('Home and Calendar open the same saved round explanation while library and 
   });
   for (let i = 0; i < 12; i++) await sheet.flush();
   await checkDisclosure(sheet);
-  const picker = sheet.nodes().find(node => node.type === 'DateTimePicker');
-  await picker.props.onValueChange({}, new Date('2027-01-01T00:00:00Z'));
+  if (platform === 'android') await sheet.press('今回の予定日を選択');
+  const picker = platform === 'android' ? androidPicker : sheet.nodes().find(node => node.type === 'DateTimePicker')?.props;
+  assert.ok(picker, 'the date editor must open its platform date picker');
+  await picker.onValueChange({ type: 'set' }, new Date('2027-01-01T00:00:00Z'));
   await sheet.flush();
   assert.ok(!sheet.nodes().some(node => node.props.accessibilityLabel === '日程の理由'));
   sheet.unmount();
