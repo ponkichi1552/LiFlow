@@ -3,6 +3,33 @@ import { longRotationPoint } from './work-rotation.mjs';
 
 const dayNumber = date => Date.parse(date) / 86_400_000;
 
+/** Retain a weekday after an irregular receipt if the same shift previously returned to it. */
+export function selectWeeklyReturn({ dates, ordinary, recordedOn, initialDays, radius, weeklyDate, slotDate }) {
+  if (initialDays !== 7 || radius !== 0 || dates.length < 7 || !weeklyDate || weeklyDate !== slotDate
+    || !ordinary || weeklyDate <= recordedOn || ordinary <= recordedOn) return;
+  const samples = dates.slice(-16).map(dayNumber);
+  const last = samples.at(-1);
+  const receiptDelay = dayNumber(recordedOn) - last;
+  const phase = dayNumber(weeklyDate);
+  const shift = last + 7 - phase;
+  if (receiptDelay < 1 || receiptDelay > 3 || Math.abs(shift) !== 1 || dayNumber(ordinary) !== last + 7) return;
+  const latestSlot = last - shift;
+  let previous;
+  let returns = 0;
+  let exact = 0;
+  for (const actual of samples.slice(0, -1)) {
+    const slot = phase + 7 * Math.round((actual - phase) / 7);
+    const offset = actual - slot;
+    if (Math.abs(offset) > 1 || previous && (slot <= previous.slot || slot > previous.slot + 14)) return;
+    if (offset === 0) {
+      exact++;
+      if (previous?.offset === shift && slot === previous.slot + 7) returns++;
+    }
+    previous = { slot, offset };
+  }
+  if (latestSlot === previous.slot + 14 && returns > 0 && exact >= Math.ceil((samples.length - 1) * .75)) return weeklyDate;
+}
+
 /** Prefer the next weekly occurrence when the received day fits the impending slot. */
 export function nextAfterCompletedWeeklySlot({ dates, issuedOn, ordinary, slots, initialDays }) {
   if (!slots || initialDays < 5 || initialDays > 9 || dates.length < 5 || dates.at(-1) !== issuedOn) return;

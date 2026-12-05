@@ -67,14 +67,17 @@ function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: Rea
   const place = (requests: readonly AdaptiveRoundRequest[]) => planPersonalAdaptiveRounds({ requests, geometry,
     ownerId: input.ownerId, today: input.today, now: Date.parse(input.now), fixedLoads, fingerprint: input.fingerprint, spreadInitialLightChores });
   const ordinaryRequests = new Map<string, AdaptiveRoundRequest>();
+  const requireNominalWindow = new Set<string>();
   const proposedRequests = tasks.map(request => {
     const { roundId, state, trigger, previous } = request;
     if (trigger === 'complete' && !previous && state.placementFallback?.preserveWindowWidth) {
       const { originalRecommendation, originalLearnedBaseDate } = state.placementFallback;
+      if (state.placementFallback.requireNominalWindow) requireNominalWindow.add(roundId);
       ordinaryRequests.set(roundId, { ...request, state: { ...state, cadenceRecommendation: originalRecommendation,
         ...(originalLearnedBaseDate ? { learnedBaseDate: originalLearnedBaseDate } : {}) } });
     } else if (trigger === 'replan' && previous?.monthlyFallback) {
       const { date, reference } = previous.monthlyFallback;
+      if (previous.monthlyFallback.requireNominalWindow) requireNominalWindow.add(roundId);
       if (!previous.cadenceReference) {
         if (!state.learnedBaseDate) return request;
         ordinaryRequests.set(roundId, { ...request, previous: { ...previous, monthlyFallback: undefined },
@@ -101,12 +104,18 @@ function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: Rea
   for (const [roundId, plan] of proposed) {
     const usual = ordinary.get(roundId)!;
     if (width(plan) !== width(usual) || !plan.slot && (usual.slot || ordinaryRequests.has(roundId))) return ordinary;
+    if (usual.slot && requireNominalWindow.has(roundId)) {
+      const from = plan.basicWindow?.from ?? plan.originalBaseDate;
+      const through = plan.basicWindow?.through ?? plan.originalBaseDate;
+      if (plan.recommendedDate < from || plan.recommendedDate > through) return ordinary;
+    }
   }
   for (const roundId of ordinaryRequests.keys()) {
     const plan = proposed.get(roundId)!;
     const usual = ordinary.get(roundId)!;
     if (plan.originalBaseDate !== usual.originalBaseDate) proposed.set(roundId, { ...plan, monthlyFallback: {
       date: usual.originalBaseDate, ...(usual.cadenceReference ? { reference: usual.cadenceReference } : {}),
+      ...(requireNominalWindow.has(roundId) ? { requireNominalWindow: true } : {}),
     } });
   }
   return proposed;

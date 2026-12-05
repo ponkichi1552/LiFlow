@@ -12,11 +12,12 @@ import { pinnedClockAt } from '../zoned-clock.ts';
 import { selectRepeatedTransitionWindow, selectResumedWeeklyPair } from './recommendation/repeated-transition-window.mjs';
 import { coverMonthEnd, retainsLearnedLastWeekday } from './recommendation/retain-monthly-pattern.mjs';
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
-import { nextAfterCompletedWeeklySlot, recoverBeforeWeeklyAnchor } from './recommendation/early-weekly-rotation.mjs';
+import { nextAfterCompletedWeeklySlot, recoverBeforeWeeklyAnchor, selectWeeklyReturn } from './recommendation/early-weekly-rotation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
 import { recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
 import { additionalMonthlyDate } from './recommendation/monthly-cadence-transition.mjs';
 import { weeklyMultipleCandidate } from './recommendation/weekly-multiple.mjs';
+import { supportedRefit } from './recommendation/supported-monthly-refit.mjs';
 
 export interface AdaptiveHistoryPolicy {
   choreId: string;
@@ -95,6 +96,7 @@ export interface AdaptiveHistoryState {
     originalLearnedBaseDate?: LocalDate;
     exactDate?: LocalDate;
     preserveWindowWidth?: true;
+    requireNominalWindow?: true;
   };
   learnedBaseDate?: LocalDate;
   issues: { operationId: string; kind: 'missingWindow' | 'completionPolicyMismatch' }[];
@@ -897,9 +899,17 @@ export function replayAdaptiveHistory(input: {
             const monthly = monthlyInterval ? recommendMonthlySlot(options) ?? additionalMonthlyDate(options) : undefined;
             const earlier = weeklyMultiple && !monthly ? weeklyMultipleCandidate({ ...options, period: initialDays,
               latestActual: lastCompletedDate }) : undefined;
-            const centre = (monthly ?? earlier) as LocalDate | undefined;
+            let refit: LocalDate | undefined;
+            const adopted = model.method;
+            if (!monthly && !earlier && monthlyInterval && adopted !== 'recentCadence' && options.ordinary === dates[adopted]) {
+              const fitted = latestCandidates.find(candidate => candidate.method === adopted);
+              if (fitted) refit = supportedRefit({ ...options, adopted: options.ordinary,
+                fitted: predictPersonalAdaptiveDate(fitted, lastCompletedDate) }) as LocalDate | undefined;
+            }
+            const centre = (monthly ?? earlier ?? refit) as LocalDate | undefined;
             if (centre) {
-              placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true };
+              placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true,
+                ...(refit ? { requireNominalWindow: true } : {}) };
               cadenceRecommendation = { date: centre, reference: cadenceRecommendation?.reference ?? reference };
             }
           }
@@ -913,6 +923,16 @@ export function replayAdaptiveHistory(input: {
               placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true };
               cadenceRecommendation = { date: date as LocalDate, reference: cadenceRecommendation?.reference ?? reference,
                 ...(restored ? { restoredBeforeWeeklyAnchor: true } : {}) };
+            }
+          }
+          if (!policy.schedule && !placementFallback && useOrdinaryWindow
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate) {
+            const next = selectWeeklyReturn({ dates: observations, ordinary: cadenceRecommendation?.date ?? reference.date,
+              recordedOn: pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date,
+              radius: reference.radius, initialDays, weeklyDate: dates.weekly, slotDate: recommendation.alternatives.slots }) as LocalDate | undefined;
+            if (next) {
+              placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
+              cadenceRecommendation = { date: next, reference: cadenceRecommendation?.reference ?? reference };
             }
           }
           if (Object.keys(recommendation.alternatives).length) {
