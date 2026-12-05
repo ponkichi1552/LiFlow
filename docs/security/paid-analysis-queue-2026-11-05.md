@@ -26,7 +26,7 @@
 
 定期ジョブは期限切れ入力も削除する。取得時に結果やPDFを読み込まず、削除用の期限フィールドだけを取得し、バッチ上限内で処理する。Firebaseの有料TTL削除は今回有効化しない。
 
-X-Wing対応版の端末は `EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY` に1216バイトの公開鍵を小文字16進数で設定する。X-WingはX25519とML-KEM-768を組み合わせる。HPKEのKEM IDはIANAの `0x647a` で、本文にはAES-256-GCMを使う。旧端末は従来の `EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY` を使う。X-Wing設定が不正、または新方式で送信できない場合、新しい端末は旧方式で再送しない。[IANA HPKE登録](https://www.iana.org/assignments/hpke/)・[NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)
+X-Wing対応版の端末は `EXPO_PUBLIC_APPLIANCE_CARE_XWING_PUBLIC_KEY` に1216バイトの公開鍵を小文字16進数で設定する。X-WingはX25519とML-KEM-768を組み合わせる。HPKEのKEM IDはIANAの `0x647a` で、本文にはAES-256-GCMを使う。旧端末は従来の `EXPO_PUBLIC_APPLIANCE_CARE_UPLOAD_KEY` を使う。X-Wingによる鍵処理はiOS・Androidのネイティブモジュールがバックグラウンドで実行する。設定が不正、モジュールが利用できない、または新方式で送信できない場合は旧方式で再送しない。[IANA HPKE登録](https://www.iana.org/assignments/hpke/)・[NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)
 
 公開HTTP APIには受け付ける公開鍵のSHA-256を `APPLIANCE_CARE_UPLOAD_KEY_IDS` に設定する。X-Wingの32バイトの秘密シードは、ワーカー専用の `APPLIANCE_CARE_XWING_PRIVATE_KEYS` に小文字16進数のJSON配列で設定する。従来のX25519秘密鍵を読む間は、ワーカー専用の `APPLIANCE_CARE_UPLOAD_PRIVATE_KEYS` を残す。鍵数は両方式を合わせて最大4件。
 

@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["LiFlowXWingModule"],
+    "podspecPath": "./LiFlowXWing.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.liflowxwing.LiFlowXWingModule"]
+  }
+}

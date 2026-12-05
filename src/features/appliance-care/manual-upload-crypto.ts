@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { extract, expand } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -34,6 +35,10 @@ export async function encryptManualUpload(request: ApplianceCareApiRequest & { m
   if (!owner || !/^[a-zA-Z0-9_-]{16,100}$/u.test(admission) || request.manual.rightsConfirmed !== true) {
     throw Object.assign(new Error('PDFの受付を確認できません。'), { code: 'INVALID_MANUAL' });
   }
+  const nativeKem = hybrid ? requireOptionalNativeModule<{ encapsulate(publicKey: Uint8Array): Promise<Uint8Array> }>('LiFlowXWing') : null;
+  if (hybrid && !nativeKem) {
+    throw Object.assign(new Error('安全に説明書を送信するにはLiFlowを更新してください。'), { code: 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE' });
+  }
   const recipient = hexToBytes(configuredKey);
   const identity = { ...(request.identifyFromManual === true ? { identifyFromManual: true } : {}),
     ...Object.fromEntries(MANUAL_FIELDS.flatMap(field => typeof request[field] === 'string' ? [[field, request[field]]] : [])) };
@@ -53,15 +58,17 @@ export async function encryptManualUpload(request: ApplianceCareApiRequest & { m
   let secret: Uint8Array | undefined;
   let key: Uint8Array | undefined;
   try {
-    await ensureCryptoRandomValues();
     let encapsulated: Uint8Array;
-    if (hybrid) {
-      const { ml_kem768_x25519 } = await import('@noble/post-quantum/hybrid.js');
-      ephemeral = await nativeSharingCrypto.randomBytes(64);
-      const kem = ml_kem768_x25519.encapsulate(recipient, ephemeral);
-      encapsulated = kem.cipherText;
-      secret = kem.sharedSecret;
+    if (nativeKem) {
+      const ciphertextBytes = format.requestOffset - format.encapsulationOffset;
+      const nativeResult = await nativeKem.encapsulate(recipient);
+      try {
+        if (nativeResult.length !== ciphertextBytes + 32) throw new Error('Invalid native X-Wing result length');
+        encapsulated = nativeResult.slice(0, ciphertextBytes);
+        secret = nativeResult.slice(ciphertextBytes);
+      } finally { nativeResult.fill(0); }
     } else {
+      await ensureCryptoRandomValues();
       ephemeral = await nativeSharingCrypto.randomBytes(32);
       encapsulated = x25519.getPublicKey(ephemeral);
       dh = x25519.getSharedSecret(ephemeral, recipient);

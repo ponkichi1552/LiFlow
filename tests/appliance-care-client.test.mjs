@@ -17,6 +17,7 @@ import { publicStoreFixture } from './helpers/appliance-public-store.mjs';
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier === 'react-native') return { url: 'data:text/javascript,export const Platform = { OS: "ios" };', shortCircuit: true };
   if (specifier === '../../platform/appliance-care/auth') return { url: 'data:text/javascript,let sequence=0;export async function authorizeApplianceCareApi(){if(globalThis.syntheticApplianceAuthPause)await globalThis.syntheticApplianceAuthPause;const id="synthetic-request-"+(++sequence);return {userId:"synthetic-owner",headers:async()=>({authorization:"Bearer synthetic-client", "x-idempotency-key":id})}}', shortCircuit: true };
+  if (specifier === 'expo') return { url: 'data:text/javascript,export function requireOptionalNativeModule(name) { return name === "LiFlowXWing" && globalThis.syntheticPdfXWing ? { encapsulate: globalThis.syntheticPdfXWing } : null; }', shortCircuit: true };
   if (specifier === 'expo/fetch') return { url: 'data:text/javascript,export const fetch = (...args) => globalThis.fetch(...args);', shortCircuit: true };
   if (specifier === 'expo-crypto') return { url: 'data:text/javascript,' + encodeURIComponent(`
     import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -288,12 +289,16 @@ test('a hybrid-configured mobile PDF survives the existing queue format and will
   const owner = 'synthetic-owner';
   const { decodeUploadedManual } = await import('../server/appliance-care-api/src/uploaded-manual.mjs');
   const source = decodeUploadedManual(manual);
-  const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
-  Object.defineProperty(globalThis, 'crypto', { configurable: true, writable: true, value: undefined });
-  t.after(() => {
-    if (cryptoDescriptor) Object.defineProperty(globalThis, 'crypto', cryptoDescriptor);
-    else delete globalThis.crypto;
-  });
+  const nativeKem = async recipient => {
+    const { cipherText, sharedSecret } = xwing.encapsulate(recipient);
+    const result = new Uint8Array(cipherText.length + sharedSecret.length);
+    result.set(cipherText);
+    result.set(sharedSecret, cipherText.length);
+    sharedSecret.fill(0);
+    return result;
+  };
+  globalThis.syntheticPdfXWing = nativeKem;
+  t.after(() => { delete globalThis.syntheticPdfXWing; });
   let requestKey; let jobId; let serverAdmissions = 0;
   const store = publicStoreFixture().store;
   const access = createPublicApiAccess({ store: {
@@ -339,8 +344,11 @@ test('a hybrid-configured mobile PDF survives the existing queue format and will
   assert.equal(posts, 1);
   assert.equal(serverAdmissions, 1);
   assert.ok(requestKey.startsWith('encrypted-manual-v1:'), 'deduplication remains the same across upload formats');
-  process.env[envName] = 'invalid';
+  delete globalThis.syntheticPdfXWing;
   assert.equal((await analyzeApplianceCareRequest(input, 'https://hybrid-api.example.test')).code, 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE');
+  globalThis.syntheticPdfXWing = nativeKem;
+  process.env[envName] = 'invalid';
+  assert.equal((await analyzeApplianceCareRequest(input, 'https://hybrid-malformed.example.test')).code, 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE');
   assert.equal(posts, 1);
 });
 
