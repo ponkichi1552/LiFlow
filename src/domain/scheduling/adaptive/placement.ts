@@ -42,13 +42,25 @@ interface WindowCandidate { base: LocalDate; from: LocalDate; through: LocalDate
 const minute = 60_000;
 type WeatherEvaluator = NonNullable<ReturnType<typeof createMetWeatherEvaluator>>;
 
+function firstWeatherBoundaryAtOrAfter(boundaries: readonly number[], time: number, shift = 0) {
+  let low = 0;
+  let high = boundaries.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (boundaries[mid] - shift < time) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 export function adaptiveDryingSuitability(weather: WeatherEvaluator, slot: InstantSpan, drying: LaundryDryingWindow): boolean | null {
   const from = slot.end;
   const through = from + drying.minutes * minute;
   const full = weather.evaluate(from, through).suitable;
   if (full !== null) return full;
   // A coverage gap cannot establish a dry window. An observed wet part can still rule it out.
-  for (let i = 1; i < weather.boundaries.length && weather.boundaries[i - 1] < through; i++) {
+  const first = Math.max(1, firstWeatherBoundaryAtOrAfter(weather.boundaries, from));
+  for (let i = first; i < weather.boundaries.length && weather.boundaries[i - 1] < through; i++) {
     const start = Math.max(from, weather.boundaries[i - 1]);
     const end = Math.min(through, weather.boundaries[i]);
     if (start < end && weather.evaluate(start, end).suitable === false) return false;
@@ -127,7 +139,7 @@ export function adaptivePlacementSearchExtent(radius: number, searchNearby = fal
 }
 
 function* placementWindowCandidates(baseDate: LocalDate, radius: number): Generator<WindowCandidate> {
-  parseLocalDate(baseDate);
+  const baseTime = parseLocalDate(baseDate).getTime();
   if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('家事の実施期間を確認してください。');
   const { movement, extra } = placementExpansion(radius); const centers = [0];
   for (let step = 1; step <= movement; step++) centers.push(-step, step);
@@ -135,25 +147,32 @@ function* placementWindowCandidates(baseDate: LocalDate, radius: number): Genera
   const dateAt = (offset: number) => {
     const cached = dates.get(offset);
     if (cached !== undefined) return cached;
-    const date = addDays(baseDate, offset);
+    const date = new Date(baseTime + offset * 24 * 60 * minute).toISOString().slice(0, 10) as LocalDate;
     dates.set(offset, date);
     return date;
   };
+  const sidesByAmount = Array.from({ length: extra + 1 }, (_, amount) => {
+    const sides = new Set<number>();
+    for (let offset = 0; sides.size < amount + 1; offset++) {
+      for (const before of [Math.ceil(amount / 2) + offset, Math.floor(amount / 2) - offset]) {
+        if (before >= 0 && before <= amount) sides.add(before);
+      }
+    }
+    return sides;
+  });
   const seen = new Set<string>();
   for (const movement of centers) {
     const base = dateAt(movement);
     // Keep the date-range check that used to happen when shifting each center.
     parseLocalDate(base);
     for (let amount = 0; amount <= extra; amount++) {
-      const sides = new Set<number>();
-      for (let offset = 0; sides.size < amount + 1; offset++) {
-        for (const before of [Math.ceil(amount / 2) + offset, Math.floor(amount / 2) - offset]) if (before >= 0 && before <= amount) sides.add(before);
-      }
-      for (const before of sides) {
+      for (const before of sidesByAmount[amount]) {
         const from = dateAt(movement - radius - before);
         const through = dateAt(movement + radius + amount - before);
-        const key = `${from}/${through}`; if (seen.has(key)) continue;
-        seen.add(key); yield { base, from, through };
+        const key = `${from}/${through}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        yield { base, from, through };
       }
     }
   }
@@ -271,6 +290,13 @@ export function placeAdaptiveRounds(input: {
     if (!Number.isSafeInteger(radius) || radius < 0 || radius > 14) throw new Error('実施期間を確認してください。');
     return radius;
   }
+  // Fixed busy spans can only grow as existing rounds are retained and new ones are placed.
+  let reservedIndex = 0;
+  const hasUnreservedTime = configuredDays.some(day => capacity(day) > 0) && allAllowed.some(span => {
+    while (reservedIndex < reserved.length && reserved[reservedIndex].end <= span.start) reservedIndex++;
+    const busy = reserved[reservedIndex];
+    return !busy || busy.start > span.start || busy.end < span.end;
+  });
   const tasks = input.tasks.map(task => {
     parseLocalDate(task.baseDate); if (task.lastCompletedDate) parseLocalDate(task.lastCompletedDate);
     if (task.previous && (task.previous.id !== task.id || task.previous.slot && !validSpan(task.previous.slot))) throw new Error('前回の予定回を確認してください。');
@@ -290,10 +316,13 @@ export function placeAdaptiveRounds(input: {
       ...(period > 30 && lastConfiguredDate && lastConfiguredDate > firstInitialEnd ? [{ base: task.baseDate, from: input.today,
         through: daysBetween(input.today, lastConfiguredDate) < period ? lastConfiguredDate : addDays(input.today, period - 1) }] : [])] : null;
     if (initialWindows && (task.baseDate < input.today || task.baseDate > firstInitialEnd)) throw new Error('初回基準日は最初の探索範囲に保存してください。');
-    const windows = protectedRound ? [] : initialWindows ?? adaptivePlacementWindows(task.baseDate, radius).filter(window => {
-      if (task.fixedDaily && window.base !== task.baseDate) return false;
-      return meetsHolidayPreference(task, radius, window);
-    });
+    // Expanded centers near the bounds of LocalDate still need their usual validation.
+    const checkDateBounds = task.baseDate.startsWith('0100-') || task.baseDate.startsWith('9999-');
+    const windows = protectedRound ? [] : initialWindows ?? (hasUnreservedTime || checkDateBounds
+      ? adaptivePlacementWindows(task.baseDate, radius).filter(window => {
+        if (task.fixedDaily && window.base !== task.baseDate) return false;
+        return meetsHolidayPreference(task, radius, window);
+      }) : []);
     return { ...task, radius, windows };
   });
   const retained = tasks.filter(task => task.previous && task.purpose === 'automatic'
@@ -309,7 +338,7 @@ export function placeAdaptiveRounds(input: {
       && (!task.fixedDaily || date === task.baseDate);
   }
   function optionsFor(task: typeof tasks[number], nearbyDays?: readonly AdaptivePlacementDay[], exact?: InstantSpan) {
-    if (task.minutes === null || (!nearbyDays && !task.windows.length)) return [];
+    if ((!hasUnreservedTime && task.purpose !== 'initial') || task.minutes === null || (!nearbyDays && !task.windows.length)) return [];
     const minutes = task.minutes;
     const earliest = task.windows.reduce((date, window) => date < window.from ? date : window.from, task.baseDate);
     const latest = task.windows.reduce((date, window) => date > window.through ? date : window.through, task.baseDate);
@@ -342,9 +371,14 @@ export function placeAdaptiveRounds(input: {
           const other = configuredDays[i];
           starts.add(other.bounds.end - Math.max(0, capacity(other) - readLoad(other.date).minutes) * minute);
         }
-        if (task.weatherSensitive && weather) for (const boundary of weather.boundaries) {
-          const start = drying ? boundary - minutes * minute : boundary;
-          if (start >= free.start && start < free.end) starts.add(start);
+        if (task.weatherSensitive && weather) {
+          const { boundaries } = weather;
+          const shift = drying ? minutes * minute : 0;
+          for (let i = firstWeatherBoundaryAtOrAfter(boundaries, free.start, shift); i < boundaries.length; i++) {
+            const start = boundaries[i] - shift;
+            if (start >= free.end) break;
+            starts.add(start);
+          }
         }
         for (const start of exact ? [exact.start] : [...starts].sort((a, b) => a - b)) {
           const slot = { start, end: start + minutes * minute };
@@ -413,6 +447,7 @@ export function placeAdaptiveRounds(input: {
     let selected: PlacementChoice | undefined;
     let chosen: WindowCandidate | undefined;
     for (const window of task.windows) {
+      if (!choices.length) break;
       const candidates = choices.filter(choice => choice.day.date >= window.from && choice.day.date <= window.through);
       candidates.sort((a, b) => {
         for (let i = 0; i < a.score.length; i++) if (a.score[i] !== b.score[i]) return a.score[i] - b.score[i];

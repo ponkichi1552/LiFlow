@@ -11,7 +11,7 @@ import { adaptiveRoundEntry, adaptiveRoundIsProtected, personalAdaptiveSearchesN
 import type { AdaptiveRoundRequest } from '../../features/planner/adaptive-rounds';
 import type { prepareAdaptivePlacementInput } from '../../features/planner/adaptive-input';
 import { adaptivePersonalRoundId, applyAdaptivePersonalOperationInside, initializeAdaptivePersonalChoreInside,
-  readAllAdaptivePersonalInside, readAdaptivePersonalInside, replanAdaptivePersonalInside } from './adaptive-personal-chores.ts';
+  readAllAdaptivePersonalInside, readAdaptivePersonalInside, replanAdaptivePersonalBatchInside } from './adaptive-personal-chores.ts';
 import type { AdaptivePersonalOperation, AdaptivePersonalPlanning, AdaptivePersonalReceipt, AdaptivePersonalView } from './adaptive-personal-chores';
 import { personalChoreUsesWeather, personalLaundryDryingWindow } from '../../features/weather/chore-weather.ts';
 import { connectedReplanIds } from '../../features/planner/connected-replan-ranges.ts';
@@ -95,7 +95,11 @@ function changedGeometryDates(before: Geometry | null, after: Geometry, fingerpr
   let position = 0;
   const days = [...new Map([...priorDays, ...nextDays]).values()].sort((a, b) => a.date.localeCompare(b.date));
   for (const day of days) {
-    if (fingerprint(priorDays.get(day.date) ?? null) !== fingerprint(nextDays.get(day.date) ?? null)) {
+    const previousDay = priorDays.get(day.date) ?? null;
+    const nextDay = nextDays.get(day.date) ?? null;
+    // Most days are identical after a calendar edit. Keep canonical equality
+    // for saved geometry whose JSON fields were written in a different order.
+    if (JSON.stringify(previousDay) !== JSON.stringify(nextDay) && fingerprint(previousDay) !== fingerprint(nextDay)) {
       result.add(day.date);
       continue;
     }
@@ -217,8 +221,8 @@ export async function synchronizePersonalAdaptiveInside(database: SQLiteDatabase
   // its stable first range with ordinary automatic-window exploration.
   for (const chore of missing) targets.delete(chore.id);
   const plans = allocate(input, geometry, views, requests(input, views, targets, 'replan'));
-  for (const choreId of targets) views.set(choreId, await replanAdaptivePersonalInside(database, choreId,
-    planning(input, geometry, views, `input:${input.sourceRevision}`, plans), input.fingerprint));
+  await replanAdaptivePersonalBatchInside(database, targets, views,
+    planning(input, geometry, views, `input:${input.sourceRevision}`, plans), input.fingerprint);
   await saveInput(database, input, geometry);
   return views;
 }

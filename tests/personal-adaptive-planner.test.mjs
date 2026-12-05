@@ -198,3 +198,38 @@ test('audit100 disabled personal rounds do not reserve the only remaining slot f
     assert.equal(after.get(second.id).plan.recommendedDate, '2026-11-05');
   } finally { h.connection.close(); }
 });
+
+test('a connected replan batches writes and rolls back every projection and plan if one revision is stale', async () => {
+  const h = await fixture(all => all.filter(chore => chore.frequencyDaysByMode.balanced >= 7).slice(0, 3)
+    .map(chore => ({ ...chore, enabled: true })));
+  try {
+    const views = await h.synchronize();
+    const ids = new Set(views.keys());
+    assert.equal(ids.size, 3);
+    const input = h.context();
+    const planning = { today: input.today, now: input.now, inputRevision: 'bulk-replan',
+      assertInputsCurrent() {},
+      plan({ previous }) {
+        // Exercise both changed immutable plans and active projection writes.
+        return { ...previous, slot: null };
+      } };
+    assert.ok([...views.values()].every(view => view.plan.slot));
+    const baseline = h.connection.serialize();
+    const stale = new Map(views);
+    const last = [...ids].at(-1);
+    stale.set(last, { ...stale.get(last), revision: stale.get(last).revision + 1 });
+    await assert.rejects(h.inside(() => store.replanAdaptivePersonalBatchInside(h.database, ids, stale, planning, fingerprint)), /別の操作/);
+    assert.deepEqual(h.connection.serialize(), baseline);
+    assert.deepEqual(await store.readAllAdaptivePersonalInside(h.database), views);
+
+    const next = new Map(views);
+    h.writes.length = 0;
+    await h.inside(() => store.replanAdaptivePersonalBatchInside(h.database, ids, next, planning, fingerprint));
+    assert.equal(h.writes.length, 2);
+    assert.deepEqual(await store.readAllAdaptivePersonalInside(h.database), next);
+    for (const [id, view] of next) {
+      assert.equal(view.revision, views.get(id).revision + 1);
+      assert.equal(view.plan.slot, null);
+    }
+  } finally { h.connection.close(); }
+});

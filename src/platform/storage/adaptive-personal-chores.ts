@@ -158,7 +158,7 @@ export function adaptivePersonalRoundId(choreId: string, state: AdaptiveHistoryS
 function roundIdFor(choreId: string, policyVersion: string, operationId: string | null, fingerprint: Fingerprint) {
   return `personal-round.${fingerprint(['adaptive-round-v1', choreId, operationId ?? `initial:${policyVersion}`])}`;
 }
-async function publishInside(database: SQLiteDatabase, choreId: string, state: AdaptiveHistoryState, previous: AdaptivePersonalView | null,
+async function preparePublication(database: SQLiteDatabase, choreId: string, state: AdaptiveHistoryState, previous: AdaptivePersonalView | null,
   planning: AdaptivePersonalPlanning, trigger: 'initial' | 'replan' | AdaptivePersonalOperation['type'], fingerprint: Fingerprint,
   restoreNonPeriodicRoundId?: string, undoPlan?: AdaptiveRoundPlacement) {
   parseLocalDate(planning.today);
@@ -200,19 +200,32 @@ async function publishInside(database: SQLiteDatabase, choreId: string, state: A
   if (plan && (plan.id !== roundId || plan.displayedWindow && (plan.recommendedDate < plan.displayedWindow.from || plan.recommendedDate > plan.displayedWindow.through)
     || !once && state.lastPlanCompletion && plan.recommendedDate <= state.lastPlanCompletion.date)) throw new Error('次回予定と実施期間を確認してください。');
   const planRevision = plan ? fingerprint(['adaptive-plan-v1', choreId, plan]) : null;
-  await planning.assertInputsCurrent();
-  if (plan) await database.runAsync(`INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?) ON CONFLICT(round_id,revision) DO NOTHING`,
-    roundId, planRevision, choreId, JSON.stringify(plan), planning.inputRevision, planning.now);
   const revision = (previous?.revision ?? 0) + 1;
   // Keep the display projection small. Original events and prior forecasts are
   // retained separately; ordinary screen reads never replay either collection.
   const projection = { ...state, scores: state.scores.slice(-15), issues: state.issues.slice(-10), forecast: null };
+  return { view: { revision, plan, planRevision, state: projection, inputRevision: planning.inputRevision }, roundId,
+    stateJson: JSON.stringify(projection),
+    planJson: plan && (previous?.plan?.id !== roundId || previous.planRevision !== planRevision) ? JSON.stringify(plan) : null };
+}
+
+async function publishInside(database: SQLiteDatabase, choreId: string, state: AdaptiveHistoryState, previous: AdaptivePersonalView | null,
+  planning: AdaptivePersonalPlanning, trigger: 'initial' | 'replan' | AdaptivePersonalOperation['type'], fingerprint: Fingerprint,
+  restoreNonPeriodicRoundId?: string, undoPlan?: AdaptiveRoundPlacement) {
+  const { view, roundId, stateJson, planJson } = await preparePublication(database, choreId, state, previous,
+    planning, trigger, fingerprint, restoreNonPeriodicRoundId, undoPlan);
+  await planning.assertInputsCurrent();
+  const { revision, planRevision, inputRevision } = view;
+  if (planJson !== null) {
+    await database.runAsync(`INSERT INTO personal_adaptive_plans VALUES(?,?,?,?,?,?) ON CONFLICT(round_id,revision) DO NOTHING`,
+      roundId, planRevision, choreId, planJson, inputRevision, planning.now);
+  }
   const saved = previous
     ? await database.runAsync(`UPDATE personal_adaptive_state SET revision=?,state_json=?,active_round_id=?,plan_revision=?,input_revision=?
-      WHERE chore_id=? AND revision=?`, revision, JSON.stringify(projection), roundId, planRevision, planning.inputRevision, choreId, previous.revision)
-    : await database.runAsync('INSERT INTO personal_adaptive_state VALUES(?,?,?,?,?,?)', choreId, revision, JSON.stringify(projection), roundId, planRevision, planning.inputRevision);
+      WHERE chore_id=? AND revision=?`, revision, stateJson, roundId, planRevision, inputRevision, choreId, previous.revision)
+    : await database.runAsync('INSERT INTO personal_adaptive_state VALUES(?,?,?,?,?,?)', choreId, revision, stateJson, roundId, planRevision, inputRevision);
   if (saved.changes !== 1) throw new Error('別の操作で個人予定が更新されました。');
-  return { revision, roundId, plan, planRevision };
+  return { ...view, roundId };
 }
 
 /** Caller owns one transaction for initialization/model/plan and its normal definition writes. */
@@ -234,10 +247,50 @@ export async function replanAdaptivePersonalInside(database: SQLiteDatabase, cho
   planning: AdaptivePersonalPlanning, fingerprint: Fingerprint): Promise<AdaptivePersonalView> {
   checkedScope(choreId); await requireTransaction(database);
   const current = await readAdaptivePersonalInside(database, choreId);
-  if (!current) throw new Error('個人家事を初期化してください。');
+  if (current?.state.policy.choreId !== choreId) throw new Error('個人家事を初期化してください。');
   if (current.inputRevision === planning.inputRevision) return current;
-  await publishInside(database, choreId, current.state, current, planning, 'replan', fingerprint);
-  return (await readAdaptivePersonalInside(database, choreId))!;
+  const { revision, state, plan, planRevision, inputRevision } =
+    await publishInside(database, choreId, current.state, current, planning, 'replan', fingerprint);
+  return { revision, state, plan, planRevision, inputRevision };
+}
+
+/** Publish a connected replan from the views captured by the owning transaction. */
+export async function replanAdaptivePersonalBatchInside(database: SQLiteDatabase, choreIds: ReadonlySet<string>,
+  views: Map<string, AdaptivePersonalView>, planning: AdaptivePersonalPlanning, fingerprint: Fingerprint) {
+  if (!choreIds.size) return;
+  await requireTransaction(database);
+  const updates: { choreId: string; expectedRevision: number; revision: number; stateJson: string;
+    roundId: string | null; planRevision: string | null }[] = [];
+  const plans: { choreId: string; roundId: string | null; planRevision: string | null; planJson: string }[] = [];
+  for (const choreId of choreIds) {
+    checkedScope(choreId);
+    const current = views.get(choreId);
+    if (current?.state.policy.choreId !== choreId) throw new Error('個人家事を初期化してください。');
+    if (current.inputRevision === planning.inputRevision) continue;
+    const { view, roundId, planJson, stateJson } = await preparePublication(database, choreId, current.state, current, planning, 'replan', fingerprint);
+    const { revision, planRevision } = view;
+    if (planJson !== null) plans.push({ choreId, roundId, planRevision, planJson });
+    updates.push({ choreId, expectedRevision: current.revision, revision, stateJson, roundId, planRevision });
+    // A legacy view that still needs a plan can use the preceding allocations.
+    views.set(choreId, view);
+  }
+  if (!updates.length) return;
+  await planning.assertInputsCurrent();
+  if (plans.length) {
+    await database.runAsync(`INSERT INTO personal_adaptive_plans (round_id,revision,chore_id,plan_json,input_revision,published_at)
+      SELECT value->>'roundId',value->>'planRevision',value->>'choreId',value->>'planJson',?,?
+      FROM json_each(?) WHERE 1
+      ON CONFLICT(round_id,revision) DO NOTHING`, planning.inputRevision, planning.now, JSON.stringify(plans));
+  }
+  const saved = await database.runAsync(`UPDATE personal_adaptive_state AS state SET
+    revision=value->>'revision',state_json=value->>'stateJson',active_round_id=value->>'roundId',
+    plan_revision=value->>'planRevision',input_revision=?
+    FROM json_each(?)
+    WHERE state.chore_id=value->>'choreId' AND state.revision=value->>'expectedRevision'`,
+  planning.inputRevision, JSON.stringify(updates));
+  // Every projection retains the original revision check. A mismatch rolls
+  // back the entire batch and the calendar/settings write that triggered it.
+  if (saved.changes !== updates.length) throw new Error('別の操作で個人予定が更新されました。');
 }
 
 /** Never call without the surrounding completion/Google-intent transaction. No network request occurs here. */

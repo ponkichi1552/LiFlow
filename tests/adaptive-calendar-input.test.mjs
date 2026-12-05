@@ -66,3 +66,19 @@ test('overlapping weekday bands merge and an explicit invalid or duplicate day s
     assert.throws(() => prepare({ preferences: { ...preferences, ...patch } }));
   }
 });
+
+test('reused daily intervals stay isolated from consumers, timezone changes and day overrides', () => {
+  const initial = prepare();
+  const expected = structuredClone(initial);
+  initial.days[0].bounds.start = 0;
+  initial.days[0].allowed[0].end = 0;
+  const next = prepare({ events: [event('new')] });
+  assert.deepEqual(next.days, expected.days);
+  assert.notEqual(next.revision, expected.revision);
+
+  const changed = prepare({ preferences: { ...preferences, dayOverrides: [{ date, allowedBands: [{ startMinute: 600, endMinute: 720 }] }] } });
+  assert.deepEqual(changed.days[0].allowed, [span(`${date}T10:00Z`, `${date}T12:00Z`)]);
+  const tokyo = prepare({ timeZone: 'Asia/Tokyo' });
+  assert.deepEqual(tokyo.days[0].allowed, [span(`${date}T00:00Z`, `${date}T03:00Z`)]);
+  assert.deepEqual(prepare(), expected);
+});
