@@ -14,6 +14,9 @@ import { canonicalJson } from '../src/features/sharing/operations.ts';
 import { advancePrivateCalendarAuthority, createPrivateCalendarRoot, verifyPrivateCalendarAuthorityUpdate, verifyPrivateCalendarRoot } from '../src/features/sharing/private-calendar/authority.ts';
 import { createPrivateCalendarAccountKey, unwrapPrivateCalendarKey, wrapPrivateCalendarKey } from '../src/features/sharing/private-calendar/key-envelope.ts';
 import { createPrivateCalendarCloud } from '../src/platform/sharing/private-calendar-cloud.ts';
+import { createPrivateCalendarEnrollmentCloud } from '../src/platform/sharing/private-calendar-key-enrollment.ts';
+import { createXWingDeviceCapability } from '../src/features/sharing/xwing-device-capability.ts';
+import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js';
 import { openPrivateCalendarCache, sealPrivateCalendarCache } from '../src/features/sharing/private-calendar/cache-crypto.ts';
 import { privateCalendarSetupFixture } from './helpers/private-calendar-setup.mjs';
 import { createPrivateCalendarAuthoritySync } from '../src/features/sharing/private-calendar/authority-sync.ts';
@@ -87,6 +90,31 @@ async function joined() {
   const authority = advancePrivateCalendarAuthority(h.root, { mainDeviceId: h.main.deviceId, devices: [h.main, h.other], keyVersion: 1 }, h.main);
   await h.left.cloud.commitAuthority(h.root, authority); return { ...h, authority };
 }
+
+test('private calendar hybrid enrollment is opt-in, bound to the current approved device and immutable', async () => {
+  const h = await fixture();
+  const deviceId = h.main.deviceId;
+  const enroll = createPrivateCalendarEnrollmentCloud(h.left.firestore, userId, () => {});
+  const publicKey = xwing.keygen(await crypto.randomBytes(32));
+  const capability = createXWingDeviceCapability('private-calendar', userId, h.main, publicKey.publicKey);
+  publicKey.secretKey.fill(0);
+  const policy = doc(h.left.firestore, h.ref.path, 'keyEnrollmentControl', 'policy');
+  const slot = doc(h.left.firestore, h.ref.path, 'keyCapabilities', deviceId);
+
+  assert.equal(await enroll.read('keyCapabilities', deviceId), null);
+  await assert.rejects(enroll.put('keyCapabilities', deviceId, capability), { code: 'permission-denied' });
+  await assert.rejects(setDoc(policy, { enabled: true }), { code: 'permission-denied' });
+  await env.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), policy.path), { enabled: true });
+  });
+  assert.deepEqual(await enroll.put('keyCapabilities', deviceId, capability), capability);
+  assert.deepEqual(await enroll.read('keyCapabilities', deviceId), capability);
+  await assert.rejects(updateDoc(slot, { capabilityJson: '{}' }), { code: 'permission-denied' });
+  await assert.rejects(enroll.put('keyCapabilities', h.other.deviceId, capability), { code: 'permission-denied' });
+  await assert.rejects(enroll.put('keyConfirmations', deviceId, { shape: 'synthetic' }, 'ab'.repeat(32)), { code: 'permission-denied' });
+  await assert.rejects(getDocFromServer(doc(env.authenticatedContext('another-account').firestore(), slot.path)), { code: 'permission-denied' });
+  assert.equal((await h.left.cloud.readHead()).authorityDigest, h.root.digest);
+});
 
 test('single-use connection-code Rules isolate accounts and atomically bind exactly one recipient without exposing the bearer secret', async () => {
   const h = await fixture(); const cloud = createPrivateCalendarConnectionCloud(h.left.firestore, userId, () => userId);

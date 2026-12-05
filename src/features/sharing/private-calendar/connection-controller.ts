@@ -21,6 +21,7 @@ export interface PrivateCalendarConnectionPort {
 export function createPrivateCalendarConnectionController(port: PrivateCalendarConnectionPort & {
   userId: string; assertOwner(): void | Promise<void>; secrets: ReturnType<typeof createPrivateCalendarSecretStore>;
   pairing: ReturnType<typeof createPrivateCalendarPairingController>; authoritySync: ReturnType<typeof createPrivateCalendarAuthoritySync>;
+  processKeyChallenge?: boolean;
   beforePairing?(authority: VerifiedPrivateCalendarAuthority, control: PrivateCalendarWorkControl): Promise<void>;
 }) {
   const { userId, secrets, store, cloud, pairing, authoritySync, now = Date.now } = port;
@@ -146,6 +147,8 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
           await privateCalendarWork(() => cloud.claim(code.grant, connectionClaim(code, joining.request), control.assertBudget), control);
         } else if (!ownClaim(record, joining.request)) {
           await store.save(saved.revision, { ...saved.state, joining: null });
+        } else if (remote?.state === 'claimed' && port.processKeyChallenge) {
+          await pairing.respondToKeyChallenge(code.grant.body.reference, control);
         } else if (remote?.state === 'complete') {
           const joined = await pairing.join(control); assertPrivateCalendarWork(control);
           if (joined.kind === 'ready') await store.save(saved.revision, { ...saved.state, joining: null });

@@ -17,6 +17,8 @@ import type { PrivateCalendarWorkControl } from './sync-deadline.ts';
 import { createPrivateCalendarConnectionController } from './connection-controller.ts';
 import type { PrivateCalendarConnectionPort } from './connection-controller.ts';
 
+import type { PrivateCalendarEnrollment } from './key-enrollment.ts';
+
 export interface PrivateCalendarDeviceSessionPort {
   userId: string; assertOwner(): void | Promise<void>;
   secrets: ReturnType<typeof createPrivateCalendarSecretStore>;
@@ -28,6 +30,7 @@ export interface PrivateCalendarDeviceSessionPort {
   cloud: ReturnType<typeof createPrivateCalendarCloud>;
   historyPrefix?: Parameters<typeof createPrivateCalendarAuthoritySync>[0]['historyPrefix'];
   connections?: PrivateCalendarConnectionPort;
+  enrollment?: PrivateCalendarEnrollment;
 }
 export interface PrivateCalendarDeviceView {
   ownerUserId: string; phase: 'unconfigured' | 'firstPending' | 'pairing' | 'approved' | 'revoked';
@@ -48,9 +51,9 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
   assertSharedIdentifier(userId);
   const first = createPrivateCalendarFirstDeviceSetup({ userId, secrets, intents: roots, cloud });
   const authoritySync = createPrivateCalendarAuthoritySync({ userId, secrets, intents, cloud, historyPrefix: port.historyPrefix });
-  const delivery = createPrivateCalendarKeyDelivery({ userId, secrets, outbox, cloud });
-  const pairing = createPrivateCalendarPairingController({ userId, secrets, candidates, intents, authoritySync, delivery, cloud });
-  const connections = port.connections ? createPrivateCalendarConnectionController({ ...port.connections, userId, assertOwner: port.assertOwner, secrets, pairing, authoritySync,
+  const delivery = createPrivateCalendarKeyDelivery({ userId, secrets, outbox, cloud, hybrid: port.enrollment });
+  const pairing = createPrivateCalendarPairingController({ userId, secrets, candidates, intents, authoritySync, delivery, cloud, enrollment: port.enrollment });
+  const connections = port.connections ? createPrivateCalendarConnectionController({ ...port.connections, userId, assertOwner: port.assertOwner, secrets, pairing, authoritySync, processKeyChallenge: Boolean(port.enrollment),
     async beforePairing(authority, control) {
       if (!await secrets.publicState(userId)) return;
       const pending = await roots.read(); if (pending?.status !== 'pending') return;
@@ -144,6 +147,13 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
       if (resumed.kind === 'idle') await authoritySync.refresh(options);
       assertPrivateCalendarWork(options);
       await deliver(force, options); assertPrivateCalendarWork(options);
+      if (force && port.enrollment && port.enrollment.stage !== 'read') {
+        const current = await secrets.authority(userId);
+        if (current?.signed.body.schemaVersion === 1) {
+          const rotation = await port.enrollment.prepareRotation(current, await secrets.identity(userId), options);
+          if (rotation && (await authoritySync.change(rotation, options)).kind === 'accepted') await deliver(force, options);
+        }
+      }
       const after = await read();
       if (!force && (before.phase !== after.phase || before.keyReady !== after.keyReady || before.authorityDigest !== after.authorityDigest)) notifyDevices();
       return after;
@@ -227,8 +237,9 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
         }
       };
       const changed = () => { void reconcile(); if (dirty) process(); };
+      const stopEnrollment = port.enrollment?.observe(process);
       listeners.add(changed); void reconcile();
-      stopConnections = () => { stopped = true; clearTimeout(expiry); listeners.delete(changed); for (const stop of watches.values()) stop(); watches.clear();
+      stopConnections = () => { stopped = true; stopEnrollment?.(); clearTimeout(expiry); listeners.delete(changed); for (const stop of watches.values()) stop(); watches.clear();
         for (const timer of retries.values()) clearTimeout(timer); retries.clear(); };
     }
     let live = true;

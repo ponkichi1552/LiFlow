@@ -615,7 +615,46 @@ service cloud.firestore {
       return privateCalendar(userId).cacheHead != null && privateCalendar(userId).cacheHead.cacheId == cacheId
         && privateCalendarAfter(userId).cacheHead != null && privateCalendarAfter(userId).cacheHead.cacheId != cacheId;
     }
+    function privateCalendarKeyEnrollmentEnabled(userId) {
+      let control = /databases/$(database)/documents/privateCalendars/$(userId)/keyEnrollmentControl/policy;
+      return exists(control) && get(control).data.enabled == true;
+    }
+    function validPrivateCalendarEnrollmentDevice(deviceId) {
+      return deviceId is string && deviceId.matches('^device-[0-9a-f]{64}$');
+    }
+    function validPrivateCalendarEnrollmentWrite(userId, d, field, maxLength) {
+      return privateCalendarKeyEnrollmentEnabled(userId)
+        && d.schemaVersion == 1 && validPrivateCalendarEnrollmentDevice(d.deviceId)
+        && d.deviceId in privateCalendar(userId).deviceIds && d[field] is string
+        && d[field].size() > 0 && d[field].size() <= maxLength && d.createdAt == request.time;
+    }
+    function validPrivateCalendarEnrollmentProof(userId, id, d, field, maxLength) {
+      return d.keys().hasOnly(['schemaVersion', 'deviceId', 'authorityDigest', field, 'createdAt'])
+        && validPrivateCalendarEnrollmentWrite(userId, d, field, maxLength)
+        && validProofDigest(d.authorityDigest) && d.authorityDigest == privateCalendar(userId).authorityDigest
+        && id == d.authorityDigest + '_' + d.deviceId;
+    }
     match /privateCalendars/{userId} {
+      match /keyEnrollmentControl/{id} {
+        allow get: if id == 'policy' && privateCalendarOwner(userId);
+      }
+      match /keyCapabilities/{deviceId} {
+        allow get: if privateCalendarOwner(userId) && validPrivateCalendarEnrollmentDevice(deviceId);
+        allow create: if privateCalendarOwner(userId)
+          && request.resource.data.keys().hasOnly(['schemaVersion', 'deviceId', 'capabilityJson', 'createdAt'])
+          && request.resource.data.deviceId == deviceId
+          && validPrivateCalendarEnrollmentWrite(userId, request.resource.data, 'capabilityJson', 4000);
+      }
+      match /keyChallenges/{id} {
+        allow get: if privateCalendarOwner(userId) && safeId(id);
+        allow create: if privateCalendarOwner(userId)
+          && validPrivateCalendarEnrollmentProof(userId, id, request.resource.data, 'challengeJson', 6000);
+      }
+      match /keyConfirmations/{id} {
+        allow get: if privateCalendarOwner(userId) && safeId(id);
+        allow create: if privateCalendarOwner(userId)
+          && validPrivateCalendarEnrollmentProof(userId, id, request.resource.data, 'confirmationJson', 3000);
+      }
       match /deliveryControl/{id} {
         allow read: if privateCalendarOwner(userId);
         allow create: if privateCalendarOwner(userId) && id == 'policy'

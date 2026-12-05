@@ -10,13 +10,21 @@ import { createPrivateCalendarDeviceSession } from '../../features/sharing/priva
 import type { PrivateCalendarDeviceSession } from '../../features/sharing/private-calendar/device-session';
 import { assertSharedIdentifier } from '../../features/sharing/identifier';
 
+import { getNativeSharingXWing } from './native-xwing';
+import { createPrivateCalendarEnrollment } from '../../features/sharing/private-calendar/key-enrollment';
+import { createPrivateCalendarEnrollmentCloud } from './private-calendar-key-enrollment';
+
 const sessions = new Map<string, PrivateCalendarDeviceSession>();
 /** Lazy, authenticated, UID-only composition. No QA app, personal DB or group key is used. */
 export function openPrivateCalendarDevices(userId: string): PrivateCalendarDeviceSession {
   assertSharedIdentifier(userId); const { auth, firestore } = getSharingServices();
   const assertOwner = () => { if (auth.currentUser?.uid !== userId) throw new Error('本人用Calendarのアカウントが変わりました。'); };
   assertOwner(); const previous = sessions.get(userId); if (previous) return previous;
-  const session = createPrivateCalendarDeviceSession({ userId, assertOwner, secrets: nativePrivateCalendarSecrets,
+  const kem = getNativeSharingXWing();
+  const stage = process.env.EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT;
+  const enrollment = kem ? createPrivateCalendarEnrollment({ kem, crypto: nativePrivateCalendarCrypto, secrets: nativePrivateCalendarSecrets,
+    stage: stage === 'enroll' ? 'enroll' : 'read', cloud: createPrivateCalendarEnrollmentCloud(firestore, userId, assertOwner) }) : undefined;
+  const session = createPrivateCalendarDeviceSession({ userId, assertOwner, enrollment, secrets: nativePrivateCalendarSecrets,
     roots: nativePrivateCalendarRootSetup(userId), intents: nativePrivateCalendarAuthorityIntents(userId),
     candidates: nativePrivateCalendarPairing(userId), outbox: nativePrivateCalendarKeyOutbox(userId), cache: nativePrivateCalendarCache(userId),
     historyPrefix: nativePrivateCalendarHistoryPrefix(userId),

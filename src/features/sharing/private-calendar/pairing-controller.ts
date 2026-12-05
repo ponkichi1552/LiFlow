@@ -15,10 +15,12 @@ import { assertSharedIdentifier } from '../identifier.ts';
 import { assertPrivateCalendarWork, privateCalendarWork } from './sync-deadline.ts';
 import type { PrivateCalendarWorkControl } from './sync-deadline.ts';
 
+import type { PrivateCalendarEnrollment } from './key-enrollment.ts';
+
 type Cloud = Pick<ReturnType<typeof createPrivateCalendarCloud>, 'authorityPage' | 'readKey'>;
 export function createPrivateCalendarPairingController(port: { userId: string; secrets: ReturnType<typeof createPrivateCalendarSecretStore>;
   candidates: ReturnType<typeof createPrivateCalendarPairingStorage>; intents: ReturnType<typeof createPrivateCalendarAuthorityIntentStorage>;
-  authoritySync: ReturnType<typeof createPrivateCalendarAuthoritySync>; delivery: ReturnType<typeof createPrivateCalendarKeyDelivery>; cloud: Cloud }) {
+  authoritySync: ReturnType<typeof createPrivateCalendarAuthoritySync>; enrollment?: PrivateCalendarEnrollment; delivery: ReturnType<typeof createPrivateCalendarKeyDelivery>; cloud: Cloud }) {
   const { userId, secrets, candidates, intents, authoritySync, delivery, cloud } = port;
   assertSharedIdentifier(userId);
   async function readPinnedHistory(reference: PrivateCalendarPairingReference, control: PrivateCalendarWorkControl = {}) {
@@ -28,7 +30,18 @@ export function createPrivateCalendarPairingController(port: { userId: string; s
     const root = verifyPrivateCalendarRoot(page.authorities[0], reference.anchor);
     return collectPrivateCalendarAuthorityHistory(cloud, root, page, control);
   }
-  return {
+  async function respondToKeyChallenge(reference: PrivateCalendarPairingReference, control: PrivateCalendarWorkControl) {
+    if (!port.enrollment) return;
+    const known = await secrets.authority(userId);
+    const checked = known ? await authoritySync.refresh(control) : await readPinnedHistory(reference, control);
+    if (checked.authority.anchor.rootDigest !== reference.anchor.rootDigest || checked.authority.anchor.accountGeneration !== reference.anchor.accountGeneration
+      || !checked.history[reference.authorityRevision - 1] || sharedDocumentDigest(checked.history[reference.authorityRevision - 1]) !== reference.authorityDigest) throw new Error('確認した接続先が異なります。');
+    if (checked.authority.signed.body.schemaVersion === 2) {
+      const identity = await secrets.identity(userId);
+      if (!checked.authority.signed.body.devices.some(device => device.deviceId === identity.deviceId)) await port.enrollment.answer(checked.authority, identity, control);
+    }
+  }
+  return { respondToKeyChallenge,
     /** The caller supplies either a confirmed reference or a signed one-time grant verified against this authority. */
     async prepareConfirmedReference(reference: PrivateCalendarPairingReference, verifyGrant?: (authority: VerifiedPrivateCalendarAuthority) => void | Promise<void>, control: PrivateCalendarWorkControl = {}) {
       assertPrivateCalendarWork(control);
@@ -40,7 +53,12 @@ export function createPrivateCalendarPairingController(port: { userId: string; s
       if (checked.authority.digest !== owned.authorityDigest || checked.authority.signed.body.revision !== owned.authorityRevision) throw new Error('確認元の端末設定が古くなっています。新しい確認情報を交換してください。');
       await verifyGrant?.(checked.authority);
       assertPrivateCalendarWork(control);
-      return candidates.prepare(owned, await secrets.identity(userId));
+      const identity = await secrets.identity(userId);
+      if (checked.authority.signed.body.schemaVersion === 2) {
+        if (!port.enrollment) throw new Error('新しい受信鍵に対応するアプリで本人端末を接続してください。');
+        await port.enrollment.answer(checked.authority, identity, control);
+      }
+      return candidates.prepare(owned, identity);
     },
     /** A manual approval or a verified one-use capability is required before entering this method. */
     async approve(request: PrivateCalendarPairingRequest, control: PrivateCalendarWorkControl = {},
@@ -83,7 +101,14 @@ export function createPrivateCalendarPairingController(port: { userId: string; s
           assertPrivateCalendarWork(control);
           const change = authorizeConnection ? { devices: [...current.signed.body.devices, body.device], mainDeviceId: current.signed.body.mainDeviceId, keyVersion: current.signed.body.keyVersion }
             : privateCalendarPairingApproval(owned, current).change;
-          const result = await authoritySync.change(change, control);
+          let keyConfirmations = current.signed.body.keyConfirmations;
+          if (keyConfirmations) {
+            if (!port.enrollment) throw new Error('この端末で新しい鍵配布を利用できません。');
+            const receipt = await port.enrollment.confirm(current, await secrets.identity(userId), body.device, control);
+            if (!receipt) return { kind: 'awaitingKeyConfirmation' as const };
+            keyConfirmations = [...keyConfirmations, receipt];
+          }
+          const result = await authoritySync.change({ ...change, ...(keyConfirmations ? { keyConfirmations } : {}) }, control);
           if (result.kind === 'review') { if (!authorizeConnection) return result; continue; }
         }
         const queued = await delivery.queueApprovedDevices(control);
@@ -102,6 +127,11 @@ export function createPrivateCalendarPairingController(port: { userId: string; s
       const existing = await secrets.authority(userId);
       const checked = existing ? await authoritySync.refresh(control) : await readPinnedHistory(reference, control);
       const current = checked.authority;
+      if (current.signed.body.schemaVersion === 2 && port.enrollment && !current.signed.body.devices.some(device => device.deviceId === body.device.deviceId)
+        && checked.history[body.authorityRevision - 1] && sharedDocumentDigest(checked.history[body.authorityRevision - 1]) === body.authorityDigest) {
+        await port.enrollment.answer(current, await secrets.identity(userId), control);
+        return { kind: 'awaitingKeyConfirmation' as const, deviceId: body.device.deviceId, authorityDigest: current.digest };
+      }
       if (!checked.history[body.authorityRevision - 1] || sharedDocumentDigest(checked.history[body.authorityRevision - 1]) !== body.authorityDigest
         || !current.signed.body.devices.some(device => canonicalJson(device) === canonicalJson(body.device))) throw new Error('この本人端末の承認がまだないか、承認が解除されています。');
       assertPrivateCalendarWork(control);

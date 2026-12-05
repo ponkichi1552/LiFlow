@@ -18,6 +18,9 @@ test('private device Native session composition is lazy UID scoped coalesced and
   };
   native.nativePrivateCalendarHistoryPrefix = owner => async () => { assert.equal(owner, uid); return { owner }; };
   const module=loadNativeModule('src/platform/sharing/private-calendar-devices.ts',{
+    './native-xwing': { getNativeSharingXWing: () => null },
+    './private-calendar-key-enrollment': { createPrivateCalendarEnrollmentCloud: () => assert.fail('legacy device must not enroll') },
+    '../../features/sharing/private-calendar/key-enrollment': { createPrivateCalendarEnrollment: () => assert.fail('legacy device must not enroll') },
     './private-calendar-authority-api': { nativePrivateCalendarAuthorityWriter: () => () => {} },
     './firebase-services':{getSharingServices:()=>{
       authReads++;

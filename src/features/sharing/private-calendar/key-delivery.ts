@@ -7,9 +7,11 @@ import { PrivateCalendarCloudConflict } from './cloud-contract.ts';
 import { assertPrivateCalendarWork, privateCalendarWork } from './sync-deadline.ts';
 import type { PrivateCalendarWorkControl } from './sync-deadline.ts';
 
+import type { PrivateCalendarHybridKeyAccess } from './key-envelope.ts';
+
 export function createPrivateCalendarKeyDelivery(port: { userId: string; secrets: ReturnType<typeof createPrivateCalendarSecretStore>;
   outbox: ReturnType<typeof createPrivateCalendarKeyOutbox>; cloud: Pick<ReturnType<typeof createPrivateCalendarCloud>, 'sendKey'> & Partial<Pick<ReturnType<typeof createPrivateCalendarCloud>, 'readKey'>>;
-  now?: () => number; randomFraction?: () => number }) {
+  hybrid?: PrivateCalendarHybridKeyAccess; now?: () => number; randomFraction?: () => number }) {
   const { userId, secrets, outbox, cloud, now = Date.now, randomFraction = Math.random } = port;
   assertSharedIdentifier(userId);
   async function queueApprovedDevices(control: PrivateCalendarWorkControl = {}) {
@@ -29,7 +31,7 @@ export function createPrivateCalendarKeyDelivery(port: { userId: string; secrets
       }
       for (const recipient of recipients) {
         assertPrivateCalendarWork(control);
-        await outbox.prepare(authority, recipient.deviceId, identity, key);
+        await outbox.prepare(authority, recipient.deviceId, identity, key, port.hybrid);
       }
       assertPrivateCalendarWork(control);
       return { kind: 'queued' as const, count: recipients.length };

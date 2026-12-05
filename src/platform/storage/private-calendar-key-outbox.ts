@@ -5,7 +5,7 @@ import type { VerifiedPrivateCalendarAuthority } from '../../features/sharing/pr
 import type { ProtectedPrivateCalendarDeviceState } from '../../features/sharing/private-calendar/secret-store.ts';
 import type { PrivateCalendarCryptoGateway } from '../../features/sharing/private-calendar/crypto-gateway.ts';
 import { snapshotPrivateCalendarWrappedKey, verifyPrivateCalendarWrappedKey, wrapPrivateCalendarKey } from '../../features/sharing/private-calendar/key-envelope.ts';
-import type { WrappedPrivateCalendarKey } from '../../features/sharing/private-calendar/key-envelope.ts';
+import type { PrivateCalendarHybridKeyAccess, WrappedPrivateCalendarKey } from '../../features/sharing/private-calendar/key-envelope.ts';
 import { canonicalJson } from '../../features/sharing/operations.ts';
 import { assertSharedIdentifier } from '../../features/sharing/identifier.ts';
 import { hexBytes } from '../../features/sharing/private-calendar/validation.ts';
@@ -67,19 +67,30 @@ export function createPrivateCalendarKeyOutbox(port: PrivateCalendarKeyOutboxPor
         return { pending, retryAt };
       });
     },
-    async prepare(authority: VerifiedPrivateCalendarAuthority, recipient: string, identity: DeviceSecretIdentity, accountKey: Uint8Array) {
+    async prepare(authority: VerifiedPrivateCalendarAuthority, recipient: string, identity: DeviceSecretIdentity, accountKey: Uint8Array, hybrid?: PrivateCalendarHybridKeyAccess) {
       const digest = authority.digest;
       assertSharedIdentifier(recipient);
       identity = validateDeviceSecretIdentity(identity);
       if (!(accountKey instanceof Uint8Array) || accountKey.length !== 32) throw new Error('本人用の保存鍵が必要です。');
       const ownedKey = accountKey.slice();
       try {
+        if (authority.signed.body.schemaVersion === 2) {
+          // Never wait on a network lookup while holding the UID's SQLite writer lock.
+          const cached = await locked(digest, async db => {
+            const row = await record(db, digest, recipient);
+            return row && decode(row, authority);
+          });
+          if (cached) return cached;
+          if (!hybrid?.capability) throw new Error('本人端末の新しい受信鍵を確認してください。');
+          const capability = await hybrid.capability(authority, recipient);
+          hybrid = { kem: hybrid.kem, capability: async () => capability };
+        }
         return await locked(digest, async (db, state) => {
           const current = state.authority!;
           if (identity.deviceId !== state.identity.deviceId || identity.signingPublicKey !== state.identity.signingPublicKey || identity.agreementPublicKey !== state.identity.agreementPublicKey
             || !state.hasCurrentKey || !current.signed.body.devices.some(device => device.deviceId === recipient)) throw new Error('承認済みの本人端末と保存鍵が必要です。');
           const row = await record(db, digest, recipient); if (row) return decode(row, current);
-          const wrapped = await wrapPrivateCalendarKey(crypto, ownedKey, current, identity, recipient);
+          const wrapped = await wrapPrivateCalendarKey(crypto, ownedKey, current, identity, recipient, hybrid);
           const json = canonicalJson(wrapped);
           if (json.length > 8_000) throw new Error('本人用の配布鍵が大きすぎます。');
           const envelopeDigest = sharedDocumentDigest(wrapped);

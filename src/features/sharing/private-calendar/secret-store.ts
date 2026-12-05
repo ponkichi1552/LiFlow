@@ -9,6 +9,9 @@ import type { WrappedPrivateCalendarKey } from './key-envelope.ts';
 import { createPrivateCalendarAccountKey, snapshotPrivateCalendarWrappedKey, unwrapPrivateCalendarKey } from './key-envelope.ts';
 import { exactRecord, hexBytes, positiveInteger } from './validation.ts';
 
+import type { XWingDeviceCapability, XWingKemGateway } from '../xwing-key-delivery.ts';
+import { createXWingDeviceKeyVault, verifyXWingDeviceCapability } from '../xwing-key-delivery.ts';
+
 interface SecretState {
   schemaVersion: 1; ownerUserId: string; identity: DeviceSecretIdentity;
   anchor: PrivateCalendarTrustAnchor | null; checkpoint: ProtectedPrivateCalendarCheckpoint | null;
@@ -18,6 +21,7 @@ interface SecretState {
 export interface PrivateCalendarSecretPort {
   vault: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
   crypto: SharingCryptoGateway;
+  receivingKem?(): XWingKemGateway | null;
   assertOwner(userId: string): void | Promise<void>;
   /** A process-safe lock is required: an in-memory promise queue cannot protect a second Native worker. */
   exclusive<T>(userId: string, work: () => Promise<T>): Promise<T>;
@@ -105,7 +109,37 @@ export function createPrivateCalendarSecretStore(port: PrivateCalendarSecretPort
       await port.assertOwner(userId); return value;
     } catch (error) { if (prepared instanceof Uint8Array) prepared.fill(0); throw error; }
   }
+  function receiver() {
+    const kem = port.receivingKem?.();
+    if (!kem) throw new Error('この端末で新しい受信鍵を利用できません。');
+    return { kem, ...createXWingDeviceKeyVault(port.vault, port.crypto, kem) };
+  }
   return {
+    ensureReceivingCapability(userId: string, remote: XWingDeviceCapability | null) {
+      return transact(userId, async value => {
+        const { identity } = requiredState(value);
+        const name = `private-calendar-receiving:${userId}:${identity.deviceId}`;
+        const keys = receiver();
+        const previous = await port.vault.getItem(name);
+        if (previous && previous.length > 4000) throw new Error('本人端末の保存済み受信鍵を確認できません。');
+        const saved = previous === null ? null : verifyXWingDeviceCapability(JSON.parse(previous), 'private-calendar', userId, identity);
+        const published = remote && verifyXWingDeviceCapability(remote, 'private-calendar', userId, identity);
+        if (saved && published && sharedDocumentDigest(saved) !== sharedDocumentDigest(published)) throw new Error('本人端末の登録済み受信鍵が異なります。');
+        const capability = published ?? saved ?? await keys.create('private-calendar', userId, identity);
+        const seed = await keys.loadSeed(capability);
+        if (!seed) throw new Error('本人端末の登録済み受信鍵を復元できません。');
+        seed.fill(0);
+        await port.assertOwner(userId);
+        if (!saved) await port.vault.setItem(name, canonicalJson(capability));
+        return { value: capability };
+      });
+    },
+    readReceivingSeed(userId: string, capability: XWingDeviceCapability) {
+      return transact(userId, async value => {
+        const identity = requiredState(value).identity;
+        return { value: await receiver().loadSeed(verifyXWingDeviceCapability(capability, 'private-calendar', userId, identity)) };
+      });
+    },
     /** Read-only settings view. Opening a screen must not generate an identity, pin, or key. */
     publicState(userId: string) { return transact(userId, async (state) => ({ value: state
       ? readPrivateCalendarProtectedDeviceState(JSON.stringify(state), userId) : null })); },
@@ -175,12 +209,13 @@ export function createPrivateCalendarSecretStore(port: PrivateCalendarSecretPort
       const wrapped = snapshotPrivateCalendarWrappedKey(incoming);
       return transact(userId, async (value) => {
         const state = requiredState(value); const authority = approvedAuthority(state, expected);
-        const key = await unwrapPrivateCalendarKey(port.crypto, wrapped, authority, state.identity);
+        const key = await unwrapPrivateCalendarKey(port.crypto, wrapped, authority, state.identity, wrapped.body.schemaVersion === 2 ? receiver() : undefined);
         try {
           const encoded = bytesToHex(key); const keyVersion = authority.signed.body.keyVersion;
           const saved = state.keys.find((key) => key.keyVersion === keyVersion);
           if (saved && saved.value !== encoded) throw new Error('同じ世代に異なる本人用の鍵があります。自動で置き換えません。');
           if (saved) return { value: key.slice() };
+          if (state.keys.some(previous => previous.value === encoded)) throw new Error('新しい世代に以前の鍵は使用できません。');
           if (state.keys.length >= MAX_KEYS) throw new Error('鍵履歴の保存上限です。既存データの保持を確認してください。');
           return { value: key.slice(), write: { ...state, keys: [...state.keys, { keyVersion, value: encoded }].sort((a, b) => a.keyVersion - b.keyVersion) } };
         } finally { key.fill(0); }

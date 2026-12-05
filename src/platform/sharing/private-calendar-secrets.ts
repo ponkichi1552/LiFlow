@@ -16,6 +16,8 @@ import { openPrivateCalendarDatabase } from './database-location';
 import { nativePrivateCalendarCrypto } from './native-private-calendar-crypto';
 import type { VerifiedPrivateCalendarAuthority } from '../../features/sharing/private-calendar/authority.ts';
 
+import { getNativeSharingXWing } from './native-xwing';
+
 function nativeStore(development: boolean) {
   const options: SecureStore.SecureStoreOptions = { keychainService: development
     ? 'jp.jphacks.tkb2633.private-calendar.qa' : 'jp.jphacks.tkb2633.private-calendar',
@@ -37,7 +39,7 @@ function nativeStore(development: boolean) {
     }
     const store = await pending; assertOwner(userId); return store.exclusive(userId, work);
   }
-  const secrets = createPrivateCalendarSecretStore({ vault, crypto: nativePrivateCalendarCrypto, assertOwner, exclusive });
+  const secrets = createPrivateCalendarSecretStore({ vault, crypto: nativePrivateCalendarCrypto, receivingKem: getNativeSharingXWing, assertOwner, exclusive });
   function cache(userId: string) {
     assertOwner(userId);
     return createPrivateCalendarCacheStorage({ ownerUserId: userId, crypto: nativePrivateCalendarCrypto, assertOwner, exclusive,

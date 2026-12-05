@@ -3,6 +3,7 @@ import { assertSharedIdentifier } from '../../../src/features/sharing/identifier
 import { sharedDocumentDigest } from '../../../src/features/sharing/crypto.ts';
 import { canonicalJson } from '../../../src/features/sharing/operations.ts';
 import { verifyPrivateCalendarRoot, verifyPrivateCalendarAuthorityUpdate } from '../../../src/features/sharing/private-calendar/authority.ts';
+import { verifyPrivateCalendarKeyConfirmation } from '../../../src/features/sharing/private-calendar/key-challenge.ts';
 import { parsePrivateCalendarCloudAuthority, parsePrivateCalendarCloudHead, privateCalendarCloudFields } from '../../../src/features/sharing/private-calendar/cloud-contract.ts';
 import { MAX_PRIVATE_CALENDAR_AUTHORITIES, MAX_PRIVATE_CALENDAR_AUTHORITY_HISTORY_BYTES } from '../../../src/features/sharing/private-calendar/authority-history-limits.ts';
 import { AccountDeviceApiError, assertSharingEntitlement } from './service.mjs';
@@ -10,7 +11,27 @@ import { verifiedDeliveryAuthority } from './delivery-authority.mjs';
 
 const conflict = () => new AccountDeviceApiError(409, 'private-calendar/conflict');
 
-export function createPrivateCalendarAuthorityService({ firestore, now = Date.now }) {
+async function checkNewReceivers(transaction, root, previous, next) {
+  const fresh = next.signed.body.keyConfirmations?.filter(row => !previous.signed.body.keyConfirmations?.some(known => known.deviceId === row.deviceId)) ?? [];
+  if (!fresh.length) return;
+  const rows = await transaction.getAll(...fresh.flatMap(proof => {
+    const key = `${previous.digest}_${proof.deviceId}`;
+    return [root.collection('keyCapabilities').doc(proof.deviceId), root.collection('keyChallenges').doc(key), root.collection('keyConfirmations').doc(key)];
+  }));
+  for (const [index, proof] of fresh.entries()) {
+    const device = next.signed.body.devices.find(item => item.deviceId === proof.deviceId);
+    const [cap, challenge, confirmation] = rows.slice(index * 3, index * 3 + 3).map(snapshot => snapshot.data());
+    if (cap?.deviceId !== device.deviceId || challenge?.authorityDigest !== previous.digest || confirmation?.authorityDigest !== previous.digest
+      || challenge?.deviceId !== device.deviceId || confirmation?.deviceId !== device.deviceId || typeof cap.capabilityJson !== 'string' || cap.capabilityJson.length > 4000
+      || typeof challenge.challengeJson !== 'string' || challenge.challengeJson.length > 6000 || typeof confirmation.confirmationJson !== 'string' || confirmation.confirmationJson.length > 3000) throw conflict();
+    try {
+      const receipt = verifyPrivateCalendarKeyConfirmation(JSON.parse(confirmation.confirmationJson), JSON.parse(challenge.challengeJson), previous, device, JSON.parse(cap.capabilityJson));
+      if (sharedDocumentDigest(receipt) !== sharedDocumentDigest(proof)) throw conflict();
+    } catch { throw conflict(); }
+  }
+}
+
+export function createPrivateCalendarAuthorityService({ firestore, now = Date.now, allowHybridActivation = false }) {
   const billing = firestore.doc('serviceConfiguration/billing');
   return async (actor, input) => {
     if (!['google.com', 'apple.com', 'anonymous'].includes(actor?.provider)) throw new AccountDeviceApiError(403, 'identity_required');
@@ -75,6 +96,11 @@ export function createPrivateCalendarAuthorityService({ firestore, now = Date.no
       if (previous && (!head || head.rootDigest !== previous.metadata.rootDigest
         || head.authorityRevision !== previous.metadata.authorityRevision || head.authorityDigest !== previous.digest)) throw conflict();
       if (alreadyAccepted || !next || Boolean(head) !== Boolean(previous)) throw conflict();
+      if (next.signed.body.schemaVersion === 2 && previous) {
+        // The normal service has no activation switch. Only isolated fixtures opt in.
+        if (previous.authority.signed.body.schemaVersion === 1 && allowHybridActivation !== true) throw conflict();
+        await checkNewReceivers(transaction, root, previous.authority, next);
+      }
       const oldKeys = previous ? await transaction.getAll(...previous.authority.signed.body.devices.map(device =>
         root.collection('keyEnvelopes').doc(`${previous.digest}_${device.deviceId}`))) : [];
       const fields = privateCalendarCloudFields(next, head?.cacheHead);

@@ -5,18 +5,26 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { exactRecord, hexBytes, positiveInteger } from './validation.ts';
 import { MAX_PRIVATE_CALENDAR_AUTHORITIES } from './authority-history-limits.ts';
 
+import type { PrivateCalendarReadiness } from './key-confirmation.ts';
+import { authenticatePrivateCalendarReadiness, snapshotPrivateCalendarReadiness } from './key-confirmation.ts';
+
+export const PRIVATE_CALENDAR_HYBRID_AUTHORITY_SUITE = 'liflow-private-calendar-authority-xwing-v2';
 export const PRIVATE_CALENDAR_AUTHORITY_SUITE = 'liflow-private-calendar-authority-v1';
 export const MAX_PRIVATE_CALENDAR_DEVICES = 16;
-export interface PrivateCalendarAuthorityChange { mainDeviceId: string; keyVersion: number; devices: DevicePublicIdentity[] }
+export interface PrivateCalendarAuthorityChange { mainDeviceId: string; keyVersion: number; devices: DevicePublicIdentity[]; keyConfirmations?: PrivateCalendarReadiness[] }
 export function snapshotPrivateCalendarAuthorityChange(change: PrivateCalendarAuthorityChange): PrivateCalendarAuthorityChange {
-  exactRecord(change, ['mainDeviceId', 'keyVersion', 'devices']);
+  const withConfirmations = Object.hasOwn(change, 'keyConfirmations');
+  exactRecord(change, ['mainDeviceId', 'keyVersion', 'devices', ...(withConfirmations ? ['keyConfirmations'] : [])]);
   assertSharedIdentifier(change.mainDeviceId);
   positiveInteger(change.keyVersion);
   if (!Array.isArray(change.devices) || !change.devices.length || change.devices.length > MAX_PRIVATE_CALENDAR_DEVICES) throw new Error('本人端末の一覧を確認してください。');
-  return { ...change, devices: change.devices.map(validateDevicePublicIdentity) };
+  if (withConfirmations && (!Array.isArray(change.keyConfirmations) || change.keyConfirmations.length !== change.devices.length)) throw new Error('すべての本人端末で新しい鍵の復号確認が必要です。');
+  return { ...change, devices: change.devices.map(validateDevicePublicIdentity),
+    ...(withConfirmations ? { keyConfirmations: change.keyConfirmations!.map(snapshotPrivateCalendarReadiness) } : {}) };
 }
 export interface PrivateCalendarAuthorityBody {
-  schemaVersion: 1; suite: typeof PRIVATE_CALENDAR_AUTHORITY_SUITE;
+  schemaVersion: 1 | 2; suite: typeof PRIVATE_CALENDAR_AUTHORITY_SUITE | typeof PRIVATE_CALENDAR_HYBRID_AUTHORITY_SUITE;
+  keyConfirmations?: PrivateCalendarReadiness[];
   ownerUserId: string; accountGeneration: string; revision: number; keyVersion: number;
   mainDeviceId: string; devices: DevicePublicIdentity[]; previousDigest: string | null; signerDeviceId: string;
 }
@@ -39,9 +47,10 @@ export interface VerifiedPrivateCalendarAuthority {
 /** Bounds and copies transport input; this alone does not verify its authority. */
 export function snapshotPrivateCalendarAuthority(value: SignedPrivateCalendarAuthority): SignedPrivateCalendarAuthority {
   exactRecord(value, ['body', 'signature']);
-  exactRecord(value.body, ['schemaVersion', 'suite', 'ownerUserId', 'accountGeneration', 'revision', 'keyVersion', 'mainDeviceId', 'devices', 'previousDigest', 'signerDeviceId']);
+  const hybrid = value.body?.schemaVersion === 2;
+  exactRecord(value.body, [...(hybrid ? ['keyConfirmations'] : []), 'schemaVersion', 'suite', 'ownerUserId', 'accountGeneration', 'revision', 'keyVersion', 'mainDeviceId', 'devices', 'previousDigest', 'signerDeviceId']);
   const body = value.body;
-  if (body.schemaVersion !== 1 || body.suite !== PRIVATE_CALENDAR_AUTHORITY_SUITE) throw new Error('本人用Calendarの認証形式が異なります。');
+  if (hybrid ? body.suite !== PRIVATE_CALENDAR_HYBRID_AUTHORITY_SUITE : body.schemaVersion !== 1 || body.suite !== PRIVATE_CALENDAR_AUTHORITY_SUITE) throw new Error('本人用Calendarの認証形式が異なります。');
   for (const key of ['ownerUserId', 'accountGeneration', 'mainDeviceId', 'signerDeviceId'] as const) assertSharedIdentifier(body[key]);
   hexBytes(body.accountGeneration, 32);
   positiveInteger(body.revision); positiveInteger(body.keyVersion); hexBytes(value.signature, 64);
@@ -53,13 +62,24 @@ export function snapshotPrivateCalendarAuthority(value: SignedPrivateCalendarAut
   });
   if (devices.some((device, index) => index > 0 && devices[index - 1].deviceId >= device.deviceId)
     || !devices.some((device) => device.deviceId === body.mainDeviceId)) throw new Error('本人用端末の登録が無効です。');
-  return { body: { ...body, devices }, signature: value.signature };
+  if (!hybrid) return { body: { ...body, devices }, signature: value.signature };
+  if (!Array.isArray(body.keyConfirmations) || body.keyConfirmations.length !== devices.length) throw new Error('すべての本人端末で新しい鍵の復号確認が必要です。');
+  const keyConfirmations = body.keyConfirmations.map((row, index) => {
+    const checked = snapshotPrivateCalendarReadiness(row);
+    if (checked.deviceId !== devices[index].deviceId) throw new Error('本人端末の鍵確認の登録が一致しません。');
+    return checked;
+  });
+  return { body: { ...body, devices, keyConfirmations }, signature: value.signature };
 }
 function verified(signed: SignedPrivateCalendarAuthority, anchor: PrivateCalendarTrustAnchor, signer: DevicePublicIdentity, keyIssuer: PrivateCalendarKeyIssuer | null): VerifiedPrivateCalendarAuthority {
   // Do not retain mutable objects supplied by a caller or transport.
   const copy = { body: { ...signed.body, devices: signed.body.devices.map((device) => ({ ...device })) }, signature: signed.signature };
   copy.body.devices.forEach(Object.freeze);
   Object.freeze(copy.body.devices);
+  if (copy.body.keyConfirmations) {
+    copy.body.keyConfirmations.forEach(Object.freeze);
+    Object.freeze(copy.body.keyConfirmations);
+  }
   Object.freeze(copy.body);
   Object.freeze(copy);
   return Object.freeze({ signed: copy, digest: sharedDocumentDigest(copy), anchor: Object.freeze({ ...anchor }), signer: Object.freeze({ ...signer }),
@@ -71,7 +91,7 @@ export function verifyPrivateCalendarRoot(value: SignedPrivateCalendarAuthority,
   hexBytes(anchor.accountGeneration, 32);
   hexBytes(anchor.rootDigest, 32);
   const signed = snapshotPrivateCalendarAuthority(value); const body = signed.body;
-  if (body.ownerUserId !== anchor.ownerUserId || body.accountGeneration !== anchor.accountGeneration
+  if (body.schemaVersion !== 1 || body.ownerUserId !== anchor.ownerUserId || body.accountGeneration !== anchor.accountGeneration
     || body.revision !== 1 || body.keyVersion !== 1 || body.previousDigest !== null || body.devices.length !== 1
     || body.mainDeviceId !== body.signerDeviceId || body.devices[0].deviceId !== body.signerDeviceId
     || sharedDocumentDigest(signed) !== anchor.rootDigest) throw new Error('本人端末で確認した信頼情報と一致しません。');
@@ -101,6 +121,20 @@ export function verifyPrivateCalendarAuthorityUpdate(previous: VerifiedPrivateCa
   const removed = before.devices.some((device) => !body.devices.some((next) => next.deviceId === device.deviceId));
   if (body.keyVersion !== before.keyVersion && body.keyVersion !== before.keyVersion + 1
     || (removed && body.keyVersion !== before.keyVersion + 1)) throw new Error('端末解除には本人用の新しい鍵が必要です。');
+  if (before.schemaVersion === 2 && body.schemaVersion !== 2) throw new Error('本人用の鍵配布方式を以前の形式へ戻せません。');
+  if (body.schemaVersion === 2) {
+    if (before.schemaVersion === 1 && (body.keyVersion !== before.keyVersion + 1 || body.signerDeviceId !== before.mainDeviceId
+      || body.mainDeviceId !== before.mainDeviceId || sharedDocumentDigest(body.devices) !== sharedDocumentDigest(before.devices))) throw new Error('鍵配布の切り替えはメイン端末で、現在の全端末に新しい世代を発行してください。');
+    for (const [index, proof] of body.keyConfirmations!.entries()) {
+      const known = before.keyConfirmations?.find(item => item.deviceId === proof.deviceId);
+      if (known) {
+        if (sharedDocumentDigest(known) !== sharedDocumentDigest(proof)) throw new Error('登録済み本人端末の受信鍵が異なります。');
+      } else {
+        if (proof.authorityDigest !== previous.digest) throw new Error('本人端末の鍵確認が古くなりました。');
+        authenticatePrivateCalendarReadiness(proof, previous.anchor, body.devices[index]);
+      }
+    }
+  }
   verifySharedDocument(body, signed.signature, signer);
   return verified(signed, previous.anchor, signer, body.keyVersion === before.keyVersion ? previous.keyIssuer : { deviceId: body.mainDeviceId, revision: body.revision });
 }
@@ -141,15 +175,19 @@ export function privateCalendarAuthorityFromProtectedCheckpoint(checkpoint: Prot
 }
 /** The caller must obtain explicit device-management or Calendar-source confirmation before signing. */
 export function advancePrivateCalendarAuthority(previous: VerifiedPrivateCalendarAuthority, change: {
-  mainDeviceId: string; devices: readonly DevicePublicIdentity[]; keyVersion: number;
+  mainDeviceId: string; devices: readonly DevicePublicIdentity[]; keyVersion: number; keyConfirmations?: PrivateCalendarReadiness[];
 }, signer: DeviceSecretIdentity, options?: { purpose: 'calendarSourceChange' }): VerifiedPrivateCalendarAuthority {
   if (options && (Object.keys(options).join(',') !== 'purpose' || options.purpose !== 'calendarSourceChange')) throw new Error('本人端末の変更目的が無効です。');
   const selected = snapshotPrivateCalendarAuthorityChange({ ...change, devices: [...change.devices] });
-  const body: PrivateCalendarAuthorityBody = { ...previous.signed.body, ...change,
+  const confirmations = selected.keyConfirmations ?? previous.signed.body.keyConfirmations?.filter(row => selected.devices.some(device => device.deviceId === row.deviceId));
+  const body: PrivateCalendarAuthorityBody = { ...previous.signed.body, ...selected,
+    ...(confirmations ? { schemaVersion: 2, suite: PRIVATE_CALENDAR_HYBRID_AUTHORITY_SUITE,
+      keyConfirmations: [...confirmations].sort((a, b) => a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0) } : {}),
     devices: selected.devices.sort((a, b) => a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0),
     revision: previous.signed.body.revision + 1, previousDigest: previous.digest, signerDeviceId: signer.deviceId };
   const unchanged = samePrivateCalendarAuthorityConfiguration(body, previous.signed.body);
-  if (unchanged && !options) {
+  if (unchanged && !options && body.schemaVersion === previous.signed.body.schemaVersion
+    && (!confirmations || sharedDocumentDigest(body.keyConfirmations) === sharedDocumentDigest(previous.signed.body.keyConfirmations))) {
     const registered = previous.signed.body.devices.find(device => device.deviceId === signer.deviceId);
     if (!registered) throw new Error('未承認・解除済みの本人端末からの変更です。');
     verifySharedDocument(body, signSharedDocument(body, signer), registered); return previous;

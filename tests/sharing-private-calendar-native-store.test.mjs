@@ -17,11 +17,10 @@ import * as preferenceStorage from '../src/features/sharing/private-planner/pref
 import { privateCalendarDatabaseFilename } from '../src/features/sharing/private-calendar/database-name.ts';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
 import { createHash } from 'node:crypto';
-import { auditPrivateCalendarStoredState } from '../src/features/sharing/development/private-calendar-store-audit.ts';
+import { auditPrivateCalendarStoredState, PRIVATE_CALENDAR_STORE_QA_USER_ID } from '../src/features/sharing/development/private-calendar-store-audit.ts';
 import { createPrivateCalendarRoot } from '../src/features/sharing/private-calendar/authority.ts';
 import { sealPrivateCalendarCache } from '../src/features/sharing/private-calendar/cache-crypto.ts';
 import { auditPrivateCalendarCacheState } from '../src/features/sharing/development/private-calendar-cache-audit.ts';
-import { PRIVATE_CALENDAR_STORE_QA_USER_ID } from '../src/features/sharing/development/private-calendar-store-audit.ts';
 import { createPrivateCalendarFirstDeviceSetup } from '../src/features/sharing/private-calendar/first-device-setup.ts';
 import { privateCalendarPairingReference } from '../src/features/sharing/private-calendar/pairing.ts';
 import { privateCalendarCloudFields } from '../src/features/sharing/private-calendar/cloud-contract.ts';
@@ -33,6 +32,7 @@ function fixture(values = new Map([['jp.jphacks.tkb2633.sharing:original', 'pres
   const calls = []; const opens = []; const databases = [];
   let authReads = 0; let currentUser = null;
   const module = loadNativeModule('src/platform/sharing/private-calendar-secrets.ts', {
+    './native-xwing': { getNativeSharingXWing: () => null },
     'expo-secure-store': { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'device-only-after-unlock',
       getItemAsync: async (key, options) => { calls.push({ kind: 'get', options }); return values.get(`${options.keychainService}:${key}`) ?? null; },
       setItemAsync: async (key, value, options) => { calls.push({ kind: 'set', options }); values.set(`${options.keychainService}:${key}`, value); },

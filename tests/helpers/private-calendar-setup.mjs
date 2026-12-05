@@ -34,7 +34,7 @@ export function privateCalendarSetupFixture(t, options = {}) {
     if (state.afterCommit) await state.afterCommit();
     return result;
   };
-  const secrets = createPrivateCalendarSecretStore({ crypto: gateway, vault: { getItem: key => vault.getItem(key), setItem: async (...args) => {
+  const secrets = createPrivateCalendarSecretStore({ crypto: gateway, receivingKem: options.receivingKem, vault: { getItem: key => vault.getItem(key), setItem: async (...args) => {
     await vault.setItem(...args); if (state.afterVaultWrite) await state.afterVaultWrite();
   } }, assertOwner, exclusive: guardedExclusive });
   const readProtected = async () => readPrivateCalendarProtectedDeviceState(await vault.getItem(`private-calendar-state:${userId}`), userId);

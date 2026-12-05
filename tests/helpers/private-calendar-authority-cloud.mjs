@@ -6,13 +6,13 @@ const require = createRequire(new URL('../../server/account-device-api/package.j
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 
-export function privateCalendarAuthorityFixture(projectId = 'demo-liflow-sharing') {
+export function privateCalendarAuthorityFixture(projectId = 'demo-liflow-sharing', { allowHybridActivation = false } = {}) {
   if (!projectId.startsWith('demo-') || !/^127\.0\.0\.1:\d+$/u.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) {
     throw new Error('Private calendar integration requires the isolated emulator');
   }
   const app = initializeApp({ projectId }, `private-authority-${randomUUID()}`);
   const firestore = getFirestore(app);
-  const service = createPrivateCalendarAuthorityService({ firestore });
+  const service = createPrivateCalendarAuthorityService({ firestore, allowHybridActivation });
   return {
     writer: uid => async (authorityJson, guard) => {
       guard();
