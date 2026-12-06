@@ -408,17 +408,26 @@ for (const platform of ['ios', 'android']) {
 }
 
 test('workspace navigation keeps the same main tabs for personal and v2 while protecting group detail routes', () => {
-  for (const active of [null, { protocol: 1 }, { protocol: 2 }]) {
+  const workspaces = [null, { protocol: 1 }, { protocol: 2 }];
+  const recipeScreens = ['recipes/index', 'recipes/[id]', 'recipes/preferences'];
+  for (const { active, mealDemoEnabled } of workspaces.flatMap(active =>
+    [false, true].map(mealDemoEnabled => ({ active, mealDemoEnabled })))) {
     const guards = []; const Stack = ({ children }) => children; Stack.Screen = 'StackScreen';
     Stack.Protected = ({ guard, redirectTo, children }) => { guards.push({ guard, redirectTo }); return guard ? children : null; };
     const screen = screenHarness('src/components/workspace-navigator.tsx', { exportName: 'WorkspaceNavigator', mocks: {
-      'expo-router': { Stack }, '../hooks/use-workspace': { useWorkspace: () => ({ active }) } } });
+      'expo-router': { Stack }, '../hooks/use-workspace': { useWorkspace: () => ({ active }) },
+      '../features/recipes/enabled': { mealDemoEnabled } } });
     const names = screen.nodes().filter((node) => node.type === 'StackScreen').map((node) => node.props.name);
     assert.ok(names.includes('sharing')); assert.ok(names.includes('help'));
     assert.ok(names.includes('settings/add-chore'), 'personal creation remains available inside shared workspaces');
     assert.ok(names.includes('settings/chore-options'), 'private advanced settings remain available inside shared workspaces');
     assert.equal(names.includes('group-v2'), active?.protocol === 2); assert.equal(names.includes('(tabs)'), true);
-    assert.deepEqual(guards.map((guard) => guard.redirectTo), ['/', '/sharing']);
+    assert.deepEqual(names.filter(name => name.startsWith('recipes/')), mealDemoEnabled ? recipeScreens : []);
+    assert.deepEqual(guards, [
+      { guard: active?.protocol !== 2, redirectTo: '/' },
+      { guard: active?.protocol === 2, redirectTo: '/sharing' },
+      { guard: mealDemoEnabled, redirectTo: '/' },
+    ]);
   }
 });
 
