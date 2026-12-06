@@ -625,3 +625,34 @@ for (const mode of ['known', 'unknown', 'departed', 'account-switch', 'offline']
     assert.equal(JSON.stringify(h.index.connection.prepare('SELECT record_json FROM sharing_workspaces ORDER BY group_id').all()), before);
   } finally { await h.close(); }
 });
+
+test('only a completed manual refresh on the enrolled native build calls the owner activation preparation', async t => {
+  const flag = 'EXPO_PUBLIC_SHARING_KEY_ENROLLMENT', saved = process.env[flag];
+  t.after(() => { if (saved === undefined) delete process.env[flag]; else process.env[flag] = saved; });
+  for (const enabled of [false, true]) {
+    process.env[flag] = enabled ? '1' : '0';
+    let advances = 0, prepared = 0, confirmed = false, complete = true;
+    const h = await workspaceHarness({ deferWorkspaceTimers: true, familyEnrollment: {
+      async advance() { advances++; return confirmed ? 'all-confirmed' : 'confirmed'; },
+      async stageActivation(prepare) { await prepare(); },
+    } });
+    try {
+      const workspace = await h.api.openSharedWorkspace(h.record);
+      workspace.session.synchronizer.sync = async () => ({ waitingForApproval: false, complete });
+      workspace.manager.prepareFamilyActivation = async () => { prepared++; };
+      const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+      await workspace.sync(); await flush();
+      await workspace.sync({ force: true, budgetMs: 20000 }); await flush();
+      complete = false;
+      await workspace.sync({ force: true }); await flush();
+      assert.equal(advances, 0);
+      complete = true;
+      await workspace.sync({ force: true }); await flush();
+      assert.equal(advances, enabled ? 1 : 0);
+      assert.equal(prepared, 0);
+      confirmed = true;
+      await workspace.sync({ force: true }); await flush();
+      assert.equal(prepared, enabled ? 1 : 0);
+    } finally { await h.close(); }
+  }
+});

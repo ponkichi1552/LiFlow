@@ -18093,6 +18093,10 @@
       {
         "file": "tests/sharing-group-maintenance.test.mjs",
         "name": "the owner workspace prepares the exact confirmed family key and signs its encrypted snapshot without advancing the live roster"
+      },
+      {
+        "file": "tests/sharing-v2-native-workspace.test.mjs",
+        "name": "only a completed manual refresh on the enrolled native build calls the owner activation preparation"
       }
     ],
     "cloudTests": [

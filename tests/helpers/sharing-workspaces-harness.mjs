@@ -28,7 +28,7 @@ import { createV2ReminderRuntime } from '../../src/features/sharing/v2/reminder-
 import { addDays } from '../../src/domain/scheduling/local-date.ts';
 
 /** Real signatures, event repository and SQLite; only native handles/account storage/cloud I/O are injected. */
-export async function workspaceHarness({ pending = false, version = 2, cloud: overrides = {}, deferWorkspaceTimers = false, workspaceTimers, privateCalendarNeeded = false, initiallyEmpty = false, v2Database, historyRuntime = retentionRuntime, initializeSignatureCache = async () => {}, restoreAccountDevice } = {}) {
+export async function workspaceHarness({ pending = false, version = 2, cloud: overrides = {}, deferWorkspaceTimers = false, workspaceTimers, privateCalendarNeeded = false, initiallyEmpty = false, v2Database, historyRuntime = retentionRuntime, initializeSignatureCache = async () => {}, restoreAccountDevice, familyEnrollment } = {}) {
   const handles = [];
   const calls = [];
   const cloudOptions = [];
@@ -62,6 +62,11 @@ export async function workspaceHarness({ pending = false, version = 2, cloud: ov
     './firebase-services.ts': { isSharingConfigured: () => true, getSharingServices: () => ({ firestore: {}, auth: {
       authStateReady: () => auth.ready(), get currentUser() { return auth.uid ? { uid: auth.uid, displayName: '自分' } : null; } } }) },
     './native-crypto.ts': { nativeSharingCrypto: crypto },
+    ...(familyEnrollment ? {
+      './native-xwing.ts': { getNativeSharingXWing: () => ({}) },
+      './family-key-enrollment.ts': { createFamilyKeyEnrollment: () => familyEnrollment },
+      './active-family-keys.ts': { createActiveFamilyKeys: input => ({ readKey: input.readLegacy, saveKey: input.saveLegacy }) },
+    } : {}),
     './signature-verification-cache.ts': { initializeNativeSignatureCache: initializeSignatureCache },
     './secure-store.ts': { loadOrCreateSharingDeviceIdentity: async () => identity,
       loadSharingGroupKey: async (_uid, _group, version) => { calls.push('read-key'); return groupKeys.get(version)?.slice() ?? null; },
