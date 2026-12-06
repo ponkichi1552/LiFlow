@@ -1,4 +1,3 @@
-
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { googleCalendarOwner } from '../storage/google-calendar-owner';
 import { getAppleCalendarGateway } from './binding';
@@ -9,9 +8,9 @@ export function appleCalendarRuntime(db: SQLiteDatabase) {
   if (!module) return null;
   let sync = runtimes.get(db);
   if (!sync) {
-    sync = createAppleCalendarSync(db,module,async () => (await googleCalendarOwner()).uid ?? 'local');
-    runtimes.set(db,sync);
+    sync = createAppleCalendarSync(db, module, async () => (await googleCalendarOwner()).uid ?? 'local');
+    runtimes.set(db, sync);
   }
   return sync;
 }
-export const observeAppleCalendar = (listener: () => void) => getAppleCalendarGateway()?.addListener('onStoreChange',listener);
+export const observeAppleCalendar = (listener: () => void) => getAppleCalendarGateway()?.addListener('onStoreChange', listener);

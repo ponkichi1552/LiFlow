@@ -18196,6 +18196,30 @@
       {
         "file": "tests/apple-calendar-sync.test.mjs",
         "name": "the iOS account connection control asks for access on selection and applies the chosen source and destination"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a selected Apple output owns a fresh local appointment while existing Google links keep their route"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "an EventKit identifier rollover can rebind by a unique external identifier and never merges a same-title event"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a provider-only repeat rule retains one read-only series with verified occurrence dates"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a missing Apple event can be retained locally and a later reappearance never overwrites that choice"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "long all-day appointments retain their actual exclusive end and are visible beyond the editor maximum"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "foreground and EventKit notifications schedule the current window after display and never grant access in the background"
       }
     ]
   }

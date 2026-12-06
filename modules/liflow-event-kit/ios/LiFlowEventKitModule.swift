@@ -8,7 +8,8 @@ public final class LiFlowEventKitModule: Module {
   public func definition() -> ModuleDefinition {
     Name("LiFlowEventKit")
     Events("onStoreChange")
-    OnStartObserving {
+    OnStartObserving { [weak self] in
+      guard let self else { return }
       self.observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: self.calendarStore.store, queue: .main) { [weak self] _ in
         self?.sendEvent("onStoreChange", [:])
       }

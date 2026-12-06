@@ -20,12 +20,13 @@ final class LiFlowCalendarStore {
     return item
   }
   func snapshot(_ event: EKEvent) throws -> [String: Any] {
-    let body = CalendarWire.body(event)
-    let encoded = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
+    guard let calendar = event.calendar, event.status == .canceled || (event.startDate != nil && event.endDate != nil) else { throw CalendarFailure.invalid }
+    let body = event.status == .canceled ? [:] : CalendarWire.body(event)
+    let encoded = try JSONSerialization.data(withJSONObject: [body,event.url?.absoluteString ?? "",event.status.rawValue,event.hasAttendees], options: .sortedKeys)
     let version = SHA256.hash(data: encoded).map { String(format: "%02x",$0) }.joined()
     let marker = event.url?.scheme == "liflow-calendar" ? event.url?.host : nil
     return ["item": event.calendarItemIdentifier, "external": event.calendarItemExternalIdentifier ?? "",
-            "calendar": event.calendar.calendarIdentifier, "source": event.calendar.source.sourceIdentifier,
+            "calendar": calendar.calendarIdentifier, "source": calendar.source.sourceIdentifier,
             "version": version, "body": body, "marker": marker ?? "", "zone": (event.timeZone ?? .current).identifier,
             "cancelled": event.status == .canceled, "writable": event.calendar.allowsContentModifications && !(event.hasAttendees) && (event.isAllDay || event.timeZone != nil)]
   }
@@ -42,18 +43,23 @@ final class LiFlowCalendarStore {
     let cal = try calendar(source, id)
     guard from.isFinite, to.isFinite, from < to, to-from <= 731*86400*1000, offset >= 0 else { throw CalendarFailure.invalid }
     let predicate = store.predicateForEvents(withStart: Date(timeIntervalSince1970: from/1000), end: Date(timeIntervalSince1970: to/1000), calendars: [cal])
-    let items = store.events(matching: predicate).sorted {
+    let items = store.events(matching: predicate).filter { $0.startDate != nil && $0.endDate != nil }.sorted {
       ($0.startDate, $0.calendarItemIdentifier, $0.occurrenceDate ?? $0.startDate) < ($1.startDate, $1.calendarItemIdentifier, $1.occurrenceDate ?? $1.startDate)
     }
     var result = [[String: Any]]()
     var seen = Set<String>()
+    var masters = [String: EKEvent]()
     for event in items.dropFirst(offset).prefix(96) {
       if event.hasRecurrenceRules || event.isDetached {
-        guard let master = lookup(cal, event.calendarItemIdentifier, event.calendarItemExternalIdentifier ?? ""), !master.isDetached, master.hasRecurrenceRules else { continue }
+        let key=event.eventIdentifier ?? event.calendarItemIdentifier
+        let candidate = masters[key] ?? event.eventIdentifier.flatMap { store.event(withIdentifier: $0) } ?? lookup(cal,event.calendarItemIdentifier,event.calendarItemExternalIdentifier ?? "")
+        guard let master=candidate, master.calendar.calendarIdentifier==cal.calendarIdentifier, !master.isDetached, master.hasRecurrenceRules else { continue }
+        masters[key]=master
         if seen.insert(master.calendarItemIdentifier).inserted { result.append(try snapshot(master)) }
-        if event.isDetached, let original = event.occurrenceDate {
+        if let original = event.occurrenceDate ?? event.startDate {
           var row = try snapshot(event)
           row["parent"] = master.calendarItemIdentifier
+          row["expanded"] = !event.isDetached
           row["anchor"] = CalendarWire.formatter("yyyy-MM-dd", master.timeZone ?? .current).string(from: original)
           result.append(row)
         }
@@ -102,13 +108,13 @@ final class LiFlowCalendarStore {
     let deleting = encoded.isEmpty
     let event: EKEvent
     if item.isEmpty {
-      guard !deleting, version.isEmpty, marker.range(of: "^[a-f0-9]{32,64}$", options: .regularExpression) != nil else { throw CalendarFailure.invalid }
+      guard !deleting, version.isEmpty, marker.range(of: "^[ps]-[a-f0-9]{64}$", options: .regularExpression) != nil else { throw CalendarFailure.invalid }
       event = EKEvent(eventStore: store)
       event.url = URL(string: "liflow-calendar://" + marker)
     } else {
       guard let refreshed = lookup(cal, item, external), !refreshed.isDetached else { throw CalendarFailure.changed }
       let actual = try snapshot(refreshed)
-      guard actual["version"] as? String == version, actual["writable"] as? Bool == true, refreshed.status != .canceled else { throw CalendarFailure.changed }
+      guard (marker.isEmpty || actual["marker"] as? String == marker), actual["version"] as? String == version, actual["writable"] as? Bool == true, refreshed.status != .canceled else { throw CalendarFailure.changed }
       event = refreshed
     }
     let span: EKSpan = event.hasRecurrenceRules ? .futureEvents : .thisEvent

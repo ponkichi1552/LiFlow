@@ -5,7 +5,7 @@ import type { CalendarEvent, CalendarException, CalendarOccurrence } from './eve
 import type { LocalDate } from '../../domain/shared/types';
 
 /** Private Google transport metadata is kept outside the shared EventDraft contract. */
-export interface PrivateCalendarException extends CalendarException { blocksTime?: boolean; readOnly?: boolean; externalUrl?: string }
+export interface PrivateCalendarException extends CalendarException { readOnlySource?: 'apple'; blocksTime?: boolean; readOnly?: boolean; externalUrl?: string }
 const eventsById = new WeakMap<readonly CalendarEvent[], Map<string, CalendarEvent>>();
 const exceptionsBySlot = new WeakMap<readonly PrivateCalendarException[], Map<string, Map<LocalDate, PrivateCalendarException>>>();
 

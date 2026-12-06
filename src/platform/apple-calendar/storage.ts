@@ -7,20 +7,36 @@ export async function hasAppleLinks(tx: SQLiteDatabase) {
   return Boolean(await tx.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='calendar_apple_links'"));
 }
 export const emptyControl = (owner: string): AppleControl => ({
-  owner, generation: 0, selected: [], target: null, history: 0, calendarIndex: 0, offset: 0, recentAt: 0,
+  owner,
+  generation: 0,
+  selected: [],
+  target: null,
+  history: 0,
+  calendarIndex: 0,
+  offset: 0,
+  recentAt: 0,
 });
 export async function readAppleControl(tx: SQLiteDatabase, owner: string) {
-  if (!await hasAppleLinks(tx)) return emptyControl(owner);
+  if (!(await hasAppleLinks(tx))) return emptyControl(owner);
   const row = await tx.getFirstAsync<{ value: string }>('SELECT value FROM calendar_apple_control WHERE owner=?', owner);
-  return row ? JSON.parse(row.value) as AppleControl : emptyControl(owner);
+  return row ? (JSON.parse(row.value) as AppleControl) : emptyControl(owner);
+}
+export async function appleOwnsNewEvents(tx: SQLiteDatabase, owner: string | null | undefined) {
+  if (!(await hasAppleLinks(tx))) return false;
+  const c = await readAppleControl(tx, owner ?? 'local');
+  return Boolean(c.target && c.selected.some((s) => s.id === c.target && s.writable));
 }
 export async function writeAppleControl(tx: SQLiteDatabase, value: AppleControl) {
-  await tx.runAsync('INSERT INTO calendar_apple_control(owner,value) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET value=excluded.value',
-    value.owner, JSON.stringify(value));
+  await tx.runAsync(
+    'INSERT INTO calendar_apple_control(owner,value) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET value=excluded.value',
+    value.owner,
+    JSON.stringify(value)
+  );
 }
 export function appleTransaction<T>(db: SQLiteDatabase, work: (tx: SQLiteDatabase) => Promise<T>) {
   return withPlannerDatabaseOperation(db, async () => {
-    if (sharedRepositoryAdapter(db) || !await db.getFirstAsync("SELECT 1 FROM households WHERE id='local-household'")) throw Error('個人の予定を開いてください。');
+    if (sharedRepositoryAdapter(db) || !(await db.getFirstAsync("SELECT 1 FROM households WHERE id='local-household'")))
+      throw Error('個人の予定を開いてください。');
     return withIsolatedSqliteTransaction(db, work);
   });
 }
@@ -30,7 +46,7 @@ export async function initializeAppleTables(tx: SQLiteDatabase) {
       event_id TEXT NOT NULL, anchor TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL, source TEXT NOT NULL, calendar TEXT NOT NULL,
       item TEXT NOT NULL DEFAULT '', external TEXT NOT NULL DEFAULT '', marker TEXT NOT NULL DEFAULT '',
       origin TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, version TEXT NOT NULL DEFAULT '', base TEXT NOT NULL DEFAULT '',
-      writable INTEGER NOT NULL DEFAULT 0, issue TEXT NOT NULL DEFAULT '', pending TEXT NOT NULL DEFAULT '',
+      writable INTEGER NOT NULL DEFAULT 0, issue TEXT NOT NULL DEFAULT '', pending TEXT NOT NULL DEFAULT '', expanded INTEGER NOT NULL DEFAULT 0, span TEXT,
       PRIMARY KEY(event_id,anchor));
     CREATE INDEX IF NOT EXISTS calendar_apple_item ON calendar_apple_links(owner,source,calendar,item,anchor);
     CREATE INDEX IF NOT EXISTS calendar_apple_external ON calendar_apple_links(owner,source,calendar,external,anchor);

@@ -10,7 +10,7 @@ export function newAppointmentValue(date: LocalDate, timeZone: string) {
 }
 
 /** Source classification belongs only to the private Google projection. */
-export interface CalendarEvent extends CommonCalendarEvent { holiday?: boolean }
+export interface CalendarEvent extends CommonCalendarEvent { holiday?: boolean; readOnlySource?: 'apple' }
 export interface CalendarOccurrence extends CommonCalendarOccurrence {
   holiday?: boolean; original?: CalendarOccurrence;
   /** Ephemeral presentation only. Saved and editable titles remain verbatim. */

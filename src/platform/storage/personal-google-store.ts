@@ -1,4 +1,4 @@
-import { hasAppleLinks } from '../apple-calendar/storage.ts';
+import { appleOwnsNewEvents, hasAppleLinks } from '../apple-calendar/storage.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -108,7 +108,7 @@ export async function listPersonalGoogleItems(tx: SQLiteDatabase, control: Perso
       ...(item.revision < 0 ? { inheritedRemoteJson: link.parent_remote_json } : {}) });
   }
   // A previous account's imports and mappings must never become new exports for another account.
-  if (control.targetCalendarId) {
+  if (control.targetCalendarId && !await appleOwnsNewEvents(tx,control.ownerUid)) {
   const appleFilter = await hasAppleLinks(tx) ? 'AND NOT EXISTS(SELECT 1 FROM calendar_apple_links a WHERE a.event_id=e.id)' : '';
   const rows = await tx.getAllAsync<StoredGoogleItem & { id: string }>(`SELECT e.id,e.definition_json,e.revision,e.deleted FROM calendar_events e WHERE e.deleted=0
     AND NOT EXISTS(SELECT 1 FROM calendar_google_links l WHERE l.event_id=e.id) ${appleFilter} ORDER BY e.id LIMIT 10001`);

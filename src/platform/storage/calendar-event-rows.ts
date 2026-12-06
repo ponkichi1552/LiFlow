@@ -1,3 +1,4 @@
+import type { AppleSpan } from '../apple-calendar/long-span';
 import { hasAppleLinks, readAppleControl } from '../apple-calendar/storage.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { LocalDate } from '../../domain/shared/types.ts';
@@ -81,9 +82,11 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
         AND gl.calendar_id IN (SELECT value FROM json_each(?))
         AND substr(coalesce(json_extract(gl.remote_json,'$.start.date'),json_extract(gl.remote_json,'$.start.dateTime')),1,10)<=?
         AND substr(coalesce(json_extract(gl.remote_json,'$.end.date'),json_extract(gl.remote_json,'$.end.dateTime')),1,10)>=?)` : '0';
+  const longAppleSpanSql = hasApple ? `EXISTS(SELECT 1 FROM calendar_apple_links a WHERE a.event_id=e.id AND a.anchor='' AND a.span IS NOT NULL
+    AND json_extract(a.span,'$.startDate')<=? AND json_extract(a.span,'$.endDate')>=?)` : '0';
   const rangeSql = range ? ` AND (
     (json_extract(e.definition_json,'$.recurrence')='none' AND json_extract(e.definition_json,'$.startDate')<=?
-      AND (json_extract(e.definition_json,'$.endDate')>=? OR ${longGoogleSpanSql}))
+      AND (json_extract(e.definition_json,'$.endDate')>=? OR ${longGoogleSpanSql} OR ${longAppleSpanSql}))
     OR (json_extract(e.definition_json,'$.recurrence')<>'none' AND json_extract(e.definition_json,'$.startDate')<=?
       AND (json_extract(e.definition_json,'$.untilDate') IS NULL OR json_extract(e.definition_json,'$.untilDate')>=?))
     OR EXISTS(SELECT 1 FROM calendar_event_exceptions xr WHERE xr.event_id=e.id
@@ -91,7 +94,7 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
         AND json_extract(xr.override_json,'$.startDate')<=? AND json_extract(xr.override_json,'$.endDate')>=?)))
   )` : '';
   const rangeValues = projectionRange ? [projectionRange.through, projectionRange.from, ...(hasGoogle ? [...parameters, projectionRange.through, projectionRange.from] : []),
-    projectionRange.through, addDays(projectionRange.from, -366), projectionRange.from, projectionRange.through, projectionRange.through, projectionRange.from] : [];
+    ...(hasApple ? [projectionRange.through,projectionRange.from] : []), projectionRange.through, addDays(projectionRange.from, -366), projectionRange.from, projectionRange.through, projectionRange.through, projectionRange.from] : [];
   const eventScopeSql = target ? ' AND e.id=?' : `${rangeSql}${page?.afterId ? ' AND e.id>?' : ''}`;
   const eventScopeValues = target ? [target.eventId] : [...rangeValues, ...(page?.afterId ? [page.afterId] : [])];
   // Check the cap inside SQLite before copying and validating historical event bodies.
@@ -175,13 +178,14 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
     const parsed = json === null ? null : JSON.parse(json);
     return { json, revision, value: parsed === null ? null : validateEventDraft(parsed), retained: parsed?._retainedOccurrence === true };
   };
-  const appleReadOnly = hasApple ? new Set((await database.getAllAsync<{event_id:string}>(`SELECT event_id FROM calendar_apple_links
-    WHERE anchor='' AND writable=0 AND event_id IN (SELECT value FROM json_each(?))`,JSON.stringify(rows.map(row=>row.id)))).map(link=>link.event_id)) : null;
+  const appleReadOnly = hasApple ? new Map((await database.getAllAsync<{event_id:string;span:string|null}>(`SELECT event_id,span FROM calendar_apple_links
+    WHERE anchor='' AND origin<>'retained' AND writable=0 AND event_id IN (SELECT value FROM json_each(?))`,JSON.stringify(rows.map(row=>row.id))))
+    .map(link=>[link.event_id,link.span ? JSON.parse(link.span) as AppleSpan | null : null])) : null;
   const events = rows.map(row => {
     const value = read(row.definition_json, row.revision, previous?.events.get(row.id));
     next.events.set(row.id, value);
     const { longRange, ...source } = metadata.get(JSON.stringify([row.id, ''])) ?? {};
-    return { ...copy(value.value!), ...longRange, ...source, ...(appleReadOnly?.has(row.id) ? {readOnly:true} : {}), id: row.id, revision: row.revision };
+    return { ...copy(value.value!), ...longRange, ...source, ...(appleReadOnly?.has(row.id) ? {...appleReadOnly.get(row.id),readOnly:true,readOnlySource:'apple' as const} : {}), id: row.id, revision: row.revision };
   });
   const projectedExceptions = exceptions.map(row => {
     const key = `${row.event_id}:${row.anchor_date}`; parseLocalDate(row.anchor_date);

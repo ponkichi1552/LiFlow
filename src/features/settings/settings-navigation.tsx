@@ -1,7 +1,7 @@
 import { useCallback, useContext, useState, type ReactNode } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { choreSourceScope, readChoreSource, rememberChoreSource } from './chore-source-selection';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { Page, palette, typography } from '../../components/planner-ui';
 import { Chevron } from '../../components/chevron';
 import { WorkspaceContext } from '@/contexts/workspace-context';
@@ -57,7 +57,7 @@ export function SettingsNavigationScreen({ section }: { section?: 'chores' | 'ap
       <SettingsRow title="カレンダー" onPress={() => router.push('/settings/calendar')} />
       <SettingsRow title="ゴミ収集日" onPress={() => router.push(workspace?.active?.protocol === 2 ? '/group-v2/waste' : '/waste')} />
       <SettingsRow title="共有グループ" onPress={() => router.push(groupDestination)} />
-      <SettingsRow title={settingsTitles.account} summary="Google連携" onPress={() => openSettingsCategory('account')} />
+      <SettingsRow title={settingsTitles.account} summary={Platform.OS==='ios' ? 'Apple・Google連携' : 'Google連携'} onPress={() => openSettingsCategory('account')} />
       <SettingsRow title={settingsTitles.general} summary="表示・通知など" onPress={() => openSettingsCategory('general')} />
       {uiReviewEnabled ? <SettingsRow title="UI確認用データ" onPress={() => router.push('/development/ui-review')} /> : null}
     </SettingsList>

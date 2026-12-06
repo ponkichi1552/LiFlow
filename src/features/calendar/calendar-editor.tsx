@@ -106,11 +106,11 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const [mergeNotice, setMergeNotice] = useState(false);
   const [categoryEdit, setCategoryEdit] = useState<CalendarCategoryInput | null>(null);
   const original = basis.series ?? local.snapshot.events.find(event => event.id === initial.eventId);
-  const googleReadOnly = initial.eventId ? privateCalendarReadOnlySource(local.snapshot, initial.eventId, draft.scope === 'one' ? draft.anchorDate : null) : undefined;
+  const externalReadOnly = initial.eventId ? privateCalendarReadOnlySource(local.snapshot, initial.eventId, draft.scope === 'one' ? draft.anchorDate : null) : undefined;
   const [externalLinkFailed, setExternalLinkFailed] = useState(false);
   const openGoogleEvent = () => {
     setExternalLinkFailed(false);
-    void Linking.openURL(googleCalendarEventLink(googleReadOnly?.externalUrl) ?? googleCalendarHome)
+    void Linking.openURL(googleCalendarEventLink(externalReadOnly?.externalUrl) ?? googleCalendarHome)
       .catch(() => setExternalLinkFailed(true));
   };
   const readOnly = Boolean(initial.eventId && local.canEditEvent?.(initial.eventId, draft.scope === 'one' ? draft.anchorDate : null) === false);
@@ -322,7 +322,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
                   change(before => audience === 'group' ? { ...before, audience, groupId: local.shared!.groupId, ownerScope: local.shared!.notificationScope }
                 : { ...before, audience, groupId: undefined, ownerScope: undefined, basisRevision: undefined, value: { ...before.value, categoryId: audienceCategory(before.value.categoryId, audience) } }); }} /></View>
           {!local.shared.enabled ? <Text style={styles.caption}>共有予定は、管理者がグループの互換更新を行うと利用できます。</Text> : null}</View> : initial.eventId && local.shared ? <Text style={styles.caption}>{draft.audience === 'group' ? `${local.shared.name} · グループ共通` : '個人 · 本人のみ'}</Text> : null}
-          {readOnly ? googleReadOnly ? <View>
+          {readOnly ? externalReadOnly?.readOnlySource === 'apple' ? <Text style={styles.caption}>この予定はAppleカレンダーで確認できます。</Text> : externalReadOnly ? <View>
             <Pressable accessibilityRole="link" onPress={openGoogleEvent}><Text style={styles.action}>Googleカレンダーで編集 ↗</Text></Pressable>
             {externalLinkFailed ? <Text accessibilityRole="alert" style={styles.error}>Googleカレンダーを開けませんでした。</Text> : null}
           </View>
