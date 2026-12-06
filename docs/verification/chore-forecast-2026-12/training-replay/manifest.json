@@ -1,0 +1,16 @@
+{
+  "calibration-1433732491": {
+    "rows": 7250,
+    "features": 86,
+    "groups": 2324,
+    "matrixSha256": "4437b645468cffdf22e0a547dd2eceeb847945f240133a6d41af962607b0f1a1",
+    "modelSha256": "376ca855112cf0a66b911e2298a6ef9cd9a48ff8f8a7352e8df4c68927182052"
+  },
+  "calibration-single-1433732491": {
+    "rows": 9039,
+    "features": 86,
+    "groups": 4113,
+    "matrixSha256": "476d7d922d8b9158c851ff631f39de6b6cea81f3766d46d8e46cd53e19336e45",
+    "modelSha256": "57a7b6f7e4220f7456a6fe5edbe104990f20a4eb328613d32891ada0bc233298"
+  }
+}

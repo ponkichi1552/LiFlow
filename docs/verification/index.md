@@ -1,5 +1,7 @@
 # LiFlowの検証記録
 
+[家事予測の手法・採否・再学習の記録](chore-forecast-2026-12/experiment-history.md)
+
 ## 家事予定の推測
 
 [家事予測の検証結果と合成データ](chore-forecast-2026-12/report.md)に、開発時の比較、採点済みの独立最終試験、結果の集計と入力ファイルを置いています。 [予測・保存の処理時間](chore-forecast-2026-12/runtime.md) · [以前の生活様式テスト入力集](../qa-assets/realistic-2026-11-06/README.md)
