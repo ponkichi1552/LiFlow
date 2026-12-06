@@ -11,8 +11,8 @@ const expiredGoogleProof = (record, at) => record.store === 'google' && record.e
   && record.expiresAt <= at - STORE_TOKEN_QUERY_WINDOW_MS && hasTerminalEnd(record, at);
 const retiredAccount = () => new SubscriptionError(410, 'ACCOUNT_RETIRING', 'このLiFlowアカウントの削除を受け付けました。');
 
-export function createFirestoreEntitlementReader({ firestore }) {
-  const policy = firestore.collection('serviceConfiguration').doc('billing');
+export function createFirestoreEntitlementReader({ firestore, separateAppliancePolicy = false }) {
+  const policy = firestore.collection('serviceConfiguration').doc(separateAppliancePolicy ? 'applianceBilling' : 'billing');
   const entitlements = firestore.collection('billingEntitlements');
   const retirements = firestore.collection('accountRetirements');
   return {
@@ -33,7 +33,7 @@ export function createFirestoreEntitlementReader({ firestore }) {
 }
 
 /** Admin SDK only. Neither clients nor shared-group members can write these collections. */
-export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
+export function createFirestoreSubscriptionStore({ firestore, tokenKey, separateAppliancePolicy = false }) {
   if (!Buffer.isBuffer(tokenKey) || tokenKey.length !== 32) throw new Error('A separate 32-byte billing token-encryption key is required');
   const accounts = firestore.collection('billingAccounts');
   const purchases = firestore.collection('billingPurchases');
@@ -41,7 +41,9 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
   const acknowledgements = firestore.collection('billingAcknowledgements');
   const notifications = firestore.collection('billingNotifications');
   const retirements = firestore.collection('accountRetirements');
-  const policy = firestore.collection('serviceConfiguration').doc('billing');
+  const configurations = firestore.collection('serviceConfiguration');
+  const sharingPolicy = configurations.doc('billing');
+  const policy = separateAppliancePolicy ? configurations.doc('applianceBilling') : sharingPolicy;
   const noticeTtl = 24 * 60 * 60_000;
   async function canUseAppleSandbox(userId) {
     return appleSandboxAllowed((await policy.get()).data(), userId);
@@ -62,7 +64,7 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
     return JSON.parse(Buffer.concat([cipher.update(Buffer.from(value.bytes, 'base64')), cipher.final()]).toString());
   }
   return {
-    ready: createFirestoreEntitlementReader({ firestore }).ready,
+    ready: createFirestoreEntitlementReader({ firestore, separateAppliancePolicy }).ready,
     canUseAppleSandbox,
     async appleSandboxAccount(appAccountToken) {
       if (typeof appAccountToken !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(appAccountToken)) return null;
@@ -122,9 +124,14 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
         const linked = new Set(records.filter(record => displacesPreviousPurchase(record, at)).map(record => `${record.store}-${subscriptionHash(record.linkedPurchaseId)}`));
         const current = records.filter(record => !linked.has(record.key));
         const production = current.filter(productionPurchase);
-        const configuration = production.length || account.archivedGoogleEntitlementEndedAt > 0 || current.some(record => record.appleEnvironment === 'Sandbox')
+        const hasPaidHistory = production.length > 0 || account.archivedGoogleEntitlementEndedAt > 0;
+        const configuration = hasPaidHistory || current.some(record => record.appleEnvironment === 'Sandbox')
           ? (await tx.get(policy)).data() : null;
         const sandboxAllowed = appleSandboxAllowed(configuration, userId);
+        // Appliance subscriptions must not enable shared-account retirement during a sharing preview.
+        const sharingConfiguration = separateAppliancePolicy
+          ? (hasPaidHistory ? (await tx.get(sharingPolicy)).data() : null)
+          : configuration;
         const indexed = current.filter(record => record.retired !== true
           && (!['expired', 'revoked'].includes(record.status) || record.expiresAt > at - STORE_TOKEN_QUERY_WINDOW_MS));
         assertSubscriptionPurchaseLimit(indexed);
@@ -145,7 +152,7 @@ export function createFirestoreSubscriptionStore({ firestore, tokenKey }) {
             archivedGoogleEnd = Math.max(archivedGoogleEnd, record.providerTerminalEndedAt);
           } else if (!(record.expiresAt === 0 && hasTerminalEnd(record, at))) historyKnown = false;
         }
-        const canCheckDormancy = configuration?.enforced === true && historyKnown === true && !sandboxAllowed;
+        const canCheckDormancy = sharingConfiguration?.enforced === true && historyKnown === true && !sandboxAllowed;
         const allTerminal = canCheckDormancy && production.every(record => hasTerminalEnd(record, at));
         const latestEnd = allTerminal ? Math.max(archivedGoogleEnd, ...production.map(record => record.providerTerminalEndedAt)) : 0;
         const retirementDueAt = latestEnd > 0 ? subscriptionRetirementDueAt(latestEnd) : null;

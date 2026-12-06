@@ -17,10 +17,10 @@ const reviewUser = 'app-review-user';
 const standardUser = 'standard-user';
 const policyPath = 'serviceConfiguration/billing';
 
-function fixture() {
+function fixture({ separateAppliancePolicy = false } = {}) {
   const { records, firestore } = publicStoreFixture();
   records.set(policyPath, { enforced: true, appleSandboxUserIds: [reviewUser] });
-  const store = createFirestoreSubscriptionStore({ firestore, tokenKey: Buffer.alloc(32, 7) });
+  const store = createFirestoreSubscriptionStore({ firestore, tokenKey: Buffer.alloc(32, 7), separateAppliancePolicy });
   const { privateKey } = generateKeyPairSync('ed25519');
   const signer = createSubscriptionSigner(privateKey.export({ format: 'pem', type: 'pkcs8' }));
   const verifications = [];
@@ -60,6 +60,37 @@ function fixture() {
   const restart = () => createSubscriptionService({ store, providers, signer, now: () => now });
   return { store, records, firestore, service: restart(), restart, verifications, lookups, accountTokens, statuses, providers, sandbox };
 }
+
+test('the independent appliance policy requires a verified receipt and preserves sharing preview', async () => {
+  const h = fixture({ separateAppliancePolicy: true });
+  const worker = createFirestoreEntitlementReader({ firestore: h.firestore, separateAppliancePolicy: true });
+  const appliancePolicy = 'serviceConfiguration/applianceBilling';
+  const sharingPreview = { enforced: false, allowPreview: true };
+  h.records.set(policyPath, sharingPreview);
+  await assert.rejects(h.store.ready(), /Paid Firestore access/);
+  await assert.rejects(worker.ready(), /Paid Firestore access/);
+  h.records.set(appliancePolicy, { enforced: true, appleSandboxUserIds: [reviewUser] });
+  await h.store.ready();
+  await worker.ready();
+  await assert.rejects(h.service.assertActive(reviewUser), error => error.code === 'SUBSCRIPTION_REQUIRED');
+  await assert.rejects(worker.assertActive(reviewUser), error => error.code === 'SUBSCRIPTION_REQUIRED');
+
+  h.accountTokens.Sandbox = (await h.service.status(reviewUser)).account.appAccountToken;
+  await h.service.verify(reviewUser, { store: 'apple', proof: 'Sandbox-client' });
+  await h.service.assertActive(reviewUser);
+  await worker.assertActive(reviewUser);
+  assert.deepEqual(h.records.get(policyPath), sharingPreview);
+  assert.equal((await h.store.account(reviewUser)).nextDormancyCheckAt, null);
+
+  h.accountTokens.Production = (await h.service.status(standardUser)).account.appAccountToken;
+  await h.service.verify(standardUser, { store: 'apple', proof: 'Production-client' });
+  await worker.assertActive(standardUser);
+  assert.equal((await h.store.account(standardUser)).nextDormancyCheckAt, null);
+  h.records.set(appliancePolicy, { enforced: true, appleSandboxUserIds: [] });
+  await assert.rejects(h.service.assertActive(reviewUser), error => error.code === 'SUBSCRIPTION_REQUIRED');
+  await assert.rejects(worker.assertActive(reviewUser), error => error.code === 'SUBSCRIPTION_REQUIRED');
+  await worker.assertActive(standardUser);
+});
 
 test('Apple StoreKit routes confirmed Sandbox purchases only for explicitly allowed Firebase accounts', async () => {
   const h = fixture();

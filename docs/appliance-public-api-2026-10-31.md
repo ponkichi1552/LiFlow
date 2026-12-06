@@ -80,6 +80,8 @@ Auth／Firestore Emulator上の106件の結合検査も成功した。実際のR
 
 ## サーバーの境界
 
+共有がプレビュー中の環境で家電の有料受付を配備する場合は、APIと解析ワーカーの両方で `LIFLOW_APPLIANCE_BILLING_POLICY=appliance` を設定し、管理者が `serviceConfiguration/applianceBilling` の `enforced` を `true` にする。利用権と端末証明は従来どおり照合する。Apple Sandboxで実機確認する場合は同じ文書の `appleSandboxUserIds` とPDF受付の許可リストを検証アカウントだけに絞る。共有のプレビューと退会予定の判定は従来の `serviceConfiguration/billing` を参照する。環境変数を省略した配備は従来の購読ポリシーを使う。
+
 Firebase Admin SDKの`verifyIdToken(token,true)`で署名・プロジェクト・期限・失効・無効化を検査し、Google／Appleだけを許可する。さらに正規端末検証を必須にする。認証前に有料処理を始めない。他人のjob IDは不在と同じ404。旧同期型`/analyze`からの迂回は不可。
 
 公開の `POST /api/appliance-care/jobs` はBearer認証、`x-idempotency-key`、端末で暗号化したバイナリ本文を受け付ける。`GET /api/appliance-care/jobs/:id` は本人だけ、`GET /api/appliance-care/usage` は同期済みの本人の残回数だけを返す。`/health` は公開構成の秘密や設定状態を返さない。 [暗号化と鍵の設定](security/paid-analysis-queue-2026-11-05.md)

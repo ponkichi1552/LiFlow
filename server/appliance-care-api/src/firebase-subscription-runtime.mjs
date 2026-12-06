@@ -16,7 +16,7 @@ class BoundedAppleSubscriptionClient extends AppStoreServerAPIClient {
   }
 }
 
-export function createFirebaseSubscriptionRuntime({ firestore, auth, env = process.env }) {
+export function createFirebaseSubscriptionRuntime({ firestore, auth, separateAppliancePolicy = false, env = process.env }) {
   const required = name => {
     const value = env[name]?.trim();
     if (!value) throw new Error(`Subscription configuration is required: ${name}`);
@@ -25,7 +25,7 @@ export function createFirebaseSubscriptionRuntime({ firestore, auth, env = proce
   const production = env.NODE_ENV?.trim().toLowerCase() === 'production';
   const signer = createSubscriptionSigner(readFileSync(required('LIFLOW_SUBSCRIPTION_SIGNING_KEY_FILE')));
   const tokenKey = readFileSync(required('LIFLOW_BILLING_TOKEN_KEY_FILE'));
-  const store = createFirestoreSubscriptionStore({ firestore, tokenKey });
+  const store = createFirestoreSubscriptionStore({ firestore, tokenKey, separateAppliancePolicy });
   const providers = {};
   let appleSandboxProvider;
   const appleProduct = env.LIFLOW_APPLE_SUBSCRIPTION_PRODUCT_ID?.trim();

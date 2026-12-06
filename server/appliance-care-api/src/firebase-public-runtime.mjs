@@ -36,6 +36,11 @@ export function createFirebaseHostedModalIntake(env = process.env) {
 
 export function createFirebasePublicRuntime(env = process.env, { worker = false, dispatcher = false } = {}) {
   const hostedAnalysis = env.APPLIANCE_CARE_ANALYSIS_ROUTING === hostedAnalysisRouting;
+  const billingPolicy = env.LIFLOW_APPLIANCE_BILLING_POLICY ?? 'sharing';
+  if (billingPolicy !== 'sharing' && billingPolicy !== 'appliance') {
+    throw new Error('Invalid appliance billing policy');
+  }
+  const separateAppliancePolicy = billingPolicy === 'appliance';
   if (env.APPLIANCE_CARE_ANALYSIS_ROUTING && !hostedAnalysis || dispatcher && (!hostedAnalysis || worker)) {
     throw new Error('Invalid analysis routing configuration');
   }
@@ -66,7 +71,7 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false,
   if (dispatcher) return Object.freeze({ store, analysisQueueReady });
   const billingEnabled = env.LIFLOW_SUBSCRIPTIONS_ENABLED === 'true';
   if (worker) {
-    const entitlements = billingEnabled ? createFirestoreEntitlementReader({ firestore }) : null;
+    const entitlements = billingEnabled ? createFirestoreEntitlementReader({ firestore, separateAppliancePolicy }) : null;
     return Object.freeze({ store, analysisQueueReady, entitlements, async authorizeQueuedAnalysis(uid, authTimeMs) {
       if (!Number.isSafeInteger(authTimeMs) || authTimeMs <= 0) throw new QueuedAnalysisAuthorizationError();
       const user = await auth.getUser(uid).catch(error => {
@@ -85,7 +90,7 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false,
       }
     } });
   }
-  const subscriptions = billingEnabled ? createFirebaseSubscriptionRuntime({ firestore, auth, env }) : undefined;
+  const subscriptions = billingEnabled ? createFirebaseSubscriptionRuntime({ firestore, auth, separateAppliancePolicy, env }) : undefined;
   const ios = configureAppleApplianceDevice({ firestore, env });
   const android = configureAndroidApplianceDevice({ firestore, env });
   const nativeDevice = ios || android ? createNativeDeviceAuthorization({ secret: env.APPLIANCE_CARE_DEVICE_SECRET,
