@@ -664,10 +664,12 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
     let running: Promise<SharingSyncResult> | null = null;
     let requested = false;
     let forceRequested = false;
+    let familyKeyPreparationRequested = false;
     let unboundedRequested = false; let requestedDeadline: number | undefined;
     sync = (options = {}) => {
       if (running) {
         requested = true; forceRequested ||= Boolean(options.force);
+        familyKeyPreparationRequested ||= options.prepareFamilyKeys === true;
         if (options.budgetMs === undefined) unboundedRequested = true;
         else requestedDeadline = Math.min(requestedDeadline ?? Infinity, Date.now() + options.budgetMs);
         return running;
@@ -786,16 +788,18 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
         if (options.budgetMs === undefined) refreshIntegrations?.();
         if (requested) {
           const force = forceRequested;
+          const prepareFamilyKeys = familyKeyPreparationRequested;
           const unbounded = unboundedRequested;
           const deadline = requestedDeadline;
           requested = false;
           forceRequested = false;
+          familyKeyPreparationRequested = false;
           unboundedRequested = false;
           requestedDeadline = undefined;
           setTimeout(() => {
             const remaining = unbounded || deadline === undefined ? undefined : deadline - Date.now();
             if (remaining !== undefined && remaining < 1_000) return;
-            void sync(remaining === undefined ? { force } : { force, budgetMs: remaining }).catch(() => undefined);
+            void sync(remaining === undefined ? { force, prepareFamilyKeys } : { force, budgetMs: remaining, prepareFamilyKeys }).catch(() => undefined);
           }, 0);
         }
       }).catch(() => undefined); return task;
@@ -818,7 +822,8 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
     }
     sync = options => {
       const task = synchronize(options);
-      if (process.env.EXPO_PUBLIC_SHARING_KEY_ENROLLMENT === '1' && options?.force && options.budgetMs === undefined && !enrollmentFollowup) {
+      if (process.env.EXPO_PUBLIC_SHARING_KEY_ENROLLMENT === '1' && options?.force
+        && (options.prepareFamilyKeys || options.budgetMs === undefined) && !enrollmentFollowup) {
         const followup = task.then(async result => {
           if (!result.waitingForApproval && result.complete) await prepareKeyEnrollment();
         });

@@ -509,7 +509,7 @@ export function GroupDetail({ workspace, run, busy, section }: { workspace: Shar
       </AccordionSection> : null}
       <GroupSyncStatus pending={detail.pending ?? undefined} held={snapshot?.recoverySummary?.heldChanges} lastSyncAt={record.lastSuccessfulSyncAt}
         disabled={busy || ['left', 'removed'].includes(record.status)} onSync={() => void run(async () => {
-          await workspace.sync({ force: true, budgetMs: 120_000 });
+          await workspace.sync({ force: true, budgetMs: 120_000, prepareFamilyKeys: true });
           await refresh();
         })} />
     {workspace.protocol === 2 && record.status === 'active' ? <>

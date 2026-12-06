@@ -5,6 +5,11 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 const { subscribeLocalCalendar, notifyCalendarSyncChanged } = await import('../src/platform/storage/calendar-events.ts');
 import { retainCalendarInputs } from '../src/features/calendar/observed-snapshot.ts';
 
+const syncHookMocks = {
+  './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+  './use-apple-calendar-sync': { useAppleCalendarSync: () => () => {} },
+};
+
 test('committed changes cross connections of the same SQLite file and never different files or anonymous databases', () => {
   const a = { databasePath: '/app/current/housework.db' }, b = { databasePath: '/app/current/housework.db' };
   const other = { databasePath: '/app/other/housework.db' }, memory = {}, memory2 = {};
@@ -26,7 +31,7 @@ test('a queued full refresh survives a failed read and persistent failure cannot
         return { ...empty, events: [{ title:'Recovered' }] };
       },
       subscribeLocalCalendar: (_db,fn) => { changed=fn; return () => {}; } },
-    './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+    ...syncHookMocks,
     '@/hooks/use-planner-data': { usePlannerData: () => ({ waitForInitialRead: async () => {} }) },
   } };
   const screen = screenHarness('tests/fixtures/calendar-observer-screen.tsx', options);
@@ -58,7 +63,7 @@ test('bounded calendar history follows the latest viewport through an in-flight 
           return { ...empty, events: [{ title: range.from }] };
         }, subscribeLocalCalendar: () => () => {} },
       '../../platform/storage/calendar-event-rows': { CalendarHistoryLimitError: HistoryLimit },
-      './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+      ...syncHookMocks,
     } });
   try {
     await large.flush(); assert.ok(binding); assert.equal(rangedReads.length, 0);
@@ -93,7 +98,7 @@ test('calendar month scrolling under the history cap issues no additional databa
       '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
         readLocalCalendar: async () => { ordinaryReads++; return { ...empty, events: [{ title: 'Saved' }] }; }, subscribeLocalCalendar: () => () => {} },
       '../../platform/storage/calendar-event-rows': { CalendarHistoryLimitError: HistoryLimit },
-      './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+      ...syncHookMocks,
     } });
   try {
     await small.flush(); assert.equal(ordinaryReads, 1);
@@ -111,7 +116,7 @@ test('the first active announcement shares the calendar startup read and returni
     mocks: { '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
       readLocalCalendar: async () => ++reads === 1 ? new Promise(resolve => { release = () => resolve(empty); }) : empty,
       subscribeLocalCalendar: () => () => {} },
-    './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} } },
+    ...syncHookMocks },
   });
   try {
     await screen.flush(); changeState('active'); release(); await screen.flush();
@@ -133,7 +138,7 @@ test('opening calendar from a cached home starts its read immediately and consum
       '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
         readLocalCalendar: async () => { reads++; return { ...empty, events: [{ title: 'Calendar event' }] }; },
         subscribeLocalCalendar: () => () => {} },
-      './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} } },
+      ...syncHookMocks },
   });
   try {
     await screen.flush(); assert.equal(reads, 0);
@@ -158,7 +163,7 @@ test('personal home gives the planner the SQLite queue while a calendar visit or
         '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
           readLocalCalendar: async () => { reads++; return { ...empty, events: [{ title: 'Saved' }] }; },
           subscribeLocalCalendar: (_database, changed) => { notify = changed; return () => {}; } },
-        './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+        ...syncHookMocks,
       },
     });
     try {
@@ -186,7 +191,7 @@ test('switching calendar databases hides the previous database snapshot before t
     '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: empty,
       readLocalCalendar: async db => db === first ? { ...empty, events: [{ title: 'Previous private calendar' }] }
         : new Promise(resolve => { release = () => resolve({ ...empty, events: [{ title: 'Current calendar' }] }); }), subscribeLocalCalendar: () => () => {} },
-    './use-personal-google-sync': { usePersonalGoogleSync: () => () => {} },
+    ...syncHookMocks,
   } };
   const screen = screenHarness('tests/fixtures/calendar-switch-observer.tsx', options);
   try {

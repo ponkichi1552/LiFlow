@@ -18,7 +18,7 @@ export interface SharedWorkspaceOverview {
 interface SharedWorkspaceBase extends SharingSelection {
   cloud: ReturnType<typeof createSharingCloud>; identity: DeviceSecretIdentity;
   record: () => Promise<SharingWorkspaceRecord>; roster: () => VerifiedSharedRoster | undefined;
-  sync: (options?: { force?: boolean; budgetMs?: number }) => Promise<SharingSyncResult>;
+  sync: (options?: { force?: boolean; budgetMs?: number; prepareFamilyKeys?: boolean }) => Promise<SharingSyncResult>;
   checkpoint: () => ReturnType<typeof readSharingCheckpoint>;
   watch: (callback: () => void, failed: (error: unknown) => void) => () => void;
   cancelJoinRequest: () => Promise<void>; maintainHistory: (budgetMs?: number) => Promise<void>;

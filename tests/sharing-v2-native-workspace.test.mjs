@@ -644,14 +644,14 @@ test('only a completed manual refresh on the enrolled native build calls the own
       await workspace.sync(); await flush();
       await workspace.sync({ force: true, budgetMs: 20000 }); await flush();
       complete = false;
-      await workspace.sync({ force: true }); await flush();
+      await workspace.sync({ force: true, budgetMs: 120_000, prepareFamilyKeys: true }); await flush();
       assert.equal(advances, 0);
       complete = true;
-      await workspace.sync({ force: true }); await flush();
+      await workspace.sync({ force: true, budgetMs: 120_000, prepareFamilyKeys: true }); await flush();
       assert.equal(advances, enabled ? 1 : 0);
       assert.equal(prepared, 0);
       confirmed = true;
-      await workspace.sync({ force: true }); await flush();
+      await workspace.sync({ force: true, budgetMs: 120_000, prepareFamilyKeys: true }); await flush();
       assert.equal(prepared, enabled ? 1 : 0);
     } finally { await h.close(); }
   }
