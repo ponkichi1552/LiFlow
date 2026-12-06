@@ -9,7 +9,7 @@ import { challengeContext, challengeSuite, authenticatePrivateCalendarKeyChallen
 import { hexBytes } from './validation.ts';
 
 export async function issuePrivateCalendarKeyChallenge(crypto: SharingCryptoGateway, kem: XWingKemGateway,
-  current: VerifiedPrivateCalendarAuthority, issuer: DeviceSecretIdentity, recipient: DevicePublicIdentity, capability: XWingDeviceCapability): Promise<PrivateCalendarKeyChallenge> {
+  current: VerifiedPrivateCalendarAuthority, issuer: DeviceSecretIdentity, recipient: DevicePublicIdentity, capability: XWingDeviceCapability, pairingDigest?: string): Promise<PrivateCalendarKeyChallenge> {
   issuer = validateDeviceSecretIdentity(issuer);
   recipient = validateDevicePublicIdentity(recipient);
   if (!current.signed.body.devices.some(device => device.deviceId === issuer.deviceId)
@@ -19,7 +19,7 @@ export async function issuePrivateCalendarKeyChallenge(crypto: SharingCryptoGate
   try {
     if (challenge.length !== 32) throw new Error('本人端末の確認用の乱数を生成できません。');
     const header: ChallengeContext = { suite: challengeSuite, ...challengeContext(current.anchor, current.digest, recipient.deviceId, sharedDocumentDigest(cap)),
-      issuerDeviceId: issuer.deviceId, commitment: bytesToHex(sha256(challenge)) };
+      issuerDeviceId: issuer.deviceId, commitment: bytesToHex(sha256(challenge)), ...(pairingDigest ? { pairingDigest } : {}) };
     const delivery = await sealXWingDelivery(crypto, kem, hexBytes(cap.body.publicKey, 1216), header, challenge);
     const body = { ...header, delivery };
     return { body, signature: signSharedDocument(body, issuer) };

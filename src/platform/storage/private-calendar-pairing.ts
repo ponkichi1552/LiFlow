@@ -2,7 +2,7 @@ import type { PrivateCalendarAuthorityIntentPort } from './private-calendar-auth
 import type { DeviceSecretIdentity, SharingCryptoGateway } from '../../features/sharing/crypto.ts';
 import { sharedDocumentDigest, validateDeviceSecretIdentity } from '../../features/sharing/crypto.ts';
 import { canonicalJson } from '../../features/sharing/operations.ts';
-import type { PrivateCalendarPairingReference, PrivateCalendarPairingRequest } from '../../features/sharing/private-calendar/pairing.ts';
+import type { PrivateCalendarPairingReference, PrivateCalendarPairingRequest, PrivateCalendarPairingEnrollment } from '../../features/sharing/private-calendar/pairing.ts';
 import { createPrivateCalendarPairingRequest, snapshotPrivateCalendarPairingReference, verifyPrivateCalendarPairingRequest } from '../../features/sharing/private-calendar/pairing.ts';
 import type { ProtectedPrivateCalendarDeviceState } from '../../features/sharing/private-calendar/secret-store.ts';
 import { exactRecord, hexBytes } from '../../features/sharing/private-calendar/validation.ts';
@@ -42,7 +42,7 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
   }
   return {
     read() { return locked(async (raw, state) => raw ? decode(raw, state!) : null); },
-    async prepare(reference: PrivateCalendarPairingReference, identity: DeviceSecretIdentity) {
+    async prepare(reference: PrivateCalendarPairingReference, identity: DeviceSecretIdentity, enrollment?: PrivateCalendarPairingEnrollment) {
       const owned = snapshotPrivateCalendarPairingReference(reference);
       identity = validateDeviceSecretIdentity(identity);
       return locked(async (raw, existingState) => {
@@ -53,9 +53,12 @@ export function createPrivateCalendarPairingStorage(port: PrivateCalendarPairing
         if (raw) {
           const saved = decode(raw, state);
           if (saved.request.body.rootDigest !== owned.anchor.rootDigest || saved.request.body.accountGeneration !== owned.anchor.accountGeneration) throw new Error('確認済みの信頼pinを自動で置き換えません。復旧を確認してください。');
-          if (saved.request.body.authorityDigest === owned.authorityDigest && saved.request.body.authorityRevision === owned.authorityRevision) return saved;
+          const previous = saved.request.body.enrollment;
+          const sameEnrollment = !previous && !enrollment || previous && enrollment && previous.connectionId === enrollment.connectionId
+            && previous.expiresAt > Date.now() && sharedDocumentDigest(previous.capability) === sharedDocumentDigest(enrollment.capability);
+          if (sameEnrollment && saved.request.body.authorityDigest === owned.authorityDigest && saved.request.body.authorityRevision === owned.authorityRevision) return saved;
         }
-        const request = await createPrivateCalendarPairingRequest(crypto, owned, identity);
+        const request = await createPrivateCalendarPairingRequest(crypto, owned, identity, enrollment);
         const value: PairingCandidate = { schemaVersion: 1, request, status: 'prepared' };
         // Only the public request for an older revision is renewed. No identity/key or formal pin is replaced.
         await vault.setItem(key, canonicalJson(value)); return decode(canonicalJson(value), state);

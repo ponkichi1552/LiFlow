@@ -18,6 +18,16 @@
 
 鍵は32byte、AES-GCM tagは16byte。X25519/HKDF/AES/Ed25519は既存の実績あるライブラリとExpoのNative AESを使う。自作の暗号primitiveは追加しない。グループ用のsuiteとは異なるドメインを使い、グループの鍵envelopeへ変換しない。派生した鍵と一時的な秘密値は使用後に消去する。
 
+## X-Wingを使う端末の追加と切替
+
+対象UIDの管理者専用文書は `privateCalendars/{uid}/keyEnrollmentControl/policy`。端末のビルド時に `EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT=enroll`、対象文書に `enabled: true` を設定すると、既存の各端末が受信鍵を保護保存し、メイン端末からの暗号化チャレンジを復号して署名を返す。既定のビルドは既に有効な世代を読み取れる。
+
+v1からv2への初回切替には、全承認端末の確認に加え、メイン端末のビルドの `EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT=activate`、account-device-apiの環境変数 `LIFLOW_PRIVATE_CALENDAR_KEY_ACTIVATION_ENABLED=true`、同じUIDの管理文書の `enabled: true, activate: true` が必要。APIは署名付き履歴と全証明を確認し、管理文書を再読込する同じトランザクションで新世代を保存する。ユーザーのFirebaseクライアントに管理文書の書込み権限はない。
+
+v2で新しい端末を接続すると、端末は自分の公開受信鍵、現在の信頼pin、使い捨てnonce、有効期限、接続コードのIDを一緒に署名する。手動で確認した申請ではコードIDはnullになる。承認元は署名済み申請に結び付けたチャレンジだけを `/v1/private-calendar/pairing` に登録できる。コード接続では同じ署名済み発行元、期限、引受済みの申請も照合する。APIは復号の証明と最新の信頼履歴を検証し、正式な承認・公開受信鍵の登録・仮登録の消費を同時に行う。
+
+初回切替を止めるには管理文書の `activate` をfalseにするか、APIの切替許可を外す。すでにv2のUIDではv2での配布と鍵の更新を続ける。新端末の追加には引き続き `enabled: true` が必要。旧世代の保存鍵を持つ端末では旧世代の署名済み暗号文を検証・復号できる。新しく承認された端末に配るのは現在鍵だけで、本人Calendarの予定枠は、設定済みの取得元が現在の世代で再取得・公開した後に新端末へ届く。
+
 ## busy区間の暗号化
 
 時間帯・取得日時・取得範囲・元地域・Googleとの私的な接続識別子は暗号文の内側に置く。予定名、場所、OAuth token、仕事の推測を受け付けない。Google認証主体とFirebase UIDが同じという推測もしない。接続先の変更には本人の設定と新しい私的な識別子を必要とする。

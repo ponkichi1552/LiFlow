@@ -677,6 +677,10 @@ service cloud.firestore {
         && id == d.authorityDigest + '_' + d.deviceId;
     }
     match /privateCalendars/{userId} {
+      match /pairingEnrollments/{id} {
+        // Only the authority service verifies and writes a signed, expiring candidate.
+        allow get: if privateCalendarOwner(userId) && id.matches('^[0-9a-f]{64}_device-[0-9a-f]{64}$');
+      }
       match /keyEnrollmentControl/{id} {
         allow get: if id == 'policy' && privateCalendarOwner(userId);
       }
@@ -805,7 +809,7 @@ service cloud.firestore {
             && validProofDigest(c.authorityDigest) && c.grantJson is string && c.grantJson.size() <= 4000
             && c.expiresAt is timestamp && c.createdAt is timestamp && c.updatedAt == request.time
             && ((c.state == 'open' && c.requestJson == null && c.proof == null && c.claimedAt == null)
-              || (c.state in ['claimed', 'complete'] && c.requestJson is string && c.requestJson.size() <= 4000
+              || (c.state in ['claimed', 'complete'] && c.requestJson is string && c.requestJson.size() <= 4300
                 && validProofDigest(c.proof) && c.claimedAt is timestamp && c.claimedAt < c.expiresAt));
         }
         allow get: if privateCalendarOwner(userId);

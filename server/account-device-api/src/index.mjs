@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createAccountDeviceService, sharingBillingMode } from './service.mjs';
 import { createAccountDeviceHttpServer } from './http.mjs';
+import { createPrivateCalendarPairingService } from './private-calendar-pairing.mjs';
 import { createPrivateCalendarAuthorityService } from './private-calendar-authority.mjs';
 import { createAccountDeletionService } from './account-deletion.mjs';
 import { createAppleAccountNotificationVerifier, createAppleAccountRevocation } from './account-deletion-apple.mjs';
@@ -71,7 +72,9 @@ try {
   const service = {
     ...createAccountDeviceService({ firestore }),
     ...deletion,
-    writePrivateCalendarAuthority: createPrivateCalendarAuthorityService({ firestore }),
+    exchangePrivateCalendarPairing: createPrivateCalendarPairingService({ firestore }),
+    writePrivateCalendarAuthority: createPrivateCalendarAuthorityService({ firestore,
+      allowHybridActivation: process.env.LIFLOW_PRIVATE_CALENDAR_KEY_ACTIVATION_ENABLED === 'true' }),
   };
   const server = createAccountDeviceHttpServer({ service, verifyIdToken: (token, revoked) => auth.verifyIdToken(token, revoked) });
   server.listen(port, bindAddress);

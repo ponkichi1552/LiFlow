@@ -61,6 +61,36 @@ test('private device Native session composition is lazy UID scoped coalesced and
   assert.equal(module.openPrivateCalendarDevices(uid),first);
 });
 
+test('private native build permits activation only for its explicit mode and a native X-Wing receiver', () => {
+  const previous = process.env.EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT;
+  const stages = [], uid = 'native-rollout-test';
+  const native = { nativePrivateCalendarSecrets: {} };
+  for (const name of ['RootSetup', 'AuthorityIntents', 'Pairing', 'Connections', 'KeyOutbox', 'Cache', 'HistoryPrefix']) native['nativePrivateCalendar' + name] = () => ({});
+  const load = supported => loadNativeModule('src/platform/sharing/private-calendar-devices.ts', {
+    './native-xwing': { getNativeSharingXWing: () => supported ? {} : null },
+    './private-calendar-key-enrollment': { createPrivateCalendarEnrollmentCloud: () => ({}) },
+    '../../features/sharing/private-calendar/key-enrollment': { createPrivateCalendarEnrollment: ({ stage }) => stages.push(stage) },
+    './private-calendar-authority-api': { nativePrivateCalendarAuthorityWriter: () => () => {}, nativePrivateCalendarPairingExchange: () => () => {} },
+    './firebase-services': { getSharingServices: () => ({ auth: { currentUser: { uid } }, firestore: {} }) },
+    './private-calendar-cloud': { createPrivateCalendarCloud: () => ({}) },
+    './native-private-calendar-crypto': { nativePrivateCalendarCrypto: {} },
+    './private-calendar-connection-cloud': { createPrivateCalendarConnectionCloud: () => ({}) },
+    './private-calendar-secrets': native,
+    '../../features/sharing/private-calendar/device-session': { createPrivateCalendarDeviceSession: () => ({}) },
+    '../../features/sharing/identifier': { assertSharedIdentifier },
+  }).openPrivateCalendarDevices(uid);
+  try {
+    for (const value of ['', 'unexpected', 'enroll', 'activate']) {
+      process.env.EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT = value; load(true);
+    }
+    load(false);
+    assert.deepEqual(stages, ['read', 'read', 'enroll', 'activate']);
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT;
+    else process.env.EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT = previous;
+  }
+});
+
 test('private device settings physical preview rejects release and foreign UID contexts before composing a session', async()=>{
   const previous=globalThis.__DEV__;let opened=0;let closed=0;let uid='development-calendar-native-pairing-e2e-v1';const ports=[];
   const module=loadNativeModule('src/platform/sharing/private-calendar-device-preview.ts',{

@@ -1,6 +1,6 @@
 import { getSharingServices } from './firebase-services';
 import { createPrivateCalendarCloud } from './private-calendar-cloud';
-import { nativePrivateCalendarAuthorityWriter } from './private-calendar-authority-api';
+import { nativePrivateCalendarAuthorityWriter, nativePrivateCalendarPairingExchange } from './private-calendar-authority-api';
 import { createPrivateCalendarConnectionCloud } from './private-calendar-connection-cloud';
 import { nativePrivateCalendarCrypto } from './native-private-calendar-crypto';
 import { nativePrivateCalendarSecrets, nativePrivateCalendarRootSetup, nativePrivateCalendarAuthorityIntents,
@@ -23,7 +23,7 @@ export function openPrivateCalendarDevices(userId: string): PrivateCalendarDevic
   const kem = getNativeSharingXWing();
   const stage = process.env.EXPO_PUBLIC_PRIVATE_CALENDAR_KEY_ROLLOUT;
   const enrollment = kem ? createPrivateCalendarEnrollment({ kem, crypto: nativePrivateCalendarCrypto, secrets: nativePrivateCalendarSecrets,
-    stage: stage === 'enroll' ? 'enroll' : 'read', cloud: createPrivateCalendarEnrollmentCloud(firestore, userId, assertOwner) }) : undefined;
+    stage: stage === 'activate' || stage === 'enroll' ? stage : 'read', cloud: createPrivateCalendarEnrollmentCloud(firestore, userId, assertOwner, nativePrivateCalendarPairingExchange(auth, userId, assertOwner)) }) : undefined;
   const session = createPrivateCalendarDeviceSession({ userId, assertOwner, enrollment, secrets: nativePrivateCalendarSecrets,
     roots: nativePrivateCalendarRootSetup(userId), intents: nativePrivateCalendarAuthorityIntents(userId),
     candidates: nativePrivateCalendarPairing(userId), outbox: nativePrivateCalendarKeyOutbox(userId), cache: nativePrivateCalendarCache(userId),

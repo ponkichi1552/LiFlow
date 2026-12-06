@@ -2,7 +2,9 @@ import type { createPrivateCalendarCloud } from '../../../platform/sharing/priva
 import type { createPrivateCalendarSecretStore } from './secret-store.ts';
 import type { createPrivateCalendarAuthorityIntentStorage } from '../../../platform/storage/private-calendar-authority-intents.ts';
 import type { SignedPrivateCalendarAuthority, VerifiedPrivateCalendarAuthority, PrivateCalendarAuthorityChange } from './authority.ts';
-import { snapshotPrivateCalendarAuthority, snapshotPrivateCalendarAuthorityChange, verifyPrivateCalendarAuthorityUpdate, verifyPrivateCalendarRoot } from './authority.ts';
+import type { DevicePublicIdentity } from '../crypto.ts';
+import type { PrivateCalendarReadiness } from './key-confirmation.ts';
+import { advancePrivateCalendarAuthority, snapshotPrivateCalendarAuthority, snapshotPrivateCalendarAuthorityChange, verifyPrivateCalendarAuthorityUpdate, verifyPrivateCalendarRoot } from './authority.ts';
 import { canonicalJson } from '../operations.ts';
 import { sharedDocumentDigest } from '../crypto.ts';
 import { assertPrivateCalendarCloudAuthority, PrivateCalendarCloudConflict } from './cloud-contract.ts';
@@ -146,7 +148,39 @@ export function createPrivateCalendarAuthoritySync(port: { userId: string; secre
     if (!await intents.markAccepted(saved.digest, collected.authority)) throw new Error('本人端末の受付確認中に設定が変わりました。再同期してください。');
     return { kind: 'accepted' as const, authority: collected.authority, intentDigest: saved.digest };
   }
-  return { refresh, resume, async change(change: PrivateCalendarAuthorityChange, control: PrivateCalendarWorkControl = {}) {
+  async function commitEnrollment(current: VerifiedPrivateCalendarAuthority, change: PrivateCalendarAuthorityChange, control: PrivateCalendarWorkControl) {
+    assertPrivateCalendarWork(control);
+    const signer = await secrets.identity(userId);
+    const next = advancePrivateCalendarAuthority(current, change, signer);
+    if (next.signed.body.revision * MAX_PRIVATE_CALENDAR_AUTHORITY_DOCUMENT_BYTES > MAX_PRIVATE_CALENDAR_AUTHORITY_HISTORY_BYTES) {
+      const head = await collectPrivateCalendarAuthorityHistory(cloud, current, undefined, control);
+      if (head.authority.digest !== current.digest) throw new PrivateCalendarCloudConflict();
+      assertPrivateCalendarAuthorityAppend(head.history, next.signed);
+    }
+    // The challenge records already preserve this attempt. Expiry or withdrawal of a canary must not block later ordinary changes.
+    try {
+      await privateCalendarWork(() => cloud.commitAuthority(current, next, control.assertBudget), control);
+    } finally {
+      if (control.signal) workHistory.delete(control.signal);
+    }
+    const accepted = await refresh(control);
+    if (!accepted.history[next.signed.body.revision - 1] || sharedDocumentDigest(accepted.history[next.signed.body.revision - 1]) !== next.digest) throw new PrivateCalendarCloudConflict();
+  }
+  async function commitPairing(current: VerifiedPrivateCalendarAuthority, device: DevicePublicIdentity, proof: PrivateCalendarReadiness, control: PrivateCalendarWorkControl) {
+    assertPrivateCalendarWork(control);
+    if (!current.signed.body.keyConfirmations || current.signed.body.devices.some(row => row.deviceId === device.deviceId)) throw new Error('本人端末の接続先が変わりました。');
+    await commitEnrollment(current, { devices: [...current.signed.body.devices, device], mainDeviceId: current.signed.body.mainDeviceId,
+      keyVersion: current.signed.body.keyVersion, keyConfirmations: [...current.signed.body.keyConfirmations, proof] }, control);
+  }
+  async function tryRotation(current: VerifiedPrivateCalendarAuthority, change: PrivateCalendarAuthorityChange, control: PrivateCalendarWorkControl) {
+    try { await commitEnrollment(current, change, control); }
+    catch (error) {
+      if (!(error instanceof PrivateCalendarCloudConflict)) throw error;
+      // The admin can withdraw an opt-in between staging and commit. Continue normal synchronization at the verified live head.
+      await refresh(control);
+    }
+  }
+  return { refresh, resume, tryRotation, commitPairing, async change(change: PrivateCalendarAuthorityChange, control: PrivateCalendarWorkControl = {}) {
     assertPrivateCalendarWork(control);
     const owned = snapshotPrivateCalendarAuthorityChange(change);
     if (!await secrets.authority(userId)) throw new Error('本人端末の信頼を先に確認してください。');

@@ -6,12 +6,12 @@ import { canonicalJson } from '../operations.ts';
 import { sharedDocumentDigest, signSharedDocument, verifySharedDocument } from '../crypto.ts';
 import type { DeviceSecretIdentity, SharingCryptoGateway } from '../crypto.ts';
 import type { VerifiedPrivateCalendarAuthority } from './authority.ts';
-import { privateCalendarPairingReference, snapshotPrivateCalendarPairingReference, verifyPrivateCalendarPairingRequest } from './pairing.ts';
+import { PRIVATE_PAIRING_LIFETIME_MS, privateCalendarPairingReference, snapshotPrivateCalendarPairingReference, verifyPrivateCalendarPairingRequest } from './pairing.ts';
 import type { PrivateCalendarPairingReference, PrivateCalendarPairingRequest } from './pairing.ts';
 import { exactRecord, hexBytes, positiveInteger } from './validation.ts';
 import { assertSharedIdentifier } from '../identifier.ts';
 
-export const CONNECTION_CODE_LIFETIME_MS = 10 * 60_000;
+export const CONNECTION_CODE_LIFETIME_MS = PRIVATE_PAIRING_LIFETIME_MS;
 const SUITE = 'liflow-private-calendar-connection-v1';
 const PREFIX = 'LFS1.';
 function equalBytes(left: Uint8Array, right: Uint8Array) {
@@ -82,7 +82,8 @@ export function verifyConnectionGrant(grant: PrivateCalendarConnectionGrant, aut
 export function connectionClaim(code: PrivateCalendarConnectionCode, request: PrivateCalendarPairingRequest): PrivateCalendarConnectionClaim {
   const owned = verifyPrivateCalendarPairingRequest(request), b = owned.body, ref = code.grant.body.reference;
   if (b.ownerUserId !== ref.anchor.ownerUserId || b.rootDigest !== ref.anchor.rootDigest || b.accountGeneration !== ref.anchor.accountGeneration
-    || b.authorityDigest !== ref.authorityDigest || b.authorityRevision !== ref.authorityRevision) throw new Error('接続するアカウントまたは端末設定が異なります。');
+    || b.authorityDigest !== ref.authorityDigest || b.authorityRevision !== ref.authorityRevision
+    || b.enrollment && (b.enrollment.connectionId !== code.grant.body.codeId || b.enrollment.expiresAt !== code.grant.body.expiresAt)) throw new Error('接続するアカウントまたは端末設定が異なります。');
   const key = hexToBytes(code.secret);
   try { return { request: owned, proof: bytesToHex(hmac(sha256, key, new TextEncoder().encode(canonicalJson({ codeId: code.grant.body.codeId, request: owned })))) }; }
   finally { key.fill(0); }

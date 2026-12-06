@@ -7,13 +7,22 @@ import { verifyPrivateCalendarKeyConfirmation } from '../../../src/features/shar
 import { parsePrivateCalendarCloudAuthority, parsePrivateCalendarCloudHead, privateCalendarCloudFields } from '../../../src/features/sharing/private-calendar/cloud-contract.ts';
 import { MAX_PRIVATE_CALENDAR_AUTHORITIES, MAX_PRIVATE_CALENDAR_AUTHORITY_HISTORY_BYTES } from '../../../src/features/sharing/private-calendar/authority-history-limits.ts';
 import { AccountDeviceApiError, assertSharingEntitlement } from './service.mjs';
+import { verifyPendingReceiver } from './private-calendar-pairing.mjs';
 import { verifiedDeliveryAuthority } from './delivery-authority.mjs';
 
 const conflict = () => new AccountDeviceApiError(409, 'private-calendar/conflict');
 
-async function checkNewReceivers(transaction, root, previous, next) {
+async function checkNewReceivers(transaction, root, previous, next, now) {
   const fresh = next.signed.body.keyConfirmations?.filter(row => !previous.signed.body.keyConfirmations?.some(known => known.deviceId === row.deviceId)) ?? [];
-  if (!fresh.length) return;
+  if (!fresh.length) return [];
+  if (previous.signed.body.schemaVersion === 2) {
+    const promotions = [];
+    for (const proof of fresh) {
+      const device = next.signed.body.devices.find(item => item.deviceId === proof.deviceId);
+      promotions.push(await verifyPendingReceiver(transaction, root, previous, device, proof, next.signed.body.signerDeviceId, now));
+    }
+    return promotions;
+  }
   const rows = await transaction.getAll(...fresh.flatMap(proof => {
     const key = `${previous.digest}_${proof.deviceId}`;
     return [root.collection('keyCapabilities').doc(proof.deviceId), root.collection('keyChallenges').doc(key), root.collection('keyConfirmations').doc(key)];
@@ -29,6 +38,7 @@ async function checkNewReceivers(transaction, root, previous, next) {
       if (sharedDocumentDigest(receipt) !== sharedDocumentDigest(proof)) throw conflict();
     } catch { throw conflict(); }
   }
+  return [];
 }
 
 export function createPrivateCalendarAuthorityService({ firestore, now = Date.now, allowHybridActivation = false }) {
@@ -96,13 +106,18 @@ export function createPrivateCalendarAuthorityService({ firestore, now = Date.no
       if (previous && (!head || head.rootDigest !== previous.metadata.rootDigest
         || head.authorityRevision !== previous.metadata.authorityRevision || head.authorityDigest !== previous.digest)) throw conflict();
       if (alreadyAccepted || !next || Boolean(head) !== Boolean(previous)) throw conflict();
+      let promotions = [];
       if (next.signed.body.schemaVersion === 2 && previous) {
-        // The normal service has no activation switch. Only isolated fixtures opt in.
-        if (previous.authority.signed.body.schemaVersion === 1 && allowHybridActivation !== true) throw conflict();
-        await checkNewReceivers(transaction, root, previous.authority, next);
+        if (previous.authority.signed.body.schemaVersion === 1) {
+          if (allowHybridActivation !== true) throw conflict();
+          const policy = (await transaction.get(root.collection('keyEnrollmentControl').doc('policy'))).data();
+          if (policy?.enabled !== true || policy.activate !== true) throw conflict();
+        }
+        promotions = await checkNewReceivers(transaction, root, previous.authority, next, now());
       }
       const oldKeys = previous ? await transaction.getAll(...previous.authority.signed.body.devices.map(device =>
         root.collection('keyEnvelopes').doc(`${previous.digest}_${device.deviceId}`))) : [];
+      for (const promote of promotions) promote();
       const fields = privateCalendarCloudFields(next, head?.cacheHead);
       const timestamp = FieldValue.serverTimestamp();
       if (head) transaction.update(root, { ...fields, updatedAt: timestamp });

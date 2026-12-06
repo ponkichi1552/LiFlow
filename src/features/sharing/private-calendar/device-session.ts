@@ -151,7 +151,10 @@ export function createPrivateCalendarDeviceSession(port: PrivateCalendarDeviceSe
         const current = await secrets.authority(userId);
         if (current?.signed.body.schemaVersion === 1) {
           const rotation = await port.enrollment.prepareRotation(current, await secrets.identity(userId), options);
-          if (rotation && (await authoritySync.change(rotation, options)).kind === 'accepted') await deliver(force, options);
+          if (rotation) {
+            await authoritySync.tryRotation(current, rotation, options);
+            await deliver(force, options);
+          }
         }
       }
       const after = await read();

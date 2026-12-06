@@ -9,6 +9,7 @@ const paths = new Map([
   ['/v1/restore/request', 'request'],
   ['/v1/restore/accept', 'accept'],
   ['/v1/restore/acknowledge', 'acknowledge'],
+  ['/v1/private-calendar/pairing', 'exchangePrivateCalendarPairing'],
   ['/v1/private-calendar/authority', 'writePrivateCalendarAuthority'],
   ['/v1/account-deletion/status', 'readAccountDeletion'],
   ['/v1/account-deletion/resolve-group', 'resolveAccountDeletionGroup'],
@@ -68,7 +69,7 @@ export function createAccountDeviceHttpServer({ service, verifyIdToken, maxConcu
       for await (const chunk of request) {
         length += chunk.length;
         if (length > (receiptOnly ? 256 : appleNotification ? 16_064 : method === 'requestAccountDeletion' ? 4300
-          : method === 'resolveAccountDeletionGroup' ? ACCOUNT_DELETION_HANDOVER_MAX_BYTES : 256000)) {
+          : method === 'exchangePrivateCalendarPairing' ? 16_000 : method === 'resolveAccountDeletionGroup' ? ACCOUNT_DELETION_HANDOVER_MAX_BYTES : 256000)) {
           throw new AccountDeviceApiError(413, 'request_too_large');
         }
         chunks.push(chunk);

@@ -18112,6 +18112,10 @@
       {
         "file": "tests/sharing-private-calendar-hybrid.test.mjs",
         "name": "private Calendar rejects signed same-epoch classical delivery, recipient key substitution and lost seeds without rewriting approved state"
+      },
+      {
+        "file": "tests/sharing-private-calendar-device-native.test.mjs",
+        "name": "private native build permits activation only for its explicit mode and a native X-Wing receiver"
       }
     ],
     "cloudTests": [
@@ -18122,6 +18126,10 @@
       {
         "file": "tests/sharing-private-calendar-hybrid-authority.integration.mjs",
         "name": "private authority service refuses production cutover and commits an isolated transition only after matching all immutable issuer challenges and confirmations"
+      },
+      {
+        "file": "tests/sharing-private-calendar-hybrid-authority.integration.mjs",
+        "name": "private device settings connect and reapprove a new X-Wing recipient through the real Firestore SDK, authenticated HTTP exchange and one-use authority commit"
       }
     ]
   },

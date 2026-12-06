@@ -3,6 +3,8 @@ import type { DevicePublicIdentity, DeviceSecretIdentity, SharingCryptoGateway }
 import { sharedDocumentDigest } from '../crypto.ts';
 import { verifyXWingDeviceCapability, type XWingKemGateway } from '../xwing-key-delivery.ts';
 import type { VerifiedPrivateCalendarAuthority } from './authority.ts';
+import type { PrivateCalendarPairingRequest } from './pairing.ts';
+import { privateCalendarPairingCapability, verifyPrivateCalendarPairingOffer } from './pairing-enrollment.ts';
 import type { createPrivateCalendarSecretStore } from './secret-store.ts';
 import { answerPrivateCalendarKeyChallenge, issuePrivateCalendarKeyChallenge } from './hybrid-readiness.ts';
 import { authenticatePrivateCalendarKeyChallenge, verifyPrivateCalendarKeyConfirmation } from './key-challenge.ts';
@@ -77,9 +79,58 @@ export function createPrivateCalendarEnrollment(port: { crypto: SharingCryptoGat
     if (!receipt && current.signed.body.schemaVersion === 2) watchOnce('keyConfirmations', id, current.digest);
     return receipt && verifyPrivateCalendarKeyConfirmation(receipt, challenge, current, device, cap);
   }
-  return { kem, capability, confirm, answer, observe, stage: port.stage, async prepareRotation(current: VerifiedPrivateCalendarAuthority, identity: DeviceSecretIdentity, control: PrivateCalendarWorkControl) {
+  function watchPairing(request: PrivateCalendarPairingRequest, needReceipt: boolean) {
+    const key = sharedDocumentDigest(request) + ':' + needReceipt;
+    if (!listeners.size || waiting.has(key)) return;
+    const finish = () => {
+      waiting.get(key)?.();
+      waiting.delete(key);
+      for (const listener of listeners) listener();
+    };
+    const stop = cloud.watchPairing(request, needReceipt, finish);
+    const expires = setTimeout(finish, Math.max(1, request.body.enrollment!.expiresAt - Date.now()));
+    waiting.set(key, () => { clearTimeout(expires); stop(); });
+  }
+  async function confirmPairing(current: VerifiedPrivateCalendarAuthority, issuer: DeviceSecretIdentity, request: PrivateCalendarPairingRequest,
+    control: PrivateCalendarWorkControl) {
+    const cap = privateCalendarPairingCapability(request, current, Date.now());
+    const device = request.body.device;
+    let saved = await privateCalendarWork(() => cloud.readPairing(request), control);
+    if (!saved) {
+      const challenge = await issuePrivateCalendarKeyChallenge(crypto, kem, current, issuer, device, cap, sharedDocumentDigest(request));
+      await privateCalendarWork(() => cloud.exchangePairing({ request, challenge }), control);
+      saved = await privateCalendarWork(() => cloud.readPairing(request), control);
+    }
+    if (!saved) throw new Error('本人端末の鍵確認を再試行してください。');
+    const challenge = verifyPrivateCalendarPairingOffer(request, saved.challenge, current, Date.now());
+    if (challenge.body.issuerDeviceId !== issuer.deviceId) throw new Error('この接続を承認した端末で再試行してください。');
+    if (!saved.receipt) { watchPairing(request, true); return null; }
+    return verifyPrivateCalendarKeyConfirmation(saved.receipt, challenge, current, device, cap);
+  }
+  async function answerPairing(current: VerifiedPrivateCalendarAuthority, identity: DeviceSecretIdentity, request: PrivateCalendarPairingRequest,
+    control: PrivateCalendarWorkControl) {
+    const cap = privateCalendarPairingCapability(request, current, Date.now());
+    if (identity.deviceId !== request.body.device.deviceId) throw new Error('本人端末の確認先が異なります。');
+    const saved = await privateCalendarWork(() => cloud.readPairing(request), control);
+    if (!saved) { watchPairing(request, false); return; }
+    const challenge = verifyPrivateCalendarPairingOffer(request, saved.challenge, current, Date.now());
+    if (saved.receipt) { verifyPrivateCalendarKeyConfirmation(saved.receipt, challenge, current, identity, cap); return; }
+    const seed = await secrets.readReceivingSeed(current.anchor.ownerUserId, cap);
+    if (!seed) throw new Error('本人端末の登録済みの受信鍵が見つかりません。');
+    try {
+      const receipt = await privateCalendarWork(() => answerPrivateCalendarKeyChallenge(crypto, kem, seed, current, identity, cap, challenge), control);
+      await privateCalendarWork(() => cloud.exchangePairing({ request, receipt }), control);
+    } finally { seed.fill(0); }
+  }
+  return { kem, capability, confirm, answer, observe, confirmPairing, answerPairing,
+    async preparePairing(current: VerifiedPrivateCalendarAuthority, identity: DeviceSecretIdentity, control: PrivateCalendarWorkControl) {
+      // Previously revoked devices must recover their original seed. First-time recipients keep their new key local until approval.
+      const registered = await privateCalendarWork(() => cloud.read('keyCapabilities', identity.deviceId), control);
+      return privateCalendarWork(() => secrets.ensureReceivingCapability(current.anchor.ownerUserId, registered), control);
+    }, stage: port.stage, async prepareRotation(current: VerifiedPrivateCalendarAuthority, identity: DeviceSecretIdentity, control: PrivateCalendarWorkControl) {
     if (current.signed.body.schemaVersion === 2 || port.stage === 'read') return null;
-    if (!await privateCalendarWork(() => cloud.enrollmentEnabled(), control)) return null;
+    const policy = await privateCalendarWork(() => cloud.policy(), control);
+    if (!policy.enabled) return null;
     const self = await secrets.publicState(current.anchor.ownerUserId);
     if (!self?.hasCurrentKey || self.authority?.digest !== current.digest || !current.signed.body.devices.some(row => row.deviceId === identity.deviceId)) return null;
     if (current.signed.body.mainDeviceId !== identity.deviceId) { await answer(current, identity, control); return null; }
@@ -89,7 +140,7 @@ export function createPrivateCalendarEnrollment(port: { crypto: SharingCryptoGat
       const receipt = await confirm(current, identity, device, control);
       if (receipt) keyConfirmations.push(receipt);
     }
-    if (keyConfirmations.length !== current.signed.body.devices.length || port.stage !== 'activate') return null;
+    if (keyConfirmations.length !== current.signed.body.devices.length || port.stage !== 'activate' || !policy.activate) return null;
     return { mainDeviceId: current.signed.body.mainDeviceId, devices: [...current.signed.body.devices], keyVersion: current.signed.body.keyVersion + 1, keyConfirmations };
   } };
 }

@@ -30,8 +30,28 @@ function fixture(t) {
   const transport = privateCalendarMemoryCloud();
   const records = new Map();
   let enabled = false;
+  const offers = new Map();
+  const commit = transport.cloud.commitAuthority;
+  transport.cloud.commitAuthority = async (previous, next) => {
+    const result = await commit(previous, next);
+    for (const [key, offer] of offers) {
+      const device = offer.request.body.device.deviceId;
+      if (next.signed.body.keyConfirmations?.some(row => row.deviceId === device && row.challengeDigest === sharedDocumentDigest(offer.challenge))) {
+        records.set(['keyCapabilities', device, undefined].join(':'), offer.request.body.enrollment.capability);
+        offers.delete(key);
+      }
+    }
+    return result;
+  };
   const enrollmentCloud = {
-    async enrollmentEnabled() { return enabled; },
+    watchPairing() { return () => {}; },
+    async readPairing(request) { return structuredClone(offers.get(sharedDocumentDigest(request)) ?? null); },
+    async exchangePairing({ request, challenge, receipt }) {
+      const key = sharedDocumentDigest(request);
+      if (challenge && !offers.has(key)) offers.set(key, { request, challenge, receipt: null });
+      if (receipt) offers.get(key).receipt = receipt;
+    },
+    async policy() { return { enabled, activate: enabled }; },
     watch() { return () => {}; },
     async read(kind, id, digest) { return structuredClone(records.get([kind, id, digest].join(':')) ?? null); },
     async put(kind, id, value, digest) {

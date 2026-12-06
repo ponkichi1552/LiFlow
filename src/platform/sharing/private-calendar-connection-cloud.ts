@@ -29,7 +29,7 @@ export function createPrivateCalendarConnectionCloud(firestore: Firestore, userI
       return { grant, state: 'open', claim: null };
     }
     if (!(data.claimedAt instanceof Timestamp) || data.claimedAt.toMillis() > body.expiresAt || typeof data.requestJson !== 'string'
-      || data.requestJson.length > 4000) throw new Error('接続コードの受付を確認できません。');
+      || data.requestJson.length > 4300) throw new Error('接続コードの受付を確認できません。');
     hexBytes(data.proof, 32);
     return { grant, state: data.state as 'claimed' | 'complete', claim: { request: verifyPrivateCalendarPairingRequest(JSON.parse(data.requestJson)), proof: data.proof as string } };
   }

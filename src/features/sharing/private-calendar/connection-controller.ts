@@ -60,8 +60,14 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
       await port.assertOwner(); const { authority } = await authoritySync.refresh(control);
       const device = await secrets.publicState(userId);
       if (!device?.hasCurrentKey || !authority.signed.body.devices.some(row => row.deviceId === device.identity.deviceId)) throw new Error('この端末の同期設定を先に完了してください。');
-      const before = await store.read();
-      if (before.state.issued?.acceptedRequestDigest) throw new Error('接続中の端末があります。完了後に新しいコードを発行できます。');
+      let before = await store.read();
+      if (before.state.issued?.acceptedRequestDigest) {
+        const { code, remote } = await readRecord(before.state.issued.code, control);
+        const canRenew = code.grant.body.expiresAt <= now() && authority.signed.body.schemaVersion === 2 && remote?.claim
+          && !authority.signed.body.devices.some(row => row.deviceId === remote.claim!.request.body.device.deviceId);
+        if (!canRenew) throw new Error('接続中の端末があります。完了後に新しいコードを発行できます。');
+        before = await store.save(before.revision, { ...before.state, issued: null });
+      }
       let codeText = before.state.issued?.code;
       if (codeText) {
         try { verifyConnectionGrant(decodeConnectionCode(codeText).grant, authority, userId, now()); }
@@ -94,7 +100,7 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
       const candidate = await pairing.prepareConfirmedReference(b.reference, async authority => {
         verifyConnectionGrant(code.grant, authority, userId, now());
         await port.beforePairing?.(authority, control);
-      }, control);
+      }, control, { connectionId: b.codeId, expiresAt: b.expiresAt });
       await store.save(before.revision, { ...before.state, joining: { code: text.trim(), request: candidate.request } });
       await privateCalendarWork(() => cloud.claim(code.grant, connectionClaim(code, candidate.request), control.assertBudget), control);
       await port.assertOwner();
@@ -119,6 +125,13 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
           } else if (remote.claim) {
             const claim = sameClaim(remote, issued.code), digest = connectionRequestDigest(claim);
             if (issued.acceptedRequestDigest && issued.acceptedRequestDigest !== digest) throw new Error('接続する端末が更新されています。');
+            if (code.grant.body.expiresAt <= now()) {
+              const checked = await authoritySync.refresh(control);
+              if (checked.authority.signed.body.schemaVersion === 2 && !checked.authority.signed.body.devices.some(device => canonicalJson(device) === canonicalJson(claim.request.body.device))) {
+                await store.save(saved.revision, { ...saved.state, issued: null });
+                return;
+              }
+            }
             if (!issued.acceptedRequestDigest) {
               const state = await secrets.publicState(userId);
               const checked = await authoritySync.refresh(control);
@@ -148,7 +161,7 @@ export function createPrivateCalendarConnectionController(port: PrivateCalendarC
         } else if (!ownClaim(record, joining.request)) {
           await store.save(saved.revision, { ...saved.state, joining: null });
         } else if (remote?.state === 'claimed' && port.processKeyChallenge) {
-          await pairing.respondToKeyChallenge(code.grant.body.reference, control);
+          if (code.grant.body.expiresAt > now()) await pairing.respondToKeyChallenge(code.grant.body.reference, joining.request, control);
         } else if (remote?.state === 'complete') {
           const joined = await pairing.join(control); assertPrivateCalendarWork(control);
           if (joined.kind === 'ready') await store.save(saved.revision, { ...saved.state, joining: null });
