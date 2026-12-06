@@ -18230,5 +18230,30 @@
         "name": "foreground and EventKit notifications schedule the current window after display and never grant access in the background"
       }
     ]
+  },
+  {
+    "feature": "recipe-demo-respects-calendar-availability-filters-and-cooking-history",
+    "tests": [
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "uses uninterrupted remaining time, coalesces overlapping appointments, and checks tomorrow"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "falls back from an almost over lunch window to dinner and distinguishes unknown from no time"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "checks the pause before an appointment just outside the cooking window"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "combines text, ingredient, flavor, difficulty, time and supported servings filters"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "uses preferences and recorded cooking while supporting same-day undo"
+      }
+    ]
   }
 ]

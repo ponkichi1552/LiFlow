@@ -1,3 +1,4 @@
+import { HomeMeals } from '@/features/recipes/home-meals';
 import { useEffect, useLayoutEffect, useMemo, useState, type ComponentProps } from 'react';
 import { useNavigation } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -161,7 +162,7 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
     onComplete={async () => setShowPersonalSetup(false)} />;
   const sortButton = total > 1 || expiredCount > 1 ? <LoadSortButton order={order} onPress={toggleOrder} /> : undefined;
   const renderRow = (item: typeof listRows[number], index: number) => {
-    if (item.kind === 'weeks') return <>{weeklyForecast}<HomeWeekSwitcher scope={scope} onChange={setScope} /></>;
+    if (item.kind === 'weeks') return <>{weeklyForecast}<HomeMeals preview /><HomeWeekSwitcher scope={scope} onChange={setScope} /></>;
     if (item.kind === 'todayMore') return <HomeMoreChores count={total - HOME_CHORE_PREVIEW_LIMIT} expanded={todayExpanded}
       section="今日の家事" onToggle={() => setTodayExpanded(value => !value)} />;
     if (item.kind === 'expiredMore') return <HomeMoreChores count={expiredCount - HOME_CHORE_PREVIEW_LIMIT} expanded={moreExpired}
@@ -236,7 +237,7 @@ function HomeReviewSession({ scenario, onExit }: { scenario: string; onExit?(): 
         {total > 0 ? <SectionHeading title="今日の家事" trailing={sortButton} /> : null}
       </View>}
       ListFooterComponentStyle={shared ? styles.groupFooter : undefined}
-      ListFooterComponent={<>{!listRows.some(row => row.kind === 'weeks') ? weeklyForecast : null}{personalSetup && !listRows.some(row => row.kind === 'emptyToday') ? <HomeEmptyChores action={personalSetup} /> : null}
+      ListFooterComponent={<>{!listRows.some(row => row.kind === 'weeks') ? <>{weeklyForecast}<HomeMeals preview /></> : null}{personalSetup && !listRows.some(row => row.kind === 'emptyToday') ? <HomeEmptyChores action={personalSetup} /> : null}
         <HomeLinks onHistory={() => setPanel('実施履歴')} onWaste={() => setPanel('ゴミ収集日')} /></>} />
     {undo ? <View pointerEvents="box-none" style={styles.toast}><CompletionToast onUndo={() => complete(undo, false)} /></View> : null}
   </View>;

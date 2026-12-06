@@ -1,3 +1,4 @@
+import { HomeMeals } from '@/features/recipes/home-meals';
 import { visibleLocalAppliances } from '../../../platform/storage/appliance-access';
 import { V2ChoreSettingsBook } from './chore-settings-book';
 import { ChoreLibraryPane, useChoreLibraryState } from '../../chores/chore-library';
@@ -567,6 +568,7 @@ export function V2GroupScreen({ purpose, personalHistoryPending, personalHistory
   const beforeUpcoming = <>
     {onRecord ? <HomeRecordChore onPress={onRecord} /> : null}
     {forecast.week ? <HomeWeeklyForecast {...forecast.week} showUnavailable onOpen={() => router.push('/weather-forecast')} /> : null}
+    {purpose === 'workspace' ? <HomeMeals /> : null}
   </>;
   const renderHomeRow = (item: typeof listRows[number]) => {
     if (item.kind === 'expiredHeading') return onlyExpired

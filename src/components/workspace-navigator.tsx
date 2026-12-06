@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { mealDemoEnabled } from '../features/recipes/enabled';
 import { useWorkspace } from '../hooks/use-workspace';
 import { uiReviewBuild } from '../features/development/ui-review/enabled';
 import { stackSwipeLayout, stackSwipeOptions } from './stack-swipe-layout';
@@ -24,6 +25,11 @@ export function WorkspaceNavigator() {
     <Stack.Screen name="history" />
     <Stack.Screen name="subscription" options={{ gestureEnabled: false }} />
     <Stack.Screen name="weather-forecast" options={{ gestureEnabled: false }} />
+    <Stack.Protected guard={mealDemoEnabled} redirectTo="/">
+      <Stack.Screen name="recipes/index" />
+      <Stack.Screen name="recipes/[id]" />
+      <Stack.Screen name="recipes/preferences" />
+    </Stack.Protected>
     <Stack.Screen name="help" options={{ headerShown: false }} />
     <Stack.Screen name="development/ui-review" options={{ animation: uiReviewBuild ? 'none' : 'slide_from_right', gestureEnabled: !uiReviewBuild }} />
     <Stack.Screen name="widget-calendar" options={{ animation: 'none' }} />

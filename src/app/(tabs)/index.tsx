@@ -1,3 +1,4 @@
+import { HomeMeals } from '@/features/recipes/home-meals';
 import { Redirect, Tabs, router } from 'expo-router';
 import { WorkspaceTab } from '@/components/workspace-tab';
 import { TabNavigationSwipe } from '@/components/tab-navigation-swipe';
@@ -245,6 +246,7 @@ function PersonalHomeScreen() {
 
       <HomeRecordChore onPress={onRecord} />
       {forecast.week ? <HomeWeeklyForecast {...forecast.week} showUnavailable onOpen={() => router.push('/weather-forecast')} /> : null}
+      <HomeMeals />
       {showUpcoming ? <HomeWeekSwitcher scope={weekScope} onChange={setWeekScope} /> : null}
 
       {upcomingByDate.length ? upcomingByDate.map(([date, entries]) => {
