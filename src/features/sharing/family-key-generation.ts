@@ -231,21 +231,28 @@ export function commitFamilyKeyGeneration(input: {
   return { body, signature: signSharedDocument({ domain: commitDomain, body }, owner) };
 }
 
+/** Authenticate the owner and all recipient confirmations using the pinned predecessor. */
+export function verifyCommittedFamilyGeneration(current: VerifiedSharedRoster, enrollmentId: string, proposal: FamilyKeyProposal,
+  commit: FamilyKeyCommit, pinnedCommitDigest: string): void {
+  const source = sourceRoster(current, enrollmentId);
+  verifyProposal(source, proposal);
+  const proposalDigest = sharedDocumentDigest(proposal);
+  fields(commit, ['body', 'signature']);
+  fields(commit.body, ['proposalDigest', 'receipts']);
+  if (commit.body.proposalDigest !== proposalDigest) throw new Error('Wrong family key proposal');
+  verifyReceipts(source, proposal, commit.body.receipts, proposalDigest);
+  verifySharedDocument({ domain: commitDomain, body: commit.body }, commit.signature, source.owner);
+  if (!hex(pinnedCommitDigest, 32) || sharedDocumentDigest(commit) !== pinnedCommitDigest) {
+    throw new Error('Family key generation does not match its trusted commit');
+  }
+}
+
 /** Read a committed generation using the digest from authenticated state and its verified predecessor roster. */
 export async function openCommittedFamilyKey(input: FamilyKeyRecipient & {
   commit: FamilyKeyCommit; pinnedCommitDigest: string;
 }): Promise<Uint8Array> {
+  verifyCommittedFamilyGeneration(input.current, input.enrollmentId, input.proposal, input.commit, input.pinnedCommitDigest);
   const source = sourceRoster(input.current, input.enrollmentId);
-  verifyProposal(source, input.proposal);
-  const proposalDigest = sharedDocumentDigest(input.proposal);
-  fields(input.commit, ['body', 'signature']);
-  fields(input.commit.body, ['proposalDigest', 'receipts']);
-  if (input.commit.body.proposalDigest !== proposalDigest) throw new Error('Wrong family key proposal');
-  verifyReceipts(source, input.proposal, input.commit.body.receipts, proposalDigest);
-  verifySharedDocument({ domain: commitDomain, body: input.commit.body }, input.commit.signature, source.owner);
-  if (!hex(input.pinnedCommitDigest, 32) || sharedDocumentDigest(input.commit) !== input.pinnedCommitDigest) {
-    throw new Error('Family key generation does not match its trusted commit');
-  }
   const identity = validateDeviceSecretIdentity(input.identity);
   const opened = await openForRecipient(input, source, identity);
   try { return new Uint8Array(opened.subarray(0, 32)); }

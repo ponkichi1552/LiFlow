@@ -1,3 +1,8 @@
+import { familyXWingKem as kem } from './helpers/family-xwing-kem.mjs';
+import { createSharedGroupManager } from '../src/features/sharing/group-manager.ts';
+import { createXWingDeviceCapability } from '../src/features/sharing/xwing-key-delivery.ts';
+import { prepareFamilyKeyGeneration, confirmFamilyKeyGeneration, commitFamilyKeyGeneration, openCommittedFamilyKey, FAMILY_KEY_GENERATION_SUITE } from '../src/features/sharing/family-key-generation.ts';
+import { verifyFamilyActivationCandidate } from '../src/features/sharing/active-family-keys.ts';
 import './helpers/typescript-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -229,4 +234,34 @@ test('resignation resumes a committed ownership handover before revoking the pre
   assert.equal(h.counters.commit, 1);
   assert.ok(h.state.envelopes.has(`4:${selected.deviceId}`));
   await h.verifyOriginals();
+});
+
+test('the owner workspace prepares the exact confirmed family key and signs its encrypted snapshot without advancing the live roster', async t => {
+  const h = await groupMaintenanceFixture(t, { schedulerVersion: 'liflow-shared-2-draft-60' });
+  const current = h.state.roster, owner = h.f.owner;
+  const actors = await Promise.all([['owner', owner], ['owner', h.tablet], ['member', h.f.member]].map(async ([uid, identity]) => {
+    const seed = await crypto.randomBytes(32);
+    return { seed, identity, capability: createXWingDeviceCapability('family', uid, identity, await kem.publicKey(seed)) };
+  }));
+  const base = { crypto, kem, current, enrollmentId: 'e'.repeat(64) };
+  const proposal = await prepareFamilyKeyGeneration({ ...base, owner, capabilities: actors.map(device => device.capability) });
+  const receipts = await Promise.all(actors.map(device => confirmFamilyKeyGeneration({ ...base, ...device, proposal })));
+  const commit = commitFamilyKeyGeneration({ ...base, owner, proposal, receipts });
+  const proof = { suite: FAMILY_KEY_GENERATION_SUITE, groupId: current.body.groupId, firstVersion: current.body.keyVersion + 1,
+    baseRosterDigest: sharedRosterDigest(current), commitDigest: sharedDocumentDigest(commit), proposal, commit };
+  const candidateKey = device => openCommittedFamilyKey({ ...base, ...device, proposal, commit, pinnedCommitDigest: proof.commitDigest });
+  const manager = createSharedGroupManager({ ...h.dependencies, project: h.repository.project, sync: h.synchronizer.sync,
+    verifyMembership: h.synchronizer.verifyMembership, withMaintenance: h.synchronizer.withMaintenance,
+    activeFamilyKeys: { async activationCandidate() { return { proof, key: await candidateKey(actors[0]) }; } } });
+  const packet = await manager.prepareFamilyActivation();
+  verifyFamilyActivationCandidate(current, packet);
+  assert.equal(h.state.roster.body.keyVersion, current.body.keyVersion);
+  assert.equal(h.counters.commit, 0);
+  const archive = [...h.state.archive, packet.next], readerKey = await candidateKey(actors[2]);
+  try {
+    const opened = await openEncryptedSharedSnapshot(crypto, h.state.prepared, readerKey, packet.next, (uid, device, version) =>
+      sharedAuthorIdentity(archive[version - 1], uid, device, version), archive);
+    assert.equal(sharedDocumentDigest(opened.facts), h.originalDigest);
+    assert.equal(opened.base.operationIndex.length, 106);
+  } finally { readerKey.fill(0); }
 });

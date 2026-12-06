@@ -1,3 +1,4 @@
+import type { ActiveFamilyKey } from '../../features/sharing/active-family-keys.ts';
 import { collection, doc, documentId, getDocFromServer, getDocsFromServer, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp,
   setDoc, startAfter, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import type { DocumentData, DocumentReference, QueryDocumentSnapshot } from 'firebase/firestore';
@@ -347,7 +348,7 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         transaction.update(ref, { snapshotId: body.snapshotId, snapshotThroughSequence: body.throughSequence, ...retentionFields(manifest), updatedAt: serverTimestamp() });
       }); guard();
     },
-    async commitMembership(previous: VerifiedSharedRoster, next: VerifiedSharedRoster, keys: readonly WrappedGroupKey[],
+    async commitMembership(previous: VerifiedSharedRoster, next: VerifiedSharedRoster, keys: readonly (WrappedGroupKey | ActiveFamilyKey)[],
       expectedHead: number, manifest?: SignedSharedSnapshotManifest,
       approval?: { invitation: SignedSharedInvitation; request: SharedJoinRequest },
       recovery?: { lock: SignedV2RecoveryLock; record: V2RecoveryCloudRecord }): Promise<void> {
@@ -381,7 +382,7 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
           if (!next.body.closed) {
             const own = keys.find(key => key.recipientUserId === userId);
             if (!own || !manifest || current.group.snapshotId !== manifest.body.snapshotId) throw new SharingCloudChangedError('共有鍵の更新結果を受信してから再試行してください。');
-            const savedKey = await transaction.get(doc(ref, 'keyEnvelopes', `${own.keyVersion}_${own.recipientDeviceId}`));
+            const savedKey = await transaction.get(doc(ref, own.schemaVersion === 2 ? 'familyHybridKeys' : 'keyEnvelopes', `${own.keyVersion}_${own.recipientDeviceId}`));
             const savedSnapshot = await transaction.get(doc(ref, 'snapshots', manifest.body.snapshotId));
             checkAccount();
             if (savedKey.data()?.wrappedKeyJson !== canonicalJson(own) || savedSnapshot.data()?.manifestJson !== canonicalJson(manifest)) {
@@ -416,7 +417,8 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
         }
         checkAccount();
         transaction.set(doc(ref, 'rosters', String(next.body.revision)), { rosterJson: canonicalJson(next), createdAt: serverTimestamp() });
-        for (const key of keys) transaction.set(doc(ref, 'keyEnvelopes', `${key.keyVersion}_${key.recipientDeviceId}`), {
+        for (const key of keys) transaction.set(doc(ref, key.schemaVersion === 2 ? 'familyHybridKeys' : 'keyEnvelopes', `${key.keyVersion}_${key.recipientDeviceId}`), {
+          ...(key.schemaVersion === 2 && { floorDigest: key.floorDigest }),
           userId: key.recipientUserId, deviceId: key.recipientDeviceId, keyVersion: key.keyVersion, wrappedKeyJson: canonicalJson(key), createdAt: serverTimestamp(),
         });
         for (const uid of fields.memberIds.filter((uid) => !current.group.memberIds.includes(uid))) transaction.set(doc(firestore, 'sharingUsers', uid, 'memberships', 'current'), { groupId, invitationId: null, createdAt: serverTimestamp() });
@@ -522,7 +524,12 @@ export function createSharingManagement({ firestore, userId, checkAccount, refer
           const epoch = validateSharedRoster(JSON.parse(stored.rosterJson));
           if (epoch.body.groupId !== groupId || epoch.body.keyVersion !== version) throw new Error('Invalid key cleanup membership');
           // Derive IDs from public signed membership; the owner never lists another recipient's key ciphertexts.
-          const keyRefs = epoch.body.members.flatMap((member) => member.devices.map((device) => doc(ref, 'keyEnvelopes', `${version}_${device.identity.deviceId}`)));
+          let keyCollection = 'keyEnvelopes';
+          if (process.env.EXPO_PUBLIC_SHARING_KEY_ENROLLMENT === '1') {
+            const floor = await getDocFromServer(doc(ref, 'familyKeyFloor', 'current')); guard();
+            if (floor.exists() && version >= floor.get('firstVersion')) keyCollection = 'familyHybridKeys';
+          }
+          const keyRefs = epoch.body.members.flatMap((member) => member.devices.map((device) => doc(ref, keyCollection, `${version}_${device.identity.deviceId}`)));
           if ((acknowledged || oldEnough(stored)) && keyRefs.length + removals.length + 1 <= 100) {
             removals.push(...keyRefs);
             nextKeyProgress = version;

@@ -2,6 +2,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { familyXWingKem as kem } from './helpers/family-xwing-kem.mjs';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createAccountDeletionService, sixMonthsAfter } from '../server/account-device-api/src/account-deletion.mjs';
 import { createAppleAccountNotificationVerifier } from '../server/account-device-api/src/account-deletion-apple.mjs';
@@ -10,12 +11,15 @@ import { inspectAccountSharing } from '../server/account-device-api/src/account-
 import { createAccountDeletionTree } from '../server/account-device-api/src/account-deletion-tree.mjs';
 import { stepAccountSharingHistoryIndex } from '../server/account-device-api/src/account-sharing-history-index.mjs';
 import { sharingTestCrypto as crypto } from './helpers/sharing-crypto.mjs';
-import { createDeviceIdentity, signSharedOperation, unwrapGroupKey, wrapGroupKey } from '../src/features/sharing/crypto.ts';
+import { createDeviceIdentity, sharedDocumentDigest, signSharedOperation, unwrapGroupKey, wrapGroupKey } from '../src/features/sharing/crypto.ts';
 import { rosterCloudFields } from '../src/features/sharing/cloud-contract.ts';
 import { canonicalJson } from '../src/features/sharing/operations.ts';
 import { createSharedRoster, approveSharedDevice, removeSharedMembers, removeSharedMember,
   rotateSharedEncryptionKey, sharedRosterDigest, transferSharedOwnership, sharedAuthorIdentity } from '../src/features/sharing/roster.ts';
 import { createEncryptedSharedSnapshot, openEncryptedSharedSnapshot } from '../src/features/sharing/snapshots.ts';
+import { FAMILY_KEY_GENERATION_SUITE, prepareFamilyKeyGeneration, confirmFamilyKeyGeneration, commitFamilyKeyGeneration } from '../src/features/sharing/family-key-generation.ts';
+import { createXWingDeviceCapability } from '../src/features/sharing/xwing-key-delivery.ts';
+import { verifyFamilyKeyFloor, sealActiveFamilyKeys, openActiveFamilyKey } from '../src/features/sharing/active-family-keys.ts';
 import { buildSharedReplica } from '../src/features/sharing/replica.ts';
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -465,4 +469,65 @@ test('an interrupted upload stops blocking retirement at expiry and cleanup pres
   await drain();
   assert.deepEqual(await service.readAccountDeletionReceipt(undefined, { receiptToken: accepted.receiptToken }), { status: 'completed' });
   assert.deepEqual((await global.get()).get('active'), [other]);
+});
+
+test('an expired owner retires with a pinned hybrid family floor and the successor recovers the signed shared history', async t => {
+  const { firestore, service, expiredAccount, anonymous, writeGroup, drain } = await makeFixture(t);
+  const owner = await expiredAccount(), successor = await anonymous();
+  const author = await createDeviceIdentity(crypto), reader = await createDeviceIdentity(crypto);
+  const groupId = 'hybrid-retirement';
+  const first = createSharedRoster(groupId, owner.uid, author, { schemaVersion: 2 });
+  const enrolled = approveSharedDevice(first, author, successor.uid, reader);
+  const active = rotateSharedEncryptionKey(enrolled, author);
+  const root = await writeGroup(groupId, [first, enrolled, active]);
+  const enrolledActors = await Promise.all([[owner, author], [successor, reader]].map(async ([actor, identity]) => {
+    const seed = await crypto.randomBytes(32);
+    const capability = createXWingDeviceCapability('family', actor.uid, identity, await kem.publicKey(seed));
+    return { seed, identity, capability };
+  }));
+  const base = { crypto, kem, enrollmentId: 'd'.repeat(64), current: enrolled };
+  const proposal = await prepareFamilyKeyGeneration({ ...base, owner: author, capabilities: enrolledActors.map(device => device.capability) });
+  const receipts = await Promise.all(enrolledActors.map(device => confirmFamilyKeyGeneration({ ...base, ...device, proposal })));
+  const commit = commitFamilyKeyGeneration({ ...base, owner: author, proposal, receipts });
+  const proof = verifyFamilyKeyFloor({ suite: FAMILY_KEY_GENERATION_SUITE, groupId, firstVersion: 3, baseRosterDigest: sharedRosterDigest(enrolled),
+    commitDigest: sharedDocumentDigest(commit), proposal, commit }, enrolled);
+  await root.collection('familyKeyFloor').doc('current').set({ firstVersion: 3, commitDigest: proof.commitDigest, proofJson: canonicalJson(proof) });
+  const pointer = uid => firestore.doc('sharingUsers/' + uid + '/memberships/current');
+  await Promise.all([pointer(owner.uid).set({ groupId, invitationId: null }), pointer(successor.uid).set({ groupId, invitationId: null }),
+    root.update({ headSequence: 1, lastOperationId: 'historical' })]);
+  const position = await service.resolveAccountDeletionGroup(owner, { action: 'prepare-transfer', groupId });
+  assert.equal(position.familyFloor.commitDigest, proof.commitDigest);
+  const next = transferSharedOwnership(active, author, { userId: successor.uid, deviceId: reader.deviceId });
+  const fact = signSharedOperation({ schemaVersion: 2, operationId: 'historical', groupId, authorUserId: owner.uid, authorDeviceId: author.deviceId,
+    deviceSequence: 1, logicalClock: 1, context: {}, keyVersion: enrolled.body.keyVersion, recordedAt: new Date().toISOString(), receiptContext: {},
+    entityType: 'chore', entityId: 'dishes', operationType: 'patch', payload: { name: 'test shared dishes' } }, author);
+  const archive = [first, enrolled, active, next];
+  const authors = (uid, id, version) => sharedAuthorIdentity(archive[version - 1], uid, id, version);
+  const key = await crypto.randomBytes(32);
+  const snapshot = await createEncryptedSharedSnapshot(crypto, buildSharedReplica(groupId, [fact.operation]), [fact], next, author, key, 'hybrid.snapshot', 1, authors);
+  const keys = await sealActiveFamilyKeys(crypto, kem, proof, active, next, author, key, owner.uid);
+  const legacy = await wrapGroupKey(crypto, groupId, 4, key, author, reader, successor.uid);
+  const transfer = { action: 'transfer', groupId, previousSnapshotId: position.snapshotId, roster: next, keys, snapshot };
+  await assert.rejects(service.resolveAccountDeletionGroup(owner, { ...transfer, keys: [legacy] }), { code: 'group_changed' });
+  await assert.rejects(service.resolveAccountDeletionGroup(owner, { ...transfer, keys: [{ ...keys[0], floorDigest: 'a'.repeat(64) }] }), { code: 'group_changed' });
+  assert.equal((await root.get()).get('keyVersion'), 3);
+  assert.deepEqual(await service.resolveAccountDeletionGroup(owner, transfer), { status: 'resolved' });
+  assert.deepEqual((await root.get()).get('revokedUserIds'), [owner.uid]);
+  assert.equal((await root.collection('keyEnvelopes').get()).empty, true);
+  const stored = await root.collection('familyHybridKeys').get();
+  assert.equal(stored.size, 1);
+  const wrapped = JSON.parse(stored.docs[0].get('wrappedKeyJson'));
+  const open = await openActiveFamilyKey(crypto, kem, proof, active, next, wrapped, successor.uid, reader.deviceId, enrolledActors[1].seed);
+  assert.deepEqual(open, key);
+  const decoded = await openEncryptedSharedSnapshot(crypto, snapshot, open, next, authors, archive);
+  assert.deepEqual(decoded.facts.map(item => item.operation.operationId), ['historical']);
+  assert.equal((await pointer(owner.uid).get()).exists, false);
+  const removed = removeSharedMember(next, reader, owner.uid);
+  await root.update({ ...rosterCloudFields(removed), rotationRequired: false });
+  await root.collection('rosters').doc(String(removed.body.revision)).set({ rosterJson: canonicalJson(removed) });
+  const accepted = await service.requestAccountDeletion(owner, {});
+  assert.equal(accepted.status, 'pending');
+  await drain();
+  assert.equal((await service.readAccountDeletionReceipt(undefined, { receiptToken: accepted.receiptToken })).status, 'completed');
+  assert.equal((await root.get()).get('ownerUserId'), successor.uid);
 });

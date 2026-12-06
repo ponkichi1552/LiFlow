@@ -2,6 +2,9 @@
 !src/
 !src/**
 !server/
+!server/appliance-care-api/
+!server/appliance-care-api/src/
+!server/appliance-care-api/src/manual-hpke.mjs
 !server/account-device-api/
 !server/account-device-api/package.json
 !server/account-device-api/package-lock.json

@@ -18089,12 +18089,24 @@
       {
         "file": "tests/sharing-family-key-generation.test.mjs",
         "name": "commit requires individually signed decryption proofs for precisely this proposal and the unchanged roster"
+      },
+      {
+        "file": "tests/sharing-group-maintenance.test.mjs",
+        "name": "the owner workspace prepares the exact confirmed family key and signs its encrypted snapshot without advancing the live roster"
       }
     ],
     "cloudTests": [
       {
         "file": "tests/sharing-family-key-enrollment.integration.mjs",
         "name": "staging uses the real Firestore exchange and freshly reopened vaults while preserving active family data"
+      },
+      {
+        "file": "tests/sharing-family-key-enrollment.integration.mjs",
+        "name": "confirmed family floor atomically advances the active roster, preserves history and pins the hybrid suite on owner transfer"
+      },
+      {
+        "file": "tests/account-deletion-cloud.integration.mjs",
+        "name": "an expired owner retires with a pinned hybrid family floor and the successor recovers the signed shared history"
       }
     ]
   },
@@ -18139,6 +18151,10 @@
       {
         "file": "tests/appliance-care-client.test.mjs",
         "name": "maximum PDF envelopes pass the public upload route, key-specific worker lease and private bucket limit"
+      },
+      {
+        "file": "tests/appliance-public-api.test.mjs",
+        "name": "a staged PDF intake only grants new receipts to designated owners and a paused intake drains accepted work"
       }
     ]
   }

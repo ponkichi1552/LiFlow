@@ -130,6 +130,13 @@ export function syncAccountDeviceRestoration(budgetMs = 20_000): Promise<string>
         if (historical && ['left', 'removed'].includes(historical.status)) return null;
         const { group, roster } = await cloud.readGroup(groupId); assertCurrent();
         if (roster.body.schemaVersion !== 2) return null;
+        if (process.env.EXPO_PUBLIC_SHARING_KEY_ENROLLMENT === '1') {
+          const { doc, getDocFromServer } = await import('firebase/firestore');
+          assertCurrent();
+          const floor = await getDocFromServer(doc(getSharingServices().firestore, 'sharingGroups', groupId, 'familyKeyFloor', 'current'));
+          assertCurrent();
+          if (floor.exists()) return null;
+        }
         let trusted = historical;
         if (!trusted) {
           const anchor = pending?.anchor ?? validateSharedRoster(await cloud.readRoster(groupId, 1));

@@ -1,3 +1,4 @@
+import { verifyFamilyActivationCandidate, type FamilyActivationCandidate } from '../../features/sharing/active-family-keys.ts';
 import { doc, getDocFromServer, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import type { DocumentData, DocumentReference, Firestore } from 'firebase/firestore';
 import { sharedDocumentDigest, validateDeviceSecretIdentity } from '../../features/sharing/crypto.ts';
@@ -134,8 +135,39 @@ export function createFamilyKeyEnrollment(input: EnrollmentInput) {
       return 'all-confirmed';
     } finally { persistedSeed.fill(0); }
   }
-  return sharingCloudWithDeadline({ advance(): Promise<EnrollmentState> {
+  async function stageActivation(prepare: () => Promise<FamilyActivationCandidate>) {
+    if (identity.deviceId !== ownerDeviceId) return;
+    // Stage generation during an explicitly opted-in foreground refresh. Feature enablement alone never publishes it.
+    const check = sharingSequenceGuard(input.checkAccount, 120000);
+    check();
+    const policy = await getDocFromServer(doc(group, 'familyKeyEnrollment', 'policy')); check();
+    if (!policy.exists() || policy.get('enabled') !== true || policy.get('prepareActivation') !== true) return;
+    const enrollmentId = policy.get('enrollmentId');
+    if (!digest(enrollmentId) || policy.get('baseRosterDigest') !== baseRosterDigest || policy.get('keyVersion') !== keyVersion) {
+      throw new Error('Family activation source changed');
+    }
+    const target = doc(group, 'familyKeyStages', enrollmentId, 'activation', 'current');
+    function verify(data: DocumentData) {
+      if (data.baseRosterDigest !== baseRosterDigest || data.keyVersion !== keyVersion + 1 || data.deviceId !== identity.deviceId
+        || typeof data.recordJson !== 'string' || data.recordJson.length > 700000) throw new Error('Invalid saved family activation candidate');
+      const packet = JSON.parse(data.recordJson) as FamilyActivationCandidate;
+      if (packet.proof.proposal.body.enrollmentId !== enrollmentId || sharedDocumentDigest(packet) !== data.digest) throw new Error('Wrong family activation candidate');
+      verifyFamilyActivationCandidate(current, packet);
+    }
+    const saved = await getDocFromServer(target); check();
+    if (saved.exists()) { verify(saved.data()); return; }
+    const packet = await prepare(); check();
+    const data = { baseRosterDigest, keyVersion: keyVersion + 1, deviceId: identity.deviceId, recordJson: canonicalJson(packet), digest: sharedDocumentDigest(packet) };
+    verify(data);
+    await runTransaction(input.firestore, async tx => {
+      check(); const prior = await tx.get(target); check();
+      if (prior.exists()) { verify(prior.data()); return; }
+      tx.set(target, { ...data, schemaVersion: 1, createdAt: serverTimestamp() });
+    });
+    check();
+  }
+  return sharingCloudWithDeadline({ stageActivation, advance(): Promise<EnrollmentState> {
     if (!pending) pending = advance().finally(() => { pending = undefined; });
     return pending;
-  } });
+  } }, 30000, name => name === 'stageActivation' ? 120000 : undefined);
 }

@@ -1,3 +1,4 @@
+import { readFamilyKeyFloor } from './family-key-floor.mjs';
 import { FieldValue } from 'firebase-admin/firestore';
 import { parseSharedCloudGroup, rosterCloudFields } from '../../../src/features/sharing/cloud-contract.ts';
 import { canonicalJson } from '../../../src/features/sharing/operations.ts';
@@ -36,7 +37,10 @@ export function createAccountDeletionGroupAction({ firestore, retirements, ident
       const { group, roster } = parseSharedCloudGroup(row.data(), root.id);
       if (group.closed || !group.memberIds.includes(uid) || group.revokedUserIds.includes(uid)
         || (group.ownerUserId === uid) !== (required === 'owner')) refuse(409, 'group_changed');
-      if (input.action === 'prepare-transfer') return accountDeletionHandoverPosition(group);
+      if (input.action === 'prepare-transfer') {
+        const floor = await readFamilyKeyFloor(tx, root);
+        return { ...accountDeletionHandoverPosition(group), ...(floor && { familyFloor: floor }) };
+      }
       if (input.action === 'leave') {
         tx.update(root, { revokedUserIds: [...group.revokedUserIds, uid], rotationRequired: true, updatedAt: FieldValue.serverTimestamp() });
         tx.delete(membership);

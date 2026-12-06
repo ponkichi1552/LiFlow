@@ -5,7 +5,7 @@ import type { SignedSharedRoster, VerifiedSharedRoster } from './roster.ts';
 import { createEncryptedSharedSnapshot } from './snapshots.ts';
 import { createSharedInvitation, encodeCompactSharedInvitation, verifySharedJoinRequest } from './invitations.ts';
 import type { SharedJoinRequest, SignedSharedInvitation } from './invitations.ts';
-import { unwrapGroupKey, wrapGroupKey } from './crypto.ts';
+import { sharedDocumentDigest, signSharedDocument, unwrapGroupKey, wrapGroupKey } from './crypto.ts';
 import { SharingAccessError, SharingCloudChangedError, SharingKeyVersionError } from './cloud-contract.ts';
 import { loadPublishedSharedReplica, loadSharedFacts, readSharingCheckpoint } from '../../platform/storage/sharing-ledger.ts';
 import type { SharedReplica } from './replica';
@@ -15,11 +15,15 @@ import type { SharedCloudGroup } from './cloud-contract';
 import type { SignedWorkspaceCopy } from './v2/workspace-copy-source';
 import { ACCOUNT_DELETION_HANDOVER_MAX_CHUNKS, type AccountDeletionGroupAction, type AccountDeletionHandoverPosition } from './account-deletion-handover.ts';
 import { verifyWorkspaceArchive } from './workspace-protocol.ts';
+import type { ActiveFamilyKey } from './active-family-keys.ts';
+import type { ActiveFamilyKeys } from '../../platform/sharing/active-family-keys.ts';
+type FamilyEnvelope = WrappedGroupKey | ActiveFamilyKey;
 type SnapshotTransform = (replica: SharedReplica, context: { group: SharedCloudGroup; archive: readonly VerifiedSharedRoster[]; facts: AuthenticatedSharedOperation[] }) => Promise<SharedReplica>;
 type OwnershipSuccessor = { userId: string; deviceId: string };
 
 /** Continuing membership epochs atomically publish a signed snapshot and forward keys. */
 export function createSharedGroupManager(deps: SharedSyncDependencies & {
+  activeFamilyKeys?: ActiveFamilyKeys;
   sync: (options?: { force?: boolean; budgetMs?: number }) => Promise<SharingSyncResult>;
   makeId: () => string; markLeft: () => Promise<void>;
   verifyMembership?: (current: SignedSharedRoster) => Promise<VerifiedSharedRoster[]>;
@@ -27,9 +31,10 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
   workspaceCopyForSnapshot?: () => Promise<SignedWorkspaceCopy | undefined>;
 }) {
   let tail: Promise<unknown> = Promise.resolve();
-  let staged: { basis: string; snapshot: EncryptedSharedSnapshot; keys: WrappedGroupKey[]; localKey: WrappedGroupKey } | undefined;
+  let staged: { basis: string; snapshot: EncryptedSharedSnapshot; keys: FamilyEnvelope[]; local: { wrapped: WrappedGroupKey } | { key: Uint8Array } } | undefined;
   let stageExpiry: ReturnType<typeof setTimeout> | undefined;
   const clearStage = () => {
+    if (staged && 'key' in staged.local) staged.local.key.fill(0);
     staged = undefined;
     if (stageExpiry !== undefined) clearTimeout(stageExpiry);
     stageExpiry = undefined;
@@ -93,10 +98,10 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
       if (staged?.basis !== basis || maintenance) clearStage();
       const pending = staged;
       const key = pending
-        ? await unwrapGroupKey(deps.crypto, pending.localKey, deps.identity, deps.userId, deps.identity, deps.groupId, next.body.keyVersion)
+        ? ('key' in pending.local ? Uint8Array.from(pending.local.key) : await unwrapGroupKey(deps.crypto, pending.local.wrapped, deps.identity, deps.userId, deps.identity, deps.groupId, next.body.keyVersion))
         : await deps.crypto.randomBytes(32);
       try {
-        const keys = pending?.keys ?? await Promise.all(next.body.members.flatMap((member) => member.devices.map((device) =>
+        const keys = pending?.keys ?? await deps.activeFamilyKeys?.wrap(roster, next, key) ?? await Promise.all(next.body.members.flatMap((member) => member.devices.map((device) =>
           wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, device.identity, member.userId))));
         let snapshot = pending?.snapshot;
         if (!snapshot) {
@@ -106,9 +111,10 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
             return result;
           });
           if (!maintenance) {
-            const localKey = keys.find(wrapped => wrapped.recipientDeviceId === deps.identity.deviceId)
-              ?? await wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, deps.identity, deps.userId);
-            staged = { basis, snapshot, keys, localKey };
+            const own = keys.find(wrapped => wrapped.recipientDeviceId === deps.identity.deviceId);
+            const local = keys[0]?.schemaVersion === 2 ? { key: Uint8Array.from(key) }
+              : { wrapped: own?.schemaVersion === 1 ? own : await wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, deps.identity, deps.userId) };
+            staged = { basis, snapshot, keys, local };
             stageExpiry = setTimeout(clearStage, 2 * 60_000);
             // Node verification should be allowed to exit with abandoned staging.
             (stageExpiry as unknown as { unref?: () => void }).unref?.();
@@ -169,6 +175,23 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
     })),
     repairDepartures: () => serial(repairDepartures),
     transferOwnership: (successor: OwnershipSuccessor) => serial(() => transferOwnership(successor)),
+    prepareFamilyActivation: () => serial(() => exclusive(async () => {
+      if (!deps.activeFamilyKeys) throw new Error('Family activation is not enabled');
+      const { roster, group, archive } = await current();
+      const checkpoint = await readSharingCheckpoint(deps.database, deps.groupId);
+      if (group.rotationRequired || checkpoint.sequence !== group.headSequence || checkpoint.snapshotId !== group.snapshotId) {
+        throw new SharingCloudChangedError('最新の共有履歴を受信してください。');
+      }
+      const { proof, key } = await deps.activeFamilyKeys.activationCandidate(roster);
+      try {
+        const next = rotateSharedEncryptionKey(roster, deps.identity);
+        const snapshot = await membershipSnapshot(next, archive, key, group.headSequence);
+        await deps.cloud.prepareSnapshot(snapshot, next);
+        const ownerSignature = signSharedDocument({ domain: 'liflow-family-activate-v1', groupId: deps.groupId, floorDigest: proof.commitDigest,
+          baseSnapshotId: group.snapshotId, rosterDigest: sharedRosterDigest(next), manifestDigest: sharedDocumentDigest(snapshot.manifest) }, deps.identity);
+        return { groupId: deps.groupId, proof, next, baseSnapshotId: group.snapshotId, manifest: snapshot.manifest, ownerSignature };
+      } finally { key.fill(0); }
+    })),
     prepareAccountDeletionHandover: (successor: OwnershipSuccessor, expected: AccountDeletionHandoverPosition) => serial(() => exclusive(async (): Promise<Extract<AccountDeletionGroupAction, { action: 'transfer' }>> => {
       if (successor.userId === deps.userId) throw new SharingAccessError('別のメンバーを引き継ぎ先に選んでください。');
       const archive = verifyWorkspaceArchive(await deps.readRecord());
@@ -182,7 +205,9 @@ export function createSharedGroupManager(deps: SharedSyncDependencies & {
       const next = transferSharedOwnership(previous, deps.identity, successor);
       const key = await deps.crypto.randomBytes(32);
       try {
-        const keys = await Promise.all(next.body.members.filter(member => member.userId !== deps.userId).flatMap(member => member.devices.map(device =>
+        if (expected.familyFloor && !deps.activeFamilyKeys) throw new SharingKeyVersionError('共有鍵の引き継ぎにはLiFlowを更新してください。');
+        const hybrid = expected.familyFloor && await deps.activeFamilyKeys!.wrapForDeletion(previous, next, key, expected.familyFloor);
+        const keys = hybrid ?? await Promise.all(next.body.members.filter(member => member.userId !== deps.userId).flatMap(member => member.devices.map(device =>
           wrapGroupKey(deps.crypto, deps.groupId, next.body.keyVersion, key, deps.identity, device.identity, member.userId))));
         const snapshot = await membershipSnapshot(next, archive, key, checkpoint.sequence);
         if (snapshot.chunks.length > ACCOUNT_DELETION_HANDOVER_MAX_CHUNKS) throw Object.assign(new Error('共有履歴がこの手続きで扱える容量を超えています。'), { code: 'request_too_large' });

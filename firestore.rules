@@ -212,6 +212,9 @@ service cloud.firestore {
             'snapshotId', 'snapshotThroughSequence', 'retentionCutoff', 'retentionThroughSequence', 'retentionKeyVersion', 'updatedAt'])
           && ownerOf(resource.data) && (!recoveryActive(groupId, resource.data) || validRecoveryCommit(groupId, resource.data, request.resource.data))
           && request.resource.data.keyVersion == resource.data.keyVersion + 1
+          && (!existsAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/familyKeyFloor/current)
+            || request.resource.data.closed
+            || existsAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/familyHybridKeys/$(string(request.resource.data.keyVersion) + '_' + request.resource.data.ownerDeviceId)))
           && singleAddedMembership(groupId, resource.data, request.resource.data)
           && !request.resource.data.memberIds.hasAny(resource.data.revokedUserIds)
           && request.resource.data.revokedUserIds == [] && !request.resource.data.rotationRequired
@@ -292,10 +295,31 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if ownerOf(group(groupId)) && !recoveryActive(groupId, group(groupId)) && coveredByRetention(group(groupId), resource.data.uploadSequence, resource.data.keyVersion);
       }
+      // Only the activation service can install the immutable signed floor and its first generation.
+      match /familyKeyFloor/{id} {
+        allow get: if id == 'current' && memberOf(group(groupId));
+      }
+      match /familyHybridKeys/{keyId} {
+        allow get: if memberOf(group(groupId)) && resource.data.userId == request.auth.uid
+          && group(groupId).deviceOwners[resource.data.deviceId] == request.auth.uid;
+        allow create: if ownerOf(group(groupId)) && request.resource.data.keys().hasOnly(['userId','deviceId','keyVersion','wrappedKeyJson','floorDigest','createdAt'])
+          && request.resource.data.keyVersion == afterGroup(groupId).keyVersion
+          && request.resource.data.keyVersion == group(groupId).keyVersion + 1
+          && request.resource.data.floorDigest == get(/databases/$(database)/documents/sharingGroups/$(groupId)/familyKeyFloor/current).data.commitDigest
+          && afterGroup(groupId).deviceOwners[request.resource.data.deviceId] == request.resource.data.userId
+          && keyId == string(request.resource.data.keyVersion) + '_' + request.resource.data.deviceId
+          && request.resource.data.wrappedKeyJson is string && request.resource.data.wrappedKeyJson.size() <= 10000
+          && request.resource.data.createdAt == request.time;
+        allow delete: if ownerOf(group(groupId))
+          && (!exists(/databases/$(database)/documents/sharingGroups/$(groupId)/familyHybridKeys/$(keyId))
+            || (resource.data.keyVersion < group(groupId).keyVersion
+              && get(/databases/$(database)/documents/sharingGroups/$(groupId)/snapshots/$(group(groupId).snapshotId)).data.keyVersion == group(groupId).keyVersion));
+      }
       match /keyEnvelopes/{keyId} {
         allow read: if memberOf(group(groupId)) && resource.data.userId == request.auth.uid
           && group(groupId).deviceOwners[resource.data.deviceId] == request.auth.uid;
         allow create: if ownerForWrite(groupId)
+          && !existsAfter(/databases/$(database)/documents/sharingGroups/$(groupId)/familyKeyFloor/current)
           && request.resource.data.keys().hasOnly(['userId', 'deviceId', 'keyVersion', 'wrappedKeyJson', 'createdAt'])
           && request.resource.data.keyVersion == afterGroup(groupId).keyVersion
           && afterGroup(groupId).deviceOwners[request.resource.data.deviceId] == request.resource.data.userId
@@ -393,6 +417,13 @@ service cloud.firestore {
         allow create: if currentStage(afterGroup(groupId)) && ownerOf(afterGroup(groupId))
           && request.resource.data.keys().hasOnly(['schemaVersion','baseRosterDigest','keyVersion','createdAt','recordJson','digest','deviceId'])
           && request.resource.data.deviceId == afterGroup(groupId).ownerDeviceId && validStageRecord(request.resource.data, afterGroup(groupId), 420000);
+        match /activation/{id} {
+          allow get: if id == 'current' && currentStage(group(groupId)) && ownerOf(group(groupId));
+          allow create: if id == 'current' && currentStage(afterGroup(groupId)) && ownerOf(afterGroup(groupId))
+            && get(/databases/$(database)/documents/sharingGroups/$(groupId)/familyKeyEnrollment/policy).data.get('prepareActivation', false) == true
+            && request.resource.data.keys().hasOnly(['schemaVersion','baseRosterDigest','keyVersion','createdAt','recordJson','digest','deviceId'])
+            && request.resource.data.deviceId == afterGroup(groupId).ownerDeviceId && validStageRecord(request.resource.data, afterGroup(groupId), 700000);
+        }
         match /capabilities/{deviceId} {
           allow get: if readableDevice(deviceId);
           allow create: if currentStage(afterGroup(groupId)) && authorizedDevice(afterGroup(groupId), deviceId)

@@ -1,3 +1,4 @@
+import type { ActiveFamilyKeys } from '../../../platform/sharing/active-family-keys.ts';
 import { createV2EventRepository, initializeV2EventStore } from '../../../platform/storage/sharing-v2-events.ts';
 import type { SharedSyncDependencies } from '../synchronizer.ts';
 import { createSharedGroupManager } from '../group-manager.ts';
@@ -31,6 +32,7 @@ export class V2WorkspaceMigrationRequiredError extends Error {
 
 /** This factory cannot receive a private/v1 planner adapter or invent server receipts. */
 export async function createV2WorkspaceSession(deps: Omit<SharedSyncDependencies, 'v2' | 'project'> & {
+  activeFamilyKeys?: ActiveFamilyKeys;
   householdId: string; archive: () => readonly VerifiedSharedRoster[]; assertCurrentAccount: () => void;
   assertWritable: () => void; makeId: () => string; markLeft: () => Promise<void>; afterCommit?: () => void;
   creationKind?: GroupKind;

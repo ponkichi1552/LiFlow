@@ -217,6 +217,7 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
       const request = checked(() => verifyAccountDeviceRestoreRequest(input.request, actor.uid, input.groupId));
       await firestore.runTransaction(async tx => {
         const { group, roster } = await scope(tx, actor, input.groupId);
+        if ((await tx.get(root(input.groupId).collection('familyKeyFloor').doc('current'))).exists) refuse(409, 'hybrid_restore_required');
         if (request.body.rosterDigest !== sharedRosterDigest(roster)) refuse(409, 'group_changed');
         if (group.deviceOwners[request.body.identity.deviceId] && group.deviceOwners[request.body.identity.deviceId] !== actor.uid) refuse(403, 'device_mismatch');
         const devices = roster.body.members.find(member => member.userId === actor.uid)?.devices ?? [];
@@ -273,6 +274,8 @@ export function createAccountDeviceService({ firestore, now = Date.now, accountD
         if (!existing && history.seen) refuse(403, 'device_removed');
         const minimumVersion = await minimum(tx, { ...group, groupId: input.groupId });
         const next = checked(() => verifyAccountDeviceRestoreGrant(input.grant, request, history.roster, minimumVersion));
+        // This endpoint accepts classical key material. A hybrid floor is immutable and is read in the same transaction.
+        if ((await tx.get(root(input.groupId).collection('familyKeyFloor').doc('current'))).exists) refuse(409, 'hybrid_restore_required');
         if (next.body.revision > MAX_REVISIONS) refuse(409, 'history_limit');
         await assertRecoveryIdle(tx, input.groupId, group.keyVersion);
         const count = await meter(tx, actor.uid); count();

@@ -1,3 +1,5 @@
+import { verifyActiveFamilyKey } from '../../../src/features/sharing/active-family-keys.ts';
+import { readFamilyKeyFloor } from './family-key-floor.mjs';
 import { FieldValue } from 'firebase-admin/firestore';
 import { ACCOUNT_DELETION_HANDOVER_MAX_BYTES, ACCOUNT_DELETION_HANDOVER_MAX_CHUNKS } from '../../../src/features/sharing/account-deletion-handover.ts';
 import { rosterCloudFields } from '../../../src/features/sharing/cloud-contract.ts';
@@ -46,6 +48,7 @@ export async function commitAccountDeletionHandover({ firestore, tx, root, membe
   const { ownerUserId, ownerDeviceId } = next.body;
   const recipients = new Map(next.body.members.filter(member => member.userId !== uid)
     .flatMap(member => member.devices.map(device => [device.identity.deviceId, member.userId])));
+  const floor = await readFamilyKeyFloor(tx, root);
   let manifest;
   try {
     if (input.previousSnapshotId !== position.snapshotId || next.body.closed || ownerUserId === uid
@@ -62,7 +65,17 @@ export async function commitAccountDeletionHandover({ firestore, tx, root, membe
       || body.retentionCutoff !== group.retentionCutoff || body.retentionThroughSequence !== group.retentionThroughSequence
       || body.retentionKeyVersion !== group.retentionKeyVersion || input.snapshot.chunks.length !== body.chunks.length
       || Buffer.byteLength(canonicalJson(manifest)) > 100_000) throw new Error('Unexpected handover snapshot');
-    for (const key of input.keys) validateWrap(key, next, recipients);
+    if (floor) {
+      const keyDigest = input.keys[0]?.keyDigest;
+      for (const key of input.keys) {
+        if (recipients.get(key.recipientDeviceId) !== key.recipientUserId || key.keyDigest !== keyDigest) throw new Error('Different family key recipients');
+        verifyActiveFamilyKey(floor, previous, next, key, key.recipientUserId, key.recipientDeviceId);
+        recipients.delete(key.recipientDeviceId);
+      }
+      if (recipients.size) throw new Error('Missing family key recipient');
+    } else {
+      for (const key of input.keys) validateWrap(key, next, recipients);
+    }
     for (const [index, chunk] of input.snapshot.chunks.entries()) validateChunk(chunk, body.chunks[index], index, manifest, next.signer);
   } catch {
     throw new AccountDeviceApiError(409, 'group_changed');
@@ -86,7 +99,8 @@ export async function commitAccountDeletionHandover({ firestore, tx, root, membe
       envelopeJson: canonicalJson(chunk), createdAt });
   }
   for (const key of input.keys) {
-    tx.create(root.collection('keyEnvelopes').doc(`${key.keyVersion}_${key.recipientDeviceId}`), {
+    tx.create(root.collection(floor ? 'familyHybridKeys' : 'keyEnvelopes').doc(`${key.keyVersion}_${key.recipientDeviceId}`), {
+      ...(floor && { floorDigest: floor.commitDigest }),
       userId: key.recipientUserId, deviceId: key.recipientDeviceId, keyVersion: key.keyVersion, wrappedKeyJson: canonicalJson(key), createdAt });
   }
   for (const invite of invitations.docs) {

@@ -527,9 +527,18 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
       }
       await checkpointRetainedHistory(database, groupId, marker.digest);
     };
+    const legacyKeyStore = {
+      readLegacy: (version: number) => loadSharingGroupKey(userId, groupId, version),
+      saveLegacy: (version: number, key: Uint8Array) => saveSharingGroupKey(userId, groupId, version, key),
+    };
+    const activeFamilyKeys = process.env.EXPO_PUBLIC_SHARING_KEY_ENROLLMENT === '1'
+      ? (await import('./active-family-keys.ts')).createActiveFamilyKeys({ ...legacyKeyStore,
+        firestore: getSharingServices().firestore, groupId, userId, identity, crypto: nativeSharingCrypto, vault: sharingSecureVault,
+        archive: () => access.archive() ?? [], check: access.assertAccount,
+        receivingKem: async () => (await import('./native-xwing.ts')).getNativeSharingXWing() }) : undefined;
     const openedSession = await createV2WorkspaceSession({ ...selection, database, householdId: 'shared-v2', identity, crypto: nativeSharingCrypto, cloud,
       readRecord: access.readRecord, saveArchive: access.saveArchive, archive: () => access.archive() ?? [],
-      readKey: (version) => loadSharingGroupKey(userId, groupId, version), saveKey: (version, bytes) => saveSharingGroupKey(userId, groupId, version, bytes),
+      activeFamilyKeys, readKey: activeFamilyKeys?.readKey ?? legacyKeyStore.readLegacy, saveKey: activeFamilyKeys?.saveKey ?? legacyKeyStore.saveLegacy,
       serialized: (work) => withPlannerDatabaseOperation(database, work), changed: () => changed(selection), assertCurrentAccount: access.assertAccount,
       assertWritable: access.assertWritable, makeId: randomUUID, creationKind: context.record.creation?.kind,
       pinMigration: async pin => {
@@ -797,7 +806,7 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
       access.assertWritable();
       const preparation = createFamilyKeyEnrollment({ firestore: getSharingServices().firestore, current, identity, userId,
         checkAccount: access.assertWritable, crypto: nativeSharingCrypto, kem, vault: sharingSecureVault });
-      await preparation.advance();
+      if (await preparation.advance() === 'all-confirmed') await preparation.stageActivation(() => session.manager.prepareFamilyActivation());
     }
     sync = options => {
       const task = synchronize(options);
