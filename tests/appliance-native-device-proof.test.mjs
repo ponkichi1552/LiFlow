@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { once } from 'node:events';
 import test from 'node:test';
-import { createAppleApplianceDevice } from '../server/appliance-care-api/src/apple-appliance-device.mjs';
+import { createAppleApplianceDevice, createAppleDeviceCheck } from '../server/appliance-care-api/src/apple-appliance-device.mjs';
 import { createAndroidApplianceDevice } from '../server/appliance-care-api/src/android-appliance-device.mjs';
 import { createNativeDeviceAuthorization } from '../server/appliance-care-api/src/native-device-authorization.mjs';
 import { createPublicApiAccess, usagePeriods } from '../server/appliance-care-api/src/public-access.mjs';
@@ -14,6 +14,30 @@ const syntheticSecret = Buffer.alloc(32, 71).toString('hex');
 const asBase64 = value => Buffer.from(String(value)).toString('base64');
 const originalKey = Buffer.alloc(32, 11).toString('base64');
 const replacementKey = Buffer.alloc(32, 12).toString('base64');
+
+test('DeviceCheck accepts the observed and documented first-device responses while rejecting unknown states', async () => {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const replies = [
+    new Response('Failed to find bit state', { headers: { 'content-type': 'application/json' } }),
+    new Response('Bit State Not Found'),
+    Response.json({ bit0: true, bit1: true, last_update_time: '2026-12' }),
+    new Response('Device information temporarily unavailable'),
+  ];
+  const provider = createAppleDeviceCheck({
+    teamIdentifier: 'DEMO123456',
+    keyId: 'DEMO123456',
+    privateKey: privateKey.export({ format: 'pem', type: 'pkcs8' }),
+    fetcher: async (url) => {
+      assert.equal(url, 'https://api.devicecheck.apple.com/v1/query_two_bits');
+      return replies.shift();
+    },
+  });
+  const firstUse = { bit0: false, bit1: false, month: null };
+  assert.deepEqual(await provider.read('test-token'), firstUse);
+  assert.deepEqual(await provider.read('test-token'), firstUse);
+  assert.deepEqual(await provider.read('test-token'), { bit0: true, bit1: true, month: '2026-12' });
+  await assert.rejects(() => provider.read('test-token'), { code: 'DEVICE_VERIFICATION_UNAVAILABLE' });
+});
 
 test('analysis polling reuses an unexpired device grant only for its exact account endpoint and admission', async t => {
   const baseUrl = 'https://analysis.example.invalid';

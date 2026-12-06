@@ -40,7 +40,11 @@ export function createAppleDeviceCheck({ teamIdentifier, keyId, privateKey, now 
   return {
     async read(deviceToken) {
       const text = await request('query_two_bits', deviceToken);
-      if (text.trim() === 'Bit State Not Found') return { bit0: false, bit1: false, month: null };
+      const description = text.trim().toLowerCase();
+      // The live production endpoint uses a different phrase from the documentation.
+      if (description === 'bit state not found' || description === 'failed to find bit state') {
+        return { bit0: false, bit1: false, month: null };
+      }
       let value;
       try { value = JSON.parse(text); } catch { throw deviceProofUnavailable(); }
       if (typeof value?.bit0 !== 'boolean' || typeof value?.bit1 !== 'boolean' || !/^\d{4}-(0[1-9]|1[0-2])$/u.test(value.last_update_time)) throw deviceProofUnavailable();
