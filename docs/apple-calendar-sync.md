@@ -2,7 +2,7 @@
 
 「設定 → アカウントと連携 → Appleカレンダー」で、iCloudのアカウントにあるカレンダーを選ぶ。書き出し先は任意。読み取り専用の予定は表示できる。書き出し先を選ぶと、Googleと連携済みの予定はGoogleで、新しい個人予定と未連携の個人予定は選択したAppleカレンダーで同期する。「共有予定もAppleに書き出す」はグループごとに選択し、確認済みの共有予定を一方向に反映する。Apple側の操作でグループの記録は変わらない。
 
-EventKitのCalDAV種別にはiCloudと他社のアカウントが含まれる。接続先はアカウント名とカレンダー名で利用者が選択し、以後は両方のIDを照合する。同じ名前の予定を内容だけで統合しない。[Appleのソース種別](https://developer.apple.com/documentation/eventkit/eksourcetype/caldav)
+EventKitのCalDAV種別にはiCloudと他社のアカウントが含まれる。候補は、標準のアカウント名「iCloud」を持つCalDAVソースが一つだけある場合に表示する。その中から利用者がカレンダーを選び、以後も接続時のソースID・カレンダーIDと現在の候補を照合する。Gmail・Googleや独自名のアカウントは表示しない。同じ「iCloud」名のソースが複数ある場合は選択と同期を止める。EventKitは提供会社を認証する情報を公開していないため、他社アカウントが単独で「iCloud」と同じ表示名を使う場合は判別できない。同じ名前の予定を内容だけで統合しない。[Appleのソース種別](https://developer.apple.com/documentation/eventkit/eksourcetype/caldav)
 
 LiFlowの初期表示・ローカル保存後に同期する。起動・前景復帰・EventKitの変更通知では最近30日から先60日を最初に確認する。カレンダーを移動すると表示期間を優先し、その後は年選択の1900～2199年を過去・未来に分割する。範囲取得の途中でも続きから再開できる。閉じたLiFlowを定時に起動する機能は含まれない。iCloudへの送受信時刻と端末に配信される期間はiOSが決める。[Appleの変更通知](https://developer.apple.com/documentation/eventkit/ekeventstorechangednotification)
 

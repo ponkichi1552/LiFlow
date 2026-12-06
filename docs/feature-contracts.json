@@ -18195,6 +18195,14 @@
       },
       {
         "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "the Apple picker rejects other CalDAV providers and ambiguous iCloud source IDs"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a build 209 mixed selection keeps iCloud events and releases a Gmail write target for regular Google sync"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
         "name": "the iOS account connection control asks for access on selection and applies the chosen source and destination"
       },
       {

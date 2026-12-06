@@ -121,7 +121,7 @@ test('personal calendar editor synchronizes two distinct same-title events throu
   h.put('from-apple', draft('同じ名前'));
   h.put('not-selected', draft('別のアカウント'), google);
   const local = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft('同じ名前') });
-  assert.equal((await h.sync.prepare()).length, 2);
+  assert.deepEqual(await h.sync.prepare(), [icloud]);
   await h.sync.configure([icloud], icloud.id);
   await h.sync.sync();
   const rows = await h.visible();
@@ -301,6 +301,7 @@ test('shared opt-in exports a confirmed group item once and never imports its Ap
   );
   await shared.sync();
   assert.equal(reads, 0);
+  await assert.rejects(shared.configure(google));
   await shared.configure(icloud);
   await shared.sync();
   assert.equal(h.calls.length, 1);
@@ -316,10 +317,65 @@ test('shared opt-in exports a confirmed group item once and never imports its Ap
   rows[0] = { ...rows[0], value: draft('グループで編集'), revision: '2' };
   await shared.sync();
   assert.equal(h.events.get(created.item).body.summary, 'グループで編集');
+  const savedGroup = await shared.readControl();
+  h.connection.prepare('UPDATE apple_group_target SET value=? WHERE singleton=1').run(JSON.stringify({ ...savedGroup, target: google }));
+  assert.equal((await shared.readControl()).target, null);
+  await shared.sync();
+  assert.equal(h.calls.length, 2);
   await shared.configure(null);
   rows[0] = { ...rows[0], revision: '3', value: null };
   await shared.sync();
   assert.equal(h.events.size, 1);
+});
+
+test('the Apple picker rejects other CalDAV providers and ambiguous iCloud source IDs', async (t) => {
+  const h = await setup(t);
+  const school = { ...google, sourceName: 'Gmail', name: '学校' };
+  const holidays = { ...school, id: 'holidays', name: '祝日', writable: false };
+  const nested = { ...icloud, id: 'school-calendar', name: '学校' };
+  const namedGoogle = { ...icloud, id: 'google-name', name: 'Google', writable: false };
+  const unknown = ['Google', 'Google Workspace', 'G Suite', 'googlemail.com', 'test@gmail.com', '学校', 'iCloud (仕事)']
+    .map((sourceName) => ({ ...google, source: sourceName, id: sourceName, sourceName }));
+  let list = [school, holidays, ...unknown, icloud, nested, namedGoogle];
+  h.gateway.listCalendars = async () => list;
+  assert.deepEqual(await h.sync.prepare(), [icloud, nested, namedGoogle]);
+  for (const cal of [school, holidays, ...unknown]) await assert.rejects(h.sync.configure([cal], null));
+  await h.sync.configure([icloud], null);
+  list = [...list, { ...icloud, source: 'other-source', sourceName: '  ICLOUD  ', id: 'other-cal' }];
+  assert.deepEqual(await h.sync.prepare(), []);
+  assert.ok(await h.sync.connectionIssue(await h.sync.readControl()));
+  await assert.rejects(h.sync.sync());
+  assert.deepEqual(h.calls, []);
+  list = [icloud];
+  assert.deepEqual(await h.sync.prepare(), [icloud]);
+  assert.equal(await h.sync.connectionIssue(await h.sync.readControl()), '');
+});
+
+test('a build 209 mixed selection keeps iCloud events and releases a Gmail write target for regular Google sync', async (t) => {
+  const h = await setup(t);
+  const gmail = { ...google, sourceName: 'Gmail' };
+  h.put('real-icloud', draft('iCloudの予定'));
+  h.put('not-icloud', draft('Gmailの予定'), gmail);
+  await h.sync.configure([icloud], null);
+  await h.sync.sync();
+  const before = await h.sync.readControl();
+  const stale = { ...before, target: gmail.id, selected: [gmail, icloud], calendarIndex: 1, offset: 96 };
+  h.connection.prepare('UPDATE calendar_apple_control SET value=? WHERE owner=?').run(JSON.stringify(stale), stale.owner);
+  const migrated = await h.runtime().readControl();
+  assert.deepEqual(migrated.selected, [icloud]);
+  assert.equal(migrated.target, null);
+  assert.equal(migrated.offset, 0);
+  assert.equal(migrated.calendarIndex, 0);
+  await initializePersonalGoogleCalendar(h.database);
+  const gc = {
+    subject: 'g', enabled: true, selectedCalendarIds: ['gc'], targetCalendarId: 'gc',
+    calendars: [{ id: 'gc', accessRole: 'owner' }],
+  };
+  const fresh = await saveCalendarEvent(h.database, { expectedRevision: 0, value: draft('新規Google予定') });
+  assert.deepEqual((await listPersonalGoogleItems(h.database, gc)).map((item) => item.eventId), [fresh]);
+  await h.runtime().sync();
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual((await h.visible()).map((event) => event.title).sort(), ['iCloudの予定', '新規Google予定'].sort());
 });
 
 test('the iOS account connection control asks for access on selection and applies the chosen source and destination', async (t) => {
@@ -341,10 +397,12 @@ test('the iOS account connection control asks for access on selection and applie
     await new Promise((resolve) => setImmediate(resolve));
     await screen.flush();
   };
+  h.gateway.listCalendars = async () => [icloud, { ...google, sourceName: 'Gmail', name: '学校' }];
   assert.equal(grants, 0);
   await screen.press('iCloudのカレンダーを選ぶ');
   await flush();
   assert.equal(grants, 1);
+  assert.equal(screen.nodes().some((x) => x.props.accessibilityRole === 'checkbox' && x.props.accessibilityLabel === '学校'), false);
   const check = () =>
     screen.nodes().filter((x) => x.props.accessibilityRole === 'checkbox' && x.props.accessibilityLabel === '自分');
   check()[0].props.onPress();

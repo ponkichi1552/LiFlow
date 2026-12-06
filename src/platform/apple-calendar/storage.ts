@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { withPlannerDatabaseOperation } from '../storage/repository.ts';
 import { withIsolatedSqliteTransaction } from '../storage/isolated-transaction.ts';
 import { sharedRepositoryAdapter } from '../storage/shared-repository-adapter.ts';
+import { iCloudCalendars } from './eligible-calendars.ts';
 import type { AppleControl } from './types';
 export async function hasAppleLinks(tx: SQLiteDatabase) {
   return Boolean(await tx.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='calendar_apple_links'"));
@@ -19,7 +20,17 @@ export const emptyControl = (owner: string): AppleControl => ({
 export async function readAppleControl(tx: SQLiteDatabase, owner: string) {
   if (!(await hasAppleLinks(tx))) return emptyControl(owner);
   const row = await tx.getFirstAsync<{ value: string }>('SELECT value FROM calendar_apple_control WHERE owner=?', owner);
-  return row ? (JSON.parse(row.value) as AppleControl) : emptyControl(owner);
+  if (!row) return emptyControl(owner);
+  const control = JSON.parse(row.value) as AppleControl;
+  const selected = iCloudCalendars(control.selected);
+  if (selected.length === control.selected.length) return control;
+  // Restart paging for the shortened calendar list. All imported events and links stay in place.
+  return {
+    ...emptyControl(owner),
+    generation: control.generation,
+    selected,
+    target: selected.some((c) => c.id === control.target && c.writable) ? control.target : null,
+  };
 }
 export async function appleOwnsNewEvents(tx: SQLiteDatabase, owner: string | null | undefined) {
   if (!(await hasAppleLinks(tx))) return false;

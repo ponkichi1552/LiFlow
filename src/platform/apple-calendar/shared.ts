@@ -1,3 +1,4 @@
+import { iCloudCalendars, listICloudCalendars } from './eligible-calendars.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { AppleCalendar, AppleCalendarGateway, AppleEvent } from './types';
 import type { SharedCalendarExportItem } from '../storage/sharing-v2-calendar-export';
@@ -30,13 +31,16 @@ export function createAppleSharedExport(input: SharedInputs, native: AppleCalend
     if (!(await tx.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='apple_group_target'")))
       return { generation: 0, target: null };
     const row = await tx.getFirstAsync<{ value: string }>('SELECT value FROM apple_group_target WHERE singleton=1');
-    return row ? JSON.parse(row.value) : { generation: 0, target: null };
+    if (!row) return { generation: 0, target: null };
+    const saved: Connection = JSON.parse(row.value);
+    if (saved.target && !iCloudCalendars([saved.target]).length) return { ...saved, target: null };
+    return saved;
   }
   async function configure(target: AppleCalendar | null) {
     const current = ++ticket;
     await input.assertAccess();
     const chosen =
-      target && (await native.listCalendars()).find((c) => c.id === target.id && c.source === target.source && c.writable);
+      target && (await listICloudCalendars(native)).find((c) => c.id === target.id && c.source === target.source && c.writable);
     if (target && !chosen) throw Error('共有予定の書き出し先を確認してください。');
     await input.assertAccess();
     await input.local(async (tx) => {
@@ -63,7 +67,7 @@ export function createAppleSharedExport(input: SharedInputs, native: AppleCalend
         throw Error('共有予定の接続先が変わりました。');
     };
     await guard();
-    const available = await native.listCalendars();
+    const available = await listICloudCalendars(native);
     if (!available.some((c) => c.source === target.source && c.id === target.id && c.writable)) return;
     const items = await input.readItems();
     const links = await input.local((tx) =>

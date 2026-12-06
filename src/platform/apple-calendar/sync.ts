@@ -1,3 +1,4 @@
+import { listICloudCalendars } from './eligible-calendars.ts';
 import { appleLongSpan } from './long-span.ts';
 import { exportAppleOccurrences } from './occurrences.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -67,7 +68,7 @@ export function createAppleCalendarSync(
     const account = await owner();
     requests = [];
     completedRanges.clear();
-    const available = chosen.length ? await gateway.listCalendars() : [];
+    const available = chosen.length ? await listICloudCalendars(gateway) : [];
     const selected = chosen.map((c) => available.find((x) => sameCalendar(x, c)));
     if (selected.some((c) => !c) || (target && !selected.some((c) => c?.id === target && c.writable)))
       throw Error('選択したカレンダーを確認してください。');
@@ -294,7 +295,7 @@ export function createAppleCalendarSync(
     const c = await control(),
       ticket = generation;
     if (!c.selected.length) return { more: false };
-    const available = await gateway.listCalendars();
+    const available = await listICloudCalendars(gateway);
     const transact = <T>(work: (tx: SQLiteDatabase) => Promise<T>) =>
       appleTransaction(db, async (tx) => {
         await assertCurrent(tx, c, ticket);
@@ -626,7 +627,7 @@ export function createAppleCalendarSync(
     async connectionIssue(c: AppleControl) {
       if (!c.selected.length) return '';
       try {
-        const current = await gateway.listCalendars();
+        const current = await listICloudCalendars(gateway);
         return c.selected.every((s) => current.some((a) => sameCalendar(s, a)))
           ? ''
           : '接続先のカレンダーを選び直してください。';
@@ -636,7 +637,7 @@ export function createAppleCalendarSync(
     },
     prepare: async () => {
       if (!(await gateway.requestAccess())) throw Error('カレンダーのフルアクセスを許可してください。');
-      return gateway.listCalendars();
+      return listICloudCalendars(gateway);
     },
     requestRecent() {
       recentRequested = true;

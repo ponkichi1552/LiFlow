@@ -8,15 +8,23 @@ final class LiFlowCalendarStore {
     if #available(iOS 17, *) { return EKEventStore.authorizationStatus(for: .event) == .fullAccess }
     return EKEventStore.authorizationStatus(for: .event) == .authorized
   }
+  // EventKit uses CalDAV for iCloud and third-party accounts. Titles are labels, not provider credentials.
+  private func iCloudSource() -> EKSource? {
+    let matches = store.sources.filter {
+      $0.sourceType == .calDAV && $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "icloud"
+    }
+    return matches.count == 1 ? matches.first : nil
+  }
   func calendars() throws -> [[String: Any]] {
     guard fullAccess else { throw CalendarFailure.permission }
-    return store.calendars(for: .event).filter { $0.source.sourceType == .calDAV && !$0.isSubscribed && $0.type == .calDAV }
-      .map { ["id": $0.calendarIdentifier, "source": $0.source.sourceIdentifier, "sourceName": $0.source.title, "name": $0.title, "writable": $0.allowsContentModifications] }
+    guard let source = iCloudSource() else { return [] }
+    return store.calendars(for: .event).filter { $0.source.sourceIdentifier == source.sourceIdentifier && !$0.isSubscribed && $0.type == .calDAV }
+      .map { ["id": $0.calendarIdentifier, "source": source.sourceIdentifier, "sourceName": source.title, "name": $0.title, "writable": $0.allowsContentModifications] }
   }
   func calendar(_ source: String, _ id: String) throws -> EKCalendar {
     guard fullAccess else { throw CalendarFailure.permission }
-    guard let item = store.calendar(withIdentifier: id), item.source.sourceIdentifier == source,
-          item.source.sourceType == .calDAV, !item.isSubscribed, item.type == .calDAV else { throw CalendarFailure.selection }
+    guard iCloudSource()?.sourceIdentifier == source, let item = store.calendar(withIdentifier: id),
+          item.source.sourceIdentifier == source, !item.isSubscribed, item.type == .calDAV else { throw CalendarFailure.selection }
     return item
   }
   func snapshot(_ event: EKEvent) throws -> [String: Any] {
