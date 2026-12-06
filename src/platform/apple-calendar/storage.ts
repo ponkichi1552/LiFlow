@@ -19,6 +19,9 @@ export const emptyControl = (owner: string): AppleControl => ({
 });
 export async function readAppleControl(tx: SQLiteDatabase, owner: string) {
   if (!(await hasAppleLinks(tx))) return emptyControl(owner);
+  return loadAppleControl(tx, owner);
+}
+async function loadAppleControl(tx: SQLiteDatabase, owner: string) {
   const row = await tx.getFirstAsync<{ value: string }>('SELECT value FROM calendar_apple_control WHERE owner=?', owner);
   if (!row) return emptyControl(owner);
   const control = JSON.parse(row.value) as AppleControl;
@@ -32,10 +35,10 @@ export async function readAppleControl(tx: SQLiteDatabase, owner: string) {
     target: selected.some((c) => c.id === control.target && c.writable) ? control.target : null,
   };
 }
-export async function appleOwnsNewEvents(tx: SQLiteDatabase, owner: string | null | undefined) {
-  if (!(await hasAppleLinks(tx))) return false;
-  const c = await readAppleControl(tx, owner ?? 'local');
-  return Boolean(c.target && c.selected.some((s) => s.id === c.target && s.writable));
+export async function appleExportScope(tx: SQLiteDatabase, owner: string | null | undefined) {
+  if (!(await hasAppleLinks(tx))) return { tracksEvents: false, ownsNewEvents: false };
+  const control = await loadAppleControl(tx, owner ?? 'local');
+  return { tracksEvents: true, ownsNewEvents: Boolean(control.target && control.selected.some(calendar => calendar.id === control.target && calendar.writable)) };
 }
 export async function writeAppleControl(tx: SQLiteDatabase, value: AppleControl) {
   await tx.runAsync(

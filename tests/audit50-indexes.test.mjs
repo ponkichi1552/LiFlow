@@ -7,7 +7,7 @@ import { createDatabase } from './helpers/sqlite.mjs';
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
 const { readLocalCalendar } = await import('../src/platform/storage/calendar-events.ts');
 const { initializePersonalGoogleCalendar } = await import('../src/platform/storage/personal-google-calendar.ts');
-import { listPersonalGoogleItems, writePersonalGoogleLink } from '../src/platform/storage/personal-google-store.ts';
+const { listPersonalGoogleItems, writePersonalGoogleLink } = await import('../src/platform/storage/personal-google-store.ts');
 import { newEventDraft } from '../src/domain/calendar/events.ts';
 
 test('audit50 repeated shared read boundaries reuse verified frontier without revisiting every historical clock', () => {

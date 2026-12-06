@@ -39,6 +39,7 @@ test('home birthday observes the startup cache without reading storage or reques
     'react/jsx-runtime': {}, 'react-native': {}, 'expo-sqlite': {},
     '../../platform/storage/calendar-events': { EMPTY_LOCAL_CALENDAR: {}, readLocalCalendar: forbidden, subscribeLocalCalendar: forbidden },
     './observed-snapshot': {}, './use-personal-google-sync': { usePersonalGoogleSync: forbidden },
+    './use-apple-calendar-sync': { useAppleCalendarSync: forbidden },
     '@/hooks/use-planner-data': { usePlannerData: forbidden }, './private-event-projection': {},
     '../../domain/calendar/own-birthday': { isOwnBirthdayOn },
     '@/contexts/workspace-context': { WorkspaceContext: {} },
