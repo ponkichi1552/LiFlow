@@ -77,7 +77,7 @@ final class LiFlowCalendarStore {
     for time in times {
       let range = store.predicateForEvents(withStart: time.addingTimeInterval(-2*86400), end: time.addingTimeInterval(3*86400), calendars: [cal])
       let matches = store.events(matching: range).filter { event in
-        let original = event.occurrenceDate ?? event.startDate!
+        guard let original = event.occurrenceDate ?? event.startDate else { return false }
         return (event.calendarItemIdentifier == master.calendarItemIdentifier || event.eventIdentifier == master.eventIdentifier)
           && f.string(from: original) == anchor
       }
