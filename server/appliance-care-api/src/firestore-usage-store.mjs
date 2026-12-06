@@ -31,7 +31,7 @@ const canReadJob = (job, principal) => job?.owner === principal.uid
 
 /** Server-only documents. All counters and the job reservation commit together before any paid work begins. */
 export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLICY, now = Date.now, analysisQueueKeys,
-  manualUploadPrivateKeys, analysisInputStore, hostedAnalysis = false, dispatchKeyIds = [] }) {
+  manualUploadPrivateKeys, analysisInputStore, hostedAnalysis = false, dispatchKeyIds = [], allowedUploadOwners }) {
   const queueKeys = captureAnalysisQueueKeys(analysisQueueKeys);
   const dispatchKeys = new Set(dispatchKeyIds);
   const canDecrypt = job => (!job.inputObject || (analysisInputStore && job.inputStorage === analysisInputStore.identity)) && (job.inputManifest?.version === 3
@@ -433,6 +433,11 @@ export function createFirestoreUsageStore({ firestore, policy = PUBLIC_API_POLIC
         if (chargeDoc.exists) {
           writeQuota(transaction, principal, periods, state);
           return { denied: expiredAdmission() };
+        }
+        // Retries above can recover an existing receipt. New IDs must pass the operator's
+        // rollout gate before alias creation, slot reservation, charging or object upload.
+        if (allowedUploadOwners && !allowedUploadOwners.has(publicKey(principal.uid))) {
+          throw new PublicApiError(503, 'ANALYSIS_WORKER_UNAVAILABLE', '説明書の新規解析は準備中です。');
         }
         const reusedId = reuseDoc.data()?.jobId;
         if (!forceReanalysis && reusedId) {

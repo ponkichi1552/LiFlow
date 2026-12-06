@@ -6,7 +6,7 @@ import { createFirestoreUsageStore } from './firestore-usage-store.mjs';
 import { createFirebaseSubscriptionRuntime } from './firebase-subscription-runtime.mjs';
 import { createFirestoreEntitlementReader } from './firestore-subscription-store.mjs';
 import { readAnalysisQueueKeys } from './analysis-queue-input.mjs';
-import { readManualUploadKeyIds, readManualUploadPrivateKeys } from './manual-upload-server.mjs';
+import { readManualUploadAdmission, readManualUploadKeyIds, readManualUploadPrivateKeys } from './manual-upload-server.mjs';
 import { configureAppleApplianceDevice } from './apple-appliance-device.mjs';
 import { configureAndroidApplianceDevice } from './android-appliance-device.mjs';
 import { createNativeDeviceAuthorization } from './native-device-authorization.mjs';
@@ -61,7 +61,8 @@ export function createFirebasePublicRuntime(env = process.env, { worker = false,
   const analysisQueueReady = (worker ? Boolean(hostedAnalysis ? manualUploadPrivateKeys?.size : analysisQueueKeys || manualUploadPrivateKeys?.size)
     : uploadKeyIds.length > 0) && (!hostedAnalysis || Boolean(analysisInputStore));
   const store = createFirestoreUsageStore({ firestore, policy, analysisQueueKeys, manualUploadPrivateKeys, analysisInputStore,
-    hostedAnalysis, dispatchKeyIds: dispatcher ? uploadKeyIds : [] });
+    hostedAnalysis, dispatchKeyIds: dispatcher ? uploadKeyIds : [],
+    allowedUploadOwners: worker || dispatcher ? undefined : readManualUploadAdmission(env) });
   if (dispatcher) return Object.freeze({ store, analysisQueueReady });
   const billingEnabled = env.LIFLOW_SUBSCRIPTIONS_ENABLED === 'true';
   if (worker) {

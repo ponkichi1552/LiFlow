@@ -15,6 +15,16 @@ export const invalidManualUpload = () => new PublicApiError(400, 'INVALID_MANUAL
 export const unavailableManualUpload = () => new PublicApiError(503, 'ANALYSIS_INPUT_SECURITY_UNAVAILABLE', '安全な解析受付の準備ができていません。');
 export const manualPreflightErrorCodes = Object.freeze(['INVALID_MANUAL', 'TEMPORARY_NETWORK_ERROR', 'RATE_LIMITED']);
 
+// Only the intake process creates admissions. Workers keep processing receipts during a pause.
+export function readManualUploadAdmission(env) {
+  const value = env.APPLIANCE_CARE_UPLOAD_ADMISSION;
+  if (value === undefined || value === 'closed') return new Set();
+  if (value === 'open') return undefined;
+  const owners = value.split(',').map(owner => owner.trim());
+  if (owners.some(owner => !hex.test(owner))) throw new Error('Invalid manual upload admission policy');
+  return new Set(owners);
+}
+
 export function readManualUploadKeyIds(env = process.env) {
   const configured = env.APPLIANCE_CARE_UPLOAD_KEY_IDS?.trim();
   const ids = configured ? configured.split(',').map(value => value.trim()) : [];

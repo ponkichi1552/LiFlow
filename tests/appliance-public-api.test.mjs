@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createApplianceCareHttpServer, startApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
 import { createPublicApiAccess, PUBLIC_API_POLICY, publicJobId, publicKey, usagePeriods } from '../server/appliance-care-api/src/public-access.mjs';
 import { createFirestoreUsageStore } from '../server/appliance-care-api/src/firestore-usage-store.mjs';
+import { readManualUploadAdmission } from '../server/appliance-care-api/src/manual-upload-server.mjs';
 import { publicStoreFixture } from './helpers/appliance-public-store.mjs';
 import { runAnalysisQueueBatch } from '../server/appliance-care-api/src/analysis-queue-worker.mjs';
 
@@ -219,8 +220,8 @@ test('public API invalid IDs unavailable quota storage and an incorrect worker c
   assert.deepEqual((await f.store.read(principal('a'), item.jobId)).result, result);
 });
 
-async function httpFixture({ trustLocalProxy = false } = {}) {
-  const fixture = publicStoreFixture(); let aiCalls = 0;
+async function httpFixture({ trustLocalProxy = false, fixture = publicStoreFixture() } = {}) {
+  let aiCalls = 0;
   const publicAccess = createPublicApiAccess({ verifyDevice: async (_req, { uid }) => ({ ...principal(uid), reinstallProtection: 'verified' }), store: fixture.store, verifyIdToken: async token => {
     if (!['user-a', 'user-b'].includes(token)) throw new Error('invalid token');
     return { uid: token, firebase: { sign_in_provider: 'google.com' } };
@@ -232,6 +233,53 @@ async function httpFixture({ trustLocalProxy = false } = {}) {
     work: () => runAnalysisQueueBatch({ store: createFirestoreUsageStore({ firestore: fixture.firestore, analysisQueueKeys: fixture.analysisQueueKeys }), createDependencies: () => dependencies, authorize: async () => {} }),
     close: async () => { const closing = new Promise(resolve => server.close(resolve)); server.closeAllConnections(); await closing; } };
 }
+
+test('a staged PDF intake only grants new receipts to designated owners and a paused intake drains accepted work', async t => {
+  const fixture = publicStoreFixture();
+  const intake = async value => {
+    const allowedUploadOwners = readManualUploadAdmission({ APPLIANCE_CARE_UPLOAD_ADMISSION: value });
+    const store = createFirestoreUsageStore({ firestore: fixture.firestore, analysisQueueKeys: fixture.analysisQueueKeys, allowedUploadOwners });
+    const api = await httpFixture({ fixture: { ...fixture, store } });
+    t.after(api.close);
+    return api;
+  };
+  assert.deepEqual(readManualUploadAdmission({}), new Set());
+  assert.equal(readManualUploadAdmission({ APPLIANCE_CARE_UPLOAD_ADMISSION: 'open' }), undefined);
+  for (const invalid of ['', 'all', 'user-a', publicKey('user-a') + ',']) {
+    assert.throws(() => readManualUploadAdmission({ APPLIANCE_CARE_UPLOAD_ADMISSION: invalid }), /Invalid manual upload admission policy/u);
+  }
+  const staged = await intake(publicKey('user-a'));
+  const paused = await intake('closed');
+  const headers = (uid, id) => ({ authorization: 'Bearer ' + uid, 'content-type': 'application/json', 'x-idempotency-key': id });
+  const id = 'synthetic-canary-receipt';
+  const body = JSON.stringify({ manufacturer: 'Fixture', productName: 'Manual', modelNumber: 'QA', manual: syntheticManual() });
+  const post = (api, uid, key) => fetch(api.base + '/api/appliance-care/jobs', { method: 'POST', headers: headers(uid, key), body });
+  await fixture.store.heartbeatAnalysisWorker();
+  const denied = await post(staged, 'user-b', id);
+  assert.equal(denied.status, 503);
+  assert.equal((await denied.json()).code, 'ANALYSIS_WORKER_UNAVAILABLE');
+  assert.equal((await fixture.store.usage(principal('user-b'))).used, 0);
+  assert.equal(await fixture.store.lookupAdmission(principal('user-b'), id), null);
+
+  const accepted = await post(staged, 'user-a', id);
+  assert.equal(accepted.status, 202);
+  const { jobId } = await accepted.json();
+  const retry = await post(paused, 'user-a', id);
+  assert.equal(retry.status, 202);
+  assert.equal((await retry.json()).jobId, jobId);
+  const newAdmission = await post(paused, 'user-a', id + '-new');
+  assert.equal(newAdmission.status, 503);
+  assert.equal((await fixture.store.usage(principal('user-a'))).used, 1);
+  assert.equal(await fixture.store.lookupAdmission(principal('user-a'), id + '-new'), null);
+
+  const lookup = await fetch(paused.base + '/api/appliance-care/jobs/admission', { headers: headers('user-a', id) });
+  assert.equal(lookup.status, 200);
+  assert.equal((await lookup.json()).jobId, jobId);
+  assert.equal((await paused.work()).settled, 1);
+  const status = await fetch(paused.base + '/api/appliance-care/jobs/' + jobId, { headers: headers('user-a', id) });
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).done, true);
+});
 
 test('only the configured loopback proxy can separate request limits by a single client address', async () => {
   assert.throws(() => startApplianceCareHttpServer({ trustLocalProxy: true, host: '0.0.0.0' }), /bound to a loopback address/u);

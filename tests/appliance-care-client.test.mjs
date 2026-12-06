@@ -9,7 +9,7 @@ import test from 'node:test';
 import {loadNativeModule} from './helpers/native-module.mjs';
 import { syntheticManual, syntheticPdf } from './helpers/synthetic-pdf.mjs';
 import { HYBRID_MANUAL_UPLOAD, LEGACY_MANUAL_UPLOAD, MANUAL_METADATA_LIMIT, MANUAL_UPLOAD_CONTENT_TYPE, MAX_MANUAL_BYTES } from '../server/appliance-care-api/src/manual-upload-contract.mjs';
-import { readManualUploadEnvelope, readManualUploadPrivateKeys } from '../server/appliance-care-api/src/manual-upload-server.mjs';
+import { readManualUploadAdmission, readManualUploadEnvelope, readManualUploadPrivateKeys } from '../server/appliance-care-api/src/manual-upload-server.mjs';
 import { prepareEncryptedAnalysisQueueInput, decodeAnalysisQueueInput } from '../server/appliance-care-api/src/analysis-queue-input.mjs';
 import { createPublicApiAccess, publicJobId, publicKey } from '../server/appliance-care-api/src/public-access.mjs';
 import { createApplianceCareHttpServer } from '../server/appliance-care-api/src/http-server.mjs';
@@ -418,7 +418,8 @@ test('maximum PDF envelopes pass the public upload route, key-specific worker le
     assert.ok(objects.has(name));
     return new Response(objects.get(name));
   });
-  const gateway = createFirestoreUsageStore({ firestore, analysisInputStore });
+  const gateway = createFirestoreUsageStore({ firestore, analysisInputStore,
+    allowedUploadOwners: readManualUploadAdmission({ APPLIANCE_CARE_UPLOAD_ADMISSION: publicKey(principal.uid) }) });
   const oldWorker = createFirestoreUsageStore({ firestore, analysisInputStore, manualUploadPrivateKeys: legacyKeys });
   const worker = createFirestoreUsageStore({ firestore, analysisInputStore, manualUploadPrivateKeys: allKeys });
   const access = createPublicApiAccess({ store: gateway,
