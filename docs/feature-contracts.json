@@ -18161,5 +18161,42 @@
         "name": "a staged PDF intake only grants new receipts to designated owners and a paused intake drains accepted work"
       }
     ]
+  },
+  {
+    "feature": "personal-apple-calendar-connection-and-provider-ownership",
+    "tests": [
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "personal calendar editor synchronizes two distinct same-title events through the explicitly selected source and resumes after restart"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "concurrent edits keep both versions for an explicit decision and an empty window never deletes a retained item"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "Google discovery does not acquire Apple imports or reservations and Apple does not acquire existing Google links"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "only a confirmed cancellation or an explicit missing-item confirmation deletes a local appointment"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "read-only iCloud selections remain view-only through the normal event editor"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a weekly series and one moved occurrence synchronize through the selected original slot"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "shared opt-in exports a confirmed group item once and never imports its Apple edits into personal or shared storage"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "the iOS account connection control asks for access on selection and applies the chosen source and destination"
+      }
+    ]
   }
 ]

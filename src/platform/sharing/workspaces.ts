@@ -647,7 +647,15 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
       }
       return calendarPromise;
     };
+    let apple: ReturnType<typeof appleCalendar> | undefined;
+    function appleCalendar(): Promise<ReturnType<typeof import('../apple-calendar/shared-runtime').nativeSharedApple>> {
+      if(process.env.EXPO_OS!=='ios') return Promise.resolve(null);
+      return apple ??= import('../apple-calendar/shared-runtime').then(module=>module.nativeSharedApple({
+        repository:session.repository,...selection,assertAccess:assertNativeAccess,
+      })).catch(error=>{apple=undefined;throw error;});
+    }
     refreshIntegrations = localChange => {
+      if(process.env.EXPO_OS==='ios') void appleCalendar().then(runtime=>runtime?.sync()).catch(()=>{});
       void retention.refresh().catch(() => undefined);
       void reminders().then(runtime => runtime.synchronize()).catch(() => undefined);
       void googleTasks().then(runtime => runtime.synchronize({ localChange })).catch(() => undefined);
@@ -825,7 +833,7 @@ async function buildV2Workspace(context: WorkspaceOpenContext): Promise<V2Shared
       }
       return task;
     };
-    return { ...selection, protocol: 2, database, session, identity, cloud, manager: session.manager, sync, reminders, googleTasks, googleCalendar, record: access.readRecord,
+    return { ...selection, protocol: 2, database, session, identity, cloud, manager: session.manager, sync, reminders, googleTasks, googleCalendar, appleCalendar, record: access.readRecord,
       roster: () => access.archive()?.at(-1), checkpoint: () => readSharingCheckpoint(database, groupId),
       drain: async () => {
         await drainPlannerDatabaseOperations(database);

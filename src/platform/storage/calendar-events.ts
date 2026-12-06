@@ -1,3 +1,4 @@
+import { hasAppleLinks, readAppleControl } from '../apple-calendar/storage.ts';
 import { checkedReminderMinutes, saveCalendarReminderInside, notifyCalendarRemindersChanged, rebaseCalendarReminderRulesInside } from './calendar-reminders.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { INITIAL_CATEGORIES, UNCATEGORIZED_CALENDAR_CATEGORY, isCalendarAnchor, newEventDraft, validateEventDraft } from '../../features/calendar/events.ts';
@@ -16,7 +17,7 @@ import type { CalendarEventReadRange, CalendarEventReadTarget } from './calendar
 import { personalGoogleCategoryId } from './personal-google-store.ts';
 import { splitCalendarFuture } from '../../domain/calendar/future-series.ts';
 import { rebasedCalendarExceptionDates } from '../../domain/calendar/exception-slots.ts';
-import { canReadGoogleCalendarConnection, readGoogleCalendarOwnerScope } from './google-calendar-owner.ts';
+import { googleCalendarOwner, canReadGoogleCalendarConnection, readGoogleCalendarOwnerScope } from './google-calendar-owner.ts';
 
 export interface CalendarEditorDraft { draftId?: string; reminderMinutes?: number | null; audience?: 'personal' | 'group'; groupId?: string; ownerScope?: string; basisRevision?: string; editorCategory?: CalendarCategory; submission?: { id: string; digest: string }; eventId: string | null; anchorDate: LocalDate | null; revision: number; exceptionRevision: number; scope: 'one' | 'future' | 'series'; value: EventDraft }
 export function calendarDraftKey(draft: Pick<CalendarEditorDraft, 'draftId' | 'audience' | 'groupId' | 'ownerScope' | 'eventId' | 'scope' | 'anchorDate'> & { value: Pick<EventDraft, 'birthday'> }) {
@@ -26,7 +27,7 @@ export function calendarDraftKey(draft: Pick<CalendarEditorDraft, 'draftId' | 'a
 export type CalendarDraftAccess = (draft: CalendarEditorDraft) => void;
 export interface LocalCalendarSnapshot { events: CalendarEvent[]; categories: CalendarCategory[]; exceptions: CalendarException[] }
 export const EMPTY_LOCAL_CALENDAR: LocalCalendarSnapshot = { events: [], categories: [...INITIAL_CATEGORIES], exceptions: [] };
-export type LocalCalendarChange = 'events' | 'categories' | 'sync' | 'syncStatus';
+export type LocalCalendarChange = 'events' | 'categories' | 'sync' | 'syncStatus' | 'appleConnection';
 const listeners = new Map<string | SQLiteDatabase, Map<SQLiteDatabase, Set<(change: LocalCalendarChange) => void>>>();
 function storageKey(database: SQLiteDatabase): string | SQLiteDatabase {
   // Expo's absolute databasePath is shared by foreground and exclusive/worker
@@ -51,6 +52,14 @@ async function personal(database: SQLiteDatabase) {
   if (!await database.getFirstAsync("SELECT id FROM households WHERE id = 'local-household'")) throw new Error('個人の保存先を確認できません。');
 }
 async function assertEditableGoogleEvent(database: SQLiteDatabase, id: string, anchorDate?: LocalDate, includeAllExceptions = false) {
+  if (await hasAppleLinks(database)) {
+    const row=await database.getFirstAsync<{origin:string;owner:string;source:string;calendar:string;writable:number}>("SELECT * FROM calendar_apple_links WHERE event_id=? AND anchor=''",id);
+    if (row?.origin==='apple') {
+      const owner=(await googleCalendarOwner()).uid ?? 'local';
+      const c=await readAppleControl(database,owner);
+      if (!row.writable || row.owner!==owner || !c.selected.some(s=>s.source===row.source && s.id===row.calendar && s.writable)) throw Error('この予定はAppleカレンダーで編集してください。');
+    }
+  }
   if (!await database.getFirstAsync("SELECT name FROM sqlite_master WHERE type='table' AND name='calendar_google_links'")) return;
   const links = await database.getAllAsync<{ subject: string; calendar_id: string; read_only: number; active: number }>(
     `SELECT subject,calendar_id,read_only,active FROM calendar_google_links WHERE event_id=?
@@ -78,6 +87,7 @@ export function notifyCalendarSyncChanged(database: SQLiteDatabase) {
   changed(database, 'sync');
 }
 /** Connection/error timestamps update Settings without invalidating any event or schedule. */
+export function notifyAppleCalendarConnection(database: SQLiteDatabase) { invalidateLocalCalendarPlan(database); changed(database, 'appleConnection'); }
 export function notifyCalendarSyncStatusChanged(database: SQLiteDatabase) { changed(database, 'syncStatus'); }
 export function subscribeLocalCalendar(database: SQLiteDatabase, callback: (change: LocalCalendarChange) => void) {
   const key = storageKey(database); let connections = listeners.get(key);

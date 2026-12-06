@@ -1,3 +1,4 @@
+import { hasAppleLinks } from '../../platform/apple-calendar/storage.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { LocalDate } from '../../domain/shared/types';
 import { withGoogleSyncOperation } from '../google-sync/operation-lock.ts';
@@ -512,7 +513,12 @@ export function createPersonalGoogleCalendarSync(input: { database: SQLiteDataba
                 await transact(tx => writePersonalGoogleLink(tx, { ...link!, base_json: owned, local_base_json: localOwned, local_revision: item.revision }));
                 continue;
               }
-              await transact(tx => writePersonalGoogleLink(tx, link!)); // Reserve before HTTP, including a lost acknowledgement.
+              const reserved = await transact(async tx => {
+                if (await hasAppleLinks(tx) && await tx.getFirstAsync('SELECT 1 FROM calendar_apple_links WHERE event_id=?', item.eventId)) return false;
+                await writePersonalGoogleLink(tx, link!);
+                return true;
+              });
+              if (!reserved) continue;
             }
             const tag = personalGoogleDigest([control.subject, calendarId, item.eventId]);
             const prior = link.remote_json ? JSON.parse(link.remote_json) as GoogleCalendarEvent : null;

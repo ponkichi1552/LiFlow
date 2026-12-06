@@ -1,3 +1,4 @@
+import { hasAppleLinks } from '../apple-calendar/storage.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -108,8 +109,9 @@ export async function listPersonalGoogleItems(tx: SQLiteDatabase, control: Perso
   }
   // A previous account's imports and mappings must never become new exports for another account.
   if (control.targetCalendarId) {
+  const appleFilter = await hasAppleLinks(tx) ? 'AND NOT EXISTS(SELECT 1 FROM calendar_apple_links a WHERE a.event_id=e.id)' : '';
   const rows = await tx.getAllAsync<StoredGoogleItem & { id: string }>(`SELECT e.id,e.definition_json,e.revision,e.deleted FROM calendar_events e WHERE e.deleted=0
-    AND NOT EXISTS(SELECT 1 FROM calendar_google_links l WHERE l.event_id=e.id) ORDER BY e.id LIMIT 10001`);
+    AND NOT EXISTS(SELECT 1 FROM calendar_google_links l WHERE l.event_id=e.id) ${appleFilter} ORDER BY e.id LIMIT 10001`);
   if (rows.length > 10000) throw new Error('予定が多すぎます。同期先を確認してください。');
   for (const row of rows) result.push(projectStoredGoogleItem(row, row.id, ''));
   }

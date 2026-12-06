@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { SettingsGroup } from '../../components/settings-controls';
 import { WorkspaceContext } from '@/contexts/workspace-context';
+import { AppleCalendarSettings } from '../calendar/apple-calendar-settings';
 import { PersonalGoogleCalendarSettings } from '../calendar/personal-google-settings';
 import { AccountSharedGoogleCalendar, AccountSharedGoogleTasks } from './account-shared-google';
 import { PrivatePreferenceScreen } from '../sharing/private-planner/preference-screen';
@@ -26,6 +27,7 @@ export function AccountConnections({ database, settings, personalTasks, calendar
   // Hydrate saved Google controls after display without changing their connection settings.
   useEffect(() => { onTasksOpen(); }, [onTasksOpen]);
   return <GoogleConnectionProvider key={scope} database={database}><SettingsList>
+    {Platform.OS === 'ios' ? <AppleCalendarSettings key={scope} database={database} /> : null}
     <SettingsGroup title="Googleカレンダー">
       <PersonalGoogleCalendarSettings database={database} embedded />
       {shared ? <AccountSharedGoogleCalendar /> : null}

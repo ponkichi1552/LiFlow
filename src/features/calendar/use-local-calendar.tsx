@@ -8,6 +8,7 @@ import type { CalendarDraftAccess, CalendarEditorDraft, LocalCalendarSnapshot } 
 import type { CalendarCategory, CalendarEvent, CalendarException } from '../../domain/calendar/events';
 import type { LocalDate } from '../../domain/shared/types';
 import { retainCalendarInputs } from './observed-snapshot';
+import { useAppleCalendarSync } from './use-apple-calendar-sync';
 import { usePersonalGoogleSync } from './use-personal-google-sync';
 import { usePlannerData } from '@/hooks/use-planner-data';
 import { canEditPrivateCalendarEvent } from './private-event-projection';
@@ -45,7 +46,12 @@ export function LocalCalendarProvider({ children }: { children: ReactNode }) {
   const beforePrefetch = useCallback(() => cachedHome ? waitForInitialFrame(true)
     : waitForInitialRead().then(() => waitForInitialFrame()), [cachedHome, waitForInitialRead]);
   const value = useObservedLocalCalendar(database, beforePrefetch);
-  const requestRange = usePersonalGoogleSync(database, waitForInitialRead);
+  const requestAppleRange = useAppleCalendarSync(database, waitForInitialRead);
+  const requestGoogleRange = usePersonalGoogleSync(database, waitForInitialRead);
+  const requestRange = useCallback<NonNullable<LocalCalendarBinding['requestRange']>>((from,through,options)=>{
+    requestGoogleRange(from,through,options);
+    requestAppleRange(from,through);
+  },[requestGoogleRange,requestAppleRange]);
   const binding = useMemo(() => ({ ...value, requestRange }), [value, requestRange]);
   return <LocalCalendarContext.Provider value={binding}>{children}</LocalCalendarContext.Provider>;
 }

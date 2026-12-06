@@ -16,6 +16,8 @@
       "infoPlist": {
         "CFBundleLocalizations": ["ja"],
         "CFBundleAllowMixedLocalizations": true,
+        "NSCalendarsFullAccessUsageDescription": "選んだiCloudカレンダーとLiFlowの予定を同期します。",
+        "NSCalendarsUsageDescription": "選んだiCloudカレンダーとLiFlowの予定を同期します。",
         "NSLocalNetworkUsageDescription": "自宅のラズベリーパイから天気予報を取得するために、ローカルネットワークを使用します。"
       },
       "icon": {

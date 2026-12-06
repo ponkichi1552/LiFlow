@@ -1,3 +1,4 @@
+import { hasAppleLinks, readAppleControl } from '../apple-calendar/storage.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { LocalDate } from '../../domain/shared/types.ts';
 import { validateEventDraft } from '../../features/calendar/events.ts';
@@ -7,7 +8,7 @@ import type { GoogleCalendarListEntry } from '../google-calendar/calendar-api';
 import { googleCalendarEventLink } from '../google-calendar/event-link.ts';
 import { addDays, daysBetween, parseLocalDate } from '../../domain/scheduling/local-date.ts';
 import { googleCalendarInstant } from '../../features/calendar/import-formatter.ts';
-import { canReadGoogleCalendarConnection } from './google-calendar-owner.ts';
+import { googleCalendarOwner, canReadGoogleCalendarConnection } from './google-calendar-owner.ts';
 
 type ValidatedRow = { json: string | null; revision: number; value: EventDraft | null; retained?: boolean };
 type ValidatedProjection = { events: Map<string, ValidatedRow>; exceptions: Map<string, ValidatedRow> };
@@ -69,6 +70,12 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
     OR EXISTS(SELECT 1 FROM calendar_google_links l WHERE l.event_id=e.id AND l.anchor_date='' AND l.active=1
       AND l.subject=? AND l.calendar_id IN (SELECT value FROM json_each(?))))` : '';
   const parameters = hasGoogle ? [currentSubject ?? '', JSON.stringify([...currentCalendars.keys()])] : [];
+  const hasApple = await hasAppleLinks(database);
+  const appleOwner = hasApple ? (await googleCalendarOwner()).uid ?? 'local' : '';
+  const apple = hasApple ? await readAppleControl(database, appleOwner) : null;
+  const appleScope = apple ? ` AND NOT EXISTS(SELECT 1 FROM calendar_apple_links a WHERE a.event_id=e.id AND a.anchor='' AND a.origin='apple'
+    AND (a.owner<>? OR NOT EXISTS(SELECT 1 FROM json_each(?) s WHERE json_extract(s.value,'$.id')=a.calendar AND json_extract(s.value,'$.source')=a.source)))` : '';
+  const visibleArgs = [...parameters, ...(apple ? [appleOwner,JSON.stringify(apple.selected)] : [])];
   const longGoogleSpanSql = hasGoogle ? `EXISTS(SELECT 1 FROM calendar_google_links gl WHERE gl.event_id=e.id
         AND gl.anchor_date='' AND gl.active=1 AND gl.read_only=1 AND json_valid(gl.remote_json) AND gl.subject=?
         AND gl.calendar_id IN (SELECT value FROM json_each(?))
@@ -89,12 +96,12 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
   const eventScopeValues = target ? [target.eventId] : [...rangeValues, ...(page?.afterId ? [page.afterId] : [])];
   // Check the cap inside SQLite before copying and validating historical event bodies.
   if (!range && !target && !page && await database.getFirstAsync(
-    `SELECT 1 FROM calendar_events e WHERE e.deleted=0${visibleSql} LIMIT 1 OFFSET 10000`, ...parameters)) {
+    `SELECT 1 FROM calendar_events e WHERE e.deleted=0${visibleSql}${appleScope} LIMIT 1 OFFSET 10000`, ...visibleArgs)) {
     throw new CalendarHistoryLimitError();
   }
   const rawRows = await database.getAllAsync<{ id: string; definition_json: string; revision: number }>(
-    `SELECT e.* FROM calendar_events e WHERE e.deleted=0${visibleSql}${eventScopeSql} ORDER BY e.id LIMIT ${page ? '?' : '10001'}`,
-    ...parameters, ...eventScopeValues, ...(page ? [page.limit + 1] : []));
+    `SELECT e.* FROM calendar_events e WHERE e.deleted=0${visibleSql}${appleScope}${eventScopeSql} ORDER BY e.id LIMIT ${page ? '?' : '10001'}`,
+    ...visibleArgs, ...eventScopeValues, ...(page ? [page.limit + 1] : []));
   const hasMoreRows = Boolean(page && rawRows.length > page.limit);
   const rows = hasMoreRows ? rawRows.slice(0, page!.limit) : rawRows;
   if (!page && rows.length > 10000) throw new CalendarHistoryLimitError();
@@ -109,7 +116,7 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
     : [...exceptionRangeValues, ...(page ? [JSON.stringify(rows.map(row => row.id))] : [])];
   const exceptionPageSql = page ? ' AND x.event_id IN (SELECT value FROM json_each(?))' : '';
   const exceptions = await database.getAllAsync<{ event_id: string; anchor_date: LocalDate; override_json: string | null; revision: number }>(
-    `SELECT x.* FROM calendar_event_exceptions x JOIN calendar_events e ON e.id=x.event_id WHERE e.deleted=0${visibleSql}${exceptionTargetSql}${exceptionPageSql} LIMIT 20001`, ...parameters, ...exceptionTargetValues);
+    `SELECT x.* FROM calendar_event_exceptions x JOIN calendar_events e ON e.id=x.event_id WHERE e.deleted=0${visibleSql}${appleScope}${exceptionTargetSql}${exceptionPageSql} LIMIT 20001`, ...visibleArgs, ...exceptionTargetValues);
   if (exceptions.length > 20000) throw new CalendarHistoryLimitError();
   const cache = validated.get(database);
   const rangeKey = range ? `${range.from}:${range.through}` : null;
@@ -168,11 +175,13 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
     const parsed = json === null ? null : JSON.parse(json);
     return { json, revision, value: parsed === null ? null : validateEventDraft(parsed), retained: parsed?._retainedOccurrence === true };
   };
+  const appleReadOnly = hasApple ? new Set((await database.getAllAsync<{event_id:string}>(`SELECT event_id FROM calendar_apple_links
+    WHERE anchor='' AND writable=0 AND event_id IN (SELECT value FROM json_each(?))`,JSON.stringify(rows.map(row=>row.id)))).map(link=>link.event_id)) : null;
   const events = rows.map(row => {
     const value = read(row.definition_json, row.revision, previous?.events.get(row.id));
     next.events.set(row.id, value);
     const { longRange, ...source } = metadata.get(JSON.stringify([row.id, ''])) ?? {};
-    return { ...copy(value.value!), ...longRange, ...source, id: row.id, revision: row.revision };
+    return { ...copy(value.value!), ...longRange, ...source, ...(appleReadOnly?.has(row.id) ? {readOnly:true} : {}), id: row.id, revision: row.revision };
   });
   const projectedExceptions = exceptions.map(row => {
     const key = `${row.event_id}:${row.anchor_date}`; parseLocalDate(row.anchor_date);
@@ -183,6 +192,7 @@ export async function readScopedCalendarEventRows(database: SQLiteDatabase, rang
       ...(value.retained ? { detached: true } : {}),
       ...(source ? { blocksTime: source.blocksTime, readOnly: source.readOnly, ...(source.externalUrl ? { externalUrl: source.externalUrl } : {}) } : {}) };
   });
+  if (hasApple && ((await googleCalendarOwner()).uid ?? 'local') !== appleOwner) throw Error('アカウントが変わりました。');
   if (connection && !await canReadGoogleCalendarConnection(connection)) throw new Error('Googleカレンダーのアカウントが変わりました。');
   // Publish only after the entire read validates. Removed rows are evicted; no DB writes or migrations are skipped.
   if (!target && !page) {
