@@ -5,7 +5,7 @@ import { HomeNavigationCard, HomeNavigationRow, useHomeSupportingColor } from '@
 import { AppButton, SectionHeading, typography } from '@/components/planner-ui';
 import { mealLabels, recipes } from './catalog';
 import { useRecipeDemo } from './demo-store';
-import { recommendMeals } from './recommendations';
+import { recipeMinutesForServings, recommendMeals } from './recommendations';
 import { openRecipe, openRecipes } from './recipe-navigation';
 import { useMealPlan } from './use-meal-plan';
 
@@ -28,7 +28,7 @@ export function MealSuggestions({ preview }: { preview: boolean }) {
     <HomeNavigationCard testID="home-recipe-suggestions">
       {suggestions.choices.map(({ recipe }, index) => {
         const start = startLabels[index];
-        const duration = `約${recipe.minutes}分`;
+        const duration = `約${recipeMinutesForServings(recipe, profile.servings)}分`;
         return <HomeNavigationRow key={recipe.id} title={recipe.title} subtitle={sharedStart ? undefined : start} detail={duration}
           accessibilityLabel={start ? `${recipe.title}、${start} · ${duration}` : `${recipe.title}、${duration}`}
           onPress={() => openRecipe(router, recipe.id, preview, profile.servings, suggestions.meal)} />;

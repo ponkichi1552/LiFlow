@@ -26,6 +26,10 @@ export const prepAndCleanupMinutes = 5;
 const appointmentBufferMinutes = 10;
 const minuteMs = 60_000;
 
+export function recipeMinutesForServings(recipe: Recipe, servings: RecipeServings): number {
+  return recipe.portionMinutes?.[servings - 1] ?? recipe.minutes;
+}
+
 export function cookingSlot(slots: readonly MealSpan[] | undefined, minutes: number) {
   return slots?.find(slot => slot.end - slot.start >= minutes * minuteMs);
 }
@@ -82,7 +86,7 @@ function hasIngredient(recipe: Recipe, query: string) {
 export function filterRecipes(catalog: readonly Recipe[], filters: RecipeFilters) {
   const terms = normalized(filters.query).split(/\s+/).filter(Boolean);
   return catalog.filter(recipe => {
-    if (recipe.maxServings < filters.servings || (filters.minutes && recipe.minutes > filters.minutes)
+    if (recipe.maxServings < filters.servings || (filters.minutes && recipeMinutesForServings(recipe, filters.servings) > filters.minutes)
       || (filters.flavor && recipe.flavor !== filters.flavor) || (filters.easy && recipe.difficulty !== 'かんたん')) return false;
     const labels = normalized([recipe.title, recipe.category, recipe.flavor].join(' '));
     return filters.ingredients.every(ingredient => hasIngredient(recipe, ingredient))
@@ -116,7 +120,7 @@ export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'da
       + (recipe.difficulty === 'かんたん' ? 2 : 0)
       + (meal === 'dinner' && recipe.category === '主菜' ? 2 : 0)
       + (meal === 'lunch' && (recipe.category === '麺' || recipe.category === 'ごはんもの') ? 2 : 0)
-      - recipe.minutes / (meal === 'dinner' || !meal ? 10 : 5)
+      - recipeMinutesForServings(recipe, profile.servings) / (meal === 'dinner' || !meal ? 10 : 5)
       - recent.reduce((penalty, entry, index) => penalty + (entry?.flavor === recipe.flavor ? 5 - index : 0) + (entry?.id === recipe.id ? 4 : 0), 0);
     return { recipe, score };
   }).sort((first, second) => second.score - first.score).map(({ recipe }) => recipe);
@@ -146,8 +150,8 @@ export function recommendMeals(catalog: readonly Recipe[], plan: MealPlan, profi
     if (slots?.length === 0) continue;
     const ranked = rankRecipes(catalog, plan, profile, meal);
     const eligible = ranked.flatMap(recipe => {
-      if (recipe.maxServings < profile.servings || !recipe.meals.includes(meal)) return [];
-      const slot = cookingSlot(slots, recipe.minutes + prepAndCleanupMinutes);
+      if (recipe.menuOnly || recipe.maxServings < profile.servings || !recipe.meals.includes(meal)) return [];
+      const slot = cookingSlot(slots, recipeMinutesForServings(recipe, profile.servings) + prepAndCleanupMinutes);
       return !slots || slot ? [{ recipe, start: slot?.start }] : [];
     });
     if (eligible.length) {

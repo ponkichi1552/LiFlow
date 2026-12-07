@@ -18316,6 +18316,14 @@
       },
       {
         "file": "tests/recipe-menu.test.mjs",
+        "name": "weekday four-serving menus and one-dish replacements fit a twenty-minute window"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "nutrition includes seasoning, adds quantities across dishes and marks unknown ingredients"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
         "name": "${platform} menu mode and meal sides carry the meal and portions to individual recipes"
       }
     ]

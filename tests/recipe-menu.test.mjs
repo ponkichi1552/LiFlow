@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { recipes } from '../src/features/recipes/catalog.ts';
-import { recipeMealRoles } from '../src/features/recipes/meal-composition.ts';
-import { selectMealMenus, suggestMealSide, suggestMenus } from '../src/features/recipes/meal-menus.ts';
+import { combineRecipeCompositions, recipeComposition, recipeMealRoles, rolesForAmounts } from '../src/features/recipes/meal-composition.ts';
+import { mealMenuReplacements, selectMealMenus, suggestMealSide, suggestMenus } from '../src/features/recipes/meal-menus.ts';
 import { mealPlan, toggleCooked } from '../src/features/recipes/recommendations.ts';
 
 const timeZone = 'Asia/Tokyo';
@@ -15,7 +15,7 @@ const byId = id => recipes.find(recipe => recipe.id === id);
 
 test('meal roles use measured ingredients and known composition instead of catalog categories', () => {
   assert.deepEqual(recipeMealRoles(byId('oyakodon')), ['staple', 'main']);
-  assert.deepEqual(recipeMealRoles(byId('mackerel-tomato')), ['main']);
+  assert.deepEqual(recipeMealRoles(byId('mackerel-tomato')), ['main', 'side']);
   assert.deepEqual(recipeMealRoles(byId('cabbage-pasta')), ['staple', 'side']);
   assert.deepEqual(recipeMealRoles(byId('natto-nori-rice')), ['staple', 'main']);
   assert.deepEqual(recipeMealRoles(byId('rolled-egg')), ['main']);
@@ -26,9 +26,9 @@ test('meal roles use measured ingredients and known composition instead of catal
 });
 
 test('a side requires a known uninterrupted slot for both dishes and cleanup', () => {
-  const main = byId('mackerel-tomato');
+  const main = byId('oyakodon');
   const exact = mealPlan(at('18:00'), timeZone, [busy('18:45', '23:30')]);
-  const pair = suggestMealSide(recipes.filter(recipe => recipe.id !== 'heated-rice'), main, exact, profile, 'dinner', 2);
+  const pair = suggestMealSide(recipes, main, exact, profile, 'dinner', 2);
   assert.equal(pair.item.roles[0], 'side');
   assert.deepEqual({ start: pair.start, minutes: pair.minutes }, { start: at('18:00'), minutes: 35 });
   const split = mealPlan(at('18:00'), timeZone, [busy('18:35', '19:00'), busy('19:35', '23:30')]);
@@ -54,7 +54,14 @@ test('menus cover all three food groups for each selected meal and every portion
       assert.ok(suggestions.length > 0, `${meal} for ${servings}`);
       for (const menu of suggestions) {
         assert.equal(new Set(menu.items.map(item => item.recipe.id)).size, menu.items.length);
-        assert.deepEqual([...new Set(menu.items.flatMap(item => item.roles))].sort(), ['main', 'side', 'staple']);
+        const { amounts } = combineRecipeCompositions(menu.items.map(item => recipeComposition(item.recipe)));
+        const compiled = rolesForAmounts(amounts);
+        assert.ok(compiled.includes('staple'));
+        assert.ok(compiled.includes('side') || (meal === 'breakfast' && amounts.fruit >= 80 && amounts.dairy >= 100));
+        assert.ok(compiled.includes('main') || (meal === 'breakfast' && amounts.dairy >= 100));
+        assert.ok(menu.nutrition.protein >= (meal === 'breakfast' ? 12 : 15));
+        assert.ok(menu.nutrition.fiber >= (meal === 'breakfast' ? 3 : 4));
+        assert.ok(menu.nutrition.salt <= (meal === 'breakfast' ? 2 : 2.5));
         assert.ok(menu.items.every(({ recipe }) => recipe.maxServings >= servings));
         const end = menu.start + menu.minutes * 60_000;
         assert.ok(appointments.every(appointment => menu.start >= appointment.end || end + 10 * 60_000 <= appointment.start));
@@ -66,11 +73,12 @@ test('menus cover all three food groups for each selected meal and every portion
 test('finishing the first recipe does not replace the displayed menu', () => {
   const plan = mealPlan(at('12:00'), timeZone, []);
   const menus = suggestMenus(recipes, plan, profile, 'lunch', 2);
-  assert.equal(menus[0].items.length, 2);
+  const multiDish = menus.find(menu => menu.items.length > 1);
+  assert.ok(multiDish);
   const late = suggestMenus(recipes, mealPlan(at('18:00'), timeZone, [busy('18:35', '21:00')]), profile, 'dinner', 2);
-  assert.equal(late[0].items[0].recipe.id, 'oyakodon');
-  assert.ok(late[0].minutes <= late[1].minutes);
-  const recorded = toggleCooked(profile, menus[0].items[0].recipe.id, plan.date, 'lunch');
+  assert.ok(late.length > 0);
+  assert.ok(late[0].start <= late.at(-1).start);
+  const recorded = toggleCooked(profile, multiDish.items[0].recipe.id, plan.date, 'lunch');
   assert.deepEqual(suggestMenus(recipes, plan, recorded, 'lunch', 2), menus);
 });
 
@@ -83,13 +91,61 @@ test('menus respect selected meal and leave unknown or blocked availability empt
   assert.deepEqual(suggestMenus(recipes, emptyLunch, profile, 'lunch', 2), []);
   assert.ok(suggestMenus(recipes, emptyLunch, profile, 'dinner', 2).length > 0);
   assert.equal(selectMealMenus(recipes, mealPlan(at('10:28'), timeZone, []), profile, 2).meal, 'lunch');
-  assert.deepEqual(selectMealMenus(recipes, emptyLunch, profile, 2, 'lunch'), { meal: 'lunch', suggestions: [] });
+  assert.deepEqual(selectMealMenus(recipes, emptyLunch, profile, 2, 'lunch'), { meal: 'lunch', suggestions: [], candidates: [] });
+});
+
+test('weekday four-serving menus and one-dish replacements fit a twenty-minute window', () => {
+  const plan = mealPlan(at('18:00'), timeZone, [busy('18:30', '23:30')]);
+  const { candidates, suggestions } = selectMealMenus(recipes, plan, profile, 4, 'dinner');
+  assert.ok(suggestions.length >= 2);
+  const [meal] = suggestions;
+  assert.equal(meal.start, at('18:00'));
+  assert.equal(meal.minutes, 20);
+  assert.equal(meal.usesCookedRice, false);
+  assert.ok(Math.abs(meal.nutrition.kcal - 544.12) < 0.001);
+  const replacements = mealMenuReplacements(candidates, meal, 'quick-mackerel-tomato-rice');
+  const replacement = replacements.find(entry => entry.recipe.id === 'quick-tuna-shiso-rice').menu;
+  assert.deepEqual(replacement.items.map(item => item.recipe.id), ['quick-tuna-shiso-rice', 'quick-cabbage-chickpea-salad']);
+  assert.equal(replacement.minutes, 20);
+  assert.equal(replacement.usesCookedRice, true);
+  assert.ok(Math.abs(replacement.nutrition.kcal - 511.02) < 0.001);
+  const mirrored = mealMenuReplacements(candidates, replacement, 'quick-tuna-shiso-rice');
+  assert.equal(mirrored[0].retained, 1);
+  assert.ok(mirrored[0].menu.items.some(item => item.recipe.id === 'quick-cabbage-chickpea-salad'));
+  const [otherSide] = mealMenuReplacements(candidates, replacement, 'quick-cabbage-chickpea-salad');
+  assert.equal(otherSide.recipe.id, 'quick-tomato-chickpea-salad');
+  assert.equal(otherSide.menu.minutes, 20);
+  assert.equal(otherSide.retained, 1);
+  const split = mealPlan(at('18:00'), timeZone, [busy('18:30', '21:00')]);
+  const later = selectMealMenus(recipes, split, profile, 4, 'dinner');
+  assert.ok(later.candidates.some(candidate => candidate.start === at('21:00')));
+  assert.ok(mealMenuReplacements(later.candidates, replacement, 'quick-tuna-shiso-rice')
+    .every(choice => choice.menu.start === at('18:00')));
+  const shortened = mealPlan(at('18:01'), timeZone, [busy('18:30', '23:30')]);
+  assert.deepEqual(suggestMenus(recipes, shortened, profile, 'dinner', 4), []);
+});
+
+test('nutrition includes seasoning, adds quantities across dishes and marks unknown ingredients', () => {
+  const base = byId('quick-mackerel-tomato-rice');
+  const { nutrition } = recipeComposition(base);
+  assert.ok(Math.abs(nutrition.protein - 26.77) < 0.001);
+  assert.ok(Math.abs(nutrition.salt - 0.72) < 0.001);
+  const salted = { ...base, ingredients: [...base.ingredients, ['塩', 5, 'g']] };
+  assert.ok(recipeComposition(salted).nutrition.salt > 3);
+  const plan = mealPlan(at('18:00'), timeZone, []);
+  assert.deepEqual(suggestMenus([salted], plan, profile, 'dinner', 4), []);
+  const partial = recipeComposition({ ...base, ingredients: [['キャベツ', 80, 'g']] });
+  assert.deepEqual(rolesForAmounts(partial.amounts), []);
+  assert.deepEqual(rolesForAmounts(combineRecipeCompositions([partial, partial]).amounts), ['side']);
+  const unknown = { ...base, ingredients: [...base.ingredients, ['ドレッシング', null, '適量']] };
+  assert.equal(recipeComposition(unknown).nutrition, undefined);
+  assert.deepEqual(suggestMenus([unknown], plan, profile, 'dinner', 4), []);
 });
 
 for (const platform of ['ios', 'android']) {
   test(`${platform} menu mode and meal sides carry the meal and portions to individual recipes`, async t => {
     const routes = [];
-    const noon = mealPlan(at('12:00'), timeZone, []);
+    const noon = mealPlan(at('12:00'), timeZone, [busy('12:30', '14:30')]);
     const getScreen = (exportName, params = {}, plan = noon) => {
       const screen = screenHarness('src/features/recipes/recipe-screens.tsx', { exportName, platform, params,
         navigate: (action, route) => routes.push([action, route]),
@@ -102,17 +158,23 @@ for (const platform of ['ios', 'android']) {
     await catalog.change('料理名・食材で検索', 'さば');
     await catalog.press('献立');
     assert.match(catalog.text(), /昼食の献立/);
-    assert.match(catalog.text(), /炊いたごはんを使う/);
+    assert.match(catalog.text(), /温かいごはんを使う/);
     await catalog.press('献立の人数、2人分');
     await catalog.press('4人分');
-    await catalog.press('親子丼、主食・主菜');
+    await catalog.press('1人分の栄養の目安');
+    assert.match(catalog.text(), /544kcal/);
+    await catalog.press('さばと豆のトマト丼を入れ替え');
+    await catalog.press('ツナと青じその混ぜごはんに変更（キャベツと豆のレモンあえ付き）');
+    assert.match(catalog.text(), /511kcal/);
+    assert.match(catalog.text(), /キャベツと豆のレモンあえ/);
+    await catalog.press('ツナと青じその混ぜごはん、主食・主菜');
     const [action, route] = routes.at(-1);
     assert.equal(action, 'push');
-    assert.deepEqual(route.params, { id: 'oyakodon', demo: undefined, servings: '4', meal: 'lunch', combination: '1' });
+    assert.deepEqual(route.params, { id: 'quick-tuna-shiso-rice', demo: undefined, servings: '4', meal: 'lunch', combination: '1' });
     const fromMenu = getScreen('RecipeDetailScreen', route.params);
     assert.ok(fromMenu.button('分量、4人分'));
     assert.doesNotMatch(fromMenu.text(), /合わせる一品/);
-    const individual = getScreen('RecipeDetailScreen', { id: 'oyakodon', servings: '2', meal: 'lunch' });
+    const individual = getScreen('RecipeDetailScreen', { id: 'oyakodon', servings: '2', meal: 'lunch' }, mealPlan(at('12:00'), timeZone, []));
     assert.match(individual.text(), /合わせる一品/);
     assert.match(individual.text(), /合わせて約35分/);
     await individual.press('小松菜のごまナムル、約10分、かんたん、塩・ごま');

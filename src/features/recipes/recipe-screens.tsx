@@ -12,8 +12,8 @@ import { SettingsHeader } from '@/components/settings-header';
 import { commonIngredients, isMeal, mealLabels, recipeCategories, recipeFlavors, recipes, type Meal, type Recipe } from './catalog';
 import { useRecipeDemo } from './demo-store';
 import { mealRoleLabels, type MealRole } from './meal-composition';
-import { selectMealMenus, suggestMealSide } from './meal-menus';
-import { filterRecipes, rankRecipes, recommendMeals, savedRecipeServings, servingOptions, toggleCooked, type MealPlan, type RecipeFilters, type RecipePreferences, type RecipeProfile, type RecipeServings } from './recommendations';
+import { mealMenuReplacements, mealRecipeMinutes, menuKey, selectMealMenus, suggestMealSide, type MenuSuggestion } from './meal-menus';
+import { filterRecipes, rankRecipes, recipeMinutesForServings, recommendMeals, savedRecipeServings, servingOptions, toggleCooked, type MealPlan, type RecipeFilters, type RecipePreferences, type RecipeProfile, type RecipeServings } from './recommendations';
 import { backFromRecipes, openRecipe, openRecipePreferences } from './recipe-navigation';
 import { useMealPlan } from './use-meal-plan';
 
@@ -43,23 +43,24 @@ function Choices<T extends string | number>({ values, label, selected, onPress, 
     selected={selected(value)} onPress={() => onPress(value)} compact={inline} disabled={disabled} tone="quiet" />)}</View>;
 }
 
-function RecipeRow({ recipe, roles, onPress }: { recipe: Recipe; roles?: MealRole[]; onPress: () => void }) {
+function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2 }: { recipe: Recipe; roles?: MealRole[]; onPress: () => void; inMenu?: boolean; servings?: RecipeServings }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const description = roles ? roles.map(role => mealRoleLabels[role]).join('・') : `${recipe.difficulty} · ${recipe.flavor}`;
-  const label = roles ? `${recipe.title}、${description}` : `${recipe.title}、約${recipe.minutes}分、${recipe.difficulty}、${recipe.flavor}`;
+  const minutes = recipeMinutesForServings(recipe, servings);
+  const label = roles ? [recipe.title, description].filter(Boolean).join('、') : `${recipe.title}、約${minutes}分、${recipe.difficulty}、${recipe.flavor}`;
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
-    onPress={onPress} style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.accentSoft : colors.surface }]}>
+    onPress={onPress} style={({ pressed }) => [styles.row, inMenu && styles.menuRowRecipe, { backgroundColor: pressed ? colors.accentSoft : colors.surface }]}>
     <View style={styles.rowText}>
       <Text style={styles.rowTitle}>{recipe.title}</Text>
-      <Text style={styles.meta}>{description}</Text>
+      {description ? <Text style={styles.meta}>{description}</Text> : null}
     </View>
-    {roles ? null : <Text style={styles.meta}>{`約${recipe.minutes}分`}</Text>}
+    {roles ? null : <Text style={styles.meta}>{`約${minutes}分`}</Text>}
     <Chevron />
   </Pressable>;
 }
 
 function RecipeRows({ entries, preview, servings }: { entries: readonly Recipe[]; preview: boolean; servings: RecipeServings }) {
-  return <View style={styles.list}>{entries.map(recipe => <RecipeRow key={recipe.id} recipe={recipe}
+  return <View style={styles.list}>{entries.map(recipe => <RecipeRow key={recipe.id} recipe={recipe} servings={servings <= recipe.maxServings ? servings : recipe.maxServings}
     onPress={() => openRecipe(router, recipe.id, preview, servings <= recipe.maxServings ? servings : recipe.maxServings)} />)}</View>;
 }
 
@@ -87,7 +88,7 @@ function RecipeMenus({ plan, profile, preview }: { plan: MealPlan; profile: Reci
   const [showServings, setShowServings] = useState(false);
   const { fontScale } = useWindowDimensions();
   const servings = servingOverride ?? profile.servings;
-  const { meal, suggestions } = useMemo(() => selectMealMenus(recipes, plan, profile, servings, pickedMeal),
+  const { meal, suggestions, candidates } = useMemo(() => selectMealMenus(recipes, plan, profile, servings, pickedMeal),
     [plan, profile, servings, pickedMeal]);
   const window = plan.windows.find(window => window.meal === meal);
   const emptyMessage = !window ? `今日の${mealLabels[meal]}の時間帯は過ぎました`
@@ -101,18 +102,89 @@ function RecipeMenus({ plan, profile, preview }: { plan: MealPlan; profile: Reci
       {showServings ? <PortionOptions servings={servings} max={4} stacked={fontScale > 1.45}
         onChange={count => { setServings(count); setShowServings(false); }} /> : null}
     </View>
-    {suggestions.map(({ items, start, minutes, usesCookedRice }) => <Card key={items[0].recipe.id} style={styles.menuCard}>
-      <View style={styles.menuCardHeader}>
-        <Text style={styles.menuTime}>{cookingTimeLabel(plan, start, minutes, '合計')}</Text>
-        {usesCookedRice ? <Text style={styles.meta}>炊いたごはんを使う</Text> : null}
-      </View>
-      <View style={styles.list}>{items.map(({ recipe, roles }) =>
-        <RecipeRow key={recipe.id} recipe={recipe} roles={roles} onPress={() => openRecipe(router, recipe.id, preview, servings, meal, true)} />)}</View>
-    </Card>)}
+    <MealMenuResults key={`${plan.date}/${meal}/${servings}`} plan={plan} meal={meal} servings={servings} preview={preview}
+      suggestions={suggestions} candidates={candidates} />
     {suggestions.length === 0 ? <View style={styles.empty}>
       <Text accessibilityLiveRegion="polite" style={styles.meta}>{emptyMessage}</Text>
     </View> : null}
   </>;
+}
+
+function MealMenuResults({ plan, meal, servings, preview, suggestions, candidates }: {
+  plan: MealPlan; meal: Meal; servings: RecipeServings; preview: boolean;
+  suggestions: MenuSuggestion[]; candidates: MenuSuggestion[];
+}) {
+  const [replacements, setReplacements] = useState<Record<string, string>>({});
+  const menus = suggestions.map(suggestion => {
+    const anchor = suggestion.items[0].recipe.id;
+    const replacement = candidates.find(menu => menuKey(menu) === replacements[anchor]);
+    return { anchor, menu: replacement ?? suggestion, replaced: Boolean(replacement) };
+  });
+  const replacedKeys = new Set(menus.filter(row => row.replaced).map(row => menuKey(row.menu)));
+  return menus.filter(row => row.replaced || !replacedKeys.has(menuKey(row.menu))).map(({ anchor, menu }) =>
+    <RecipeMenuCard key={anchor} menu={menu} candidates={candidates} plan={plan} meal={meal} servings={servings} preview={preview}
+      onReplace={replacement => setReplacements(previous => {
+        const key = menuKey(replacement);
+        const next = { ...previous };
+        for (const id of Object.keys(next)) if (next[id] === key) delete next[id];
+        return { ...next, [anchor]: key };
+      })} />);
+}
+
+function RecipeMenuCard({ menu, candidates, plan, meal, servings, preview, onReplace }: {
+  menu: MenuSuggestion; candidates: MenuSuggestion[]; plan: MealPlan; meal: Meal; servings: RecipeServings;
+  preview: boolean; onReplace: (menu: MenuSuggestion) => void;
+}) {
+  const [openSwap, setOpenSwap] = useState<string>();
+  const [showNutrition, setShowNutrition] = useState(false);
+  const { fontScale } = useWindowDimensions();
+  const { items, start, minutes, usesCookedRice, nutrition } = menu;
+  const needsWarmRice = items.some(({ recipe }) => recipe.ingredients.some(([name]) => name === '温かいごはん'));
+  const prepNotes = [...new Set(items.map(({ recipe }) => recipe.menuPrepNote).filter(Boolean))];
+  const replacementChoices = useMemo(() => new Map(items.map(({ recipe }) =>
+    [recipe.id, mealMenuReplacements(candidates, menu, recipe.id)])), [candidates, items, menu]);
+  const format = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`;
+
+  return <Card style={styles.menuCard}>
+    <View style={styles.menuCardHeader}>
+      <Text accessibilityLiveRegion="polite" style={styles.menuTime}>{cookingTimeLabel(plan, start, minutes, '合計')}</Text>
+      {usesCookedRice ? <Text style={styles.meta}>{needsWarmRice ? '温かいごはんを使う' : '炊いたごはんを使う'}</Text> : null}
+      {prepNotes.map(note => <Text key={note} style={styles.meta}>{note}</Text>)}
+    </View>
+    <View style={styles.list}>{items.map(({ recipe, roles }) => {
+      const choices = replacementChoices.get(recipe.id) ?? [];
+      const expanded = openSwap === recipe.id;
+      return <View key={recipe.id}>
+        <View style={[styles.menuRow, fontScale > 1.45 && styles.menuRowStacked]}>
+          <RecipeRow recipe={recipe} roles={roles} inMenu onPress={() => openRecipe(router, recipe.id, preview, servings, meal, true)} />
+          {choices.length ? <AppButton title="入れ替え" variant="quiet" compact style={styles.menuSwap}
+            accessibilityLabel={`${recipe.title}を入れ替え`} accessibilityState={{ expanded }}
+            onPress={() => setOpenSwap(expanded ? undefined : recipe.id)} /> : null}
+        </View>
+        {expanded ? <View style={styles.menuReplacementOptions}>{choices.map(({ recipe: replacement, menu: next }) => {
+          const remaining = new Set(items.map(item => item.recipe.id));
+          const added = next.items.filter(item => item.recipe.id !== replacement.id && !remaining.has(item.recipe.id))
+            .map(item => item.recipe.title);
+          const suffix = added.length ? `（${added.join('・')}付き）` : '';
+          return <AppButton key={replacement.id} title={`${replacement.title}${suffix}`} variant="neutral" compact
+            accessibilityLabel={`${replacement.title}に変更${suffix}`} onPress={() => { onReplace(next); setOpenSwap(undefined); }} />;
+        })}</View> : null}
+      </View>;
+    })}</View>
+    <View style={styles.menuNutrition}>
+      <RecipeDisclosure title="1人分の栄養の目安" expanded={showNutrition} onPress={() => setShowNutrition(open => !open)} />
+      {showNutrition ? <View style={styles.nutritionValues} accessibilityLiveRegion="polite">
+        {[
+          ['エネルギー', `${Math.round(nutrition.kcal)}kcal`],
+          ['たんぱく質', format(nutrition.protein, 'g')], ['脂質', format(nutrition.fat, 'g')],
+          ['炭水化物', format(nutrition.carbohydrate, 'g')], ['食物繊維', format(nutrition.fiber, 'g')],
+          ['食塩相当量', format(nutrition.salt, 'g')], ['カルシウム', `${Math.round(nutrition.calcium)}mg`],
+        ].map(([label, value]) => <View key={label} style={styles.nutritionRow}>
+          <Text style={styles.meta}>{label}</Text><Text style={styles.nutritionValue}>{value}</Text>
+        </View>)}
+      </View> : null}
+    </View>
+  </Card>;
 }
 
 export function RecipeCatalogScreen() {
@@ -296,7 +368,7 @@ export function RecipeDetailScreen() {
         onPress={() => update(latest => toggleCooked(latest, recipe.id, date, meal))} />
     </View>
   </View>}>
-    <ScreenHeading title={recipe.title} description={`約${recipe.minutes}分 · ${recipe.difficulty} · ${recipe.flavor}`} />
+    <ScreenHeading title={recipe.title} description={`約${combination === '1' ? mealRecipeMinutes(recipe, servings) : recipeMinutesForServings(recipe, servings)}分 · ${recipe.difficulty} · ${recipe.flavor}`} />
     <RecipeSection title="材料" trailing={<RecipeDisclosure title={`${servings}人分`} accessibilityLabel={`分量、${servings}人分`}
       expanded={openControl === 'servings'} onPress={() => setOpenControl(openControl === 'servings' ? undefined : 'servings')} />}>
       {openControl === 'servings' ? <PortionOptions servings={servings} max={recipe.maxServings} stacked={fontScale > 1.45}
@@ -317,7 +389,7 @@ export function RecipeDetailScreen() {
       <Text style={styles.meta}>{cookingTimeLabel(plan, side.start, side.minutes, '合わせて')}</Text>
       {side.usesCookedRice ? <Text style={styles.meta}>炊いたごはんを使う</Text> : null}
       <Card style={styles.menuCard}>
-        <RecipeRow recipe={side.item.recipe} onPress={() => openRecipe(router, side.item.recipe.id, preview, servings, meal, true)} />
+        <RecipeRow recipe={side.item.recipe} servings={servings} onPress={() => openRecipe(router, side.item.recipe.id, preview, servings, meal, true)} />
       </Card>
     </RecipeSection> : null}
   </Page>;
@@ -405,6 +477,15 @@ const styles = StyleSheet.create({
   menuOptions: { gap: 4 },
   menuCard: { padding: 0, gap: 0, overflow: 'hidden' },
   menuCardHeader: { paddingHorizontal: 13, paddingTop: 12, paddingBottom: 5, gap: 4 },
+  menuRow: { flexDirection: 'row', alignItems: 'center' },
+  menuRowRecipe: { flexGrow: 1, flexShrink: 1 },
+  menuRowStacked: { flexDirection: 'column', alignItems: 'stretch' },
+  menuSwap: { minHeight: 44, marginEnd: 6, flexShrink: 0 },
+  menuReplacementOptions: { paddingHorizontal: 13, paddingBottom: 8, gap: 6 },
+  menuNutrition: { alignItems: 'flex-start', paddingHorizontal: 13, paddingBottom: 10, paddingTop: 2 },
+  nutritionValues: { alignSelf: 'stretch', paddingHorizontal: 4, paddingTop: 8, gap: 5 },
+  nutritionRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8 },
+  nutritionValue: { ...typography.label, color: palette.ink },
   menuTime: { ...typography.label, color: palette.ink, fontWeight: '600' },
   filters: { gap: 8 },
   resultsBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

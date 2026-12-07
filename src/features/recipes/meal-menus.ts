@@ -1,18 +1,22 @@
 import type { Meal, Recipe } from './catalog.ts';
-import { mealRoles, recipeMealRoles, type MealRole } from './meal-composition.ts';
-import { cookingSlot, prepAndCleanupMinutes, rankRecipes, type MealPlan, type MealSpan, type RecipeProfile, type RecipeServings } from './recommendations.ts';
+import { combineRecipeCompositions, mealRoles, recipeComposition, recipeMealRoles, rolesForAmounts,
+  type MealNutrition, type MealRole, type RecipeComposition } from './meal-composition.ts';
+import { cookingSlot, prepAndCleanupMinutes, rankRecipes, recipeMinutesForServings, type MealPlan, type MealSpan, type RecipeProfile, type RecipeServings } from './recommendations.ts';
 
 type MenuItem = { recipe: Recipe; roles: MealRole[] };
+type Candidate = MenuItem & { composition: RecipeComposition };
 type CookingPlan = { start: number; minutes: number; usesCookedRice: boolean };
-export type MenuSuggestion = CookingPlan & { items: MenuItem[] };
+export type MenuSuggestion = CookingPlan & { items: MenuItem[]; nutrition: MealNutrition };
 type Pairing = CookingPlan & { item: MenuItem };
 const withCookedRice = new Set(['ごはん', '温かいごはん']);
 
+export function mealRecipeMinutes(recipe: Recipe, servings: RecipeServings): number {
+  return recipeMinutesForServings(recipe, servings) + (recipe.portionMinutes ? 0 : Math.max(0, servings - 2) * 3);
+}
+
 function fitDishes(dishes: readonly Recipe[], slots: readonly MealSpan[], servings: RecipeServings): CookingPlan | undefined {
   if (dishes.some(recipe => recipe.maxServings < servings)) return;
-  // 各品を順に作る。3〜4人分では追加の下ごしらえ時間を取る。
-  const extraPerDish = Math.max(0, servings - 2) * 3;
-  const minutes = dishes.reduce((total, recipe) => total + recipe.minutes + extraPerDish, prepAndCleanupMinutes);
+  const minutes = dishes.reduce((total, recipe) => total + mealRecipeMinutes(recipe, servings), prepAndCleanupMinutes);
   const slot = cookingSlot(slots, minutes);
   if (slot) return {
     start: slot.start, minutes,
@@ -20,14 +24,15 @@ function fitDishes(dishes: readonly Recipe[], slots: readonly MealSpan[], servin
   };
 }
 
-function menuItems(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings) {
-  const ranked = rankRecipes(catalog, plan, profile, meal);
-  const ordered = new Set(ranked);
-  // 主食や副菜は、同じ日に作った履歴があっても献立の構成に使える。
+function menuItems(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): Candidate[] {
+  const ordered = new Set(rankRecipes(catalog, plan, profile, meal));
   for (const recipe of catalog) if (!recipe.meals.length) ordered.add(recipe);
-  return [...ordered].filter(recipe => recipe.maxServings >= servings && (!recipe.meals.length || recipe.meals.includes(meal)))
-    .map(recipe => ({ recipe, roles: recipeMealRoles(recipe) }))
-    .filter(item => item.roles.length > 0);
+  return [...ordered]
+    .filter(recipe => recipe.maxServings >= servings && (!recipe.meals.length || recipe.meals.includes(meal)))
+    .map(recipe => {
+      const composition = recipeComposition(recipe);
+      return { recipe, composition, roles: rolesForAmounts(composition.amounts) };
+    });
 }
 
 export function suggestMealSide(catalog: readonly Recipe[], recipe: Recipe, plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): Pairing | undefined {
@@ -36,47 +41,99 @@ export function suggestMealSide(catalog: readonly Recipe[], recipe: Recipe, plan
   const roles = recipeMealRoles(recipe);
   if (!roles.length || roles.length === mealRoles.length) return;
   const orderedRoles: MealRole[] = ['side', 'main', 'staple'];
-  const candidates = menuItems(catalog, plan, profile, meal, servings).flatMap(item => {
-    if (item.recipe.id === recipe.id || item.roles.some(role => roles.includes(role))) return [];
-    if (recipe.meals.length && item.recipe.meals.length) return [];
-    const fit = fitDishes([recipe, item.recipe], slots, servings);
-    return fit ? [{ item, ...fit }] : [];
+  const candidates = menuItems(catalog, plan, profile, meal, servings).flatMap(({ recipe: other, roles: otherRoles }) => {
+    if (other.menuOnly || other.id === recipe.id || !otherRoles.length || otherRoles.some(role => roles.includes(role))) return [];
+    if (recipe.meals.length && other.meals.length) return [];
+    const fit = fitDishes([recipe, other], slots, servings);
+    return fit ? [{ item: { recipe: other, roles: otherRoles }, ...fit }] : [];
   });
-  const rolePriority = ({ item }: Pairing) => orderedRoles.findIndex(role => item.roles.includes(role) && !roles.includes(role));
+  const rolePriority = ({ item }: Pairing) => orderedRoles.findIndex(role => item.roles.includes(role));
   return candidates.sort((first, second) => first.start - second.start
     || rolePriority(first) - rolePriority(second) || first.minutes - second.minutes)[0];
 }
 
-export function suggestMenus(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): MenuSuggestion[] {
+function balancedNutrition(items: readonly Candidate[], meal: Meal): MealNutrition | undefined {
+  const { amounts, nutrition } = combineRecipeCompositions(items.map(item => item.composition));
+  if (!nutrition) return;
+  const breakfast = meal === 'breakfast';
+  // 候補の選別に使う一般成人の一食の目安。個人の摂取基準としては扱わない。
+  if (nutrition.kcal < (breakfast ? 300 : 400) || nutrition.kcal > (breakfast ? 750 : 850)
+    || nutrition.protein < (breakfast ? 12 : 15) || nutrition.fiber < (breakfast ? 3 : 4)
+    || nutrition.salt > (breakfast ? 2 : 2.5)) return;
+  const hasProduce = amounts.side >= 70 || (breakfast && amounts.fruit >= 80 && amounts.dairy >= 100);
+  const hasMain = amounts.main >= 6 || (breakfast && amounts.dairy >= 100);
+  if (amounts.staple >= 40 && hasProduce && hasMain) return nutrition;
+}
+
+function mealMenuCandidates(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): MenuSuggestion[] {
   const slots = plan.windows.find(window => window.meal === meal)?.slots;
   if (!slots?.length) return [];
-  // 今日の記録で順位や主料理が変わると、献立内の残りの料理を開きにくくなる。
+  // 今日の完了記録で、調理中の献立の順位を変えない。
+  const cookingSlots = slots;
   const priorProfile = { ...profile, history: profile.history.filter(record => record.date < plan.date) };
-  const available = menuItems(catalog, plan, priorProfile, meal, servings);
+  const available = menuItems(catalog, plan, priorProfile, meal, servings).filter(item => item.composition.nutrition
+    && fitDishes([item.recipe], cookingSlots, servings));
   const companions = available.filter(item => !item.recipe.meals.length);
-  const anchors = available.filter(item => item.recipe.meals.includes(meal) && item.roles.some(role => role !== 'side'));
-  const complete = (items: MenuItem[], covered: MealRole[]): MenuSuggestion[] => {
-    const fit = fitDishes(items.map(item => item.recipe), slots, servings);
-    if (!fit) return [];
-    const missing = mealRoles.find(role => !covered.includes(role));
-    if (!missing) return [{ items, ...fit }];
-    return companions.filter(item => item.roles.includes(missing) && item.roles.every(role => !covered.includes(role)))
-      .flatMap(item => complete([...items, item], [...covered, ...item.roles]));
-  };
-  const results = anchors.flatMap(anchor => {
-    const [best] = complete([anchor], anchor.roles).sort((first, second) => first.start - second.start || first.minutes - second.minutes);
-    return best ? [best] : [];
-  });
-  return results.sort((first, second) => first.start - second.start || first.items.length - second.items.length
-    || first.minutes - second.minutes
-    || Number(second.items[0].roles.includes('main')) - Number(first.items[0].roles.includes('main'))).slice(0, 3);
+  const anchors = available.filter(item => item.recipe.meals.includes(meal));
+  const candidates: MenuSuggestion[] = [];
+
+  function add(items: Candidate[], nextCompanion: number) {
+    if (items.filter(item => item.roles.includes('staple')).length > 1) return;
+    const fit = fitDishes(items.map(item => item.recipe), cookingSlots, servings);
+    if (!fit) return;
+    const nutrition = balancedNutrition(items, meal);
+    if (nutrition) candidates.push({ ...fit, nutrition, items: items.map(({ recipe, roles }) => ({ recipe, roles })) });
+    if (items.length === 3) return;
+    companions.slice(nextCompanion).forEach((companion, index) => add([...items, companion], nextCompanion + index + 1));
+  }
+
+  for (const anchor of anchors) add([anchor], 0);
+  return candidates.sort((first, second) => first.start - second.start || first.items.length - second.items.length
+    || first.minutes - second.minutes || first.nutrition.salt - second.nutrition.salt);
+}
+
+function featuredMenus(candidates: readonly MenuSuggestion[]) {
+  const remaining = new Map<string, MenuSuggestion>();
+  for (const menu of candidates) if (!remaining.has(menu.items[0].recipe.id)) remaining.set(menu.items[0].recipe.id, menu);
+  const featured: MenuSuggestion[] = [];
+  for (const menu of remaining.values()) {
+    if (featured.length === 3) break;
+    featured.push(menu);
+  }
+  return featured;
+}
+
+export function suggestMenus(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings) {
+  return featuredMenus(mealMenuCandidates(catalog, plan, profile, meal, servings));
+}
+
+export function menuKey(menu: MenuSuggestion): string {
+  return menu.items.map(item => item.recipe.id).join('/');
+}
+
+export function mealMenuReplacements(candidates: readonly MenuSuggestion[], menu: MenuSuggestion, removeId: string) {
+  const removedIndex = menu.items.findIndex(item => item.recipe.id === removeId);
+  if (removedIndex < 0) return [];
+  const retainedIds = new Set(menu.items.filter(({ recipe }) => recipe.id !== removeId).map(({ recipe }) => recipe.id));
+  const byReplacement = new Map<string, { recipe: Recipe; menu: MenuSuggestion; retained: number }>();
+  for (const candidate of candidates) {
+    if (candidate.start !== menu.start || candidate.items.some(item => item.recipe.id === removeId)) continue;
+    for (const [index, { recipe }] of candidate.items.entries()) {
+      if ((index === 0) !== (removedIndex === 0) || retainedIds.has(recipe.id)) continue;
+      const retained = candidate.items.filter(item => retainedIds.has(item.recipe.id)).length;
+      const previous = byReplacement.get(recipe.id);
+      if (!previous || retained > previous.retained) byReplacement.set(recipe.id, { recipe, menu: candidate, retained });
+    }
+  }
+  return [...byReplacement.values()].sort((first, second) => second.retained - first.retained
+    || first.menu.start - second.menu.start || first.menu.minutes - second.menu.minutes).slice(0, 4);
 }
 
 export function selectMealMenus(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, servings: RecipeServings, selected?: Meal) {
-  if (selected) return { meal: selected, suggestions: suggestMenus(catalog, plan, profile, selected, servings) };
-  for (const { meal } of plan.windows) {
-    const suggestions = suggestMenus(catalog, plan, profile, meal, servings);
-    if (suggestions.length) return { meal, suggestions };
+  const meals = selected ? [selected] : plan.windows.map(window => window.meal);
+  for (const meal of meals) {
+    const candidates = mealMenuCandidates(catalog, plan, profile, meal, servings);
+    if (candidates.length) return { meal, candidates, suggestions: featuredMenus(candidates) };
   }
-  return { meal: plan.windows[0]?.meal ?? plan.currentMeal, suggestions: [] };
+  return { meal: selected ?? plan.windows[0]?.meal ?? plan.currentMeal, candidates: [], suggestions: [] };
 }
