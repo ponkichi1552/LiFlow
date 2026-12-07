@@ -169,11 +169,13 @@ export function ChoiceChip({
   selected,
   onPress,
   disabled = false,
+  compact = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   const scheme = useColorScheme();
   const colors = plannerColorsForScheme(scheme);
@@ -183,7 +185,7 @@ export function ChoiceChip({
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.chip, { borderColor: disabled ? colors.inputBorder : colors.accent,
+      style={({ pressed }) => [styles.chip, compact && styles.chipCompact, { borderColor: disabled ? colors.inputBorder : colors.accent,
         backgroundColor: selected ? disabled ? colors.elevated : colors.accentSoft : colors.surface },
         pressed && !disabled && { backgroundColor: selected ? plannerPressColorsForScheme(scheme).tinted : colors.accentSoft }]}>
       <Text style={[styles.chipText, { color: disabled ? colors.disabled : colors.accent }, selected && { fontWeight: '700' }]}>{label}</Text>
@@ -256,6 +258,7 @@ const styles = StyleSheet.create({
   buttonText_dangerText: { color: palette.warning, fontWeight: '500' },
   chip: { minHeight: 44, borderRadius: 999, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, paddingHorizontal: 14, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
   chipSelected: { borderColor: palette.accent, backgroundColor: palette.accentSoft },
+  chipCompact: { minWidth: 44, paddingHorizontal: 9 },
   chipText: { ...typography.label, color: palette.muted, fontWeight: '600', textAlign: 'center' },
   chipTextSelected: { color: palette.accent, fontWeight: '700' },
   badge: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, backgroundColor: palette.accentSoft },

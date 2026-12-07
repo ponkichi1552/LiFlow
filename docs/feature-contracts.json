@@ -18261,6 +18261,10 @@
       {
         "file": "tests/recipe-library-navigation.test.mjs",
         "name": "the recipe entry stays within enabled guide libraries and uses the review profile for fixtures"
+      },
+      {
+        "file": "tests/recipe-search-filters.test.mjs",
+        "name": "${platform} focusing recipe search opens all direct filters and preserves choices when showing results"
       }
     ]
   }

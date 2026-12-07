@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Chevron } from '@/components/chevron';
+import { NavigationSwipeExclusion } from '@/components/navigation-swipe-surface';
 import { AppButton, ChoiceChip, Page, ScreenHeading, SectionHeading, palette, typography } from '@/components/planner-ui';
 import { plannerColorsForScheme } from '@/components/planner-theme';
 import { SearchField } from '@/components/search-field';
@@ -26,11 +27,11 @@ function toggled<T>(items: T[], value: T) {
   return items.includes(value) ? items.filter(item => item !== value) : [...items, value];
 }
 
-function Choices<T extends string | number>({ values, label, selected, onPress }: {
-  values: readonly T[]; label: (value: T) => string; selected: (value: T) => boolean; onPress: (value: T) => void;
+function Choices<T extends string | number>({ values, label, selected, onPress, inline = false }: {
+  values: readonly T[]; label: (value: T) => string; selected: (value: T) => boolean; onPress: (value: T) => void; inline?: boolean;
 }) {
-  return <View style={styles.chips}>{values.map(value => <ChoiceChip key={value} label={label(value)}
-    selected={selected(value)} onPress={() => onPress(value)} />)}</View>;
+  return <View style={[styles.chips, inline && styles.inlineChoices]}>{values.map(value => <ChoiceChip key={value} label={label(value)}
+    selected={selected(value)} onPress={() => onPress(value)} compact={inline} />)}</View>;
 }
 
 function RecipeRow({ recipe, onPress }: { recipe: Recipe; onPress: () => void }) {
@@ -50,7 +51,8 @@ export function RecipeCatalogScreen() {
   const { profile } = useRecipeDemo(preview);
   const plan = useMealPlan(preview);
   const [filters, setFilters] = useState<RecipeFilters>(defaultFilters);
-  const [panel, setPanel] = useState<FilterPanel>();
+  const [panel, setPanel] = useState<FilterPanel | 'all'>();
+  const showAllFilters = panel === 'all';
   const [onlyPrepAhead, setOnlyPrepAhead] = useState(false);
   const { results, groups } = useMemo(() => {
     const recommended = rankRecipes(recipes, plan, profile);
@@ -69,30 +71,51 @@ export function RecipeCatalogScreen() {
     minutes: filters.minutes ? `${filters.minutes}分以内` : '時間',
     flavor: [filters.flavor, filters.easy && 'かんたん'].filter(Boolean).join('・') || '味・難易度',
   };
+  const showResults = () => {
+    setPanel(undefined);
+    Keyboard.dismiss();
+  };
+  const choices = {
+    ingredients: <Choices values={commonIngredients} label={name => name} inline={showAllFilters}
+      selected={name => filters.ingredients.includes(name)} onPress={name => change('ingredients', toggled(filters.ingredients, name))} />,
+    servings: <Choices values={servingsOptions} label={count => `${count}人分`} inline={showAllFilters}
+      selected={count => filters.servings === count} onPress={count => {
+        change('servings', count);
+        if (!showAllFilters) setPanel(undefined);
+      }} />,
+    minutes: <Choices values={timeOptions} label={minutes => `${minutes}分以内`} inline={showAllFilters}
+      selected={minutes => filters.minutes === minutes} onPress={minutes => {
+        change('minutes', filters.minutes === minutes ? undefined : minutes);
+        if (!showAllFilters) setPanel(undefined);
+      }} />,
+    flavor: <Choices values={recipeFlavors} label={name => name} inline={showAllFilters}
+      selected={name => filters.flavor === name} onPress={name => change('flavor', filters.flavor === name ? undefined : name)} />,
+    difficulty: <ChoiceChip label="かんたん" compact={showAllFilters} selected={Boolean(filters.easy)} onPress={() => change('easy', !filters.easy)} />,
+  };
   return <Page keyboardAware contentStyle={styles.page} header={<SettingsHeader title="料理を探す" wrapTitle
     onBack={() => backFromRecipes(router, preview, true)}
     action={{ title: '好み', accessibilityLabel: '料理の好みを設定', onPress: () => openRecipePreferences(router, preview) }} />}>
     <View style={styles.filters}>
       <SearchField placeholder="料理名・食材で検索" accessibilityLabel="料理名・食材で検索" value={filters.query}
-        onChangeText={query => change('query', query)} />
-      <Choices values={Object.keys(panelNames) as FilterPanel[]} label={key => filterLabels[key]}
-        selected={key => panel === key || (key === 'ingredients' && filters.ingredients.length > 0)
-          || (key === 'servings' && filters.servings !== 2) || (key === 'minutes' && Boolean(filters.minutes))
-          || (key === 'flavor' && Boolean(filters.flavor || filters.easy))}
-        onPress={key => setPanel(old => old === key ? undefined : key)} />
-      {panel ? <View style={styles.filterPanel}>
-        {panel === 'ingredients' ? <Choices values={commonIngredients} label={name => name}
-          selected={name => filters.ingredients.includes(name)} onPress={name => change('ingredients', toggled(filters.ingredients, name))} /> : null}
-        {panel === 'servings' ? <Choices values={servingsOptions} label={count => `${count}人分`}
-          selected={count => filters.servings === count} onPress={count => { change('servings', count); setPanel(undefined); }} /> : null}
-        {panel === 'minutes' ? <Choices values={timeOptions} label={minutes => `${minutes}分以内`}
-          selected={minutes => filters.minutes === minutes} onPress={minutes => { change('minutes', filters.minutes === minutes ? undefined : minutes); setPanel(undefined); }} /> : null}
-        {panel === 'flavor' ? <>
-          <Choices values={recipeFlavors} label={name => name} selected={name => filters.flavor === name}
-            onPress={name => change('flavor', filters.flavor === name ? undefined : name)} />
-          <ChoiceChip label="かんたん" selected={Boolean(filters.easy)} onPress={() => change('easy', !filters.easy)} />
-        </> : null}
-      </View> : null}
+        onChangeText={query => change('query', query)} onFocus={() => setPanel('all')} onSubmitEditing={showResults} />
+      {showAllFilters ? <View style={styles.filterPanel}>
+        <RecipeFilterRow title="食材">{choices.ingredients}</RecipeFilterRow>
+        <RecipeFilterRow title="時間">{choices.minutes}</RecipeFilterRow>
+        <RecipeFilterRow title="難易度">{choices.difficulty}</RecipeFilterRow>
+        <RecipeFilterRow title="味">{choices.flavor}</RecipeFilterRow>
+        <RecipeFilterRow title="人数">{choices.servings}</RecipeFilterRow>
+        <AppButton title="結果を見る" compact variant="quiet" style={styles.showResults} onPress={showResults} />
+      </View> : <>
+        <Choices values={Object.keys(panelNames) as FilterPanel[]} label={key => filterLabels[key]}
+          selected={key => panel === key || (key === 'ingredients' && filters.ingredients.length > 0)
+            || (key === 'servings' && filters.servings !== 2) || (key === 'minutes' && Boolean(filters.minutes))
+            || (key === 'flavor' && Boolean(filters.flavor || filters.easy))}
+          onPress={key => setPanel(old => old === key ? undefined : key)} />
+        {panel ? <View style={styles.filterPanel}>
+          {choices[panel]}
+          {panel === 'flavor' ? choices.difficulty : null}
+        </View> : null}
+      </>}
     </View>
     {plan.tomorrowBusy ? <View style={styles.chips}><ChoiceChip label="明日が忙しい日の作り置き" selected={onlyPrepAhead}
       onPress={() => setOnlyPrepAhead(value => !value)} /></View> : null}
@@ -102,7 +125,7 @@ export function RecipeCatalogScreen() {
     </RecipeSection>)}
     {!results.length ? <View style={styles.empty}>
       <Text accessibilityLiveRegion="polite" style={styles.meta}>条件に合う料理がありません</Text>
-      <AppButton title="絞り込みを解除" variant="quiet" onPress={() => { setFilters(defaultFilters); setOnlyPrepAhead(false); setPanel(undefined); }} />
+      <AppButton title="絞り込みを解除" variant="quiet" onPress={() => { setFilters(defaultFilters); setOnlyPrepAhead(false); showResults(); }} />
     </View> : null}
   </Page>;
 }
@@ -163,6 +186,17 @@ export function RecipePreferencesScreen() {
   </Page>;
 }
 
+function RecipeFilterRow({ title, children }: { title: string; children: ReactNode }) {
+  return <View style={styles.filterRow}>
+    <Text accessibilityRole="header" style={styles.filterLabel}>{title}</Text>
+    <NavigationSwipeExclusion style={styles.filterOptions}>
+      <ScrollView horizontal keyboardShouldPersistTaps="handled" nestedScrollEnabled bounces={false}>
+        {children}
+      </ScrollView>
+    </NavigationSwipeExclusion>
+  </View>;
+}
+
 function RecipeSection({ title, children }: { title: string; children: ReactNode }) {
   return <View style={styles.section}><SectionHeading title={title} level="subsection" />{children}</View>;
 }
@@ -178,6 +212,11 @@ const styles = StyleSheet.create({
   page: { gap: 22, paddingBottom: 36 },
   filters: { gap: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'flex-start' },
+  inlineChoices: { flexWrap: 'nowrap' },
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'stretch' },
+  filterLabel: { ...typography.caption, color: palette.ink, fontWeight: '600', width: 50 },
+  filterOptions: { flex: 1, minWidth: 0 },
+  showResults: { alignSelf: 'flex-end' },
   filterPanel: { alignItems: 'flex-start', gap: 8, backgroundColor: palette.elevated, borderRadius: 12, padding: 10 },
   meta: { ...typography.caption, color: palette.muted },
   section: { gap: 7 },

@@ -3,7 +3,7 @@ import type { StyleProp, TextInputProps, ViewStyle } from 'react-native';
 import { FormTextInput } from './form-text-input';
 import { plannerColorsForScheme } from './planner-theme';
 
-type SearchFieldProps = Pick<TextInputProps, 'accessibilityLabel' | 'placeholder' | 'autoFocus' | 'editable' | 'selectTextOnFocus'> & {
+type SearchFieldProps = Pick<TextInputProps, 'accessibilityLabel' | 'placeholder' | 'autoFocus' | 'editable' | 'selectTextOnFocus' | 'onFocus' | 'onSubmitEditing'> & {
   value: string;
   onChangeText(value: string): void;
   style?: StyleProp<ViewStyle>;
