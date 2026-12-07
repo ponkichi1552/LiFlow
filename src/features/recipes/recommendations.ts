@@ -2,52 +2,67 @@ import { addDays } from '../../domain/scheduling/local-date.ts';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock.ts';
 import { v2WallTimeCandidates } from '../sharing/v2/local-time.ts';
 import type { LocalDate } from '../../domain/shared/types.ts';
-import type { Recipe } from './catalog.ts';
+import type { Meal, Recipe } from './catalog.ts';
+
+export const servingOptions = [1, 2, 3, 4] as const;
+export type RecipeServings = typeof servingOptions[number];
+export function savedRecipeServings(value: unknown): RecipeServings {
+  return servingOptions.find(count => count === value) ?? 2;
+}
 
 export type MealSpan = { start: number; end: number };
-export type MealPlan = { date: LocalDate; minutes?: number; tomorrowBusy: boolean };
-export type RecipeHistory = { id: string; date: LocalDate };
+type MealWindow = { meal: Meal; slots?: MealSpan[] };
+export type MealPlan = {
+  date: LocalDate; now: number; timeZone: string; currentMeal: Meal; windows: MealWindow[]; tomorrowBusy: boolean;
+};
+export type RecipeHistory = { id: string; date: LocalDate; meal?: Meal };
 export type RecipePreferences = { ingredients: string[]; dishes: string[]; categories: string[] };
-export type RecipeProfile = { preferences: RecipePreferences; history: RecipeHistory[] };
+export type RecipeProfile = { preferences: RecipePreferences; history: RecipeHistory[]; servings: RecipeServings };
 export type RecipeFilters = {
-  query: string; ingredients: string[]; servings: 1 | 2 | 4; minutes?: number; flavor?: string; easy?: boolean;
+  query: string; ingredients: string[]; servings: RecipeServings; minutes?: number; flavor?: string; easy?: boolean;
 };
 
 const prepAndCleanupMinutes = 5;
 const appointmentBufferMinutes = 10;
 const minuteMs = 60_000;
+const mealHours = [
+  { meal: 'breakfast', start: 330, end: 630 },
+  { meal: 'lunch', start: 660, end: 870 },
+  { meal: 'dinner', start: 1020, end: 1380 },
+] as const;
+
+function availableSlots(start: number, end: number, busy: readonly MealSpan[]) {
+  const slots: MealSpan[] = [];
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return slots;
+  let next = start;
+  for (const span of busy) {
+    if (span.end <= next) continue;
+    const freeUntil = Math.min(end, span.start - appointmentBufferMinutes * minuteMs);
+    if (freeUntil > next) slots.push({ start: next, end: freeUntil });
+    if (span.start >= end) return slots;
+    next = span.end;
+    if (next >= end) return slots;
+  }
+  if (next < end) slots.push({ start: next, end });
+  return slots;
+}
 
 export function mealPlan(now: number, timeZone: string, busy?: readonly MealSpan[]): MealPlan {
   const { date, minute } = pinnedClockAt(now, timeZone);
-  if (!busy) return { date, tomorrowBusy: false };
-  const ordered = busy.filter(span => Number.isFinite(span.start) && Number.isFinite(span.end) && span.start < span.end)
+  const ordered = busy?.filter(span => Number.isFinite(span.start) && Number.isFinite(span.end) && span.start < span.end)
     .sort((first, second) => first.start - second.start);
+  const boundary = (day: LocalDate, time: number) =>
+    v2WallTimeCandidates({ date: day, hour: Math.floor(time / 60), minute: time % 60, timeZone })[0];
+  const windows = mealHours.filter(window => minute < window.end).map(({ meal, start, end }) => ({
+    meal, slots: ordered && availableSlots(Math.max(boundary(date, start), Math.ceil(now / minuteMs) * minuteMs), boundary(date, end), ordered),
+  }));
+  const [breakfast, lunch, dinner] = mealHours;
+  const currentMeal = minute < breakfast.start || minute >= dinner.start ? 'dinner' : minute < lunch.start ? 'breakfast' : 'lunch';
   const tomorrow = addDays(date, 1);
-  const windowMinutes = (day: LocalDate, startMinute: number, endMinute: number, earliest?: number) => {
-    const boundary = (time: number) => v2WallTimeCandidates({ date: day, hour: Math.floor(time / 60), minute: time % 60, timeZone })[0];
-    const start = Math.max(boundary(startMinute), earliest ?? -Infinity);
-    const end = boundary(endMinute);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
-    const pause = appointmentBufferMinutes * minuteMs;
-    let next = start;
-    let longest = 0;
-    for (const span of ordered) {
-      if (span.end <= next) continue;
-      if (span.start >= end) {
-        return Math.floor(Math.max(longest, Math.min(end, span.start - pause) - next) / minuteMs);
-      }
-      longest = Math.max(longest, span.start - pause - next);
-      next = Math.max(next, span.end);
-      if (next >= end) return Math.floor(longest / minuteMs);
-    }
-    return Math.floor(Math.max(longest, end - next) / minuteMs);
-  };
-  const lunch = minute < 14 * 60 ? windowMinutes(date, 11 * 60 + 30, 14 * 60, now) : 0;
-  return {
-    date,
-    minutes: lunch >= 15 ? lunch : windowMinutes(date, 17 * 60 + 30, 21 * 60, now),
-    tomorrowBusy: windowMinutes(tomorrow, 17 * 60 + 30, 21 * 60) < 30,
-  };
+  const tomorrowBusy = ordered !== undefined
+    && !availableSlots(boundary(tomorrow, dinner.start), boundary(tomorrow, dinner.end), ordered)
+      .some(slot => slot.end - slot.start >= 30 * minuteMs);
+  return { date, now, timeZone, currentMeal, windows, tomorrowBusy };
 }
 
 function normalized(text: string) {
@@ -71,13 +86,13 @@ export function filterRecipes(catalog: readonly Recipe[], filters: RecipeFilters
   });
 }
 
-export function rankRecipes(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile) {
+export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'date' | 'tomorrowBusy'>, profile: RecipeProfile, meal?: Meal) {
   const byId = new Map(catalog.map(recipe => [recipe.id, recipe]));
-  const history = profile.history.filter(record => record.date <= plan.date);
+  const history = profile.history.filter(record => record.date <= plan.date && (!meal || !record.meal || record.meal === meal));
   const recent = history.slice(0, 3).map(record => byId.get(record.id));
   const cooked = new Set(history.filter(record => record.date === plan.date).map(record => record.id));
   const favorites = profile.preferences;
-  return catalog.map(recipe => {
+  return catalog.filter(recipe => !cooked.has(recipe.id)).map(recipe => {
     const ingredientUse = new Set(recipe.ingredients.map(([name]) => name));
     const familiarIngredients = new Map<string, number>();
     for (const record of history.slice(0, 20)) {
@@ -93,31 +108,56 @@ export function rankRecipes(catalog: readonly Recipe[], plan: MealPlan, profile:
       + (favorites.categories.includes(recipe.category) ? 2 : 0)
       + favorites.ingredients.filter(ingredient => hasIngredient(recipe, ingredient)).length * 2
       + familiar
-      + (plan.tomorrowBusy && recipe.prepAhead ? 5 : 0)
+      + (plan.tomorrowBusy && recipe.prepAhead && (!meal || meal === 'dinner') ? 5 : 0)
       + (recipe.difficulty === 'かんたん' ? 2 : 0)
-      - recipe.minutes / 10
+      + (meal === 'dinner' && recipe.category === '主菜' ? 2 : 0)
+      + (meal === 'lunch' && (recipe.category === '麺' || recipe.category === 'ごはんもの') ? 2 : 0)
+      - recipe.minutes / (meal === 'dinner' || !meal ? 10 : 5)
       - recent.reduce((penalty, entry, index) => penalty + (entry?.flavor === recipe.flavor ? 5 - index : 0) + (entry?.id === recipe.id ? 4 : 0), 0);
     return { recipe, score };
-  }).filter(({ recipe }) => !cooked.has(recipe.id) && (plan.minutes === undefined || recipe.minutes + prepAndCleanupMinutes <= plan.minutes))
-    .sort((first, second) => second.score - first.score).map(({ recipe }) => recipe);
+  }).sort((first, second) => second.score - first.score).map(({ recipe }) => recipe);
 }
 
-export function homeRecipeChoices(ranked: readonly Recipe[], limit = 3) {
-  const seen = new Set<string>();
-  const uniqueFlavors = ranked.filter(recipe => {
-    if (seen.has(recipe.flavor)) return false;
-    seen.add(recipe.flavor);
-    return true;
-  });
-  const mains = uniqueFlavors.filter(recipe => recipe.category !== 'スープ・副菜');
-  // A side dish remains discoverable even when it is the only thing that fits.
-  const rankedVariety = mains.length ? mains : uniqueFlavors;
-  return [...rankedVariety, ...ranked.filter(recipe => !rankedVariety.includes(recipe))].slice(0, limit);
+type MealChoice = { recipe: Recipe; start?: number };
+
+function variedChoices(ranked: MealChoice[], limit: number) {
+  const choices: MealChoice[] = [];
+  const usedFlavors = new Map<string, number>();
+  const usedIngredients = new Map<string, number>();
+  const overlap = ({ recipe }: MealChoice) =>
+    (usedIngredients.get(recipe.mainIngredient) ?? 0) + (usedFlavors.get(recipe.flavor) ?? 0);
+  while (ranked.length && choices.length < limit) {
+    const best = ranked.reduce((first, choice, index) => overlap(choice) < overlap(ranked[first]) ? index : first, 0);
+    const [choice] = ranked.splice(best, 1);
+    choices.push(choice);
+    const { mainIngredient, flavor } = choice.recipe;
+    usedIngredients.set(mainIngredient, (usedIngredients.get(mainIngredient) ?? 0) + 1);
+    usedFlavors.set(flavor, (usedFlavors.get(flavor) ?? 0) + 1);
+  }
+  return choices;
 }
 
-export function toggleCooked(profile: RecipeProfile, id: string, date: LocalDate): RecipeProfile {
-  const sameDay = (record: RecipeHistory) => record.date === date && record.id === id;
-  if (profile.history.some(sameDay)) return { ...profile, history: profile.history.filter(record => !sameDay(record)) };
-  const history = [{ id, date }, ...profile.history].sort((first, second) => second.date.localeCompare(first.date));
+export function recommendMeals(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile) {
+  for (const { meal, slots } of plan.windows) {
+    if (slots?.length === 0) continue;
+    const ranked = rankRecipes(catalog, plan, profile, meal);
+    const eligible = ranked.flatMap(recipe => {
+      if (recipe.maxServings < profile.servings || !recipe.meals.includes(meal)) return [];
+      const slot = slots?.find(slot => slot.end - slot.start >= (recipe.minutes + prepAndCleanupMinutes) * minuteMs);
+      return !slots || slot ? [{ recipe, start: slot?.start }] : [];
+    });
+    if (eligible.length) {
+      eligible.sort((first, second) => (first.start ?? 0) - (second.start ?? 0));
+      return { meal, choices: variedChoices(eligible, 3) };
+    }
+  }
+}
+
+export function toggleCooked(profile: RecipeProfile, id: string, date: LocalDate, meal: Meal | undefined): RecipeProfile {
+  const sameRecord = (record: RecipeHistory) => record.date === date && record.id === id && record.meal === meal;
+  if (profile.history.some(sameRecord)) return { ...profile, history: profile.history.filter(record => !sameRecord(record)) };
+  if (!meal) return profile;
+  const previous = profile.history.filter(record => record.meal || record.date !== date || record.id !== id);
+  const history = [{ id, date, meal }, ...previous].sort((first, second) => second.date.localeCompare(first.date));
   return { ...profile, history: history.slice(0, 90) };
 }

@@ -10,7 +10,7 @@ import { mealPlan } from './recommendations';
 const fixtureNow = Date.parse('2026-12-07T18:00:00+09:00');
 const fixtureBusy = [
   { start: Date.parse('2026-12-07T18:35:00+09:00'), end: Date.parse('2026-12-07T21:00:00+09:00') },
-  { start: Date.parse('2026-12-08T17:30:00+09:00'), end: Date.parse('2026-12-08T20:45:00+09:00') },
+  { start: Date.parse('2026-12-08T17:00:00+09:00'), end: Date.parse('2026-12-08T22:45:00+09:00') },
 ];
 const fixtureTimeZone = 'Asia/Tokyo';
 

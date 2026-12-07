@@ -151,12 +151,16 @@ export function HomeNavigationCard({ children, testID }: { children: ReactNode; 
   return <View testID={testID} style={[styles.navigationCard, { borderColor: colors.border, backgroundColor: homePanelBackgroundColor(colors.surface) }]}>{children}</View>;
 }
 
-export function HomeNavigationRow({ title, accessibilityLabel = title, onPress }: {
-  title: string; accessibilityLabel?: string; onPress: () => void;
+export function HomeNavigationRow({ title, subtitle, detail, accessibilityLabel = title, onPress }: {
+  title: string; subtitle?: string; detail?: string; accessibilityLabel?: string; onPress: () => void;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress}
     style={({ pressed }) => [styles.navigationRow, pressed && styles.navigationPressed]}>
-    <Text style={styles.navigationTitle}>{title}</Text>
+    {subtitle ? <View style={styles.navigationText}>
+      <Text style={styles.navigationTitle}>{title}</Text>
+      <Text style={styles.navigationSubtitle}>{subtitle}</Text>
+    </View> : <Text style={[styles.navigationTitle, styles.navigationText]}>{title}</Text>}
+    {detail ? <Text style={styles.navigationSubtitle}>{detail}</Text> : null}
     <Chevron />
   </Pressable>;
 }
@@ -238,7 +242,9 @@ const styles = StyleSheet.create({
   navigationCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, overflow: 'hidden' },
   navigationRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 8, gap: 8 },
   navigationPressed: { backgroundColor: palette.accentSoft },
-  navigationTitle: { ...typography.label, fontWeight: '600', color: palette.ink, flex: 1 },
+  navigationText: { flex: 1 },
+  navigationTitle: { ...typography.label, fontWeight: '600', color: palette.ink },
+  navigationSubtitle: { ...typography.caption, color: palette.muted },
   moreChores: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 15 },
   links: { flexDirection: 'row' },
   linkCell: { flex: 1, minWidth: 0 },

@@ -18269,6 +18269,34 @@
       {
         "file": "tests/recipe-demo.test.mjs",
         "name": "catalog recipes have distinct identifiers, scalable portions and complete ingredient rows"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "student with a fifteen-minute lunch gap"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "late shift cooking for three"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "keeps a favorite first and diversifies both main ingredients and flavors"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "tracks a repeated recipe per meal and keeps a morning record out of dinner ranking"
+      },
+      {
+        "file": "tests/recipe-search-filters.test.mjs",
+        "name": "${platform} home carries saved portions and the proposed meal through to recording"
+      },
+      {
+        "file": "tests/recipe-search-filters.test.mjs",
+        "name": "the chosen recording meal stays visible when the clock crosses a meal boundary"
+      },
+      {
+        "file": "tests/recipe-search-filters.test.mjs",
+        "name": "${platform} recipe favorites share saved preferences and remain visible across serving sizes"
       }
     ]
   }

@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import Storage from 'expo-sqlite/kv-store';
-import { commonIngredients, recipeCategories, recipes } from './catalog';
-import type { RecipeProfile } from './recommendations';
+import { commonIngredients, isMeal, recipeCategories, recipes } from './catalog';
+import { savedRecipeServings, type RecipeProfile } from './recommendations';
 
 type DemoSnapshot = { profile: RecipeProfile; loaded: boolean; error?: string };
 
-const emptyProfile: RecipeProfile = { history: [], preferences: { ingredients: [], dishes: [], categories: [] } };
+const emptyProfile: RecipeProfile = { history: [], preferences: { ingredients: [], dishes: [], categories: [] }, servings: savedRecipeServings(undefined) };
 const recipeIds = recipes.map(recipe => recipe.id);
 
 function readProfile(raw: string | null): RecipeProfile {
@@ -14,9 +14,11 @@ function readProfile(raw: string | null): RecipeProfile {
   const choices = (values: unknown, allowed: string[]) =>
     Array.isArray(values) ? allowed.filter(value => values.includes(value)) : [];
   return {
+    servings: savedRecipeServings(data?.servings),
     history: Array.isArray(data?.history) ? data.history.filter(record =>
       record && recipeIds.includes(record.id) && typeof record.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(record.date),
-    ).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 90) : [],
+    ).map(({ id, date, meal }) => ({ id, date, meal: isMeal(meal) ? meal : undefined }))
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 90) : [],
     preferences: {
       ingredients: choices(data?.preferences?.ingredients, commonIngredients),
       dishes: choices(data?.preferences?.dishes, recipeIds),

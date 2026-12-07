@@ -170,25 +170,28 @@ export function ChoiceChip({
   onPress,
   disabled = false,
   compact = false,
+  tone = 'accent',
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
   disabled?: boolean;
   compact?: boolean;
+  tone?: 'accent' | 'quiet';
 }) {
   const scheme = useColorScheme();
   const colors = plannerColorsForScheme(scheme);
+  const quiet = tone === 'quiet' && !selected;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.chip, compact && styles.chipCompact, { borderColor: disabled ? colors.inputBorder : colors.accent,
+      style={({ pressed }) => [styles.chip, compact && styles.chipCompact, { borderColor: disabled || quiet ? colors.inputBorder : colors.accent,
         backgroundColor: selected ? disabled ? colors.elevated : colors.accentSoft : colors.surface },
         pressed && !disabled && { backgroundColor: selected ? plannerPressColorsForScheme(scheme).tinted : colors.accentSoft }]}>
-      <Text style={[styles.chipText, { color: disabled ? colors.disabled : colors.accent }, selected && { fontWeight: '700' }]}>{label}</Text>
+      <Text style={[styles.chipText, { color: disabled ? colors.disabled : quiet ? colors.ink : colors.accent }, selected && { fontWeight: '700' }]}>{label}</Text>
     </Pressable>
   );
 }
