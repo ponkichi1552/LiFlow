@@ -11,7 +11,7 @@ export function savedRecipeServings(value: unknown): RecipeServings {
 }
 
 export type MealSpan = { start: number; end: number };
-type MealWindow = { meal: Meal; slots?: MealSpan[] };
+export type MealWindow = { meal: Meal; slots?: MealSpan[] };
 export type MealPlan = {
   date: LocalDate; now: number; timeZone: string; currentMeal: Meal; windows: MealWindow[]; tomorrowBusy: boolean;
 };
@@ -22,9 +22,13 @@ export type RecipeFilters = {
   query: string; ingredients: string[]; servings: RecipeServings; minutes?: number; flavor?: string; easy?: boolean;
 };
 
-const prepAndCleanupMinutes = 5;
+export const prepAndCleanupMinutes = 5;
 const appointmentBufferMinutes = 10;
 const minuteMs = 60_000;
+
+export function cookingSlot(slots: readonly MealSpan[] | undefined, minutes: number) {
+  return slots?.find(slot => slot.end - slot.start >= minutes * minuteMs);
+}
 const mealHours = [
   { meal: 'breakfast', start: 330, end: 630 },
   { meal: 'lunch', start: 660, end: 870 },
@@ -143,7 +147,7 @@ export function recommendMeals(catalog: readonly Recipe[], plan: MealPlan, profi
     const ranked = rankRecipes(catalog, plan, profile, meal);
     const eligible = ranked.flatMap(recipe => {
       if (recipe.maxServings < profile.servings || !recipe.meals.includes(meal)) return [];
-      const slot = slots?.find(slot => slot.end - slot.start >= (recipe.minutes + prepAndCleanupMinutes) * minuteMs);
+      const slot = cookingSlot(slots, recipe.minutes + prepAndCleanupMinutes);
       return !slots || slot ? [{ recipe, start: slot?.start }] : [];
     });
     if (eligible.length) {

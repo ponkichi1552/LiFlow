@@ -18297,6 +18297,26 @@
       {
         "file": "tests/recipe-search-filters.test.mjs",
         "name": "${platform} recipe favorites share saved preferences and remain visible across serving sizes"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "meal roles use measured ingredients and known composition instead of catalog categories"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "a side requires a known uninterrupted slot for both dishes and cleanup"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "menus cover all three food groups for each selected meal and every portion fits the same slot"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "finishing the first recipe does not replace the displayed menu"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "${platform} menu mode and meal sides carry the meal and portions to individual recipes"
       }
     ]
   }

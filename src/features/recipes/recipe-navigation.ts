@@ -8,8 +8,8 @@ export function openRecipes(router: RecipeRouter, preview: boolean) {
   router.push({ pathname: '/recipes', params: { demo: preview ? 'preview' : undefined } });
 }
 
-export function openRecipe(router: RecipeRouter, id: string, preview: boolean, servings: RecipeServings, meal?: Meal) {
-  router.push({ pathname: '/recipes/[id]', params: { id, demo: preview ? 'preview' : undefined, servings: String(servings), ...(meal && { meal }) } });
+export function openRecipe(router: RecipeRouter, id: string, preview: boolean, servings: RecipeServings, meal?: Meal, fromCombination = false) {
+  router.push({ pathname: '/recipes/[id]', params: { id, demo: preview ? 'preview' : undefined, servings: String(servings), ...(meal && { meal }), ...(fromCombination && { combination: '1' }) } });
 }
 
 export function openRecipePreferences(router: RecipeRouter, preview: boolean) {

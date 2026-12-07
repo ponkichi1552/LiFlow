@@ -54,7 +54,7 @@ export const recipes: readonly Recipe[] = [
     id: 'cabbage-pasta', title: 'キャベツとツナのパスタ', category: '麺', flavor: '塩・オイル', difficulty: 'かんたん',
     mainIngredient: 'ツナ', meals: ['lunch', 'dinner'],
     minutes: 20, maxServings: 2,
-    ingredients: [['スパゲッティ', 160, 'g'], ['キャベツ', 150, 'g'], ['ツナ缶', 70, 'g'], ['にんにく', 1, 'かけ'], ['オリーブ油', 1, '大さじ'], ['塩', null, '少々']],
+    ingredients: [['スパゲッティ（乾）', 160, 'g'], ['キャベツ', 150, 'g'], ['ツナ缶', 70, 'g'], ['にんにく', 1, 'かけ'], ['オリーブ油', 1, '大さじ'], ['塩', null, '少々']],
     steps: ['スパゲッティをゆで、表示時間の2分前にひと口大のキャベツを入れる。ゆで汁を少し取って湯を切る。', 'フライパンで刻んだにんにくを油で温める。ツナ、麺、キャベツ、ゆで汁を加えて混ぜる。', '水分が麺にからんだら塩で味を調える。'],
   },
   {
@@ -225,7 +225,7 @@ export const recipes: readonly Recipe[] = [
     id: 'natto-nori-rice', title: '納豆とのりのごはん', category: 'ごはんもの', flavor: 'しょうゆ', difficulty: 'かんたん',
     mainIngredient: '納豆', meals: ['breakfast'],
     minutes: 5, maxServings: 4,
-    ingredients: [['温かいごはん', 300, 'g'], ['納豆', 2, 'パック'], ['焼きのり', 0.5, '枚'], ['長ねぎ', 15, 'g'], ['しょうゆ', 1, '小さじ']],
+    ingredients: [['温かいごはん', 300, 'g'], ['納豆', 90, 'g'], ['焼きのり', 0.5, '枚'], ['長ねぎ', 15, 'g'], ['しょうゆ', 1, '小さじ']],
     steps: ['長ねぎを刻み、納豆としょうゆに混ぜる。納豆の付属のたれを使う場合はしょうゆを省く。', 'ごはんに納豆をのせ、のりをちぎって散らす。'],
   },
   {
@@ -248,6 +248,20 @@ export const recipes: readonly Recipe[] = [
     minutes: 10, maxServings: 2,
     ingredients: [['食パン', 2, '枚'], ['ミニトマト', 6, '個'], ['ピザ用チーズ', 60, 'g'], ['オリーブ油', 1, '小さじ']],
     steps: ['ミニトマトを半分に切り、切り口の水気を拭く。パンにトマトとチーズをのせて油をかける。', 'トースターでチーズが溶け、パンの縁に焼き色がつくまで焼く。'],
+  },
+  {
+    id: 'heated-rice', title: 'パックごはん', category: '主食', flavor: 'プレーン', difficulty: 'かんたん',
+    mainIngredient: 'ごはん', meals: [],
+    minutes: 8, maxServings: 4,
+    ingredients: [['パックごはん', 300, 'g']],
+    steps: ['製品の表示に従って電子レンジで温める。複数個は対応した方法で温める。', '蒸気に気をつけて開け、1人150gを目安に茶わんによそう。'],
+  },
+  {
+    id: 'rolled-egg', title: '卵焼き', category: '主菜', flavor: '塩', difficulty: 'かんたん',
+    mainIngredient: '卵', meals: [],
+    minutes: 10, maxServings: 4,
+    ingredients: [['卵（殻を除く）', 110, 'g'], ['水', 2, '小さじ'], ['塩', null, '少々'], ['油', 1, '小さじ']],
+    steps: ['卵に水と塩を加え、白身を切るように混ぜる。', '卵焼き器に油を薄く引いて中火で熱し、卵液を数回に分けて巻く。断面に液状の卵が残らないように火を通す。'],
   },
 ];
 
