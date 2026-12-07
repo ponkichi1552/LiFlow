@@ -39,7 +39,10 @@ test('combines text, ingredient, flavor, difficulty, time and supported servings
   assert.deepEqual(filterRecipes(recipes, filters).map(recipe => recipe.id), ['cabbage-pasta']);
   assert.deepEqual(filterRecipes(recipes, { ...filters, servings: 4 }), []);
   assert.deepEqual(filterRecipes(recipes, { ...filters, ingredients: ['卵', 'キャベツ'] }), []);
-  assert.deepEqual(filterRecipes(recipes, { query: '豚肉', ingredients: [], servings: 2 }).map(recipe => recipe.id), ['ginger-pork']);
+  assert.deepEqual(filterRecipes(recipes, { query: '豚肉', ingredients: [], servings: 2 }).map(recipe => recipe.id),
+    ['ginger-pork', 'mapo-tofu', 'tonjiru']);
+  assert.deepEqual(filterRecipes(recipes, { query: 'さば', ingredients: ['みそ'], servings: 4, minutes: 25 }).map(recipe => recipe.id),
+    ['miso-mackerel']);
 });
 
 test('uses preferences and recorded cooking while supporting same-day undo', () => {
@@ -54,4 +57,15 @@ test('uses preferences and recorded cooking while supporting same-day undo', () 
   const priorSoy = { ...empty, history: [{ id: 'tuna-rice', date: '2026-12-06' }] };
   const suggestions = rankRecipes(recipes, neutral, priorSoy);
   assert.ok(suggestions.findIndex(recipe => recipe.id === 'miso-udon') < suggestions.findIndex(recipe => recipe.id === 'ginger-pork'));
+});
+
+
+test('catalog recipes have distinct identifiers, scalable portions and complete ingredient rows', () => {
+  assert.equal(new Set(recipes.map(recipe => recipe.id)).size, recipes.length);
+  for (const recipe of recipes) {
+    assert.ok(recipe.steps.length >= 2 && recipe.steps.every(step => step.trim().length > 0), recipe.id);
+    assert.equal(new Set(recipe.ingredients.map(([name]) => name)).size, recipe.ingredients.length, recipe.id);
+    assert.ok(recipe.ingredients.every(([name, amount, unit]) => name && unit && (amount === null || Number.isFinite(amount) && amount > 0)), recipe.id);
+    assert.ok(Number.isInteger(recipe.minutes) && recipe.minutes > 0, recipe.id);
+  }
 });

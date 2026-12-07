@@ -14,13 +14,3 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types -
 ## デモ用レシピ
 
 分量と説明文はこのデモ用に作成しました。調理時間は目安です。炒め物のうち火力や鍋の大きさに左右されやすいものは、一度に作れる量を2人分までとしています。
-
-料理や調理法の確認先
-
-- [キッコーマン ホームクッキング　鶏の照り焼き](https://www.kikkoman.co.jp/homecook/search/recipe/00053411/)
-- [キッコーマン ホームクッキング　しょうがを使った料理](https://www.kikkoman.co.jp/homecook/series/syouga/recipe.html)
-- [キッコーマン ホームクッキング　キャベツとツナのパスタ](https://www.kikkoman.co.jp/homecook/search/recipe/00057952/)
-- [キッコーマン ホームクッキング　さば缶のトマト煮](https://www.kikkoman.co.jp/homecook/search/recipe/00058591/)
-- [キッコーマン ホームクッキング　小松菜のナムル](https://www.kikkoman.co.jp/homecook/search/recipe/00006385/)
-- [味の素パーク　ツナと卵のチャーハン](https://park.ajinomoto.co.jp/recipe/card/706435/)
-- [厚生労働省　家庭でできる食中毒予防の6つのポイント](https://www.mhlw.go.jp/topics/syokuchu/dl/point0709.pdf)

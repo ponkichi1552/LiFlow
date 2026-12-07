@@ -18265,6 +18265,10 @@
       {
         "file": "tests/recipe-search-filters.test.mjs",
         "name": "${platform} focusing recipe search opens all direct filters and preserves choices when showing results"
+      },
+      {
+        "file": "tests/recipe-demo.test.mjs",
+        "name": "catalog recipes have distinct identifiers, scalable portions and complete ingredient rows"
       }
     ]
   }
