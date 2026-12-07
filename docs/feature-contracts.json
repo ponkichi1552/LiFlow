@@ -18253,6 +18253,14 @@
       {
         "file": "tests/recipe-demo.test.mjs",
         "name": "uses preferences and recorded cooking while supporting same-day undo"
+      },
+      {
+        "file": "tests/recipe-library-navigation.test.mjs",
+        "name": "${platform} the chore library opens the same recipe catalog as home and keeps its search"
+      },
+      {
+        "file": "tests/recipe-library-navigation.test.mjs",
+        "name": "the recipe entry stays within enabled guide libraries and uses the review profile for fixtures"
       }
     ]
   }

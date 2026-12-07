@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BackHandler, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SearchField } from '../../components/search-field';
 import { Card, SectionHeading, palette, typography } from '../../components/planner-ui';
@@ -15,6 +15,8 @@ import { guideSearchText, laundryLookupForSearch, normalizeGuideSearch, type Lau
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
+import { mealDemoEnabled } from '../recipes/enabled';
+import { openRecipes } from '../recipes/recipe-navigation';
 
 export const normalizeChoreName = normalizeSearchText;
 type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition; featured?: true }
@@ -65,10 +67,11 @@ export function ChoreLibraryPane({ library, detail, onDetailBack }: { library: R
   </View>;
 }
 /** Categories expand in place; the parent can retain search and expansion while reading a guide. */
-export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaCount = 0, disabled = false, state, recording, emptyMessage = '家事がまだ登録されていません。' }: {
+export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaCount = 0, disabled = false, state, recording, recipePreview = false, emptyMessage = '家事がまだ登録されていません。' }: {
   chores: readonly ChoreDefinition[]; onOpen?(id: string): void; header?: ReactNode; footer?: ReactNode;
   onTrivia?: () => void; triviaCount?: number; disabled?: boolean; state?: ReturnType<typeof useChoreLibraryState>;
   recording?: { dateControl: ReactNode; date?: string; overdueIds?: readonly string[]; frequentIds?: readonly string[]; pending?(id: string): boolean; checked(id: string): boolean; locked(id: string): boolean; status?(id: string): string | undefined; toggle(chore: ChoreDefinition): void };
+  recipePreview?: boolean;
   emptyMessage?: string;
 }) {
   const styles = usePlannerBorderStyles(baseStyles);
@@ -77,6 +80,8 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
   const local = useChoreLibraryState();
   const { query, setQuery, expanded, setExpanded, setLookup } = state ?? local;
   const canRecord = Boolean(recording);
+  const showRecipes = mealDemoEnabled && !canRecord;
+  const showTrivia = onTrivia && triviaCount > 0;
   const frequentIds = recording?.frequentIds;
   const [touched, setTouched] = useState<{ date?: string; ids: string[] }>({ ids: [] });
   if (touched.date !== recording?.date) setTouched({ date: recording?.date, ids: [] });
@@ -149,10 +154,16 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
           style={recording && oneLine ? styles.recordSearch : undefined} /> : null}
         {recording ? <View style={oneLine ? styles.recordDate : undefined}>{recording.dateControl}</View> : null}
       </View> : null}
-      {onTrivia && triviaCount > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={`豆知識、${triviaCount}件の豆知識`}
-        onPress={() => openFromList(onTrivia)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-        <Text style={styles.name}>豆知識</Text><Text style={styles.caption}>{triviaCount}件</Text><Chevron />
-      </Pressable> : null}
+      {showTrivia || showRecipes ? <View>
+        {showTrivia ? <Pressable accessibilityRole="button" accessibilityLabel={`豆知識、${triviaCount}件の豆知識`}
+          onPress={() => openFromList(onTrivia)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+          <Text style={styles.name}>豆知識</Text><Text style={styles.caption}>{triviaCount}件</Text><Chevron />
+        </Pressable> : null}
+        {showRecipes ? <Pressable accessibilityRole="button" accessibilityLabel="料理を探す"
+          onPress={() => openFromList(() => openRecipes(router, recipePreview))} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+          <Text style={styles.name}>料理を探す</Text><Chevron />
+        </Pressable> : null}
+      </View> : null}
       {search && rows.length ? <SectionHeading title="検索結果" trailing={<Text style={styles.caption}>{rows.length}件</Text>} /> : null}
     </View>
     <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}

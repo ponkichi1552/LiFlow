@@ -107,7 +107,7 @@ function ChoreLibraryReview({ scenario, onExit }: { scenario: string; onExit(): 
         }
         setChores(current => current.map(chore => changed.has(chore.id) ? { ...chore, enabled } : chore));
       }} />
-  </Page> : <ChoreLibrary chores={chores} header={header('家事一覧')} state={listState} onOpen={setGuideId} triviaCount={trivia.length}
+  </Page> : <ChoreLibrary recipePreview chores={chores} header={header('家事一覧')} state={listState} onOpen={setGuideId} triviaCount={trivia.length}
     onTrivia={chores.length ? () => setViewingTrivia(true) : undefined} />;
   const triviaList = <TriviaLibrary items={trivia} state={triviaState} onOpen={setArticleId}
     onBack={startTrivia ? onExit : () => setViewingTrivia(false)}

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Chevron } from '@/components/chevron';
 import { AppButton, ChoiceChip, Page, ScreenHeading, SectionHeading, palette, typography } from '@/components/planner-ui';
 import { plannerColorsForScheme } from '@/components/planner-theme';
@@ -70,8 +70,8 @@ export function RecipeCatalogScreen() {
     flavor: [filters.flavor, filters.easy && 'かんたん'].filter(Boolean).join('・') || '味・難易度',
   };
   return <Page keyboardAware contentStyle={styles.page} header={<SettingsHeader title="料理を探す" wrapTitle
-    onBack={() => backFromRecipes(preview, true)}
-    action={{ title: '好み', accessibilityLabel: '料理の好みを設定', onPress: () => openRecipePreferences(preview) }} />}>
+    onBack={() => backFromRecipes(router, preview, true)}
+    action={{ title: '好み', accessibilityLabel: '料理の好みを設定', onPress: () => openRecipePreferences(router, preview) }} />}>
     <View style={styles.filters}>
       <SearchField placeholder="料理名・食材で検索" accessibilityLabel="料理名・食材で検索" value={filters.query}
         onChangeText={query => change('query', query)} />
@@ -98,7 +98,7 @@ export function RecipeCatalogScreen() {
       onPress={() => setOnlyPrepAhead(value => !value)} /></View> : null}
     {groups.map(group => <RecipeSection key={group.category} title={group.category}>
       <View style={styles.list}>{group.recipes.map(recipe =>
-        <RecipeRow key={recipe.id} recipe={recipe} onPress={() => openRecipe(recipe.id, preview, filters.servings)} />)}</View>
+        <RecipeRow key={recipe.id} recipe={recipe} onPress={() => openRecipe(router, recipe.id, preview, filters.servings)} />)}</View>
     </RecipeSection>)}
     {!results.length ? <View style={styles.empty}>
       <Text accessibilityLiveRegion="polite" style={styles.meta}>条件に合う料理がありません</Text>
@@ -116,7 +116,7 @@ export function RecipeDetailScreen() {
   const date = useMealPlan(preview).date;
   const { profile, loaded, error, retry, update } = useRecipeDemo(preview);
   const cooked = profile.history.some(record => record.id === recipe?.id && record.date === date);
-  const header = <SettingsHeader title="レシピ" onBack={() => backFromRecipes(preview)} />;
+  const header = <SettingsHeader title="レシピ" onBack={() => backFromRecipes(router, preview)} />;
   if (!recipe) return <Page header={header}>
     <Text accessibilityRole="alert" style={styles.meta}>このレシピは見つかりませんでした。</Text>
   </Page>;
@@ -153,7 +153,7 @@ export function RecipePreferencesScreen() {
     { key: 'categories', title: '好きな料理のカテゴリ', values: recipeCategories, label: value => value },
     { key: 'dishes', title: '好きな料理', values: recipes.map(recipe => recipe.id), label: value => recipes.find(recipe => recipe.id === value)!.title },
   ];
-  return <Page contentStyle={styles.page} header={<SettingsHeader title="料理の好み" onBack={() => backFromRecipes(preview)} />}>
+  return <Page contentStyle={styles.page} header={<SettingsHeader title="料理の好み" onBack={() => backFromRecipes(router, preview)} />}>
     {error ? <RecipeSaveStatus error={error} onRetry={loaded ? undefined : retry} /> : null}
     {sections.map(({ key, title, values, label }) => <RecipeSection key={key} title={title}>
       <View style={styles.chips}>{values.map(value => <ChoiceChip key={value} label={label(value)}
