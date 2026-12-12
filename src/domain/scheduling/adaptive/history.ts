@@ -14,11 +14,11 @@ import { coverMonthEnd, retainsLearnedLastWeekday } from './recommendation/retai
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
 import { nextAfterCompletedWeeklySlot, recoverBeforeWeeklyAnchor, selectWeeklyReturn } from './recommendation/early-weekly-rotation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
-import { exactMonthlySlot, recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
+import { exactMonthlySlot, recommendMonthlySlot, weekdayMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
 import { additionalMonthlyDate } from './recommendation/monthly-cadence-transition.mjs';
 import { weeklyMultipleCandidate } from './recommendation/weekly-multiple.mjs';
 import { supportedRefit } from './recommendation/supported-monthly-refit.mjs';
-import { repeatedCycleGap } from './recommendation/repeated-cycle.ts';
+import { establishedWeeks, repeatedCycleGap } from './recommendation/repeated-cycle.ts';
 import { corroboratedMonthlyPair } from './recommendation/corroborated-monthly-pair.mjs';
 
 export interface AdaptiveHistoryPolicy {
@@ -990,29 +990,37 @@ export function replayAdaptiveHistory(input: {
           if ((singleDay || automaticWindow) && reference.radius > 0 && initialDays >= 23 && initialDays <= 157
             && !policy.schedule && policy.fixedDays === null && !placementFallback && observations === completions
             && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate
-            && completions.length >= (singleDay ? 5 : 7)
-            && (model.method === 'median' || model.method === 'exponential' || model.method === 'recentCadence')
+            && completions.length >= (singleDay ? 2 : 7)
+            && model.method !== 'monthlyDate' && model.method !== 'weekly'
             && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate
             && segmentUnits.get(segment)!.slice(-12).every(unit => unit.cadenceEvidence)) {
             const ordinary = singleDay ? dates[model.method]! : cadenceRecommendation?.date ?? reference.date;
-            const date = exactMonthlySlot(completions, initialDays, ordinary) as LocalDate | undefined;
-            if (date && (singleDay || Math.abs(daysBetween(ordinary, date)) > reference.radius)) {
+            // A weekend advance explaining every record takes priority over
+            // a near match even when the ordinary date is already correct.
+            const weekday = singleDay ? weekdayMonthlySlot(completions, initialDays) : undefined;
+            const checkCalendar = model.method === 'median' || model.method === 'exponential' || model.method === 'recentCadence'
+              || (singleDay && model.method === 'alternating' && completions.length >= 7);
+            const date = (weekday ?? (checkCalendar ? exactMonthlySlot(completions, initialDays, ordinary, singleDay) : undefined)) as LocalDate | undefined;
+            const change = date ? Math.abs(daysBetween(ordinary, date)) : 0;
+            if (date && change > (singleDay ? 0 : reference.radius) && change <= 7) {
               placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
               cadenceRecommendation = { date, reference: singleDay ? { date: ordinary, radius: 0 } : reference, confirmedMonthSlot: true };
             }
           }
           // Only a newly completed, automatic round can shift. Keep the original
           // reference for learning and let the allocator compare both reservations.
-          if ((singleDay || automaticWindow) && initialDays <= 21 && completions.length >= 4
+          if ((singleDay || automaticWindow) && (initialDays <= 21 || initialDays === 28) && completions.length >= 2
             && !policy.schedule && policy.fixedDays === null && !placementFallback && observations === completions
-            && model.method !== 'monthEnd' && model.method !== 'monthlyDate'
+            && model.method !== 'monthlyDate'
             && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate
             && !cadenceRecommendation?.confirmedWeeklyBreak && !cadenceRecommendation?.restoredWeeklySlot
             && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate
             && segmentUnits.get(segment)!.slice(-28).every(unit => unit.cadenceEvidence)) {
             const recent = completions.slice(-28);
             const gaps = recent.slice(1).map((date, i) => daysBetween(recent[i], date));
-            const next = repeatedCycleGap(gaps, initialDays);
+            const next = model.method === 'monthEnd' || initialDays === 28
+              ? establishedWeeks(gaps, initialDays)
+              : repeatedCycleGap(gaps, initialDays) ?? establishedWeeks(gaps, initialDays);
             const rule = dates[model.method]!;
             const radius = singleDay ? 0 : reference.radius;
             const ordinary = singleDay && !matchingWindow ? rule

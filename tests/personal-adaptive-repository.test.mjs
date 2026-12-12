@@ -2209,3 +2209,115 @@ test('Undo retains a learned weekday round and clears its slot when the new dail
   assert.deepEqual(restored.plan.displayedWindow, before.plan.displayedWindow);
   assert.equal(restored.plan.slot, null);
 });
+
+test('a monthly weekday advance needs an observed weekend, consistent dates and consecutive months', async () => {
+  const { weekdayMonthlySlot } = await import('../src/domain/scheduling/adaptive/recommendation/monthly-slot-distribution.mjs');
+  const dates = ['2026-01-15', '2026-02-13', '2026-03-13', '2026-04-15', '2026-05-15'];
+  assert.equal(weekdayMonthlySlot(dates, 30), '2026-06-15');
+  assert.equal(weekdayMonthlySlot([...dates, '2026-06-15', '2026-07-15'], 30), '2026-08-14');
+  assert.equal(weekdayMonthlySlot(dates.slice(-2), 30), undefined);
+  assert.equal(weekdayMonthlySlot(dates.with(1, '2026-02-15'), 30), undefined);
+  assert.equal(weekdayMonthlySlot(dates.with(4, '2026-06-15'), 30), undefined);
+  assert.equal(weekdayMonthlySlot(['2026-01-15', '2026-02-15', '2026-03-15', '2026-04-15', '2026-05-15'], 30), undefined);
+});
+
+test('an exception to a monthly rule requires a return to the rule and six matching months', async () => {
+  const { exactMonthlySlot } = await import('../src/domain/scheduling/adaptive/recommendation/monthly-slot-distribution.mjs');
+  const dates = ['2026-01-07', '2026-02-04', '2026-03-04', '2026-04-01', '2026-05-08', '2026-06-03', '2026-07-01'];
+  assert.equal(exactMonthlySlot(dates, 30, '2026-07-31', true), '2026-08-05');
+  assert.equal(exactMonthlySlot(dates, 30, '2026-07-31'), undefined);
+  assert.equal(exactMonthlySlot(dates.slice(1), 30, '2026-07-31', true), undefined);
+  assert.equal(exactMonthlySlot(dates.with(6, '2026-07-02'), 30, '2026-07-31', true), undefined);
+  assert.equal(exactMonthlySlot(['2026-01-07', '2026-02-04', '2026-03-04'], 30, '2026-04-03', true), undefined);
+});
+
+test('a longer weekly alternation needs the first interval to repeat', async () => {
+  const { repeatedCycleGap } = await import('../src/domain/scheduling/adaptive/recommendation/repeated-cycle.ts');
+  assert.equal(repeatedCycleGap([14, 21, 14, 21], 14), 14);
+  assert.equal(repeatedCycleGap([21, 14, 21, 14], 21), 21);
+  assert.equal(repeatedCycleGap([21, 14, 21], 14), 14);
+  assert.equal(repeatedCycleGap([21, 14], 14), undefined);
+  assert.equal(repeatedCycleGap([14, 7, 14], 14), undefined);
+  assert.equal(repeatedCycleGap([4, 3], 4), 4);
+  assert.equal(repeatedCycleGap([4, 3], 7), undefined);
+  assert.equal(repeatedCycleGap([14, 21, 14, 20], 14), undefined);
+  assert.equal(repeatedCycleGap([14, 28, 14, 28], 14), undefined);
+  assert.equal(repeatedCycleGap([14, 21, 14, 21], 10), undefined);
+});
+
+test('short intervals need support from actual completions and the configured cadence', async () => {
+  const { repeatedCycleGap } = await import('../src/domain/scheduling/adaptive/recommendation/repeated-cycle.ts');
+  assert.equal(repeatedCycleGap([3, 3], 3), 3);
+  assert.equal(repeatedCycleGap([3, 3], 5), undefined);
+  assert.equal(repeatedCycleGap([4, 4, 5], 4), 4);
+  assert.equal(repeatedCycleGap([4, 4, 6], 4), undefined);
+  assert.equal(repeatedCycleGap([4, 2, 3, 4], 3), 2);
+  assert.equal(repeatedCycleGap([4, 2, 3, 4], 4), undefined);
+});
+
+for (const { name, intervalDays, dates, expected } of [
+  { name: 'a recurring Friday advance takes priority over an almost exact date',
+    intervalDays: 30, dates: ['2026-01-16', '2026-02-16', '2026-03-16', '2026-04-16',
+      '2026-05-15', '2026-06-16', '2026-07-16'], expected: '2026-08-14' },
+  { name: 'a rotating two- and three-week interval keeps the same weekday',
+    intervalDays: 14, dates: ['2026-01-02', '2026-01-23', '2026-02-06', '2026-02-27', '2026-03-13'], expected: '2026-04-03' },
+]) {
+  test(`the recording screen applies and undoes a matching cadence — ${name}`, async t => {
+    const h = await fixture(t, () => [], dates[0], [6, 7]);
+    const chore = await repository.addPersonalChore(h.database, { name: '定期的な手入れ', intervalDays });
+    const read = () => readAdaptivePersonalInside(h.database, chore.id);
+    for (const date of dates.slice(0, -1)) {
+      h.clock(date);
+      assert.ok((await repository.recordPersonalChore(h.database, chore.id, date))?.adaptiveOperationId);
+    }
+    h.clock(dates.at(-1));
+    let snapshot = await h.snapshot();
+    const prior = await read();
+    const screen = screenHarness('src/features/planner/record-chore-screen.tsx', {
+      exportName: 'RecordChoreScreen', platform: process.env.HOUSEWORK_TEST_PLATFORM ?? 'ios', props: { onBack() {} }, mocks: {
+        '@/hooks/use-planner-data': { usePlannerData: () => ({ database: h.database, snapshot,
+          refresh: async () => { snapshot = await h.snapshot(); } }) },
+        '@/features/google-sync/coordinator': { syncGoogleTasksAfterLocalCompletion() {} },
+        '@/platform/storage/repository': repository,
+      },
+    });
+    t.after(() => screen.unmount());
+    await screen.change('家事名を検索', chore.name);
+    const row = () => screen.nodes().find(node => node.props.accessibilityRole === 'checkbox' && node.props.accessibilityLabel === chore.name);
+    assert.equal(row().props.accessibilityState.checked, false);
+    row().props.onPress();
+    await screen.flush();
+    assert.equal(row().props.accessibilityState.checked, true);
+    const entry = snapshot.scheduleEntries.find(row => row.choreId === chore.id);
+    assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], [expected, expected, expected]);
+    const view = await read();
+    assert.ok(view.plan.slot);
+    assert.ok(view.plan.monthlyFallback);
+    row().props.onPress();
+    await screen.flush();
+    assert.equal(row().props.accessibilityState.checked, false);
+    const restored = await read();
+    assert.deepEqual(restored.plan, prior.plan);
+    assert.equal(restored.planRevision, prior.planRevision);
+  });
+}
+
+test('a recurring weekday needs evidence of returning from an earlier shift', async () => {
+  const { repeatedCycleGap, establishedWeeks } = await import('../src/domain/scheduling/adaptive/recommendation/repeated-cycle.ts');
+  assert.equal(repeatedCycleGap([7, 8, 6, 8], 7), 6);
+  assert.equal(repeatedCycleGap([7, 7, 7, 8], 7), undefined);
+  assert.equal(repeatedCycleGap([7, 7, 7, 7, 11, 11, 11, 7], 7), 7);
+  assert.equal(repeatedCycleGap([7, 7, 7, 7, 11, 11, 7], 7), undefined);
+  assert.equal(repeatedCycleGap([3], 3), 3);
+  assert.equal(repeatedCycleGap([3], 4), undefined);
+  assert.equal(establishedWeeks([14, 14, 14, 14, 28, 28], 14), 14);
+  assert.equal(establishedWeeks([14, 14, 14, 14, 28, 27], 14), undefined);
+  assert.equal(establishedWeeks([14, 14, 14, 14, 14, 14, 28, 28, 28], 14), undefined);
+});
+
+test('two monthly dates can agree on a calendar day, but not on a competing four-week interval', async () => {
+  const { exactMonthlySlot } = await import('../src/domain/scheduling/adaptive/recommendation/monthly-slot-distribution.mjs');
+  assert.equal(exactMonthlySlot(['2026-01-16', '2026-02-16'], 30, '2026-03-18', true), '2026-03-16');
+  assert.equal(exactMonthlySlot(['2026-02-16', '2026-03-16'], 30, '2026-04-15', true), undefined);
+  assert.equal(exactMonthlySlot(['2026-01-16', '2026-02-16'], 30, '2026-03-18'), undefined);
+});

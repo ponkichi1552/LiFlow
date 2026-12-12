@@ -152,32 +152,76 @@ function nextDateMass(rules, issuedOn, samplesCount) {
   return { dailyMass, totalMass };
 }
 
+/** A regular monthly date brought forward to Friday if it lands on a weekend.
+ * Require an observed advance and agreement on the next date, including for
+ * months where the nominal date does not exist. Never infer a skipped month. */
+export function weekdayMonthlySlot(dates, initialDays) {
+  if (dates.length < 3 || initialDays < 23 || initialDays > 37) return;
+  const days = dates.slice(-12).map(toDay);
+  const months = days.map(calendarMonth);
+  if (months.some((month, i) => month !== months[0] + i)) return;
+  // With a short history, equal elapsed gaps have a simpler explanation.
+  if (days.length < 5 && days.slice(2).every((day, i) => day - days[i + 1] === days[1] - days[0])) return;
+  const nominal = (month, day) => Math.min(monthStart(month) + day - 1, monthEnd(month));
+  const adjusted = day => day - (weekday(day) === 0 ? 2 : weekday(day) === 6 ? 1 : 0);
+  let target;
+  for (let day = 1; day <= 31; day++) {
+    const scheduled = months.map(month => nominal(month, day));
+    if (!scheduled.every((date, i) => adjusted(date) === days[i])) continue;
+    if (scheduled.every((date, i) => date === days[i])) return;
+    const next = adjusted(nominal(months.at(-1) + 1, day));
+    if (target !== undefined && target !== next) return;
+    target = next;
+  }
+  if (target === undefined) return;
+  return new Date(target * dayMillis).toISOString().slice(0, 10);
+}
+
 /** Move a recommendation only if the recorded calendar rules all agree. */
-export function exactMonthlySlot(dates, initialDays, ordinary) {
-  if (dates.length < 5) return;
+export function exactMonthlySlot(dates, initialDays, ordinary, singleDay = false) {
+  if (dates.length < (singleDay ? 2 : 5)) return;
   const days = dates.slice(-12).map(toDay);
   const months = days.map(calendarMonth);
   const stride = months[1] - months[0];
-  if (stride < 1 || stride > 5 || Math.abs(initialDays - stride * 30) > 7
+  if (stride < 1 || stride > 5 || (days.length < 5 && stride !== 1) || Math.abs(initialDays - stride * 30) > 7
     || months.some((month, i) => month !== months[0] + i * stride)) return;
 
   // An elapsed interval or a repeating sequence of intervals can look monthly
   // for a while. Require the calendar to explain a change in that sequence.
   const gaps = days.slice(1).map((day, i) => day - days[i]);
+  // With just two months, use only a repeated day of the month or
+  // two month ends. A whole-week interval is too ambiguous this early.
+  if (days.length === 2) {
+    const sameDate = days[0] - monthStart(months[0]) === days[1] - monthStart(months[1]);
+    if (gaps[0] % 7 === 0 || (!sameDate && !days.every((day, i) => day === monthEnd(months[i])))) return;
+  }
   for (let period = 1; period * 2 <= gaps.length; period++) {
     if (gaps.every((gap, i) => gap === gaps[i % period])) return;
   }
 
   const history = months.map(rulesForMonth);
   const next = rulesForMonth(months.at(-1) + stride);
-  let target;
+  // A single exception need not erase a recurring monthly slot. Require
+  // six exact matches, including the latest completion. Prefer unanimous
+  // rules and abstain if equally well supported rules disagree.
+  const tolerateOne = singleDay && stride === 1 && days.length >= 7;
+  let best = tolerateOne ? 1 : 0;
+  const targets = new Set();
   for (const [index, rule] of next.entries()) {
-    if (!history.every((rules, i) => rules[index].day === days[i])) continue;
-    if (target !== undefined && target !== rule.day) return;
-    target = rule.day;
+    if (history.at(-1)[index].day !== days.at(-1)) continue;
+    let missed = 0;
+    for (let i = 0; i < days.length && missed <= best; i++) {
+      if (history[i][index].day !== days[i]) missed++;
+    }
+    if (missed > best) continue;
+    if (missed < best) targets.clear();
+    best = missed;
+    targets.add(rule.day);
   }
+  if (targets.size !== 1) return;
+  const [target] = targets;
   const current = toDay(ordinary);
-  if (target === undefined || target === current || Math.abs(target - current) > 7) return;
+  if (target === current || Math.abs(target - current) > 7) return;
   return new Date(target * dayMillis).toISOString().slice(0, 10);
 }
 
