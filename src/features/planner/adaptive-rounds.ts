@@ -68,16 +68,22 @@ export function planPersonalAdaptiveRounds(input: {
     const automaticDate = anchor && !protectedRound && !previous?.manualDate && !schedule?.calendarTiming;
     const retainedRecommendation: AdaptiveHistoryState['cadenceRecommendation'] = trigger === 'replan' && previous?.cadenceReference
       ? { date: previous.originalBaseDate, reference: previous.cadenceReference } : undefined;
-    const candidate = state.cadenceRecommendation ?? retainedRecommendation;
     const explicitWidth = chore.userWindowRadiusDays;
+    const keepOrdinary = explicitWidth === undefined && state.cadenceRecommendation?.confirmedMonthSlot
+      && (personalChoreUsesWeather(chore) || chore.applianceId || chore.applianceCareSource);
+    const candidate = keepOrdinary ? state.placementFallback?.originalRecommendation : state.cadenceRecommendation ?? retainedRecommendation;
     // A zero-width window can keep its width while the next automatic completion moves past an observed weekly break.
     const confirmedWeeklyBreak = trigger === 'complete' && !previous && fixedDaily && explicitWidth === 0
       && state.policy.fixedDays === null && !schedule && state.cadenceRecommendation?.confirmedWeeklyBreak === true
       && state.cadenceRecommendation.reference.radius === 0;
     const matchingWindow = explicitWidth !== undefined && !fixedDaily && state.policy.initialDays[state.policy.mode] !== 1
       && state.policy.fixedDays === null && !schedule && candidate?.reference.radius === explicitWidth;
-    const maximumAdjustment = candidate?.restoredBeforeWeeklyAnchor ? 14 : candidate?.restoredAlternatingSlot ? 4 : candidate?.restoredWeeklySlot ? 3 : 2;
-    const freshRecommendation = matchingWindow && trigger === 'complete' && !previous && state.cadenceRecommendation
+    const maximumAdjustment = candidate?.restoredBeforeWeeklyAnchor ? 14 : candidate?.confirmedMonthSlot || candidate?.confirmedCycle ? 7
+      : candidate?.restoredAlternatingSlot ? 4 : candidate?.restoredWeeklySlot ? 3 : 2;
+    const repeatedSingleDay = candidate?.confirmedCycle && explicitWidth === 0 && candidate.reference.radius === 0
+      && state.policy.fixedDays === null && !schedule;
+    const freshRecommendation = (matchingWindow || repeatedSingleDay) && trigger === 'complete' && !previous && state.cadenceRecommendation
+      && (!candidate?.confirmedMonthSlot || chore.customPersonal && !personalChoreUsesWeather(chore))
       && Math.abs(daysBetween(baseDate, state.cadenceRecommendation.date)) <= maximumAdjustment
       && addDays(baseDate, -explicitWidth) > input.today && addDays(state.cadenceRecommendation.date, -explicitWidth) > input.today;
     const retainedMatchingWindow = matchingWindow && trigger === 'replan' && previous?.cadenceReference?.radius === explicitWidth

@@ -14,10 +14,11 @@ import { coverMonthEnd, retainsLearnedLastWeekday } from './recommendation/retai
 import { continueAlternation } from './recommendation/continue-alternation.mjs';
 import { nextAfterCompletedWeeklySlot, recoverBeforeWeeklyAnchor, selectWeeklyReturn } from './recommendation/early-weekly-rotation.mjs';
 import { confirmedResumption } from './recommendation/confirmed-resumption.mjs';
-import { recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
+import { exactMonthlySlot, recommendMonthlySlot } from './recommendation/monthly-slot-distribution.mjs';
 import { additionalMonthlyDate } from './recommendation/monthly-cadence-transition.mjs';
 import { weeklyMultipleCandidate } from './recommendation/weekly-multiple.mjs';
 import { supportedRefit } from './recommendation/supported-monthly-refit.mjs';
+import { repeatedCycleGap } from './recommendation/repeated-cycle.ts';
 import { corroboratedMonthlyPair } from './recommendation/corroborated-monthly-pair.mjs';
 
 export interface AdaptiveHistoryPolicy {
@@ -86,6 +87,8 @@ export interface AdaptiveHistoryState {
     date: LocalDate;
     reference: PersonalCadenceReference;
     confirmedWeeklyBreak?: true;
+    confirmedMonthSlot?: true;
+    confirmedCycle?: true;
     restoredWeeklySlot?: true;
     restoredAlternatingSlot?: true;
     restoredBeforeWeeklyAnchor?: true;
@@ -978,6 +981,49 @@ export function replayAdaptiveHistory(input: {
             if (next) {
               placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
               cadenceRecommendation = { date: next, reference: cadenceRecommendation?.reference ?? reference };
+            }
+          }
+          // An automatic window only needs a correction if it misses the
+          // calendar date. Wait for two cycles of a possible three-gap rotation.
+          const singleDay = input.recoveryWindowRadius === 0;
+          const automaticWindow = input.recoveryWindowRadius === undefined && reference.radius < 7;
+          if ((singleDay || automaticWindow) && reference.radius > 0 && initialDays >= 23 && initialDays <= 157
+            && !policy.schedule && policy.fixedDays === null && !placementFallback && observations === completions
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate
+            && completions.length >= (singleDay ? 5 : 7)
+            && (model.method === 'median' || model.method === 'exponential' || model.method === 'recentCadence')
+            && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate
+            && segmentUnits.get(segment)!.slice(-12).every(unit => unit.cadenceEvidence)) {
+            const ordinary = singleDay ? dates[model.method]! : cadenceRecommendation?.date ?? reference.date;
+            const date = exactMonthlySlot(completions, initialDays, ordinary) as LocalDate | undefined;
+            if (date && (singleDay || Math.abs(daysBetween(ordinary, date)) > reference.radius)) {
+              placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
+              cadenceRecommendation = { date, reference: singleDay ? { date: ordinary, radius: 0 } : reference, confirmedMonthSlot: true };
+            }
+          }
+          // Only a newly completed, automatic round can shift. Keep the original
+          // reference for learning and let the allocator compare both reservations.
+          if ((singleDay || automaticWindow) && initialDays <= 21 && completions.length >= 4
+            && !policy.schedule && policy.fixedDays === null && !placementFallback && observations === completions
+            && model.method !== 'monthEnd' && model.method !== 'monthlyDate'
+            && !cadenceRecommendation?.reference.recoveredAfterExpiry && !cadenceRecommendation?.lateReceiptOriginalDate
+            && !cadenceRecommendation?.confirmedWeeklyBreak && !cadenceRecommendation?.restoredWeeklySlot
+            && pinnedClockAt(Date.parse(lastPlanEvent.recordedAt), lastPlanEvent.timeZone).date === lastCompletedDate
+            && segmentUnits.get(segment)!.slice(-28).every(unit => unit.cadenceEvidence)) {
+            const recent = completions.slice(-28);
+            const gaps = recent.slice(1).map((date, i) => daysBetween(recent[i], date));
+            const next = repeatedCycleGap(gaps, initialDays);
+            const rule = dates[model.method]!;
+            const radius = singleDay ? 0 : reference.radius;
+            const ordinary = singleDay && !matchingWindow ? rule
+              : cadenceRecommendation?.date ?? (singleDay ? rule : reference.date);
+            if (next && next > radius) {
+              const date = addDays(lastCompletedDate, next);
+              const change = Math.abs(daysBetween(ordinary, date));
+              if (change > radius && change <= 7 && (!singleDay || Math.abs(daysBetween(rule, date)) <= 7)) {
+                placementFallback = { originalRecommendation: cadenceRecommendation, preserveWindowWidth: true, requireNominalWindow: true };
+                cadenceRecommendation = { date, reference: singleDay ? { date: rule, radius: 0 } : reference, confirmedCycle: true };
+              }
             }
           }
           if (Object.keys(recommendation.alternatives).length) {

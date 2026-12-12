@@ -72,6 +72,16 @@ function allocate(input: PersonalAdaptiveContext, geometry: Geometry, views: Rea
     const { roundId, state, trigger, previous } = request;
     if (trigger === 'complete' && !previous && state.placementFallback?.preserveWindowWidth) {
       const { originalRecommendation, originalLearnedBaseDate } = state.placementFallback;
+      if (state.cadenceRecommendation?.confirmedCycle) {
+        // The ordinary plan must keep its weekly availability search when a proposed day is busy.
+        const ordinary = { ...request, state: { ...state, placementFallback: undefined, cadenceRecommendation: originalRecommendation } };
+        const { chore } = request;
+        if (personalChoreUsesWeather(chore) || chore.applianceId || chore.applianceCareSource
+          || chore.userWindowRadiusDays !== undefined && !chore.customPersonal) return ordinary;
+        requireNominalWindow.add(roundId);
+        ordinaryRequests.set(roundId, ordinary);
+        return request;
+      }
       if (state.placementFallback.requireNominalWindow) requireNominalWindow.add(roundId);
       ordinaryRequests.set(roundId, { ...request, state: { ...state, cadenceRecommendation: originalRecommendation,
         ...(originalLearnedBaseDate ? { learnedBaseDate: originalLearnedBaseDate } : {}) } });

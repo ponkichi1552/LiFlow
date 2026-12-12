@@ -158,6 +158,190 @@ test('recording an every-other-week chore keeps its next period when an alternat
   assert.deepEqual((await readAdaptivePersonalInside(h.database, id)).plan, previous.plan);
 });
 
+for (const blocked of [false, true]) {
+  test(`a single-day calendar habit ${blocked ? 'keeps its ordinary day when booked' : 'follows the second Sunday'} and undoes exactly`, async t => {
+    const dates = ['2003-01-12', '2003-02-09', '2003-03-09', '2003-04-13', '2003-05-11', '2003-06-08'];
+    const h = await fixture(t, () => [], dates[0]);
+    const { id } = await repository.addPersonalChore(h.database, { name: '月ごとの手入れ', intervalDays: 30 });
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    for (const date of dates.slice(0, -1)) {
+      h.clock(date);
+      assert.ok((await repository.recordPersonalChore(h.database, id, date))?.adaptiveOperationId);
+    }
+    h.clock(dates.at(-1));
+    const book = () => saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+      ...newEventDraft('2003-07-13', getDeviceTimeZone()), title: '終日外出', startMinute: 0, endMinute: 1439,
+    } });
+    if (blocked) await book();
+    const prior = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, dates.at(-1));
+    assert.ok(receipt?.adaptiveOperationId);
+    const check = async expected => {
+      const entry = (await h.snapshot()).scheduleEntries.find(row => row.choreId === id);
+      assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], [expected, expected, expected]);
+      const view = await read();
+      assert.ok(view.plan.slot);
+      assert.equal(view.plan.displayedWindow, null);
+      assert.equal(view.state.placementFallback, undefined);
+    };
+    await check(blocked ? '2003-07-06' : '2003-07-13');
+    if (!blocked) {
+      await book();
+      await check('2003-07-06');
+    }
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, prior.plan);
+    assert.equal(restored.planRevision, prior.planRevision);
+  });
+}
+
+test('a single-day calendar habit cannot override equal or alternating gaps or a missing month', async () => {
+  const { exactMonthlySlot } = await import('../src/domain/scheduling/adaptive/recommendation/monthly-slot-distribution.mjs');
+  assert.equal(exactMonthlySlot(['2025-01-11', '2025-02-08', '2025-03-08', '2025-04-05', '2025-05-03'], 28, '2025-05-31'), undefined);
+  assert.equal(exactMonthlySlot(['2025-03-01', '2025-04-05', '2025-05-03', '2025-06-07', '2025-07-05'], 30, '2025-08-09'), undefined);
+  assert.equal(exactMonthlySlot(['2025-01-11', '2025-02-08', '2025-03-08', '2025-05-10', '2025-06-14'], 30, '2025-07-19'), undefined);
+});
+
+for (const kind of ['catalog', 'booked', 'weather', 'appliance', 'explicit']) {
+  test(`an automatic window can follow the last Thursday while respecting placement and settings — ${kind}`, async t => {
+    const dates = ['1979-09-27', '1979-10-25', '1979-11-29', '1979-12-27', '1980-01-31',
+      '1980-02-28', '1980-03-27', '1980-04-24', '1980-05-29', '1980-06-26'];
+    const recipe = kind === 'weather' ? 'liflow-catalog-6.075' : 'liflow-catalog-6.014';
+    const h = await fixture(t, chores => kind === 'appliance' ? [] : [chores.find(c => c.personalRecipeId === recipe)], dates[0], [6, 7]);
+    let id = h.definitions[0]?.id;
+    if (kind === 'weather') await repository.updatePlannerSettings(h.database, {
+      frequencyMode: 'relaxed', restDays: [6, 7], heavyDailyLimit: 2, normalDailyLimit: 3,
+    });
+    if (kind === 'explicit') await repository.updateChoreDefinition(h.database, { ...h.definitions[0], userWindowRadiusDays: 2 });
+    if (kind === 'appliance') {
+      const product = { manufacturer: 'QA', productName: '清掃機', modelNumber: 'MODEL-A', manualUrl: 'uploaded-manual:fixture' };
+      const task = { name: 'フィルター清掃', recommendedIntervalDays: 30, steps: ['清掃する'], tools: ['布'],
+        safetyCautions: [], evidence: [], estimatedMinutes: 15 };
+      const analysis = { manufacturer: 'QA', model: 'MODEL-A', tasks: [task], analyzedAt: new Date().toISOString(), requiresUserReview: true };
+      const result = await repository.saveReviewedApplianceCare(h.database, product, analysis, [{ task }]);
+      id = (await h.snapshot()).chores.find(chore => chore.applianceId === result.applianceId).id;
+    }
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    const shown = async () => (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id);
+    let prior, receipt;
+    for (const date of dates) {
+      h.clock(date);
+      if (kind === 'booked' && date === dates.at(-1)) {
+        for (let day = 0; day < 5; day++) await saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+          ...newEventDraft(addDays('1980-07-29', day), getDeviceTimeZone()), title: '終日外出', startMinute: 0, endMinute: 1439,
+        } });
+      }
+      prior = await read();
+      receipt = kind === 'appliance' ? await repository.completeChoreWithReceipt(h.database, await shown())
+        : await repository.recordPersonalChore(h.database, id, date);
+      assert.ok(receipt);
+    }
+    const entry = await shown();
+    const view = await read();
+    assert.equal(view.state.policy.initialDays[view.state.policy.mode], 30);
+    assert.ok(view.plan.slot);
+    assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], kind === 'catalog'
+      ? ['1980-08-02', '1980-07-29', '1980-08-02'] : kind === 'explicit'
+        ? ['1980-07-26', '1980-07-22', '1980-07-26'] : ['1980-07-26', '1980-07-24', '1980-07-28']);
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, prior.plan);
+    assert.equal(restored.planRevision, prior.planRevision);
+  });
+}
+
+for (const blocked of ['never', 'before', 'after']) {
+  test(`a repeating cycle keeps the two observed weekdays and falls back on a booking — ${blocked}`, async t => {
+    const dates = ['2026-03-07', '2026-03-10', '2026-03-14', '2026-03-17'];
+    const h = await fixture(t, () => [], dates[0], [6, 7]);
+    const { id } = await repository.addPersonalChore(h.database, { name: '週2回の手入れ', intervalDays: 4 });
+    const book = () => saveCalendarEvent(h.database, { expectedRevision: 0, value: {
+      ...newEventDraft('2026-03-21', getDeviceTimeZone()), title: '終日外出', startMinute: 0, endMinute: 1439,
+    } });
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    const check = async expected => {
+      const entry = (await h.snapshot()).scheduleEntries.find(row => row.choreId === id);
+      assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], [expected, expected, expected]);
+      const view = await read();
+      assert.ok(view.plan.slot);
+      assert.equal(view.plan.displayedWindow, null);
+      assert.equal(view.state.placementFallback, undefined);
+    };
+    for (const date of dates.slice(0, -1)) {
+      h.clock(date);
+      assert.ok((await repository.recordPersonalChore(h.database, id, date))?.adaptiveOperationId);
+    }
+    h.clock(dates.at(-1));
+    if (blocked === 'before') await book();
+    const prior = await read();
+    const receipt = await repository.recordPersonalChore(h.database, id, dates.at(-1));
+    await check(blocked === 'before' ? '2026-03-20' : '2026-03-21');
+    if (blocked === 'after') {
+      await book();
+      await check('2026-03-20');
+    }
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    const restored = await read();
+    assert.deepEqual(restored.plan, prior.plan);
+    assert.equal(restored.planRevision, prior.planRevision);
+  });
+}
+
+for (const kind of ['catalog', 'weather', 'appliance', 'fixed', 'explicit']) {
+  test(`a repeating cycle follows weekends while respecting the chore and its settings — ${kind}`, async t => {
+    const dates = ['2026-03-07', '2026-03-08', '2026-03-14', '2026-03-15', '2026-03-21', '2026-03-22', '2026-03-28'];
+    const recipe = kind === 'weather' ? 'liflow-catalog-6.016' : 'liflow-catalog-6.001';
+    const h = await fixture(t, chores => kind === 'catalog' || kind === 'weather'
+      ? [chores.find(c => c.personalRecipeId === recipe)] : [], dates[0], [6, 7]);
+    let id = h.definitions[0]?.id;
+    if (kind === 'appliance') {
+      const product = { manufacturer: 'QA', productName: '清掃機', modelNumber: 'MODEL-A', manualUrl: 'uploaded-manual:fixture' };
+      const task = { name: 'フィルター清掃', recommendedIntervalDays: 7, steps: ['清掃する'], tools: ['布'],
+        safetyCautions: [], evidence: [], estimatedMinutes: 15 };
+      const analysis = { manufacturer: 'QA', model: 'MODEL-A', tasks: [task], analyzedAt: new Date().toISOString(), requiresUserReview: true };
+      const result = await repository.saveReviewedApplianceCare(h.database, product, analysis, [{ task }]);
+      id = (await h.snapshot()).chores.find(chore => chore.applianceId === result.applianceId).id;
+    } else if (!id) {
+      const chore = await repository.addPersonalChore(h.database, { name: '週末の手入れ', intervalDays: 4 });
+      id = chore.id;
+      if (kind === 'fixed') await repository.updateChoreSettings(h.database, id, { cycleDays: 4 });
+      else await repository.updateChoreDefinition(h.database, { ...chore, userWindowRadiusDays: 1 });
+    }
+    const shown = async () => (await h.snapshot()).scheduleEntries.find(entry => entry.choreId === id);
+    const read = () => readAdaptivePersonalInside(h.database, id);
+    let prior, receipt;
+    for (const date of dates) {
+      h.clock(date);
+      prior = await read();
+      receipt = kind === 'appliance' ? await repository.completeChoreWithReceipt(h.database, await shown())
+        : await repository.recordPersonalChore(h.database, id, date);
+      assert.ok(receipt);
+    }
+    const entry = await shown();
+    const view = await read();
+    assert.ok(view.plan.slot);
+    assert.equal(view.state.validUnitCount, kind === 'fixed' ? 0 : dates.length);
+    const day = kind === 'catalog' ? '2026-03-29' : kind === 'fixed' ? '2026-04-01' : '2026-04-04';
+    assert.deepEqual([entry.suggestedDate, entry.windowStart, entry.windowEnd], kind === 'explicit'
+      ? [day, '2026-04-03', '2026-04-05'] : [day, day, day]);
+    if (kind === 'catalog') assert.equal(view.plan.monthlyFallback.date, '2026-04-04');
+    assert.equal(await repository.undoCompletionReceipt(h.database, receipt), true);
+    assert.deepEqual((await read()).plan, prior.plan);
+  });
+}
+
+test('a repeating cycle needs independent support after a skipped slot or a temporary change', async () => {
+  const { repeatedCycleGap } = await import('../src/domain/scheduling/adaptive/recommendation/repeated-cycle.ts');
+  assert.equal(repeatedCycleGap([3, 4, 3, 4, 3, 4, 7], 4), 3);
+  assert.equal(repeatedCycleGap([4, 8, 7, 3, 4, 8, 7, 3], 6), 4);
+  assert.equal(repeatedCycleGap([7, 7, 7, 7, 12, 12], 7), undefined);
+  assert.equal(repeatedCycleGap([7, 7, 7, 7, 12, 12, 12], 7), 12);
+  assert.equal(repeatedCycleGap([7, 7, 7, 7, 12, 12, 12, 7, 7], 7), 7);
+  assert.equal(repeatedCycleGap([1, 1, 1, 1], 1), undefined);
+  assert.equal(repeatedCycleGap([1, 6, 0, 1, 6], 4), undefined);
+});
+
 test('a monthly calendar slot adapts to the number of days in the month without widening the issued window', async t => {
   const originalZone = process.env.TZ;
   process.env.TZ = 'America/New_York';

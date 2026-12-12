@@ -152,6 +152,35 @@ function nextDateMass(rules, issuedOn, samplesCount) {
   return { dailyMass, totalMass };
 }
 
+/** Move a recommendation only if the recorded calendar rules all agree. */
+export function exactMonthlySlot(dates, initialDays, ordinary) {
+  if (dates.length < 5) return;
+  const days = dates.slice(-12).map(toDay);
+  const months = days.map(calendarMonth);
+  const stride = months[1] - months[0];
+  if (stride < 1 || stride > 5 || Math.abs(initialDays - stride * 30) > 7
+    || months.some((month, i) => month !== months[0] + i * stride)) return;
+
+  // An elapsed interval or a repeating sequence of intervals can look monthly
+  // for a while. Require the calendar to explain a change in that sequence.
+  const gaps = days.slice(1).map((day, i) => day - days[i]);
+  for (let period = 1; period * 2 <= gaps.length; period++) {
+    if (gaps.every((gap, i) => gap === gaps[i % period])) return;
+  }
+
+  const history = months.map(rulesForMonth);
+  const next = rulesForMonth(months.at(-1) + stride);
+  let target;
+  for (const [index, rule] of next.entries()) {
+    if (!history.every((rules, i) => rules[index].day === days[i])) continue;
+    if (target !== undefined && target !== rule.day) return;
+    target = rule.day;
+  }
+  const current = toDay(ordinary);
+  if (target === undefined || target === current || Math.abs(target - current) > 7) return;
+  return new Date(target * dayMillis).toISOString().slice(0, 10);
+}
+
 /** Choose a better-supported calendar date without widening the existing window. */
 export function recommendMonthlySlot({ dates, issuedOn, ordinary, radius, initialDays }) {
   if (!Number.isInteger(initialDays) || initialDays < 12 || initialDays > 34
