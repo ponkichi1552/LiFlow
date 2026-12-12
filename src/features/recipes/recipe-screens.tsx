@@ -140,7 +140,7 @@ function RecipeMenuCard({ menu, candidates, plan, meal, servings, preview, onRep
   const { fontScale } = useWindowDimensions();
   const { items, start, minutes, usesCookedRice, nutrition } = menu;
   const needsWarmRice = items.some(({ recipe }) => recipe.ingredients.some(([name]) => name === '温かいごはん'));
-  const prepNotes = [...new Set(items.map(({ recipe }) => recipe.menuPrepNote).filter(Boolean))];
+  const prepNotes = [...new Set(items.flatMap(({ recipe }) => [recipe.menuPrepNote, servings >= 3 ? recipe.largePortionNote : undefined]).filter(Boolean))];
   const replacementChoices = useMemo(() => new Map(items.map(({ recipe }) =>
     [recipe.id, mealMenuReplacements(candidates, menu, recipe.id)])), [candidates, items, menu]);
   const format = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`;

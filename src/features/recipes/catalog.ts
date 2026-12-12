@@ -23,6 +23,7 @@ export type Recipe = {
   maxServings: 2 | 4;
   menuOnly?: true;
   menuPrepNote?: string;
+  largePortionNote?: string;
   portionMinutes?: readonly [one: number, two: number, three: number, four: number];
   ingredients: readonly RecipeIngredient[];
   steps: readonly string[];

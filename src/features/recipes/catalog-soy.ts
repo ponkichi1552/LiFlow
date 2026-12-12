@@ -5,7 +5,7 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'tomato-egg-rice-bowl', title: 'トマトと卵のごま油丼', category: 'ごはんもの', flavor: '塩・ごま',
     mainIngredient: '卵', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 11, maxServings: 4, portionMinutes: [9, 11, 13, 15],
-    menuPrepNote: '炊いたごはんを使う。3〜4人分は大きめのフライパンで作る',
+    largePortionNote: '大きめのフライパンで作る',
     ingredients: [
       ['温かいごはん', 400, 'g'], ['卵', 4, '個'], ['トマト', 260, 'g'], ['長ねぎ', 30, 'g'],
       ['ごま油', 2, '小さじ'], ['しょうゆ', 2, '小さじ'], ['白いりごま', 2, '小さじ'],
@@ -20,7 +20,7 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'spinach-egg-nori-bowl', title: 'ほうれん草と炒り卵ののり丼', category: 'ごはんもの', flavor: 'しょうゆ・ごま',
     mainIngredient: '卵', meals: ['breakfast', 'lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 11, maxServings: 4, portionMinutes: [9, 11, 13, 15],
-    menuPrepNote: '炊いたごはんを使う。3〜4人分は大きめのフライパンで作る',
+    largePortionNote: '大きめのフライパンで作る',
     ingredients: [
       ['温かいごはん', 360, 'g'], ['卵', 4, '個'], ['ほうれん草', 180, 'g'], ['焼きのり', 1, '枚'],
       ['水', 2, '大さじ'], ['ごま油', 2, '小さじ'], ['しょうゆ', 2, '小さじ'], ['白いりごま', 2, '小さじ'],
@@ -35,7 +35,6 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'cabbage-egg-ankake-rice', title: 'キャベツと卵のあんかけ丼', category: 'ごはんもの', flavor: 'しょうゆ',
     mainIngredient: '卵', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 12, maxServings: 4, portionMinutes: [10, 12, 15, 17],
-    menuPrepNote: '炊いたごはんを使う',
     ingredients: [
       ['温かいごはん', 360, 'g'], ['卵', 4, '個'], ['キャベツ', 200, 'g'], ['にんじん', 50, 'g'],
       ['中華だし（食塩不使用）', 180, 'ml'], ['しょうゆ', 2, '小さじ'], ['片栗粉', 2, '小さじ'],
@@ -80,7 +79,7 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'tofu-tomato-lemon-rice', title: '豆腐とトマトのレモンしょうゆ丼', category: 'ごはんもの', flavor: 'レモン',
     mainIngredient: '豆腐', meals: ['breakfast', 'lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 8, maxServings: 4, portionMinutes: [7, 8, 10, 12],
-    menuPrepNote: '炊いたごはんと、そのまま食べられる千切りキャベツを使う',
+    menuPrepNote: 'そのまま食べられる千切りキャベツを使う',
     ingredients: [
       ['温かいごはん', 400, 'g'], ['木綿豆腐', 320, 'g'], ['トマト', 180, 'g'], ['千切りキャベツ', 100, 'g'],
       ['青じそ', 4, '枚'], ['レモン汁', 15, 'g'], ['しょうゆ', 2, '小さじ'], ['オリーブ油', 2, '小さじ'],
@@ -95,7 +94,6 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'tofu-ginger-soboro-bowl', title: '豆腐とにんじんのしょうがそぼろ丼', category: 'ごはんもの', flavor: 'しょうゆ',
     mainIngredient: '豆腐', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 13, maxServings: 4, portionMinutes: [11, 13, 16, 18],
-    menuPrepNote: '炊いたごはんを使う',
     ingredients: [
       ['温かいごはん', 360, 'g'], ['木綿豆腐', 350, 'g'], ['にんじん', 80, 'g'], ['玉ねぎ', 80, 'g'],
       ['しょうが', 8, 'g'], ['しょうゆ', 1, '大さじ'], ['みりん', 1, '大さじ'], ['油', 2, '小さじ'],
@@ -110,7 +108,7 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'tofu-komatsuna-ankake-udon', title: '豆腐と小松菜のとろみうどん', category: '麺', flavor: 'しょうゆ',
     mainIngredient: '豆腐', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 12, maxServings: 4, portionMinutes: [10, 12, 14, 15],
-    menuPrepNote: '3〜4人分はうどんを大きめの鍋でまとめて温める',
+    largePortionNote: 'うどんを大きめの鍋でまとめて温める',
     ingredients: [
       ['冷凍うどん', 440, 'g'], ['木綿豆腐', 320, 'g'], ['小松菜', 140, 'g'], ['にんじん', 70, 'g'],
       ['かつおだし（食塩不使用）', 420, 'ml'], ['しょうゆ', 1, '大さじ'], ['みりん', 1, '大さじ'],
@@ -168,7 +166,6 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'tofu-tomato-powder-curry', title: '豆腐とトマトのカレーライス', category: 'ごはんもの', flavor: 'カレー',
     mainIngredient: '豆腐', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 15, maxServings: 4, portionMinutes: [13, 15, 18, 20],
-    menuPrepNote: '炊いたごはんを使う',
     ingredients: [
       ['温かいごはん', 360, 'g'], ['木綿豆腐', 320, 'g'], ['カットトマト缶', 240, 'g'], ['玉ねぎ', 100, 'g'],
       ['しょうが', 8, 'g'], ['カレー粉', 2, '小さじ'], ['油', 2, '小さじ'], ['みそ', 2, '小さじ'],
@@ -183,7 +180,7 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'natto-tomato-shiso-rice', title: '納豆とトマトの青じそ丼', category: 'ごはんもの', flavor: 'しょうゆ・ごま',
     mainIngredient: '納豆', meals: ['breakfast', 'lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 7, maxServings: 4, portionMinutes: [6, 7, 8, 10],
-    menuPrepNote: '炊いたごはんと、そのまま食べられる千切りキャベツを使う',
+    menuPrepNote: 'そのまま食べられる千切りキャベツを使う',
     ingredients: [
       ['温かいごはん', 400, 'g'], ['納豆', 130, 'g'], ['トマト', 180, 'g'], ['千切りキャベツ', 100, 'g'],
       ['青じそ', 6, '枚'], ['しょうゆ', 2, '小さじ'], ['ごま油', 2, '小さじ'], ['白いりごま', 2, '小さじ'],
@@ -197,7 +194,6 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'natto-cabbage-carrot-fried-rice', title: '納豆とキャベツのチャーハン', category: 'ごはんもの', flavor: 'しょうゆ',
     mainIngredient: '納豆', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 12, maxServings: 4, portionMinutes: [10, 12, 16, 19],
-    menuPrepNote: '炊いたごはんを使う',
     ingredients: [
       ['温かいごはん', 360, 'g'], ['納豆', 100, 'g'], ['卵', 2, '個'], ['キャベツ', 140, 'g'], ['にんじん', 55, 'g'],
       ['油', 1, '大さじ'], ['しょうゆ', 2, '小さじ'],
@@ -212,7 +208,7 @@ export const soyRecipes: readonly Recipe[] = [
     id: 'natto-daikon-chilled-udon', title: 'おろし納豆とトマトの冷やしうどん', category: '麺', flavor: 'しょうゆ・ごま',
     mainIngredient: '納豆', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
     minutes: 11, maxServings: 4, portionMinutes: [9, 11, 13, 15],
-    menuPrepNote: '3〜4人分はうどんを大きめの鍋でまとめて温める',
+    largePortionNote: 'うどんを大きめの鍋でまとめて温める',
     ingredients: [
       ['冷凍うどん', 440, 'g'], ['納豆', 140, 'g'], ['大根', 180, 'g'], ['ミニトマト', 120, 'g'],
       ['かつおだし（食塩不使用）', 100, 'ml'], ['しょうゆ', 1, '大さじ'],

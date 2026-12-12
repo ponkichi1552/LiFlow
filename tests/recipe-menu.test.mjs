@@ -237,6 +237,13 @@ for (const platform of ['ios', 'android']) {
     t.after(() => screen.unmount());
     await screen.press('献立');
     for (const menu of suggestions) assert.ok(screen.text().includes(menu.items[0].recipe.title));
+    assert.doesNotMatch(screen.text(), /炊いたごはんと、そのまま/);
+    assert.match(screen.text(), /大きめの鍋/);
+    await screen.press('献立の人数、4人分');
+    await screen.press('2人分');
+    assert.doesNotMatch(screen.text(), /大きめの鍋|3〜4人分/);
+    await screen.press('献立の人数、2人分');
+    await screen.press('4人分');
     const first = suggestions[0].items[0].recipe;
     await screen.press(first.title + 'を入れ替え');
     const choice = mealMenuReplacements(candidates, suggestions[0], first.id)[0];
