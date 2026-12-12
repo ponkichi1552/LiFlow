@@ -1,5 +1,5 @@
 import { breakfastRecipes } from './catalog-breakfast.ts';
-import { familyRecipes } from './catalog-family.ts';
+import { familyRecipes, tacoRiceVariations } from './catalog-family.ts';
 import { soyRecipes } from './catalog-soy.ts';
 import { sideRecipes } from './catalog-sides.ts';
 
@@ -14,6 +14,9 @@ export function isMeal(value: unknown): value is Meal {
 export type Recipe = {
   id: string;
   title: string;
+  baseId?: string;
+  variation?: string;
+  changeNote?: string;
   category: string;
   flavor: string;
   mainIngredient: string;
@@ -328,6 +331,20 @@ export const recipes: readonly Recipe[] = [
   },
   ...breakfastRecipes, ...soyRecipes, ...sideRecipes, ...familyRecipes,
 ];
+
+// Search and recommendations keep one entry per dish. Saved choices retain the exact version.
+export const recipeVariations = tacoRiceVariations;
+export const allRecipeVersions = [...recipes, ...recipeVariations];
+const recipesById = new Map(allRecipeVersions.map(recipe => [recipe.id, recipe]));
+export function baseRecipeId(id: string) {
+  return recipesById.get(id)?.baseId ?? id;
+}
+
+export function versionsFor(recipe: Recipe) {
+  const baseId = recipe.baseId ?? recipe.id;
+  const alternatives = recipeVariations.filter(option => option.baseId === baseId);
+  return alternatives.length ? [recipesById.get(baseId)!, ...alternatives] : [];
+}
 
 export const recipeCategories = [...new Set(recipes.map(recipe => recipe.category))];
 export const recipeFlavors = [...new Set(recipes.map(recipe => recipe.flavor))];

@@ -2,7 +2,7 @@ import { addDays } from '../../domain/scheduling/local-date.ts';
 import { pinnedClockAt } from '../../domain/scheduling/zoned-clock.ts';
 import { v2WallTimeCandidates } from '../sharing/v2/local-time.ts';
 import type { LocalDate } from '../../domain/shared/types.ts';
-import type { Meal, Recipe } from './catalog.ts';
+import { baseRecipeId, recipeVariations, type Meal, type Recipe } from './catalog.ts';
 
 export const servingOptions = [1, 2, 3, 4] as const;
 export type RecipeServings = typeof servingOptions[number];
@@ -144,9 +144,11 @@ export function filterRecipes(catalog: readonly Recipe[], filters: RecipeFilters
 export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'date' | 'tomorrowBusy'>, profile: RecipeProfile, meal?: Meal) {
   const byId = new Map(catalog.map(recipe => [recipe.id, recipe]));
   const history = profile.history.filter(record => record.date <= plan.date && (!meal || !record.meal || record.meal === meal));
+  for (const variant of recipeVariations) if (byId.has(baseRecipeId(variant.id))) byId.set(variant.id, variant);
   const recent = history.slice(0, 3).map(record => byId.get(record.id));
-  const cooked = new Set(history.filter(record => record.date === plan.date).map(record => record.id));
+  const cooked = new Set(history.filter(record => record.date === plan.date).map(record => baseRecipeId(record.id)));
   const favorites = profile.preferences;
+  const favoriteIds = new Set(favorites.dishes.map(baseRecipeId));
   const preferredIngredients = favorites.ingredients.map(name => normalized(name));
   const familiarIngredients = new Map<string, number>();
   const staples = new Set(['油', '塩', '水', 'だし', 'しょうゆ', 'みりん', '砂糖', 'オリーブ油', 'ごはん', '温かいごはん']);
@@ -155,12 +157,12 @@ export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'da
       if (!staples.has(name)) familiarIngredients.set(name, Math.min(2, (familiarIngredients.get(name) ?? 0) + 1));
     }
   }
-  return catalog.filter(recipe => !cooked.has(recipe.id)).map(recipe => {
+  return catalog.filter(recipe => !cooked.has(recipe.baseId ?? recipe.id)).map(recipe => {
     let familiar = 0;
     for (const name of new Set(recipe.ingredients.map(([ingredient]) => ingredient))) {
       familiar += (familiarIngredients.get(name) ?? 0) * 0.4;
     }
-    const score = (favorites.dishes.includes(recipe.id) ? 7 : 0)
+    const score = (favoriteIds.has(recipe.baseId ?? recipe.id) ? 7 : 0)
       + (favorites.categories.includes(recipe.category) ? 2 : 0)
       + preferredIngredients.filter(ingredient => searchEntry(recipe).ingredients.includes(ingredient)).length * 2
       + familiar
@@ -169,7 +171,7 @@ export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'da
       + (meal === 'dinner' && recipe.category === '主菜' ? 2 : 0)
       + (meal === 'lunch' && (recipe.category === '麺' || recipe.category === 'ごはんもの') ? 2 : 0)
       - recipeMinutesForServings(recipe, profile.servings) / (meal === 'dinner' || !meal ? 10 : 5)
-      - recent.reduce((penalty, entry, index) => penalty + (entry?.flavor === recipe.flavor ? 5 - index : 0) + (entry?.id === recipe.id ? 4 : 0), 0);
+      - recent.reduce((penalty, entry, index) => penalty + (entry?.flavor === recipe.flavor ? 5 - index : 0) + ((entry?.baseId ?? entry?.id) === (recipe.baseId ?? recipe.id) ? 4 : 0), 0);
     return { recipe, score };
   }).sort((first, second) => second.score - first.score).map(({ recipe }) => recipe);
 }

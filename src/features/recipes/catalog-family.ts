@@ -1,5 +1,47 @@
 import type { Recipe } from './catalog.ts';
 
+function cookTacoFilling(seasoning: string) {
+  return `フライパンにオリーブ油を中火で熱し、玉ねぎ、にんにく、豚ひき肉を炒める。ひよこ豆、${seasoning}を加えて3〜4分炒め、肉の中心温度75℃以上を1分以上保つ。`;
+}
+
+const tacoRice: Recipe = {
+  id: 'pork-chickpea-taco-rice', title: 'ひよこ豆入りタコライス', category: 'ごはんもの',
+  flavor: 'ピリ辛', mainIngredient: '豚肉', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
+  minutes: 15, maxServings: 4, portionMinutes: [12, 15, 18, 20],
+  ingredients: [
+    ['温かいごはん', 300, 'g'], ['豚ひき肉', 160, 'g'], ['ひよこ豆水煮（食塩不使用・水切り後）', 80, 'g'],
+    ['千切りキャベツ', 140, 'g'], ['トマト', 160, 'g'], ['玉ねぎ', 60, 'g'],
+    ['にんにく', 5, 'g'], ['カレー粉', 3, 'g'], ['ケチャップ', 30, 'g'],
+    ['ウスターソース', 12, 'g'], ['オリーブ油', 5, 'g'], ['ピザ用モッツァレラ', 30, 'g'],
+  ],
+  steps: [
+    'トマトを1cm角に切り、玉ねぎとにんにくをみじん切りにする。千切りキャベツとトマトは盛り付けまで別に置く。',
+    cookTacoFilling('カレー粉、ケチャップ、ウスターソース'),
+    'チーズを加えて溶かし、ご飯に千切りキャベツ、肉と豆、トマトを順にのせる。',
+  ],
+};
+
+export const tacoRiceVariations: readonly Recipe[] = [
+  {
+    ...tacoRice, id: 'taco-rice-mild', baseId: tacoRice.id, variation: '辛さ控えめ',
+    changeNote: 'カレー粉を抜き、ケチャップとソースで味付け。',
+    title: tacoRice.title + '（辛さ控えめ）', flavor: 'トマト',
+    ingredients: tacoRice.ingredients.filter(([name]) => name !== 'カレー粉'),
+    steps: [tacoRice.steps[0], cookTacoFilling('ケチャップ、ウスターソース'), tacoRice.steps[2]],
+  },
+  {
+    ...tacoRice, id: 'taco-rice-gratin', baseId: tacoRice.id, variation: '焼きチーズ',
+    changeNote: 'チーズを増やし、トースターで焼いてから野菜をのせます。',
+    title: tacoRice.title + '（焼きチーズ）', minutes: 23, portionMinutes: [20, 23, 34, 36],
+    ingredients: tacoRice.ingredients.map(([name, amount, unit]) => [name, name === 'ピザ用モッツァレラ' ? 40 : amount, unit] as const),
+    steps: [
+      tacoRice.steps[0], tacoRice.steps[1],
+      'トースター対応の耐熱皿にご飯と肉と豆を重ね、チーズを散らす。トースターで焼き色がつくまで7〜8分焼く。',
+      '仕上げに千切りキャベツとトマトをのせる。',
+    ],
+  },
+];
+
 export const familyRecipes: readonly Recipe[] = [
   {
     id: 'chicken-tomato-stew', title: '鶏肉と玉ねぎのトマト煮', category: '主菜',
@@ -124,22 +166,7 @@ export const familyRecipes: readonly Recipe[] = [
       '小松菜の葉、しょうゆ、みりん、酒、砂糖を加え、肉の中心温度75℃以上を1分以上保つまで炒める。汁気を飛ばし、ご飯にのせて白いりごまをふる。',
     ],
   },
-  {
-    id: 'pork-chickpea-taco-rice', title: 'ひよこ豆入りタコライス', category: 'ごはんもの',
-    flavor: 'ピリ辛', mainIngredient: '豚肉', meals: ['lunch', 'dinner'], difficulty: 'かんたん',
-    minutes: 15, maxServings: 4, portionMinutes: [12, 15, 18, 20],
-    ingredients: [
-      ['温かいごはん', 300, 'g'], ['豚ひき肉', 160, 'g'], ['ひよこ豆水煮（食塩不使用・水切り後）', 80, 'g'],
-      ['千切りキャベツ', 140, 'g'], ['トマト', 160, 'g'], ['玉ねぎ', 60, 'g'],
-      ['にんにく', 5, 'g'], ['カレー粉', 3, 'g'], ['ケチャップ', 30, 'g'],
-      ['ウスターソース', 12, 'g'], ['オリーブ油', 5, 'g'], ['ピザ用モッツァレラ', 30, 'g'],
-    ],
-    steps: [
-      'トマトを1cm角に切り、玉ねぎとにんにくをみじん切りにする。千切りキャベツとトマトは盛り付けまで別に置く。',
-      'フライパンにオリーブ油を中火で熱し、玉ねぎ、にんにく、豚ひき肉を炒める。ひよこ豆、カレー粉、ケチャップ、ウスターソースを加えて3〜4分炒め、肉の中心温度75℃以上を1分以上保つ。',
-      'チーズを加えて溶かし、ご飯に千切りキャベツ、肉と豆、トマトを順にのせる。',
-    ],
-  },
+  tacoRice,
   {
     id: 'pork-cabbage-miso-bowl', title: '豚バラと野菜のごまみそ丼', category: 'ごはんもの',
     flavor: 'みそ', mainIngredient: '豚肉', meals: ['lunch', 'dinner'], difficulty: 'かんたん',

@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import Storage from 'expo-sqlite/kv-store';
-import { commonIngredients, isMeal, recipeCategories, recipes } from './catalog';
+import { commonIngredients, isMeal, recipeCategories, allRecipeVersions } from './catalog';
 import { savedRecipeServings, type RecipeProfile } from './recommendations';
 
 type DemoSnapshot = { profile: RecipeProfile; loaded: boolean; error?: string };
 
 const emptyProfile: RecipeProfile = { history: [], preferences: { ingredients: [], dishes: [], categories: [] }, servings: savedRecipeServings(undefined) };
-const recipeIds = recipes.map(recipe => recipe.id);
+const recipeIds = allRecipeVersions.map(recipe => recipe.id);
 
 function readProfile(raw: string | null): RecipeProfile {
   if (!raw) return emptyProfile;

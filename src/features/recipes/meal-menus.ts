@@ -1,4 +1,4 @@
-import type { Meal, Recipe } from './catalog.ts';
+import { versionsFor, type Meal, type Recipe } from './catalog.ts';
 import { mealFoods } from './meal-foods.ts';
 import { combineRecipeCompositions, mealRoles, recipeComposition, recipeMealRoles, rolesForAmounts,
   type MealNutrition, type MealRole, type RecipeComposition } from './meal-composition.ts';
@@ -64,6 +64,24 @@ function balancedNutrition(items: readonly Candidate[], meal: Meal): MealNutriti
   const hasProduce = amounts.side >= 70 || (breakfast && amounts.fruit >= 80 && amounts.dairy >= 100);
   const hasMain = amounts.main >= 6 || (breakfast && amounts.dairy >= 100);
   if (amounts.staple >= 40 && hasProduce && hasMain) return nutrition;
+}
+
+// Retain the original dishes and start time when trying another version of the main dish.
+export function menuVersions(menu: MenuSuggestion, plan: MealPlan, meal: Meal, servings: RecipeServings) {
+  const options = versionsFor(menu.items[0].recipe);
+  const slots = plan.windows.find(window => window.meal === meal)?.slots;
+  if (!options.length || !slots) return [];
+  return options.flatMap(recipe => {
+    if (recipe.id === menu.items[0].recipe.id) return [menu];
+    const items = [recipe, ...menu.items.slice(1).map(item => item.recipe)].map(dish => {
+      const composition = recipeComposition(dish);
+      return { recipe: dish, composition, roles: rolesForAmounts(composition.amounts) };
+    });
+    const nutrition = balancedNutrition(items, meal);
+    const fit = fitDishes(items.map(item => item.recipe), slots, servings);
+    if (!nutrition || !fit || fit.start !== menu.start) return [];
+    return [{ ...fit, nutrition, items: items.map(({ recipe, roles }) => ({ recipe, roles })) }];
+  });
 }
 
 function mealMenuCandidates(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): MenuSuggestion[] {
