@@ -14,11 +14,21 @@ export function normalizeGuideSearch(text: string) {
   return normalizeSearchText(text)
     .replace(/せんたく/gu, '洗濯')
     .replace(/ひょうじ/gu, '表示')
+    .replace(/お?(?:風呂|ふろ)/gu, '浴室')
+    .replace(/排水溝|はいすいこう/gu, '排水口')
+    .replace(/(?:の)?(?:お?掃除|お?そうじ|清掃)(?!機|き)/gu, '清掃')
     .replace(/水垢/gu, '水あか')
     .replace(/(?:臭い|匂い)/gu, 'におい')
     .replace(/黴/gu, 'かび')
     .replace(/羊毛/gu, 'うーる')
     .replace(/絹/gu, 'しるく');
+}
+
+export function choreSearchName(name: string) {
+  const label = normalizeGuideSearch(name);
+  if (label.startsWith('れんじふーど')) return label + '\n換気扇 きっちん 台所';
+  if (label.startsWith('浴室換気設備')) return label + '\n換気扇';
+  return label;
 }
 
 export type LaundryLookup = { section: 'symbols' | 'materials'; title?: string };

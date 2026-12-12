@@ -77,23 +77,68 @@ function normalized(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, char => String.fromCharCode(char.charCodeAt(0) - 0x60)).trim();
 }
 
-function hasIngredient(recipe: Recipe, query: string) {
-  const ingredient = normalized(query);
-  return normalized(recipe.mainIngredient).includes(ingredient) || recipe.ingredients.some(([name]) => normalized(name).includes(ingredient)
-    || (ingredient === '牛肉' && name.startsWith('牛') && name !== '牛乳')
-    || (ingredient === '豚肉' && name.startsWith('豚')) || (ingredient === '鶏肉' && name.startsWith('鶏')));
+// Index the bundled recipes lazily. Keep the original spelling searchable alongside readings.
+const readings: Readonly<Record<string, string>> = {
+  卵: 'たまご', 玉子: 'たまご', 玉ねぎ: 'たまねぎ', 玉葱: 'たまねぎ', 豆腐: 'とうふ', 納豆: 'なっとう',
+  鶏: 'とり', 豚: 'ぶた', 牛: 'ぎゅう', 肉: 'にく', 鯖: 'さば', 味噌: 'みそ', 醤油: 'しょうゆ',
+  生姜: 'しょうが', 人参: 'にんじん', 大根: 'だいこん', 小松菜: 'こまつな', ほうれん草: 'ほうれんそう',
+  親子丼: 'おやこどん', 麻婆: 'まーぼー', 豚汁: 'とんじる', 焼き: 'やき', 丼: 'どん',
+};
+const readingPattern = new RegExp(Object.keys(readings).sort((a, b) => b.length - a.length).join('|'), 'gu');
+function reading(text: string) {
+  return text.replace(readingPattern, word => readings[word]).replace(/まー?ぼー?/gu, 'まーぼー');
+}
+
+// Standalone readings would also match にんにく and うどん.
+function searchTerm(text: string) {
+  if (text === 'にく' || text === '肉') return '肉';
+  if (text === 'どん' || text === '丼') return '丼';
+  return reading(text);
+}
+
+function searchable(text: string) {
+  const raw = normalized(text);
+  return raw + '\n' + reading(raw);
+}
+
+const recipeIndex = new WeakMap<Recipe, { title: string; labels: string; ingredients: string }>();
+function searchEntry(recipe: Recipe) {
+  let entry = recipeIndex.get(recipe);
+  if (!entry) {
+    const names = recipe.ingredients.map(([name]) => name);
+    const cuts = names.flatMap(name => {
+      if (name.startsWith('牛') && name !== '牛乳') return ['牛肉'];
+      if (name.startsWith('豚')) return ['豚肉'];
+      if (name.startsWith('鶏')) return ['鶏肉'];
+      return [];
+    });
+    entry = {
+      title: reading(normalized(recipe.title)),
+      labels: searchable([recipe.title, recipe.category, recipe.flavor].join('\n')),
+      ingredients: searchable([recipe.mainIngredient, ...names, ...cuts].join('\n')),
+    };
+    recipeIndex.set(recipe, entry);
+  }
+  return entry;
 }
 
 export function filterRecipes(catalog: readonly Recipe[], filters: RecipeFilters) {
-  const terms = normalized(filters.query).split(/\s+/).filter(Boolean);
-  return catalog.filter(recipe => {
+  const terms = normalized(filters.query).split(/\s+/).filter(Boolean).map(searchTerm);
+  const ingredients = filters.ingredients.map(name => searchTerm(normalized(name)));
+  const results = catalog.filter(recipe => {
     if (recipe.maxServings < filters.servings || (filters.minutes && recipeMinutesForServings(recipe, filters.servings) > filters.minutes)
       || (filters.flavor && recipe.flavor !== filters.flavor) || (filters.easy && recipe.difficulty !== 'かんたん')) return false;
-    if (!terms.length && !filters.ingredients.length) return true;
-    const labels = normalized([recipe.title, recipe.category, recipe.flavor].join(' '));
-    return filters.ingredients.every(ingredient => hasIngredient(recipe, ingredient))
-      && terms.every(term => labels.includes(term) || hasIngredient(recipe, term));
+    if (!terms.length && !ingredients.length) return true;
+    const entry = searchEntry(recipe);
+    return ingredients.every(term => entry.ingredients.includes(term))
+      && terms.every(term => entry.labels.includes(term) || entry.ingredients.includes(term));
   });
+  if (terms.length === 1 && results.length > 1) {
+    // A complete dish name outranks dishes that only use the same ingredient.
+    const exact = results.findIndex(recipe => searchEntry(recipe).title === terms[0]);
+    if (exact > 0) results.unshift(...results.splice(exact, 1));
+  }
+  return results;
 }
 
 export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'date' | 'tomorrowBusy'>, profile: RecipeProfile, meal?: Meal) {
@@ -102,6 +147,7 @@ export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'da
   const recent = history.slice(0, 3).map(record => byId.get(record.id));
   const cooked = new Set(history.filter(record => record.date === plan.date).map(record => record.id));
   const favorites = profile.preferences;
+  const preferredIngredients = favorites.ingredients.map(name => normalized(name));
   const familiarIngredients = new Map<string, number>();
   const staples = new Set(['油', '塩', '水', 'だし', 'しょうゆ', 'みりん', '砂糖', 'オリーブ油', 'ごはん', '温かいごはん']);
   for (const record of history.slice(0, 20)) {
@@ -116,7 +162,7 @@ export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'da
     }
     const score = (favorites.dishes.includes(recipe.id) ? 7 : 0)
       + (favorites.categories.includes(recipe.category) ? 2 : 0)
-      + favorites.ingredients.filter(ingredient => hasIngredient(recipe, ingredient)).length * 2
+      + preferredIngredients.filter(ingredient => searchEntry(recipe).ingredients.includes(ingredient)).length * 2
       + familiar
       + (plan.tomorrowBusy && recipe.prepAhead && (!meal || meal === 'dinner') ? 5 : 0)
       + (recipe.difficulty === 'かんたん' ? 2 : 0)

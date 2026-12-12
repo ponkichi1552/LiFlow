@@ -11,7 +11,7 @@ import type { ChoreDefinition } from '../../domain/chores/types';
 import { finishStartupDisplay } from '../../platform/diagnostics/startup-splash';
 import { hasChoreGuide } from './guide-content';
 import { groupGuideEntries, guideDisplayName } from './grouped-guides';
-import { guideSearchText, laundryLookupForSearch, normalizeGuideSearch, type LaundryLookup } from './guide-search';
+import { choreSearchName, guideSearchText, laundryLookupForSearch, normalizeGuideSearch, type LaundryLookup } from './guide-search';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
@@ -99,12 +99,15 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     }));
   }, [chores, canRecord]);
   const canSearch = groups.length > 0;
-  const normalize = canRecord ? normalizeChoreName : normalizeGuideSearch;
-  const search = canSearch ? normalize(query.trim()) : '';
+  const search = canSearch ? normalizeGuideSearch(query.trim()) : '';
   const searching = search.length > 0;
   const index = useMemo(() => searching ? groups.flatMap(group => group.items).map(({ chore, name }, index) => ({
-    chore, index, name, normalizedName: normalize(name), guide: canRecord ? '' : guideSearchText(chore),
-  })) : [], [searching, groups, canRecord, normalize]);
+    chore, index, name, normalizedName: choreSearchName(name), guide: canRecord ? '' : guideSearchText(chore),
+  })) : [], [searching, groups, canRecord]);
+  const listRef = useRef<FlatList<Row>>(null);
+  useLayoutEffect(() => {
+    if (search) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [search]);
   const openFromList = (open: () => void) => {
     Keyboard.dismiss();
     open();
@@ -136,8 +139,10 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
       }
       return visible;
     }
-    const terms = searchTerms(search);
+    const terms = searchTerms(search).flatMap(term => term.length > 2 && term.endsWith('清掃')
+      ? [term.slice(0, -2), '清掃'] : [term]);
     const matching = index.flatMap(row => {
+      if (row.normalizedName.split('\n', 1)[0] === search) return [{ ...row, rank: -1, position: 0 }];
       const nameMatches = terms.every(term => row.normalizedName.includes(term));
       if (nameMatches) return [{ ...row, rank: 0, position: row.normalizedName.indexOf(terms[0]) }];
       if (terms.every(term => row.normalizedName.includes(term) || row.guide.includes(term))) {
@@ -166,7 +171,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
       </View> : null}
       {search && rows.length ? <SectionHeading title="検索結果" trailing={<Text style={styles.caption}>{rows.length}件</Text>} /> : null}
     </View>
-    <FlatList key={search ? `search:${search}` : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}
+    <FlatList ref={listRef} key={search ? 'search' : 'categories'} data={rows} keyExtractor={row => `${row.kind}:${row.id}`} initialNumToRender={10}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
     contentContainerStyle={styles.content}
     ListEmptyComponent={search ? <Text style={styles.empty}>一致する家事はありません。</Text> : <Card><Text style={typography.body}>{emptyMessage}</Text></Card>}

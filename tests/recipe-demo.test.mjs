@@ -196,3 +196,19 @@ test('ingredient search finds familiar names for cuts and oats without treating 
   assert.ok(search('牛肉').every(r => r.ingredients.some(([name]) => name.includes('牛') && name !== '牛乳')));
   assert.ok(search('オートミール').some(r => r.title.includes('オーツ')));
 });
+
+test('searches the entire recipe catalog by title, ingredient readings and alternate spellings', () => {
+  const search = query => filterRecipes(recipes, { query, ingredients: [], servings: 2 });
+  for (const recipe of recipes) {
+    assert.equal(search(recipe.title)[0]?.id, recipe.id, recipe.title);
+    for (const [name] of recipe.ingredients) assert.ok(search(name).includes(recipe), recipe.title + ' ' + name);
+  }
+  for (const [query, spelling] of [['ﾀﾏｺﾞ', '卵'], ['玉葱', 'たまねぎ'], ['とりにく', '鶏肉'], ['鯖　味噌', 'サバ みそ']]) {
+    assert.ok(search(query).length, query);
+    assert.deepEqual(search(query), search(spelling));
+  }
+  assert.equal(search('おやこどん')[0]?.title, '親子丼');
+  assert.ok(!search('鶏むね肉').some(recipe => recipe.title === '親子丼'));
+  assert.ok(search('肉').every(recipe => recipe.ingredients.some(([name]) => /^[牛鶏豚]/u.test(name) && name !== '牛乳')));
+  assert.ok(search('丼').every(recipe => recipe.title.includes('丼')));
+});

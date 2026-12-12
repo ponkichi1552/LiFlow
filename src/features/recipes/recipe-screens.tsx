@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -59,9 +59,13 @@ function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2 }: { r
   </Pressable>;
 }
 
+const CatalogRow = memo(function CatalogRow({ recipe, preview, servings }: { recipe: Recipe; preview: boolean; servings: RecipeServings }) {
+  const portions = servings <= recipe.maxServings ? servings : recipe.maxServings;
+  return <RecipeRow recipe={recipe} servings={portions} onPress={() => openRecipe(router, recipe.id, preview, portions)} />;
+});
+
 function RecipeRows({ entries, preview, servings }: { entries: readonly Recipe[]; preview: boolean; servings: RecipeServings }) {
-  return <View style={styles.list}>{entries.map(recipe => <RecipeRow key={recipe.id} recipe={recipe} servings={servings <= recipe.maxServings ? servings : recipe.maxServings}
-    onPress={() => openRecipe(router, recipe.id, preview, servings <= recipe.maxServings ? servings : recipe.maxServings)} />)}</View>;
+  return <View style={styles.list}>{entries.map(recipe => <CatalogRow key={recipe.id} recipe={recipe} preview={preview} servings={servings} />)}</View>;
 }
 
 function RecipeFavoriteButton({ selected, disabled, onPress }: { selected: boolean; disabled: boolean; onPress: () => void }) {

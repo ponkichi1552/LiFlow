@@ -113,7 +113,7 @@ for (const platform of ['ios', 'android']) test(`${platform} laundry search open
   const ui = screenHarness('src/app/(tabs)/guide.tsx', {
     platform, params,
     // This route usually stubs the native book. Resolve its actual component to exercise the scroll callback.
-    transformSource: (path, source) => path.endsWith('/(tabs)/guide.tsx')
+    transformSource: (path, source) => path.replaceAll('\\', '/').endsWith('/(tabs)/guide.tsx')
       ? source.replace("'@/components/chore-book'", "'../../components/chore-book'") : source,
     snapshot: () => ({ household: { id: 'lookup-test' }, chores, settings: { frequencyMode: 'balanced' } }),
     mocks: { '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children } },
@@ -247,4 +247,24 @@ for (const platform of ['ios', 'android']) test(`${platform} grouped and individ
     assert.ok(action < visible.indexOf(chore === grouped ? groupedGuideFor(grouped).sections[0].title : ordinary.description));
     assert.equal(visible.split('定期予定に入れる').length, 2);
   }
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} everyday searches surface the intended guide before passing mentions`, async t => {
+  const chores = createPersonalChoreDefinitions('search');
+  const ui = screenHarness('src/features/chores/chore-library.tsx', { exportName: 'ChoreLibrary', platform, props: { chores } });
+  t.after(() => ui.unmount());
+  const search = async query => {
+    await ui.change('家事、素材、困りごとを検索', query);
+    return ui.nodes().map(node => node.props.accessibilityLabel).filter(label => label?.endsWith('の説明を開く'));
+  };
+  for (const chore of groupGuideEntries(chores.filter(chore => !chore.archived && hasChoreGuide(chore)))) {
+    const name = guideDisplayName(chore);
+    assert.equal((await search(name))[0], name + 'の説明を開く', name);
+  }
+  for (const [query, first] of [['お風呂 カビ', '浴室のカビ取り'], ['風呂掃除', '浴室の清掃'],
+    ['トイレ掃除', 'トイレの清掃'], ['掃除機', '掃除機のお手入れ']]) {
+    assert.equal((await search(query))[0], first + 'の説明を開く', query);
+  }
+  assert.deepEqual(await search('排水溝'), await search('排水口'));
+  assert.match((await search('キッチン 換気扇'))[0], /^レンジフード/);
 });
