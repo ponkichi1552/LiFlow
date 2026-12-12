@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recipes } from '../src/features/recipes/catalog.ts';
-import { filterRecipes, mealPlan, rankRecipes, recipeMinutesForServings, recommendMeals, savedRecipeServings, toggleCooked } from '../src/features/recipes/recommendations.ts';
+import { createRecipeSearch, filterRecipes, mealPlan, rankRecipes, recipeMinutesForServings, recommendMeals, savedRecipeServings, toggleCooked } from '../src/features/recipes/recommendations.ts';
 
 const zone = 'Asia/Tokyo';
 const at = (day, time) => Date.parse(`2026-12-${day}T${time}:00+09:00`);
@@ -140,14 +140,31 @@ test('uses two portions for legacy profiles and recognizes all supported househo
 });
 
 test('combines text, ingredient, flavor, difficulty, time and supported servings filters', () => {
-  const filters = { query: 'つな', ingredients: ['キャベツ'], minutes: 25, servings: 2, flavor: '塩・オイル', easy: true };
+  const filters = { query: 'つな', ingredients: ['キャベツ'], minutes: 25, servings: 2, flavor: '塩・オイル', difficulty: 'かんたん' };
   assert.deepEqual(filterRecipes(recipes, filters).map(recipe => recipe.id), ['cabbage-pasta']);
   assert.deepEqual(filterRecipes(recipes, { ...filters, servings: 4 }), []);
   assert.deepEqual(filterRecipes(recipes, { ...filters, ingredients: ['卵', 'キャベツ'] }), []);
   assert.deepEqual(filterRecipes(recipes, { query: '豚肉', ingredients: [], servings: 2 }).map(recipe => recipe.id),
-    recipes.filter(recipe => recipe.ingredients.some(([name]) => name.startsWith('豚'))).map(recipe => recipe.id));
+    filterRecipes(recipes, { query: '', ingredients: ['豚肉'], servings: 2 }).map(recipe => recipe.id));
   assert.deepEqual(filterRecipes(recipes, { query: 'さば', ingredients: ['みそ'], servings: 4, minutes: 25 }).map(recipe => recipe.id),
     ['miso-mackerel']);
+});
+
+test('tuna searches and preferences exclude the ending of komatsuna but keep dishes with both', () => {
+  const filters = { query: '', ingredients: ['ツナ'], servings: 2 };
+  const tuna = recipes.filter(recipe => recipe.maxServings >= 2 && recipe.ingredients.some(([name]) => name.includes('ツナ')));
+  assert.ok(tuna.length > 0);
+  assert.deepEqual(filterRecipes(recipes, filters).map(r => r.id), tuna.map(r => r.id));
+  const vegetable = { ...recipes[0], id: 'greens', title: '小松菜の炒め物', mainIngredient: '小松菜', ingredients: [['小松菜', 100, 'g']] };
+  const both = { ...vegetable, id: 'both', title: '小松菜とツナ', ingredients: [...vegetable.ingredients, ['ツナ缶', 1, '缶']] };
+  const rows = [vegetable, both];
+  const search = createRecipeSearch(rows);
+  for (const query of ['つ', 'つな', 'ツナ', 'ﾂﾅ', 'こまつな', '小松菜 ツナ']) {
+    const expected = ['つ', 'こまつな'].includes(query) ? rows : [both];
+    assert.deepEqual(search({ ...filters, query, ingredients: [] }), expected, query);
+  }
+  const profile = { ...empty, preferences: { ...empty.preferences, ingredients: ['ツナ'] } };
+  assert.equal(rankRecipes(rows, neutral, profile)[0].id, both.id);
 });
 
 test('uses preferences and recorded cooking while supporting same-day undo', () => {
@@ -209,6 +226,23 @@ test('searches the entire recipe catalog by title, ingredient readings and alter
   }
   assert.equal(search('おやこどん')[0]?.title, '親子丼');
   assert.ok(!search('鶏むね肉').some(recipe => recipe.title === '親子丼'));
-  assert.ok(search('肉').every(recipe => recipe.ingredients.some(([name]) => /^[牛鶏豚]/u.test(name) && name !== '牛乳')));
+  assert.ok(search('肉').every(recipe => recipe.ingredients.some(([name]) => /(?:[牛鶏豚]|鴨|合い?びき|いのしし|ラム(?:肉|肩|チョップ|もも|ロース)|羊肉|マトン|ささ身|ささみ|七面鳥)/u.test(name) && name !== '牛乳')));
   assert.ok(search('丼').every(recipe => recipe.title.includes('丼')));
+});
+
+test('meat search accepts bone-in cuts but not fish, stock, fruit or seasonings', () => {
+  const names = ['骨付き鶏肉', 'ゆで豚バラ肉', '牛肩肉', '鴨ロース肉', '豚スペアリブ', '鶏肉エキス', '魚肉ソーセージ', 'ふなひき肉', '梅肉', '黄肉じゃがいも',
+    '牛肉だし', '豚骨スープ', '豚だし', '鶏がらスープ', '牛乳', '焼肉のたれ', 'ガラムマサラ', '水（肉だね用）'];
+  const rows = names.map(name => ({ ...recipes[0], title: name, id: name, mainIngredient: name, ingredients: [[name, 10, 'g']] }));
+  const search = (query, ingredients = []) => filterRecipes(rows, { query, ingredients, servings: 2 }).map(r => r.id);
+  for (const query of ['肉', 'にく']) assert.deepEqual(search(query), names.slice(0, 5));
+  assert.deepEqual(search('', ['ひき肉']), []);
+  assert.deepEqual(search('', ['鶏肉']), ['骨付き鶏肉']);
+  assert.deepEqual(search('', ['豚肉']), ['ゆで豚バラ肉', '豚スペアリブ']);
+  assert.deepEqual(search('魚肉'), ['魚肉ソーセージ']);
+  const live = createRecipeSearch(rows);
+  for (const query of ['牛肉', '牛肉だし', 'ぎゅうにく', 'ぎゅうにくだし']) {
+    assert.deepEqual(live({ query, servings: 2, ingredients: [] }).map(r => r.id),
+      [query.endsWith('だし') ? '牛肉だし' : '牛肩肉']);
+  }
 });

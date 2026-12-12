@@ -1,12 +1,14 @@
+import { householdFoods } from './meal-foods-household.ts';
 import type { MealGroup } from './meal-composition.ts';
 
 // 出典：日本食品標準成分表（八訂）増補2023年、2026年3月27日正誤表反映。
 // https://www.mext.go.jp/a_menu/syokuhinseibun/mext_00001.html
 // 食品番号と可食部100gあたりの値。Tr（微量）はこの目安計算では0とする。
-type Food = readonly [code: string, kcal: number, protein: number, fat: number, carbohydrate: number,
+export type Food = readonly [code: string, kcal: number, protein: number, fat: number, carbohydrate: number,
   fiber: number | null, salt: number, calcium: number, group?: MealGroup];
 
 export const mealFoods: Readonly<Record<string, Food | undefined>> = {
+  ...householdFoods,
   'ごはん': ['01088', 156, 2.5, 0.3, 37.1, 1.5, 0, 3, 'staple'],
   '温かいごはん': ['01088', 156, 2.5, 0.3, 37.1, 1.5, 0, 3, 'staple'],
   'パックごはん': ['01088', 156, 2.5, 0.3, 37.1, 1.5, 0, 3, 'staple'],
@@ -14,6 +16,7 @@ export const mealFoods: Readonly<Record<string, Food | undefined>> = {
   '冷凍うどん': ['01039', 95, 2.6, 0.4, 21.6, 1.3, 0.3, 6, 'staple'],
   'クイックオーツ': ['01004', 350, 13.7, 5.7, 69.1, 9.4, 0, 47, 'staple'],
   '食パン': ['01026', 248, 8.9, 4.1, 46.4, 4.2, 1.2, 22, 'staple'],
+  '薄力粉': ['01015', 349, 8.3, 1.5, 75.8, 2.5, 0, 20],
   'パン粉': ['01079', 349, 14.9, 4.1, 67.4, 6.5, 1.4, 25],
   'じゃがいも': ['02017', 59, 1.8, 0.1, 17.3, 8.9, 0, 4, 'side'],
   '片栗粉': ['02034', 338, 0.1, 0.1, 81.6, 0, 0, 10],

@@ -1,6 +1,8 @@
+import { householdRecipes } from './catalog-household.ts';
 import { breakfastRecipes } from './catalog-breakfast.ts';
 import { familyRecipes, tacoRiceVariations } from './catalog-family.ts';
 import { soyRecipes } from './catalog-soy.ts';
+import { everydayVariations } from './catalog-variations.ts';
 import { sideRecipes } from './catalog-sides.ts';
 
 export type RecipeIngredient = readonly [name: string, amount: number | null, unit: string];
@@ -11,17 +13,20 @@ export function isMeal(value: unknown): value is Meal {
   return typeof value === 'string' && Object.hasOwn(mealLabels, value);
 }
 
+export const recipeDifficulties = ['かんたん', 'ふつう'] as const;
+
 export type Recipe = {
   id: string;
   title: string;
   baseId?: string;
   variation?: string;
+  searchAliases?: readonly string[];
   changeNote?: string;
   category: string;
   flavor: string;
   mainIngredient: string;
   meals: readonly Meal[];
-  difficulty: 'かんたん' | 'ふつう';
+  difficulty: typeof recipeDifficulties[number];
   minutes: number;
   maxServings: 2 | 4;
   menuOnly?: true;
@@ -31,6 +36,14 @@ export type Recipe = {
   ingredients: readonly RecipeIngredient[];
   steps: readonly string[];
   prepAhead?: boolean;
+  stepQuantitiesForTwo?: true;
+  // 調理油やゆで汁など、摂取量を算出できないときは栄養を表示・提案に使わない。
+  nutritionUnavailable?: true;
+  // Detail only. Values override purchased quantities with grams consumed by two people.
+  estimatedIntake?: Readonly<Record<string, number | undefined>>;
+  // 漬けだれなど、調理に使う量のうち食べる割合が分かる材料だけ指定する。
+  consumedFraction?: Readonly<Record<string, number | undefined>>;
+  drainedNoodles?: true;
 };
 
 export const recipes: readonly Recipe[] = [
@@ -38,29 +51,29 @@ export const recipes: readonly Recipe[] = [
     id: 'ginger-pork', title: '豚のしょうが焼き', category: '主菜', flavor: 'しょうゆ', difficulty: 'かんたん',
     mainIngredient: '豚肉', meals: ['lunch', 'dinner'],
     minutes: 20, maxServings: 4,
-    ingredients: [['豚ロース薄切り', 240, 'g'], ['しょうが', 15, 'g'], ['しょうゆ', 1.5, '大さじ'], ['みりん', 1.5, '大さじ'], ['油', 1, '小さじ']],
-    steps: ['しょうがをすりおろし、しょうゆとみりんを混ぜる。', 'フライパンに油を熱し、豚肉を重ねずに並べる。両面を焼き、中心まで火を通す。', 'たれを加え、肉にからめながら軽く煮詰める。'],
+    ingredients: [['豚ロース薄切り', 200, 'g'], ['しょうが', 5, 'g'], ['しょうゆ', 1, '大さじ'], ['みりん', 1, '大さじ'], ['油', 3, '小さじ']],
+    steps: ['豚肉の脂身と赤身の境に切り込みを入れる。すりおろしたしょうがにしょうゆとみりんを混ぜる。', 'フライパンに油を中火で熱し、豚肉を重ねずに広げる。両面を焼き、中心まで火を通す。', 'たれを回し入れ、豚肉を返しながら煮絡める。肉に照りが出たら火を止める。'],
   },
   {
     id: 'chicken-teriyaki', title: '鶏ももの照り焼き', category: '主菜', flavor: 'しょうゆ', difficulty: 'ふつう',
     mainIngredient: '鶏肉', meals: ['lunch', 'dinner'],
     minutes: 25, maxServings: 4,
     ingredients: [['鶏もも肉', 300, 'g'], ['しょうゆ', 1.5, '大さじ'], ['みりん', 1.5, '大さじ'], ['砂糖', 2, '小さじ']],
-    steps: ['しょうゆ・みりん・砂糖を混ぜる。鶏肉は厚い部分を開き、厚さをそろえる。', '皮を下にして中火で焼く。裏返し、中心が75℃に達してから1分以上加熱する。', '余分な脂を拭き、たれを加える。とろみがついたら皮にもたれをからめる。'],
+    steps: ['しょうゆ・みりん・砂糖を混ぜる。鶏肉は厚い部分を開き、厚さをそろえる。', '皮を下にして中火で約3分焼く。焼き色がついたら裏返し、ふたをして弱めの中火で4〜5分焼く。厚みに応じて加熱を延ばし、中心が75℃に達してから1分以上加熱する。', '余分な脂を拭き、たれを加える。とろみがついたら皮にもたれをからめる。'],
   },
   {
     id: 'mackerel-tomato', title: 'さば缶のトマト煮', category: '主菜', flavor: 'トマト', difficulty: 'かんたん',
     mainIngredient: 'さば', meals: ['lunch', 'dinner'],
     minutes: 20, maxServings: 4, prepAhead: true,
     ingredients: [['さば水煮缶（水気を切った身）', 190, 'g'], ['カットトマト缶', 240, 'g'], ['玉ねぎ', 0.5, '個'], ['にんにく', 1, 'かけ'], ['オリーブ油', 2, '小さじ']],
-    steps: ['玉ねぎを薄切りにし、刻んだにんにくと一緒に油で炒める。', 'トマトと汁を切ったさばを加え、身を大きめにほぐす。ふたをせずに8分ほど煮る。', '作り置きする分は浅い容器に小分けし、早めに冷蔵する。'],
+    steps: ['玉ねぎを薄切り、にんにくをみじん切りにする。フライパンにオリーブ油を入れ、玉ねぎとにんにくを中火で炒め、玉ねぎがしんなりするまで火を通す。', 'トマトと汁を切ったさばを加えて身を大きめにほぐす。中火で煮立て、ふたをせず、軽く煮立つ火加減で8分ほど煮る。ときどき混ぜ、全体が温まり汁気が少し減ったら火を止める。', '作り置きする分は浅い容器に小分けし、早めに冷蔵する。'],
   },
   {
     id: 'tuna-rice', title: 'ツナと卵のチャーハン', category: 'ごはんもの', flavor: 'しょうゆ', difficulty: 'かんたん',
     mainIngredient: 'ツナ', meals: ['lunch', 'dinner'],
     minutes: 15, maxServings: 2,
-    ingredients: [['ごはん', 320, 'g'], ['ツナ缶（水煮）', 70, 'g'], ['卵', 2, '個'], ['長ねぎ', 40, 'g'], ['油', 2, '小さじ'], ['しょうゆ', 2, '小さじ']],
-    steps: ['長ねぎを刻む。冷たいごはんは先に温める。', '油を熱して溶き卵を入れ、すぐにごはんを加えてほぐしながら炒める。', 'ツナを汁ごと加え、長ねぎと一緒に強めの中火で水分を飛ばす。卵に火が通ったら鍋肌からしょうゆを回し入れる。'],
+    ingredients: [['ごはん', 400, 'g'], ['ツナ缶（水煮）', 70, 'g'], ['卵', 2, '個'], ['長ねぎ', 40, 'g'], ['油', 2, '小さじ'], ['しょうゆ', 2, '小さじ']],
+    steps: ['長ねぎを刻む。冷たいごはんは先に温める。', 'フライパンに油を入れて中火で熱し、溶き卵を流し入れる。すぐにごはんを加え、強火でほぐしながら、ごはんの粒がばらけるまで炒める。', 'ツナを汁ごと加え、長ねぎと一緒に強めの中火で水分を飛ばす。卵に火が通ったら鍋肌からしょうゆを回し入れる。'],
   },
   {
     id: 'cabbage-pasta', title: 'キャベツとツナのパスタ', category: '麺', flavor: '塩・オイル', difficulty: 'かんたん',
@@ -95,7 +108,7 @@ export const recipes: readonly Recipe[] = [
     mainIngredient: '豆', meals: ['lunch', 'dinner'],
     minutes: 35, maxServings: 4, prepAhead: true,
     ingredients: [['ひよこ豆水煮（食塩不使用・水切り後）', 150, 'g'], ['じゃがいも', 1, '個'], ['玉ねぎ', 0.5, '個'], ['カットトマト缶', 150, 'g'], ['カレー粉', 2, '小さじ'], ['水', 160, 'ml'], ['油', 2, '小さじ'], ['塩', 0.5, 'g'], ['ごはん', 320, 'g']],
-    steps: ['玉ねぎを刻み、じゃがいもを2cm角に切る。', '玉ねぎを油で炒め、カレー粉を混ぜる。豆、じゃがいも、トマト、水を加える。', 'ふたをしてじゃがいもが柔らかくなるまで煮る。塩で調え、ごはんにかける。'],
+    steps: ['玉ねぎを刻み、じゃがいもを2cm角に切る。', '鍋に油を中火で熱し、玉ねぎを5分ほど炒める。しんなりしたらカレー粉を加えて1分ほど炒め、ひよこ豆、じゃがいも、トマト、水を加える。', '煮立ったらふたをして弱めの中火で20〜25分ほど煮る。途中で混ぜ、煮汁が足りなければ少し水を足し、じゃがいもに竹串がすっと通るまで加熱する。塩で味を調え、ごはんにかける。'],
   },
 
   {
@@ -131,7 +144,7 @@ export const recipes: readonly Recipe[] = [
     mainIngredient: '合いびき肉', meals: ['dinner'],
     minutes: 30, maxServings: 4,
     ingredients: [
-      ['牛豚合いびき肉', 240, 'g'], ['玉ねぎ', 60, 'g'], ['卵', 0.5, '個'], ['パン粉', 3, '大さじ'],
+      ['牛豚合いびき肉（牛・豚各50%）', 240, 'g'], ['玉ねぎ', 60, 'g'], ['卵', 0.5, '個'], ['パン粉', 3, '大さじ'],
       ['牛乳', 1.5, '大さじ'], ['塩', 1.5, 'g'], ['油', 2, '小さじ'], ['水', 20, 'ml'],
       ['ケチャップ', 2, '大さじ'], ['ウスターソース', 1, '大さじ'],
     ],
@@ -152,7 +165,7 @@ export const recipes: readonly Recipe[] = [
       ['しょうゆ', 1.5, '小さじ'], ['砂糖', 1, '小さじ'], ['片栗粉', 2, '小さじ'], ['水', 4, '小さじ'], ['油', 2, '小さじ'],
     ],
     steps: [
-      '豆腐は2cm角に切る。長ねぎ・にんにく・しょうがは刻む。鶏がらスープにみそ・しょうゆ・砂糖を混ぜる。',
+      '豆腐は2cm角に切る。長ねぎ・にんにく・しょうがは刻む。中華だしにみそ・しょうゆ・砂糖を混ぜる。',
       '油を熱し、中火で豚ひき肉をほぐしながら炒める。にんにく・しょうが・豆板醤を加え、香りが立ったらスープと豆腐を加えて4〜5分煮る。',
       '長ねぎを加えて火を弱め、水で溶き直した片栗粉を回し入れる。豆腐を崩さないように混ぜ、とろみがついたら再び煮立てて1分ほど加熱する。',
     ],
@@ -177,12 +190,12 @@ export const recipes: readonly Recipe[] = [
     minutes: 25, maxServings: 2,
     ingredients: [
       ['温かいごはん', 320, 'g'], ['鶏もも肉', 100, 'g'], ['玉ねぎ', 70, 'g'], ['卵', 4, '個'],
-      ['ケチャップ', 3, '大さじ'], ['油', 2, '小さじ'], ['バター', 10, 'g'], ['塩', 0.5, 'g'], ['こしょう', null, '少々'],
+      ['ケチャップ', 3, '大さじ'], ['油', 2, '小さじ'], ['バター', 10, 'g'], ['塩', 0.5, 'g'], ['こしょう', 0.2, 'g'],
     ],
     steps: [
-      '鶏肉は1cm角、玉ねぎはみじん切りにする。油を熱して中火で玉ねぎと鶏肉を炒め、鶏肉は中心まで火を通す。',
+      '鶏肉は1cm角、玉ねぎはみじん切りにする。油を中火で熱して玉ねぎと鶏肉を3分ほど炒め、鶏肉の中心まで火が通るまで加熱する。',
       '具を端に寄せ、空いたところでケチャップを少し煮詰める。ごはんをほぐしながら手早く炒め合わせ、塩・こしょうで味を調えて皿に盛る。',
-      '卵は1人分ずつ焼く。バターを中火で溶かして卵液を広げ、表面に液状の卵が残らなくなったらごはんにかぶせる。',
+      '卵を2個ずつ溶き、1人分ずつ焼く。バター5gを中火で溶かして卵液を広げ、表面に液状の卵が残らなくなったらごはんにかぶせる。残りも同様に作る。',
     ],
   },
   {
@@ -219,15 +232,15 @@ export const recipes: readonly Recipe[] = [
     ],
     steps: [
       'ごぼうとにんじんを細切りにする。ごぼうは水にさっとさらし、水気を切る。',
-      'ごま油を中火で熱し、野菜を炒める。しんなりしたら水・砂糖・しょうゆ・みりんを加える。',
-      '混ぜながら汁気がほぼなくなるまで炒め、白ごまを散らす。',
+      'ごま油を中火で熱し、ごぼうを2〜3分炒める。にんじんを加えてさらに約2分炒め、全体がしんなりしたら水、砂糖、しょうゆ、みりんを加える。',
+      '中火のまま混ぜながら、汁気がほとんどなくなるまで2〜5分を目安に炒め煮にし、白ごまを散らす。',
     ],
   },
   {
     id: 'tofu-wakame-miso-soup', title: '豆腐とわかめのみそ汁', category: 'スープ・副菜', flavor: 'みそ', difficulty: 'かんたん',
     mainIngredient: '豆腐', meals: [],
     minutes: 10, maxServings: 4,
-    ingredients: [['豆腐', 80, 'g'], ['乾燥カットわかめ', 1.5, 'g'], ['長ねぎ', 15, 'g'], ['かつおだし（食塩不使用）', 350, 'ml'], ['みそ', 1.5, '大さじ']],
+    ingredients: [['豆腐', 80, 'g'], ['乾燥カットわかめ', 1.5, 'g'], ['長ねぎ', 15, 'g'], ['かつおだし（食塩不使用）', 300, 'ml'], ['みそ', 1.5, '大さじ']],
     steps: [
       '豆腐を1.5cm角に切り、煮立てただしに入れて中火で1分ほど温める。',
       'わかめと小口切りの長ねぎを加え、わかめが開いたら火を止める。みそをだしで溶いて加える。',
@@ -259,7 +272,7 @@ export const recipes: readonly Recipe[] = [
     mainIngredient: 'トマト', meals: ['breakfast'],
     minutes: 10, maxServings: 2,
     ingredients: [['食パン', 2, '枚'], ['ミニトマト', 6, '個'], ['ピザ用モッツァレラ', 60, 'g'], ['オリーブ油', 1, '小さじ']],
-    steps: ['ミニトマトを半分に切り、切り口の水気を拭く。パンにトマトとチーズをのせて油をかける。', 'トースターでチーズが溶け、パンの縁に焼き色がつくまで焼く。'],
+    steps: ['ミニトマトを半分に切り、切り口の水気を拭く。パンにトマトとチーズをのせて油をかける。', 'トースター（1000W）で3〜4分を目安に焼く。チーズが溶け、パンの縁に焼き色がついたら取り出す。'],
   },
   {
     id: 'heated-rice', title: 'パックごはん', category: '主食', flavor: 'プレーン', difficulty: 'かんたん',
@@ -273,7 +286,7 @@ export const recipes: readonly Recipe[] = [
     mainIngredient: '卵', meals: [],
     minutes: 10, maxServings: 4,
     ingredients: [['卵（殻を除く）', 110, 'g'], ['水', 2, '小さじ'], ['塩', 0.5, 'g'], ['油', 1, '小さじ']],
-    steps: ['卵に水と塩を加え、白身を切るように混ぜる。', '卵焼き器に油を薄く引いて中火で熱し、卵液を数回に分けて巻く。断面に液状の卵が残らないように火を通す。'],
+    steps: ['卵に水と塩を加え、白身を切るように混ぜる。', '卵焼き器に油を薄く引いて中火で熱する。卵液を少量落とすとすぐ固まるようになったら、全量の約1/3を流す。表面が固まりかけたら奥から手前へ巻き、奥に寄せる。残りの卵液も2回に分け、巻いた卵の下にも流して同様に焼く。中心に液状の卵が残らないように火を通す。'],
   },
   {
     id: 'quick-mackerel-tomato-rice', title: 'さばと豆のトマト丼', category: 'ごはんもの', flavor: 'レモン',
@@ -298,7 +311,7 @@ export const recipes: readonly Recipe[] = [
       ['温かいごはん', 360, 'g'], ['ツナ缶（水煮）', 140, 'g'], ['青じそ', 4, 'g'],
       ['白いりごま', 8, 'g'], ['しょうゆ', 4, 'g'], ['ごま油', 6, 'g'],
     ],
-    steps: ['青じそを洗って細く切る。', '温かいごはんに、ツナを汁ごと加えてほかの材料と混ぜ、人数分に盛る。'],
+    steps: ['青じそを洗って細く切り、ツナは缶汁を軽く切る。', '温かいごはんにツナ、青じそ、ごま、しょうゆ、ごま油を混ぜ、人数分に盛る。'],
   },
   {
     id: 'quick-mackerel-sesame-rice', title: 'さばとごまの混ぜごはん', category: 'ごはんもの', flavor: '塩・ごま',
@@ -329,23 +342,38 @@ export const recipes: readonly Recipe[] = [
     ],
     steps: ['トマトを洗い、へたを除いてひと口大に切る。', '水気を切った豆と、しょうゆ、ごま油、ごまを加えてあえる。'],
   },
-  ...breakfastRecipes, ...soyRecipes, ...sideRecipes, ...familyRecipes,
+  ...breakfastRecipes, ...soyRecipes, ...sideRecipes, ...familyRecipes, ...householdRecipes,
 ];
 
 // Search and recommendations keep one entry per dish. Saved choices retain the exact version.
-export const recipeVariations = tacoRiceVariations;
+export const recipeVariations = [...tacoRiceVariations, ...everydayVariations(recipes)];
 export const allRecipeVersions = [...recipes, ...recipeVariations];
 const recipesById = new Map(allRecipeVersions.map(recipe => [recipe.id, recipe]));
 export function baseRecipeId(id: string) {
   return recipesById.get(id)?.baseId ?? id;
 }
 
-export function versionsFor(recipe: Recipe) {
-  const baseId = recipe.baseId ?? recipe.id;
-  const alternatives = recipeVariations.filter(option => option.baseId === baseId);
-  return alternatives.length ? [recipesById.get(baseId)!, ...alternatives] : [];
+const families = new Map<string, Recipe[]>();
+for (const variant of recipeVariations) {
+  const parent = recipesById.get(variant.baseId!);
+  if (!parent) throw new Error('Missing base recipe for ' + variant.id);
+  const group = families.get(parent.id) ?? [parent];
+  group.push(variant);
+  families.set(parent.id, group);
+}
+
+export function versionsFor(recipe: Recipe): readonly Recipe[] {
+  return families.get(recipe.baseId ?? recipe.id) ?? [];
 }
 
 export const recipeCategories = [...new Set(recipes.map(recipe => recipe.category))];
-export const recipeFlavors = [...new Set(recipes.map(recipe => recipe.flavor))];
-export const commonIngredients = ['豚肉', '鶏肉', '卵', 'ツナ', 'キャベツ', '玉ねぎ', 'じゃがいも'];
+export const recipeFlavors = [...new Set(allRecipeVersions.map(recipe => recipe.flavor))];
+export const ingredientGroups = [
+  { title: '定番', items: ['豚肉', '鶏肉', '牛肉', '卵', 'ツナ', 'キャベツ', '玉ねぎ', 'じゃがいも'] },
+  { title: '肉', items: ['豚肉', '鶏肉', '牛肉', 'ひき肉', '鶏もも肉', '鶏むね肉', '豚バラ肉', 'ベーコン', 'ハム', 'ウインナー'] },
+  { title: '魚介', items: ['鮭', 'さば', 'ツナ', 'えび', 'いか', 'まぐろ', 'しらす', 'あさり', 'ぶり'] },
+  { title: '野菜', items: ['玉ねぎ', 'にんじん', '長ねぎ', 'キャベツ', 'じゃがいも', '大根', 'トマト', 'きゅうり', 'ピーマン', 'もやし', 'なす', '白菜', '小松菜', 'ほうれん草', 'ブロッコリー', 'かぼちゃ', 'きのこ'] },
+  { title: '卵・豆・乳', items: ['卵', '豆腐', '納豆', '油揚げ', '厚揚げ', '豆乳', '牛乳', 'チーズ', 'ヨーグルト'] },
+  { title: '主食', items: ['ごはん', '食パン', 'うどん', 'パスタ', 'そうめん', '中華麺', 'オートミール'] },
+];
+export const commonIngredients = [...new Set(ingredientGroups.flatMap(group => group.items))];

@@ -5,7 +5,7 @@ import { screenHarness } from './helpers/screen-harness.mjs';
 import * as catalogData from '../src/features/recipes/catalog.ts';
 import { combineRecipeCompositions, recipeComposition, recipeMealRoles, rolesForAmounts } from '../src/features/recipes/meal-composition.ts';
 import { mealMenuReplacements, selectMealMenus, suggestMealSide, suggestMenus } from '../src/features/recipes/meal-menus.ts';
-import { mealPlan, toggleCooked } from '../src/features/recipes/recommendations.ts';
+import { mealPlan, menuPlan, toggleCooked } from '../src/features/recipes/recommendations.ts';
 
 const { recipes } = catalogData;
 // Use a fixed selection for exact replacement paths and nutrition values.
@@ -26,6 +26,15 @@ test('meal roles use measured ingredients and known composition instead of catal
   assert.deepEqual(recipeMealRoles(byId('tofu-wakame-miso-soup')), []);
   assert.deepEqual(recipeMealRoles({ ...byId('oyakodon'), ingredients: [['温かいごはん', 150, 'g'], ['鶏もも肉', 60, 'g']] }), []);
   assert.deepEqual(recipeMealRoles({ ...byId('oyakodon'), ingredients: [['温かいごはん', 2, '杯'], ['鶏もも肉', 2, '枚']] }), []);
+});
+
+test('snacks are not paired with a meal even if their ingredients meet a role', () => {
+  const main = byId('oyakodon');
+  const side = { ...byId('spinach-goma-ae'), category: 'おやつ', meals: [] };
+  const plan = mealPlan(at('18:00'), timeZone, []);
+  assert.equal(suggestMealSide([main, side], main, plan, profile, 'dinner', 2), undefined);
+  assert.equal(suggestMealSide([main, side], side, plan, profile, 'dinner', 2), undefined);
+  assert.deepEqual(suggestMenus([main, side], plan, profile, 'dinner', 2), []);
 });
 
 test('a side requires a known uninterrupted slot for both dishes and cleanup', () => {
@@ -160,7 +169,11 @@ for (const platform of ['ios', 'android']) {
     const catalog = getScreen('RecipeCatalogScreen');
     await catalog.change('料理名・食材で検索', 'さば');
     await catalog.press('献立');
-    assert.match(catalog.text(), /昼食の献立/);
+    assert.equal(catalog.button('昼食').props.accessibilityState.selected, true);
+    assert.equal(catalog.button('夕食').props.accessibilityState.selected, false);
+    assert.doesNotMatch(catalog.text(), /昼食の献立/);
+    assert.ok(catalog.button('さばと豆のトマト丼を入れ替え'));
+    assert.equal(catalog.button('1人分の栄養の目安').props.accessibilityState.expanded, false);
     assert.match(catalog.text(), /温かいごはんを使う/);
     await catalog.press('献立の人数、2人分');
     await catalog.press('4人分');
@@ -186,7 +199,11 @@ for (const platform of ['ios', 'android']) {
       mealPlan(at('12:00'), timeZone, [busy('12:35', '17:00')]));
     assert.doesNotMatch(blocked.text(), /合わせる一品/);
     await catalog.press('朝食');
-    assert.match(catalog.text(), /今日の朝食の時間帯は過ぎました/);
+    assert.equal(catalog.button('朝食').props.accessibilityState.selected, true);
+    assert.equal(catalog.button('昼食').props.accessibilityState.selected, false);
+    assert.equal(catalog.button('朝食').props.accessibilityValue.text, '明日');
+    assert.match(catalog.text(), /明日の朝食/);
+    assert.doesNotMatch(catalog.text(), /時間帯は過ぎました/);
     await catalog.press('すべて');
     assert.equal(catalog.nodes().find(n => n.type === 'TextInput' && n.props.accessibilityLabel === '料理名・食材で検索').props.value, 'さば');
   });
@@ -201,7 +218,12 @@ test('expanded recipes keep distinct identities, usable portions and complete fo
     assert.equal(recipe.portionMinutes[1], recipe.minutes);
     assert.deepEqual(recipe.portionMinutes, [...recipe.portionMinutes].sort((a, b) => a - b), recipe.id);
     assert.ok(recipe.portionMinutes.every(n => Number.isInteger(n) && n > 0), recipe.id);
-    assert.ok(recipeComposition(recipe).nutrition, recipe.id);
+    if (recipe.nutritionUnavailable) {
+      assert.ok(recipe.id.startsWith('dish-') || recipe.estimatedIntake, recipe.id);
+      assert.equal(recipeComposition(recipe).nutrition, undefined, recipe.id);
+    } else {
+      assert.ok(recipeComposition(recipe).nutrition, recipe.id);
+    }
     assert.ok(recipe.steps.length >= 2 && recipe.ingredients.every(([, amount]) => amount > 0), recipe.id);
   }
 });
@@ -253,3 +275,74 @@ for (const platform of ['ios', 'android']) {
     assert.ok(screen.text().includes(choice.recipe.title));
   });
 }
+
+
+test('only elapsed meal windows roll forward, respecting the next local day and existing appointments', () => {
+  const day = 86400000;
+  const early = mealPlan(at('14:29'), timeZone, []);
+  assert.equal(menuPlan(early, 'lunch'), early);
+  const plan = mealPlan(at('14:30'), timeZone, [
+    { start: at('11:30') + day, end: at('14:30') + day },
+    { start: at('17:00') + 2 * day, end: at('23:00') + 2 * day },
+  ]);
+  assert.equal(menuPlan(plan), plan);
+  assert.equal(menuPlan(plan, 'dinner'), plan);
+  const tomorrow = menuPlan(plan, 'lunch');
+  assert.equal(tomorrow.date, '2026-12-08');
+  assert.equal(tomorrow.tomorrowBusy, true);
+  assert.deepEqual(tomorrow.windows[1].slots, [{ start: at('11:00') + day, end: at('11:20') + day }]);
+  const meals = selectMealMenus(recipes, tomorrow, profile, 4, 'lunch').suggestions;
+  assert.ok(meals.length);
+  assert.ok(meals.every(m => m.start === at('11:00') + day && m.minutes <= 20));
+  const full = mealPlan(at('12:00'), timeZone, [busy('11:00', '14:30')]);
+  assert.equal(menuPlan(full, 'lunch'), full);
+  const unknown = menuPlan(mealPlan(at('23:00'), timeZone));
+  assert.equal(unknown.date, '2026-12-08');
+  assert.ok(unknown.windows.every(w => w.slots === undefined));
+  assert.equal(menuPlan(mealPlan(Date.parse('2026-12-31T23:00:00+09:00'), timeZone, [])).date, '2027-01-01');
+  const dst = menuPlan(mealPlan(Date.parse('2026-03-07T19:00:00-05:00'), 'America/New_York', []), 'lunch');
+  assert.equal(dst.windows[1].slots[0].start, Date.parse('2026-03-08T11:00:00-04:00'));
+});
+
+for (const platform of ['android', 'ios']) test(platform + ' catalog tabs switch in every direction, with tomorrow lunch and separate searches', async t => {
+  const plan = mealPlan(at('19:00'), timeZone, []);
+  const timings = [];
+  const ui = screenHarness('src/features/recipes/recipe-screens.tsx', { exportName: 'RecipeCatalogScreen', platform,
+    onTiming: (value, config) => timings.push([value, config.duration]),
+    mocks: { './demo-store': { useRecipeDemo: () => ({ profile, loaded: true }) }, './use-meal-plan': { useMealPlan: () => plan } },
+  });
+  t.after(() => ui.unmount());
+  await ui.change('料理名・食材で検索', 'さば');
+  for (const tab of ['献立','お気に入り','すべて','お気に入り','献立','すべて']) {
+    await ui.press(tab);
+    for (const label of ['すべて','献立','お気に入り']) assert.equal(ui.button(label).props.accessibilityState.selected, label === tab);
+    const input = ui.nodes().find(n => n.type === 'TextInput');
+    if (tab === '献立') {
+      assert.equal(input, undefined);
+      await ui.press('昼食');
+      assert.equal(ui.button('昼食').props.accessibilityValue.text, '明日');
+      assert.equal(ui.button('夕食').props.accessibilityValue.text, '今日');
+      assert.match(ui.text(), /明日の昼食/);
+      assert.ok(ui.button('1人分の栄養の目安'));
+    } else {
+      assert.equal(input.props.value, tab === 'すべて' ? 'さば' : '');
+      assert.doesNotMatch(ui.text(), /明日の昼食/);
+    }
+  }
+  assert.deepEqual(timings.filter(([,ms]) => ms === 155).map(([v]) => v), [1,2,0,2,1,0]);
+});
+
+
+test('reduced motion switches directly, including return from empty favorites', async t => {
+  const plan = mealPlan(at('12:00'), timeZone, []);
+  const timings = [];
+  const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
+    exportName: 'RecipeCatalogScreen', reduceMotion: true, onTiming: value => timings.push(value),
+    mocks: { './demo-store': { useRecipeDemo: () => ({ profile, loaded: true }) }, './use-meal-plan': { useMealPlan: () => plan } },
+  });
+  t.after(() => ui.unmount());
+  await ui.press('お気に入り');
+  await ui.press('料理を探す');
+  assert.equal(ui.button('すべて').props.accessibilityState.selected, true);
+  assert.deepEqual(timings, []);
+});

@@ -1,8 +1,8 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recipes } from '../src/features/recipes/catalog.ts';
-import { mealPlan, rankRecipes, recommendMeals } from '../src/features/recipes/recommendations.ts';
+import { allRecipeVersions, commonIngredients, ingredientGroups, recipes } from '../src/features/recipes/catalog.ts';
+import { filterRecipes, mealPlan, rankRecipes, recommendMeals } from '../src/features/recipes/recommendations.ts';
 import { screenHarness } from './helpers/screen-harness.mjs';
 
 const searchLabel = '料理名・食材で検索';
@@ -22,10 +22,26 @@ for (const platform of ['ios', 'android']) {
     t.after(() => ui.unmount());
     const search = () => ui.nodes().find(node => node.type === 'TextInput' && node.props.accessibilityLabel === searchLabel);
     assert.throws(() => ui.button('卵'), /missing button/);
+    await ui.press('難易度・味');
+    const headings = () => ui.nodes().filter(n => n.props.accessibilityRole === 'header').map(n => n.props.children).filter(title => ['難易度', '味'].includes(title));
+    assert.deepEqual(headings(), ['難易度', '味']);
+    for (const difficulty of ['かんたん', 'ふつう']) {
+      await ui.press(difficulty);
+      const count = recipes.filter(recipe => recipe.difficulty === difficulty && recipe.maxServings >= 2).length;
+      assert.ok(ui.text().includes(`${count}件　${difficulty}`));
+    }
+    assert.equal(ui.button('かんたん').props.accessibilityState.selected, false);
+    await ui.press('しょうゆ');
+    assert.match(ui.text(), /ふつう・しょうゆ/);
+    await ui.press('ふつう');
+    assert.equal(ui.button('しょうゆ').props.accessibilityState.selected, true);
+    await ui.press('条件を解除');
     await ui.press('時間');
     assert.ok(ui.button('15分以内'), 'the compact time shortcut remains usable');
     search().props.onFocus();
     await ui.flush();
+    assert.ok(ui.button('ふつう'));
+    assert.deepEqual(headings(), ['難易度', '味']);
     for (const filter of ['卵', '15分以内', 'かんたん', 'みそ', '4人分']) {
       await ui.press(filter);
       assert.equal(ui.button(filter).props.accessibilityState.selected, true);
@@ -37,6 +53,8 @@ for (const platform of ['ios', 'android']) {
     assert.throws(() => ui.button('結果を見る'), /missing button/);
     assert.throws(() => ui.button('かんたん'), /missing button/);
     assert.equal(search().props.value, 'うどん');
+    assert.match(ui.text(), /卵・15分以内・かんたん・みそ/);
+    assert.match(ui.text(), /難易度・味/);
     assert.equal(ui.button('食材 1種').props.accessibilityState.selected, true);
     assert.equal(ui.button('4人分').props.accessibilityState.selected, true);
 
@@ -94,11 +112,11 @@ for (const platform of ['ios', 'android']) {
     });
     t.after(() => detail.unmount());
     assert.equal(detail.button('分量、4人分').props.accessibilityState.expanded, false);
-    assert.match(detail.text(), /480g/);
+    assert.match(detail.text(), /400g/);
     await detail.press('分量、4人分');
     assert.equal(detail.nodes().find(node => node.props.accessibilityLabel === '4人分').props.accessibilityState.selected, true);
     await detail.press('3人分');
-    assert.match(detail.text(), /360g/);
+    assert.match(detail.text(), /300g/);
     assert.equal(profile.servings, 4);
     assert.equal(detail.button('記録する食事、夕食').props.accessibilityState.expanded, false);
     await detail.press('記録する食事、夕食');
@@ -177,5 +195,107 @@ for (const platform of ['ios', 'android']) {
     await catalog.press('検索語を消す');
     assert.ok(catalog.button('ハンバーグ、約30分、ふつう、ケチャップ'));
     assert.throws(() => catalog.button(pastaLabel), /missing button/);
+  });
+}
+
+test('ingredient choices have matches and use the ingredient list, including mixed mince and alternate names', () => {
+  const find = (...ingredients) => filterRecipes(allRecipeVersions, { query: '', ingredients, servings: 2 });
+  assert.ok(ingredientGroups[0].items.includes('牛肉'));
+  for (const ingredient of commonIngredients) assert.ok(find(ingredient).length, ingredient);
+  const beef = allRecipeVersions.filter(r => r.maxServings >= 2 && r.ingredients.some(([name]) => !/(?:だし|エキス|スープ)/u.test(name) && /牛(?:[^（）]*肉|シマチョウ|ホルモン|もつ|タン|カルビ|レバー|すじ)/u.test(name)));
+  assert.deepEqual(find('牛肉'), beef);
+  assert.deepEqual(filterRecipes(allRecipeVersions, { query: 'ぎゅうにく', ingredients: [], servings: 2 }), beef);
+  assert.ok(find('牛肉', '豚肉', 'ひき肉').some(r => r.ingredients.some(([n]) => n.startsWith('牛豚合いびき肉'))));
+  assert.ok(find('鮭').some(r => r.ingredients.some(([n]) => n.includes('サーモン'))));
+  assert.ok(find('チーズ').some(r => r.ingredients.some(([n]) => n === 'ピザ用モッツァレラ')));
+  assert.ok(find('パスタ').every(r => r.ingredients.some(([n]) => /スパゲッティ|ペンネ|マカロニ|リングイネ|(?:ショート|粒状|乾燥|生)パスタ|^パスタ(?:$|（)/u.test(n))));
+  assert.ok(find('トマト').every(r => r.ingredients.some(([n]) => /^(ミニ|ミディ)?トマト$/u.test(n))));
+  assert.ok(!find('白菜').some(r => r.ingredients.some(([n]) => n === '白菜キムチ')));
+});
+
+for (const platform of ['ios', 'android']) {
+  test(platform + ' preferences search is available before opening a section and clearing keeps saved choices', async t => {
+    let profile = structuredClone(preferenceProfile);
+    const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
+      exportName: 'RecipePreferencesScreen', platform,
+      mocks: { './use-meal-plan': { useMealPlan: () => undefined }, './demo-store': { useRecipeDemo: () => ({ profile, loaded: true, update: fn => { profile = fn(profile); } }) } },
+    });
+    t.after(() => ui.unmount());
+    const change = query => ui.change('食材・カテゴリ・料理名で検索', query);
+    await change('ぎゅうにく');
+    await ui.press('牛肉');
+    assert.ok(ui.nodes().find(node => node.type === 'FlatList').props.data.length);
+    await change('しゅさい');
+    await ui.press('主菜');
+    await change('豚のしょうが焼き');
+    await ui.press('豚のしょうが焼き');
+    await change('つな');
+    assert.ok(ui.button('ツナ'));
+    assert.throws(() => ui.button('小松菜'), /missing button/);
+    await change('該当しない料理の名前');
+    assert.match(ui.text(), /一致する項目がありません/);
+    await ui.press('検索語を消去');
+    assert.deepEqual(profile.preferences, { ingredients: ['牛肉'], categories: ['主菜'], dishes: ['ginger-pork'] });
+    await ui.press('好きな食材、1件');
+    assert.equal(ui.button('牛肉').props.accessibilityState.selected, true);
+    await ui.press('肉');
+    await ui.press('牛肉');
+    assert.deepEqual(profile.preferences.ingredients, []);
+  });
+
+  test(platform + ' ingredient groups retain combined filters across group changes', async t => {
+    const plan = mealPlan(Date.parse('2026-12-07T18:00:00+09:00'), 'Asia/Tokyo', []);
+    const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
+      exportName: 'RecipeCatalogScreen', platform,
+      mocks: { './demo-store': { useRecipeDemo: () => ({ profile: preferenceProfile }) }, './use-meal-plan': { useMealPlan: () => plan } },
+    });
+    t.after(() => ui.unmount());
+    await ui.press('食材');
+    await ui.press('牛肉');
+    await ui.press('野菜');
+    await ui.press('にんじん');
+    const results = ui.nodes().find(node => node.type === 'FlatList').props.data;
+    assert.ok(results.length);
+    assert.ok(results.every(r => r.ingredients.some(([n]) => !/(?:だし|エキス|スープ)/u.test(n) && /牛(?:[^（）]*肉|シマチョウ|ホルモン|もつ|タン|カルビ|レバー|すじ)/u.test(n)) && r.ingredients.some(([n]) => n.includes('にんじん'))));
+    await ui.press('定番');
+    assert.equal(ui.button('牛肉').props.accessibilityState.selected, true);
+    await ui.press('条件を解除');
+    assert.ok(ui.button('食材'));
+  });
+}
+
+for (const platform of ['ios', 'android']) {
+  test(platform + ' cuisine and type filter together, clear and reopen independently', async t => {
+    const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
+      exportName: 'RecipeCatalogScreen', platform,
+      mocks: {
+        './demo-store': { useRecipeDemo: () => ({ profile: preferenceProfile }) },
+        './use-meal-plan': { useMealPlan: () => mealPlan(Date.parse('2026-12-07T18:00:00+09:00'), 'Asia/Tokyo', []) },
+      },
+    });
+    t.after(() => ui.unmount());
+    await ui.press('カテゴリ');
+    await ui.press('和食');
+    await ui.press('スープ・汁物');
+    assert.match(ui.text(), /件　和食・汁物/);
+    await ui.press('カテゴリ');
+    assert.ok(ui.button('カテゴリ').props.accessibilityState.selected);
+    await ui.press('条件を解除');
+    assert.equal(ui.button('カテゴリ').props.accessibilityState.selected, false);
+    await ui.press('カテゴリ');
+    for (const name of ['揚げ物', 'そば', 'パスタ', 'うどん', '丼もの', 'パン', 'スープ・汁物', 'おやつ']) {
+      await ui.press(name);
+      assert.ok(ui.button(name).props.accessibilityState.selected);
+    }
+    const topDish = () => ui.nodes().find(node => node.type === 'FlatList').props.data[0].title;
+    assert.doesNotMatch(topDish(), /おにぎり/);
+    await ui.press('デザート');
+    assert.match(ui.text(), /件　デザート/);
+    await ui.press('軽食');
+    assert.match(ui.text(), /件　軽食/);
+    assert.match(topDish(), /おにぎり/);
+    await ui.press('ほかの種類も見る');
+    await ui.press('蒸し物');
+    assert.match(ui.text(), /件　蒸し物/);
   });
 }

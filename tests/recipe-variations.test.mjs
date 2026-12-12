@@ -95,3 +95,109 @@ for (const platform of ['ios', 'android']) {
     assert.match(screen.text(), /合計約20分.*598kcal/s);
   });
 }
+
+const everyday = [
+  ['chicken-teriyaki', 'レモン照り焼き', 'レモン汁', 15, 'g', 341],
+  ['nikujaga', 'カレー肉じゃが', 'カレー粉', 1, '小さじ', 329],
+  ['cabbage-pasta', 'クリームパスタ', '薄力粉', 8, 'g', 434],
+  ['rolled-egg', 'のりチーズ', 'ピザ用モッツァレラ', 16, 'g', 120],
+  ['kinpira-burdock', '味噌きんぴら', 'みそ', 2, '小さじ', 111],
+  ['tonjiru', 'ミルク豚汁', '牛乳', 150, 'ml', 307],
+];
+test('everyday variations use measured ingredients without changing the base dish', () => {
+  for (const [id, , name, amount, unit, kcal] of everyday) {
+    const original = catalog.recipes.find(r => r.id === id);
+    const [, option] = catalog.versionsFor(original);
+    assert.equal(option.baseId, id);
+    assert.deepEqual(option.ingredients.find(row => row[0] === name), [name, amount, unit]);
+    assert.ok(!original.ingredients.some(row => row[0] === name));
+    assert.equal(new Set(option.ingredients.map(row => row[0])).size, option.ingredients.length);
+    assert.equal(Math.round(recipeComposition(option).nutrition.kcal), kcal);
+    assert.ok(catalog.recipeFlavors.includes(option.flavor));
+    assert.notDeepEqual(option.steps, original.steps);
+    assert.ok(option.steps.every(step => step?.length));
+  }
+  const milk = catalog.recipeVariations.find(r => r.id === 'tonjiru-milk');
+  assert.equal(milk.ingredients.filter(([, , unit]) => unit === 'ml').reduce((total, [, ml]) => total + ml, 0), 400);
+  assert.equal(milk.ingredients.find(([name]) => name === 'みそ')[1], 1.5);
+  const miso = catalog.recipeVariations.find(r => r.id === 'kinpira-burdock-miso');
+  assert.doesNotMatch(JSON.stringify([miso.steps, miso.ingredients]), /しょうゆ|砂糖/);
+});
+
+const pair = catalog.recipes.filter(r => ['cabbage-pasta', 'rolled-egg'].includes(r.id));
+test('a second variation cannot exceed the remaining time after selecting the first', () => {
+  for (const minutes of [41, 42]) {
+    const window = { ...plan, windows: [{ meal: 'dinner', slots: [{ start: plan.now, end: plan.now + minutes * 60000 }] }] };
+    const menu = selectMealMenus(pair, window, empty, 2, 'dinner').suggestions[0];
+    const cream = menuVersions(menu, window, 'dinner', 2)[1];
+    const options = menuVersions(cream, window, 'dinner', 2, 1);
+    assert.deepEqual(options.map(m => m.minutes), minutes === 41 ? [40] : [40, 42]);
+    assert.ok(options.every(m => m.start === menu.start && m.items[0].recipe.id === 'cabbage-pasta-cream'));
+  }
+});
+
+for (const platform of ['ios', 'android']) {
+  test(platform + ' standalone search opens each variation directly and switches back without a meal plan', async t => {
+    const routes = [];
+    const mocks = { './demo-store': { useRecipeDemo: () => ({ profile: empty, loaded: true }) },
+      './use-meal-plan': { useMealPlan: () => ({ ...plan, windows: [] }) } };
+    const library = screenHarness(file, { platform, exportName: 'RecipeCatalogScreen', mocks,
+      navigate: (_, route) => routes.push(route) });
+    t.after(() => library.unmount());
+    await library.change('料理名・食材で検索', 'アレンジ');
+    for (const [id] of everyday) assert.ok(library.text().includes(catalog.recipes.find(r => r.id === id).title));
+    assert.doesNotMatch(library.text(), /豚のしょうが焼き/);
+    for (const [id, query, ingredient] of everyday) {
+      const variant = catalog.recipeVariations.find(r => r.baseId === id);
+      await library.change('料理名・食材で検索', query);
+      await library.press(variant.title + '、約' + variant.minutes + '分、' + variant.difficulty + '、' + variant.flavor);
+      assert.equal(routes.at(-1).params.id, variant.id);
+      const detail = screenHarness(file, { platform, exportName: 'RecipeDetailScreen', params: routes.at(-1).params, mocks });
+      t.after(() => detail.unmount());
+      assert.equal(detail.button(variant.variation).props.accessibilityState.selected, true);
+      assert.ok(detail.text().includes(ingredient));
+      await detail.press('基本');
+      assert.equal(detail.button('基本').props.accessibilityState.selected, true);
+      assert.ok(!detail.text().includes(variant.changeNote));
+      await detail.press(variant.variation);
+      assert.ok(detail.text().includes(variant.changeNote));
+    }
+  });
+
+  test(platform + ' changing the side keeps the selected main and updates total time and nutrition', async t => {
+    const screen = screenHarness(file, { platform, exportName: 'RecipeCatalogScreen',
+      mocks: { './catalog': { ...catalog, recipes: pair }, './demo-store': { useRecipeDemo: () => ({ profile: empty, loaded: true }) },
+        './use-meal-plan': { useMealPlan: () => plan } } });
+    t.after(() => screen.unmount());
+    await screen.press('献立');
+    await screen.press('1人分の栄養の目安');
+    await screen.press('ミルククリーム');
+    assert.match(screen.text(), /合計約40分.*530kcal/s);
+    await screen.press('のりチーズ');
+    assert.match(screen.text(), /合計約42分.*パスタ（ミルククリーム）.*卵焼き（のりチーズ）.*555kcal/s);
+  });
+}
+
+for (const platform of ['ios', 'android']) {
+  test(platform + ' recipe nutrition stays per person as the ingredient amounts change', async t => {
+    const detail = screenHarness(file, {
+      exportName: 'RecipeDetailScreen', platform, params: { id: 'hamburg-steak', servings: '2', meal: 'dinner' },
+      mocks: {
+        './demo-store': { useRecipeDemo: () => ({ profile: empty, loaded: true }) },
+        './use-meal-plan': { useMealPlan: () => plan },
+      },
+    });
+    t.after(() => detail.unmount());
+    const label = '1人分の栄養の目安';
+    const kcal = detail.button(label).props.accessibilityValue.text;
+    assert.match(kcal, /^[1-9]\d+kcal$/);
+    await detail.press(label);
+    assert.match(detail.text(), /たんぱく質.*食塩相当量/s);
+    for (const [before, after] of [[2, 4], [4, 1]]) {
+      await detail.press('分量、' + before + '人分');
+      await detail.press(after + '人分');
+      assert.ok(detail.text().includes(120 * after + 'g'));
+      assert.equal(detail.button(label).props.accessibilityValue.text, kcal);
+    }
+  });
+}

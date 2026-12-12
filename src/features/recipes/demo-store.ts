@@ -6,17 +6,22 @@ import { savedRecipeServings, type RecipeProfile } from './recommendations';
 type DemoSnapshot = { profile: RecipeProfile; loaded: boolean; error?: string };
 
 const emptyProfile: RecipeProfile = { history: [], preferences: { ingredients: [], dishes: [], categories: [] }, servings: savedRecipeServings(undefined) };
-const recipeIds = allRecipeVersions.map(recipe => recipe.id);
+const recipeIds = new Set(allRecipeVersions.map(recipe => recipe.id));
 
 function readProfile(raw: string | null): RecipeProfile {
   if (!raw) return emptyProfile;
   const data = JSON.parse(raw) as Partial<RecipeProfile> | null;
-  const choices = (values: unknown, allowed: string[]) =>
-    Array.isArray(values) ? allowed.filter(value => values.includes(value)) : [];
+  const choices = (values: unknown, allowed: Iterable<string>) => {
+    if (!Array.isArray(values) || !values.length) return [];
+    const selected = new Set(values);
+    const valid: string[] = [];
+    for (const value of allowed) if (selected.has(value)) valid.push(value);
+    return valid;
+  };
   return {
     servings: savedRecipeServings(data?.servings),
     history: Array.isArray(data?.history) ? data.history.filter(record =>
-      record && recipeIds.includes(record.id) && typeof record.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(record.date),
+      record && recipeIds.has(record.id) && typeof record.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(record.date),
     ).map(({ id, date, meal }) => ({ id, date, meal: isMeal(meal) ? meal : undefined }))
       .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 90) : [],
     preferences: {

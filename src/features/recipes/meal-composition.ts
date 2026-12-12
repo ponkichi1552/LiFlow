@@ -1,5 +1,6 @@
+import { approximateFoods } from './meal-foods-household.ts';
 import type { Recipe } from './catalog.ts';
-import { mealFoods } from './meal-foods.ts';
+import { mealFoods, type Food } from './meal-foods.ts';
 
 const servingSize = { staple: 40, main: 6, side: 70 } as const;
 export type MealRole = keyof typeof servingSize;
@@ -9,7 +10,7 @@ export const mealRoles: readonly MealRole[] = ['staple', 'main', 'side'];
 
 const nutrientKeys = ['kcal', 'protein', 'fat', 'carbohydrate', 'fiber', 'salt', 'calcium'] as const;
 type Nutrient = typeof nutrientKeys[number];
-export type MealNutrition = Record<Nutrient, number>;
+export type MealNutrition = Record<Nutrient, number> & { partialFiber?: true };
 type GroupAmounts = Record<MealGroup, number>;
 export type RecipeComposition = { amounts: GroupAmounts; nutrition?: MealNutrition };
 
@@ -44,32 +45,72 @@ export function rolesForAmounts(amounts: GroupAmounts) {
   return mealRoles.filter(role => amounts[role] >= servingSize[role]);
 }
 
+// 文科省「日本食品標準成分表（八訂）増補2023年」調理による重量変化率表。
+// 別ゆでし、ゆで汁を使わないレシピだけ、乾麺の重さを湯切り後の重さに換算する。
+const drainedByDryCode: Readonly<Record<string, readonly [number, Food] | undefined>> = {
+  '01041': [2.4, ['01042', 117, 3.1, 0.5, 25.8, 0.7, 0.5, 7, 'staple']],
+  '01043': [2.7, ['01044', 114, 3.5, 0.4, 25.8, 0.9, 0.2, 6, 'staple']],
+  '01129': [2.6, ['01130', 113, 4.8, 0.7, 22.1, 1.5, 0.1, 12, 'staple']],
+};
+
+// Purchased weights only. MEXT 11285 / 11286 / 10281 and USDA SR28 NDB 10088 / 05075.
+// Explicit edible weights and shelled ingredients keep their full amount.
+const edibleShare: Readonly<Record<string, number | undefined>> = {
+  '鶏手羽先（骨付き）': 0.60, '鶏手羽元（骨付き）': 0.70, 'あさり（砂抜き済み・殻付き）': 0.30,
+  '豚スペアリブ（骨付き）': 0.70, '骨付き鶏もも肉（皮付き・脚全体）': 0.73,
+};
+
+// Ingredients are immutable two-serving quantities. Portion and date changes only affect scheduling.
+const compositionByRecipe = new WeakMap<Recipe, RecipeComposition>();
+
 export function recipeComposition(recipe: Recipe): RecipeComposition {
+  const cached = compositionByRecipe.get(recipe);
+  if (cached) return cached;
+  const result = calculateComposition(recipe);
+
+  compositionByRecipe.set(recipe, result);
+  return result;
+}
+
+export function recipeDetailNutrition(recipe: Recipe) {
+  if (!recipe.nutritionUnavailable) return recipeComposition(recipe).nutrition;
+  if (!recipe.estimatedIntake) return undefined;
+  return calculateComposition(recipe, recipe.estimatedIntake).nutrition;
+}
+
+function calculateComposition(recipe: Recipe, intake?: Recipe['estimatedIntake']): RecipeComposition {
   const amounts = emptyAmounts();
   const nutrition = emptyNutrition();
-  let complete = true;
+  let complete = !recipe.nutritionUnavailable || !!intake;
   for (const [name, amount, unit] of recipe.ingredients) {
-    if (name === '水') continue;
-    const grams = amount === null ? undefined : ingredientGrams(name, amount, unit);
-    const food = mealFoods[name];
+    if (name === '水' || /^水（[^（）]+用）$/u.test(name)) continue;
+    const supplied = amount === null ? undefined : ingredientGrams(name, amount, unit);
+    const fraction = recipe.consumedFraction?.[name] ?? 1;
+    if (!(fraction > 0 && fraction <= 1)) return { amounts };
+    const grams = intake?.[name] ?? (supplied === undefined ? undefined : supplied * fraction);
+    if (intake && (supplied === undefined || grams === undefined || grams > supplied)) return { amounts };
+    const food = mealFoods[name] ?? (intake ? approximateFoods[name] : undefined);
     if (!food || grams === undefined || !Number.isFinite(grams) || grams <= 0) {
       complete = false;
       continue;
     }
-    const [, kcal, protein, fat, carbohydrate, fiber, salt, calcium, group] = food;
+    const cooked = recipe.drainedNoodles ? drainedByDryCode[food[0]] : undefined;
+    const [, kcal, protein, fat, carbohydrate, fiber, salt, calcium, group] = cooked?.[1] ?? food;
     // レシピは2人分。人数を変えても1食当たりの分量は等倍になる。
-    const factor = grams / 200;
+    const edibleGrams = grams * (edibleShare[name] ?? 1);
+    const factor = edibleGrams * (cooked?.[0] ?? 1) / 200;
     nutrition.kcal += kcal * factor;
     nutrition.protein += protein * factor;
     nutrition.fat += fat * factor;
     nutrition.carbohydrate += carbohydrate * factor;
     nutrition.salt += salt * factor;
     nutrition.calcium += calcium * factor;
-    if (fiber === null) complete = false;
+    // 食物繊維は下限だけで判定する。未測定の材料は加算せず、判明分と明示する。
+    if (fiber === null) nutrition.partialFiber = true;
     else nutrition.fiber += fiber * factor;
     if (group === 'staple') amounts.staple += carbohydrate * factor;
     if (group === 'main') amounts.main += protein * factor;
-    if (group === 'side' || group === 'fruit') amounts[group] += grams / 2;
+    if (group === 'side' || group === 'fruit') amounts[group] += edibleGrams / 2;
     if (group === 'dairy') amounts.dairy += calcium * factor;
   }
   return { amounts, nutrition: complete ? nutrition : undefined };
@@ -86,8 +127,10 @@ export function combineRecipeCompositions(compositions: readonly RecipeCompositi
   for (const dish of compositions) {
     for (const key of groupKeys) amounts[key] += dish.amounts[key];
     const values = dish.nutrition;
-    if (values) for (const key of nutrientKeys) nutrition[key] += values[key];
-    else complete = false;
+    if (values) {
+      for (const key of nutrientKeys) nutrition[key] += values[key];
+      if (values.partialFiber) nutrition.partialFiber = true;
+    } else complete = false;
   }
   return { amounts, nutrition: complete ? nutrition : undefined };
 }

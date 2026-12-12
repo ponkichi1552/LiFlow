@@ -25,7 +25,7 @@ export function useMealPlan(preview: boolean) {
   const busy = useMemo(() => {
     if (preview) return fixtureBusy;
     if (!coverageKnown) return undefined;
-    return localCalendarIntervals(events, exceptions, date, addDays(date, 1), timeZone);
+    return localCalendarIntervals(events, exceptions, date, addDays(date, 2), timeZone);
   }, [coverageKnown, date, events, exceptions, preview, timeZone]);
   useEffect(() => {
     if (preview) return;
