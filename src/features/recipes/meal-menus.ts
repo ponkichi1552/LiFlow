@@ -1,4 +1,5 @@
 import type { Meal, Recipe } from './catalog.ts';
+import { mealFoods } from './meal-foods.ts';
 import { combineRecipeCompositions, mealRoles, recipeComposition, recipeMealRoles, rolesForAmounts,
   type MealNutrition, type MealRole, type RecipeComposition } from './meal-composition.ts';
 import { cookingSlot, prepAndCleanupMinutes, rankRecipes, recipeMinutesForServings, type MealPlan, type MealSpan, type RecipeProfile, type RecipeServings } from './recommendations.ts';
@@ -70,24 +71,38 @@ function mealMenuCandidates(catalog: readonly Recipe[], plan: MealPlan, profile:
   if (!slots?.length) return [];
   // 今日の完了記録で、調理中の献立の順位を変えない。
   const cookingSlots = slots;
-  const priorProfile = { ...profile, history: profile.history.filter(record => record.date < plan.date) };
-  const available = menuItems(catalog, plan, priorProfile, meal, servings).filter(item => item.composition.nutrition
-    && fitDishes([item.recipe], cookingSlots, servings));
-  const companions = available.filter(item => !item.recipe.meals.length);
+  const maxMinutes = Math.max(...slots.map(slot => (slot.end - slot.start) / 60000));
+  const priorProfile = { ...profile, servings, history: profile.history.filter(record => record.date < plan.date) };
+  const available = menuItems(catalog, plan, priorProfile, meal, servings)
+    .filter(item => item.composition.nutrition)
+    .map(item => ({ ...item, minutes: mealRecipeMinutes(item.recipe, servings) }))
+    .filter(item => item.minutes + prepAndCleanupMinutes <= maxMinutes);
+  const companions = available.filter(item => !item.recipe.meals.length).sort((a, b) => a.minutes - b.minutes);
   const anchors = available.filter(item => item.recipe.meals.includes(meal));
   const candidates: MenuSuggestion[] = [];
 
-  function add(items: Candidate[], nextCompanion: number) {
-    if (items.filter(item => item.roles.includes('staple')).length > 1) return;
-    const fit = fitDishes(items.map(item => item.recipe), cookingSlots, servings);
-    if (!fit) return;
+  function add(items: Candidate[], minutes: number, next: number) {
     const nutrition = balancedNutrition(items, meal);
-    if (nutrition) candidates.push({ ...fit, nutrition, items: items.map(({ recipe, roles }) => ({ recipe, roles })) });
+    if (nutrition) {
+      const fit = fitDishes(items.map(item => item.recipe), cookingSlots, servings);
+      if (fit) candidates.push({ ...fit, nutrition, items: items.map(({ recipe, roles }) => ({ recipe, roles })) });
+      return; // すでに一食の条件を満たした献立に余分な副菜を足さない。
+    }
     if (items.length === 3) return;
-    companions.slice(nextCompanion).forEach((companion, index) => add([...items, companion], nextCompanion + index + 1));
+    const hasStaple = items.some(item => item.roles.includes('staple'));
+    for (let i = next; i < companions.length; i++) {
+      const other = companions[i];
+      if (minutes + other.minutes > maxMinutes) break;
+      if (hasStaple && other.roles.includes('staple')) continue;
+      if (items.some(item => item.recipe.mainIngredient === other.recipe.mainIngredient)) continue;
+      // 最後の一品を足しても主食量が足りない組み合わせを除く。
+      if (items.length === 2 && items[0].composition.amounts.staple + items[1].composition.amounts.staple
+        + other.composition.amounts.staple < 40) continue;
+      add([...items, other], minutes + other.minutes, i + 1);
+    }
   }
 
-  for (const anchor of anchors) add([anchor], 0);
+  for (const anchor of anchors) add([anchor], anchor.minutes + prepAndCleanupMinutes, 0);
   return candidates.sort((first, second) => first.start - second.start || first.items.length - second.items.length
     || first.minutes - second.minutes || first.nutrition.salt - second.nutrition.salt);
 }
@@ -96,9 +111,31 @@ function featuredMenus(candidates: readonly MenuSuggestion[]) {
   const remaining = new Map<string, MenuSuggestion>();
   for (const menu of candidates) if (!remaining.has(menu.items[0].recipe.id)) remaining.set(menu.items[0].recipe.id, menu);
   const featured: MenuSuggestion[] = [];
-  for (const menu of remaining.values()) {
-    if (featured.length === 3) break;
-    featured.push(menu);
+  const used = new Set<string>();
+  const tags = (menu: MenuSuggestion) => {
+    const main = menu.items[0].recipe;
+    const group = ['さば', 'ツナ', 'しらす'].includes(main.mainIngredient) ? '魚' : main.mainIngredient;
+    const vegetables = menu.items.flatMap(item => item.recipe.ingredients
+      .filter(([name, amount, unit]) => mealFoods[name]?.[8] === 'side' && unit === 'g' && amount && amount >= 100)
+      .map(([name]) => name.replace('千切り', '').replace(/^(ミニトマト|カットトマト缶)$/, 'トマト')));
+    return [group, main.flavor, ...new Set(vegetables), ...menu.items.slice(1).map(item => item.recipe.id)];
+  };
+  while (remaining.size && featured.length < 3) {
+    let best: MenuSuggestion | undefined;
+    let overlap = Infinity;
+    for (const menu of remaining.values()) {
+      if (best && menu.start > best.start) break;
+      const penalty = tags(menu).filter(tag => used.has(tag)).length;
+      if (penalty < overlap) {
+        best = menu;
+        overlap = penalty;
+        if (!penalty) break;
+      }
+    }
+    if (!best) break;
+    featured.push(best);
+    remaining.delete(best.items[0].recipe.id);
+    for (const tag of tags(best)) used.add(tag);
   }
   return featured;
 }

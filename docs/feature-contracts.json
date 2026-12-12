@@ -18327,5 +18327,67 @@
         "name": "${platform} menu mode and meal sides carry the meal and portions to individual recipes"
       }
     ]
+  },
+  {
+    "feature": "calendar-title-duration-and-weekday-input-20261212",
+    "tests": [
+      {
+        "file": "tests/calendar-title-weekday-rules.test.mjs",
+        "name": "title weekday rules keep the original, shorten only the recognized part, and restore automatic fields"
+      },
+      {
+        "file": "tests/calendar-title-weekday-rules.test.mjs",
+        "name": "all compact weekday combinations map only the intended weekdays, including Sunday"
+      },
+      {
+        "file": "tests/calendar-title-weekday-rules.test.mjs",
+        "name": "ordinal weekdays handle leap days, absent fifth occurrences, explicit dates and year boundaries"
+      },
+      {
+        "file": "tests/calendar-title-weekday-rules.test.mjs",
+        "name": "unsupported monthly rules, ambiguous weekday lists and incompatible anchors do not partially prefill"
+      },
+      {
+        "file": "tests/calendar-title-weekday-rules.test.mjs",
+        "name": "editor saves compact, biweekly and ordinal weekday titles and projects their actual dates"
+      },
+      {
+        "file": "tests/calendar-title-weekday-rules.test.mjs",
+        "name": "weekday anchors and quoted names preserve intent without guessing deadlines or flexible days"
+      },
+      {
+        "file": "tests/calendar-title-clock-durations.test.mjs",
+        "name": "calendar title clock durations and explicit overnight ranges preserve civil boundaries and original names"
+      },
+      {
+        "file": "tests/calendar-title-clock-durations.test.mjs",
+        "name": "calendar title conflicting or negated times and incomplete durations never partially change the draft or label"
+      },
+      {
+        "file": "tests/calendar-title-clock-durations.test.mjs",
+        "name": "calendar title duration follows a manually shifted start and leaves manually selected end fields intact"
+      },
+      {
+        "file": "tests/calendar-title-clock-durations.test.mjs",
+        "name": "calendar editor saves duration and next-day title inputs and shows the inferred times"
+      }
+    ]
+  },
+  {
+    "feature": "meal-menu-time-and-variety-20261212",
+    "tests": [
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "expanded recipes keep distinct identities, usable portions and complete food composition"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "twenty minute menus offer different ingredients and flavors and keep swaps inside the same slot"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "current catalog supports a real four serving menu swap through the screen"
+      }
+    ]
   }
 ]

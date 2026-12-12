@@ -1,3 +1,8 @@
+import { breakfastRecipes } from './catalog-breakfast.ts';
+import { familyRecipes } from './catalog-family.ts';
+import { soyRecipes } from './catalog-soy.ts';
+import { sideRecipes } from './catalog-sides.ts';
+
 export type RecipeIngredient = readonly [name: string, amount: number | null, unit: string];
 
 export const mealLabels = { breakfast: '朝食', lunch: '昼食', dinner: '夕食' } as const;
@@ -320,6 +325,7 @@ export const recipes: readonly Recipe[] = [
     ],
     steps: ['トマトを洗い、へたを除いてひと口大に切る。', '水気を切った豆と、しょうゆ、ごま油、ごまを加えてあえる。'],
   },
+  ...breakfastRecipes, ...soyRecipes, ...sideRecipes, ...familyRecipes,
 ];
 
 export const recipeCategories = [...new Set(recipes.map(recipe => recipe.category))];

@@ -202,15 +202,17 @@ export function RecipeCatalogScreen() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const showAllFilters = panel === 'all';
   const [onlyPrepAhead, setOnlyPrepAhead] = useState(false);
-  const { results, groups } = useMemo(() => {
+  const ordered = useMemo(() => {
     const suggested = recommendMeals(recipes, plan, { ...profile, servings: filters.servings })?.choices.map(choice => choice.recipe) ?? [];
-    const ordered = [...new Set([...suggested, ...rankRecipes(recipes, plan, profile), ...recipes])];
+    return [...new Set([...suggested, ...rankRecipes(recipes, plan, { ...profile, servings: filters.servings }), ...recipes])];
+  }, [filters.servings, plan, profile]);
+  const { results, groups } = useMemo(() => {
     const results = filterRecipes(ordered, filters).filter(recipe => !onlyPrepAhead || recipe.prepAhead);
     const groups = [...new Set(results.map(recipe => recipe.category))].map(category => ({
       category, recipes: results.filter(recipe => recipe.category === category),
     }));
     return { results, groups };
-  }, [filters, onlyPrepAhead, plan, profile]);
+  }, [filters, onlyPrepAhead, ordered]);
   const favorites = useMemo(() => recipes.filter(recipe => profile.preferences.dishes.includes(recipe.id)), [profile.preferences.dishes]);
   const favoriteResults = useMemo(() => filterRecipes(favorites, { ...defaultFilters, query: favoriteQuery, servings: 1 }), [favoriteQuery, favorites]);
   const change = <K extends keyof RecipeFilters,>(key: K, value: RecipeFilters[K]) =>

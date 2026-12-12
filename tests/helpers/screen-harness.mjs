@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { syntheticPdf } from './synthetic-pdf.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve, dirname, extname } from 'node:path';
+import { resolve, dirname, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
 import ts from 'typescript';
@@ -225,8 +225,8 @@ export function screenHarness(filename, options = {}) {
       if (!extname(target)) target = ['.ts', '.tsx', '.mjs', '.js'].map((ext) => target + ext).find(existsSync) ?? target;
       // Metro aliases and relative imports of the same module share one boundary.
       // Preserve a fixture's explicit native/account port when a child uses a relative path.
-      const sourceRoot = resolve(root, 'src') + '/';
-      const alias = target.startsWith(sourceRoot) ? '@/' + target.slice(sourceRoot.length).replace(/\.[cm]?[jt]sx?$/u, '') : null;
+      const sourceRoot = resolve(root, 'src') + sep;
+      const alias = target.startsWith(sourceRoot) ? '@/' + target.slice(sourceRoot.length).split(sep).join('/').replace(/\.[cm]?[jt]sx?$/u, '') : null;
       if (alias && Object.hasOwn(options.mocks ?? {}, alias)) return mocks[alias];
       if (/\.(?:png|ttf)$/u.test(target) && existsSync(target)) return target;
       return target.endsWith('.tsx') ? load(target) : require(target);

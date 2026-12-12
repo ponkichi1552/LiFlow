@@ -79,7 +79,8 @@ function normalized(text: string) {
 
 function hasIngredient(recipe: Recipe, query: string) {
   const ingredient = normalized(query);
-  return recipe.ingredients.some(([name]) => normalized(name).includes(ingredient)
+  return normalized(recipe.mainIngredient).includes(ingredient) || recipe.ingredients.some(([name]) => normalized(name).includes(ingredient)
+    || (ingredient === '牛肉' && name.startsWith('牛') && name !== '牛乳')
     || (ingredient === '豚肉' && name.startsWith('豚')) || (ingredient === '鶏肉' && name.startsWith('鶏')));
 }
 
@@ -88,6 +89,7 @@ export function filterRecipes(catalog: readonly Recipe[], filters: RecipeFilters
   return catalog.filter(recipe => {
     if (recipe.maxServings < filters.servings || (filters.minutes && recipeMinutesForServings(recipe, filters.servings) > filters.minutes)
       || (filters.flavor && recipe.flavor !== filters.flavor) || (filters.easy && recipe.difficulty !== 'かんたん')) return false;
+    if (!terms.length && !filters.ingredients.length) return true;
     const labels = normalized([recipe.title, recipe.category, recipe.flavor].join(' '));
     return filters.ingredients.every(ingredient => hasIngredient(recipe, ingredient))
       && terms.every(term => labels.includes(term) || hasIngredient(recipe, term));
@@ -100,18 +102,18 @@ export function rankRecipes(catalog: readonly Recipe[], plan: Pick<MealPlan, 'da
   const recent = history.slice(0, 3).map(record => byId.get(record.id));
   const cooked = new Set(history.filter(record => record.date === plan.date).map(record => record.id));
   const favorites = profile.preferences;
-  return catalog.filter(recipe => !cooked.has(recipe.id)).map(recipe => {
-    const ingredientUse = new Set(recipe.ingredients.map(([name]) => name));
-    const familiarIngredients = new Map<string, number>();
-    for (const record of history.slice(0, 20)) {
-      for (const [name] of byId.get(record.id)?.ingredients ?? []) {
-        // Seasonings available in most recipes should not dominate the history.
-        if (ingredientUse.has(name) && !['油', '塩', '水', 'だし', 'しょうゆ', 'みりん', '砂糖', 'オリーブ油', 'ごはん'].includes(name)) {
-          familiarIngredients.set(name, (familiarIngredients.get(name) ?? 0) + 1);
-        }
-      }
+  const familiarIngredients = new Map<string, number>();
+  const staples = new Set(['油', '塩', '水', 'だし', 'しょうゆ', 'みりん', '砂糖', 'オリーブ油', 'ごはん', '温かいごはん']);
+  for (const record of history.slice(0, 20)) {
+    for (const [name] of byId.get(record.id)?.ingredients ?? []) {
+      if (!staples.has(name)) familiarIngredients.set(name, Math.min(2, (familiarIngredients.get(name) ?? 0) + 1));
     }
-    const familiar = [...familiarIngredients.values()].reduce((sum, count) => sum + Math.min(2, count) * 0.4, 0);
+  }
+  return catalog.filter(recipe => !cooked.has(recipe.id)).map(recipe => {
+    let familiar = 0;
+    for (const name of new Set(recipe.ingredients.map(([ingredient]) => ingredient))) {
+      familiar += (familiarIngredients.get(name) ?? 0) * 0.4;
+    }
     const score = (favorites.dishes.includes(recipe.id) ? 7 : 0)
       + (favorites.categories.includes(recipe.category) ? 2 : 0)
       + favorites.ingredients.filter(ingredient => hasIngredient(recipe, ingredient)).length * 2

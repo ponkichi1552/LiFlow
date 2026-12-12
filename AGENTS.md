@@ -4,9 +4,17 @@ At the start of work and when resuming it, read `docs/user-working-instructions.
 
 ## Agent models and local storage
 
-- Do not use Luna models for sub-agents. Choose the delegated model according to the task and the user's latest instructions. Use `gpt-6.2-astra` with reasoning effort `xhigh` when using Astra.
+- Prefer Windows for heavy tests, benchmarks and Android builds when available. Check capacity and concurrent use, verify the source revision and local changes, and keep the Mac responsive for editing and Apple-only tasks.
+- Use regular ChatGPT for any work it can handle, including research, drafting, comparisons and review. Reserve Codex for work requiring workspace access, integration and verification. Apply the model choices below only to remaining delegated coding tasks.
+- Do not use Luna models for sub-agents. Choose the delegated model according to the task and the user's latest instructions. Use `gpt-6.2-sol` for straightforward tasks and `gpt-6.3-astra` for complex reasoning. Keep reports concise and avoid duplicate work.
 - Permanently remove temporary files, generated screenshots and obsolete build outputs once they have no remaining use. Do not move unused material to external storage merely to keep it.
 - Keep necessary source, unique unadopted work, current verification records and retained user data organized by purpose. Verify copies by content before removing their originals during a storage migration; confirm that duplicates are identical before deleting them.
+
+## Delegation for prediction and difficult bugs
+
+- For prediction accuracy improvements and difficult bugs, the primary agent first defines the user outcome, the scope, and measurable acceptance criteria. Include the reproduction case or current baseline when available, the inputs to check, and the behavior that must be preserved.
+- Delegate the investigation and improvement to `gpt-6.3-astra` with reasoning effort `xhigh`. Give Astra the objective and acceptance criteria, and leave the investigative and implementation approach to it. Ask for evidence of the result and any remaining uncertainties.
+- The primary agent independently checks the result against the acceptance criteria before adopting the change or reporting completion. Reproduce bug fixes through the affected entry point and check relevant regressions. Compare prediction changes against the baseline on the same evaluation data, and use independent evaluation data when available.
 
 ## Task continuity and device capacity
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recipes } from '../src/features/recipes/catalog.ts';
-import { filterRecipes, mealPlan, rankRecipes, recommendMeals, savedRecipeServings, toggleCooked } from '../src/features/recipes/recommendations.ts';
+import { filterRecipes, mealPlan, rankRecipes, recipeMinutesForServings, recommendMeals, savedRecipeServings, toggleCooked } from '../src/features/recipes/recommendations.ts';
 
 const zone = 'Asia/Tokyo';
 const at = (day, time) => Date.parse(`2026-12-${day}T${time}:00+09:00`);
@@ -35,7 +35,8 @@ test('falls back from an almost over lunch window to dinner and distinguishes un
 test('checks the pause before an appointment just outside the cooking window', () => {
   const plan = mealPlan(at('07', '22:40'), zone, [span('07', '23:02', '23:45')]);
   assert.deepEqual(plan.windows[0].slots, [span('07', '22:40', '22:52')]);
-  assert.equal(recommendMeals(recipes, plan, empty), undefined);
+  assert.equal(recommendMeals(recipes.filter(r => r.minutes >= 8), plan, empty), undefined);
+  assert.ok(recommendMeals(recipes, plan, empty).choices.every(c => c.recipe.minutes + 5 <= 12));
 });
 
 const householdPatterns = [
@@ -43,10 +44,10 @@ const householdPatterns = [
   { label: 'family breakfast for four', now: '07:00', servings: 4, expectedMeal: 'breakfast', start: '07:00' },
   { label: 'weekend late breakfast', now: '10:12', servings: 2, expectedMeal: 'breakfast', start: '10:12' },
   { label: 'remote work lunch between meetings', now: '12:10', servings: 2, busy: [['12:40', '17:00']], expectedMeal: 'lunch', start: '12:10' },
-  { label: 'student with a fifteen-minute lunch gap', now: '11:30', servings: 1, busy: [['11:55', '14:30']], expectedMeal: 'dinner', start: '17:00' },
-  { label: 'short lunch followed by a family dinner', now: '12:05', servings: 4, busy: [['12:30', '17:30']], expectedMeal: 'dinner', start: '17:30' },
+  { label: 'student with a fifteen-minute lunch gap', now: '11:30', servings: 1, busy: [['11:55', '14:30']], expectedMeal: 'lunch', start: '11:30' },
+  { label: 'short lunch followed by a family dinner', now: '12:05', servings: 4, busy: [['12:30', '17:30']], expectedMeal: 'lunch', start: '12:05' },
   { label: 'late lunch still has room to cook', now: '14:05', servings: 3, expectedMeal: 'lunch', start: '14:05' },
-  { label: 'split lunch gaps cannot be added up', now: '12:00', servings: 1, busy: [['12:25', '12:45'], ['13:10', '13:30'], ['13:55', '14:30']], expectedMeal: 'dinner', start: '17:00' },
+  { label: 'split lunch gaps cannot be added up', now: '12:00', servings: 1, busy: [['12:25', '12:45'], ['13:10', '13:30'], ['13:55', '14:30']], expectedMeal: 'lunch', start: '12:00' },
   { label: 'cooking after an evening sports practice', now: '17:30', servings: 2, busy: [['17:45', '20:00']], expectedMeal: 'dinner', start: '20:00' },
   { label: 'late shift cooking for three', now: '18:00', servings: 3, busy: [['18:00', '22:15']], expectedMeal: 'dinner', start: '22:15' },
   { label: 'all-day appointment leaves only search', now: '09:00', servings: 2, busy: [['00:00', '23:59']] },
@@ -65,7 +66,7 @@ for (const { label, now, servings, busy = [], expectedMeal, start, first } of ho
     for (const choice of result.choices) {
       assert.ok(choice.recipe.maxServings >= servings && choice.recipe.meals.includes(expectedMeal));
       assert.ok(choice.start >= at('07', now));
-      const finished = choice.start + (choice.recipe.minutes + 5) * 60_000;
+      const finished = choice.start + (recipeMinutesForServings(choice.recipe, servings) + 5) * 60_000;
       assert.ok(appointments.every(appointment => choice.start >= appointment.end || finished + 10 * 60_000 <= appointment.start));
     }
   });
@@ -92,7 +93,8 @@ test('keeps a favorite first and diversifies both main ingredients and flavors',
   assert.equal(new Set(result.map(recipe => recipe.flavor)).size, 3);
   const brief = recommendMeals(recipes, mealPlan(at('07', '12:00'), zone, [span('07', '12:30', '14:30')]), { ...empty, servings: 4 });
   assert.equal(brief.meal, 'lunch');
-  assert.deepEqual(brief.choices.map(choice => choice.recipe.id), ['miso-udon']);
+  assert.equal(brief.choices.length, 3);
+  assert.ok(brief.choices.every(c => recipeMinutesForServings(c.recipe, 4) <= 15));
 });
 
 test('puts an immediately usable dish ahead of a favorite that must wait hours', () => {
@@ -101,7 +103,8 @@ test('puts an immediately usable dish ahead of a favorite that must wait hours',
   const profile = { ...empty, preferences: { ...empty.preferences, dishes: ['hamburg-steak'] } };
   const result = recommendMeals(recipes, plan, profile);
   assert.equal(result.choices[0].start, now);
-  assert.equal(result.choices[0].recipe.id, 'ginger-pork');
+  assert.notEqual(result.choices[0].recipe.id, 'hamburg-steak');
+  assert.equal(recommendMeals(recipes.filter(r => ['ginger-pork', 'hamburg-steak'].includes(r.id)), plan, profile).choices[0].recipe.id, 'ginger-pork');
 });
 
 test('never exceeds a cooking window or available portions across mixed schedules', () => {
@@ -122,7 +125,7 @@ test('never exceeds a cooking window or available portions across mixed schedule
         if (!result) continue;
         const [windowStart, windowEnd] = cookingWindows[result.meal];
         for (const { recipe, start } of result.choices) {
-          const end = start + (recipe.minutes + 5) * minute;
+          const end = start + (recipeMinutesForServings(recipe, servings) + 5) * minute;
           assert.ok(recipe.maxServings >= servings && recipe.meals.includes(result.meal));
           assert.ok(start >= now && start >= midnight + windowStart * minute && end <= midnight + windowEnd * minute);
           assert.ok(busy.every(appointment => start >= appointment.end || end + 10 * minute <= appointment.start));
@@ -142,7 +145,7 @@ test('combines text, ingredient, flavor, difficulty, time and supported servings
   assert.deepEqual(filterRecipes(recipes, { ...filters, servings: 4 }), []);
   assert.deepEqual(filterRecipes(recipes, { ...filters, ingredients: ['卵', 'キャベツ'] }), []);
   assert.deepEqual(filterRecipes(recipes, { query: '豚肉', ingredients: [], servings: 2 }).map(recipe => recipe.id),
-    ['ginger-pork', 'mapo-tofu', 'tonjiru']);
+    recipes.filter(recipe => recipe.ingredients.some(([name]) => name.startsWith('豚'))).map(recipe => recipe.id));
   assert.deepEqual(filterRecipes(recipes, { query: 'さば', ingredients: ['みそ'], servings: 4, minutes: 25 }).map(recipe => recipe.id),
     ['miso-mackerel']);
 });
@@ -185,4 +188,11 @@ test('catalog recipes have distinct identifiers, scalable portions and complete 
     assert.ok(recipe.mainIngredient, recipe.id);
     assert.ok(Number.isInteger(recipe.minutes) && recipe.minutes > 0, recipe.id);
   }
+});
+
+test('ingredient search finds familiar names for cuts and oats without treating milk as beef', () => {
+  const search = query => filterRecipes(recipes, { query, ingredients: [], servings: 2 });
+  assert.ok(search('牛肉').some(r => r.title === '肉じゃが'));
+  assert.ok(search('牛肉').every(r => r.ingredients.some(([name]) => name.includes('牛') && name !== '牛乳')));
+  assert.ok(search('オートミール').some(r => r.title.includes('オーツ')));
 });

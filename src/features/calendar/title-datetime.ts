@@ -1,9 +1,10 @@
 import type { LocalDate } from '../../domain/shared/types';
 import type { EventDraft } from './events';
 import type { CustomRecurrence } from './recurrence';
+import { monthlyWeekday, ordinalDate, relativeMonthWeekday, titleRecurrence } from './title-recurrence.ts';
 import { normalizeCalendarTitle } from './title-normalization.ts';
 
-export interface TitleDateTime { date?: LocalDate; minute?: number; endMinute?: number; endDayOffset?: number; durationDays?: number; allDay?: boolean; recurrence?: 'weekly' | 'monthly' | 'yearly' | 'custom'; customRecurrence?: CustomRecurrence }
+export interface TitleDateTime { date?: LocalDate; minute?: number; endMinute?: number; endDayOffset?: number; durationDays?: number; durationMinutes?: number; allDay?: boolean; recurrence?: 'weekly' | 'biweekly' | 'monthly' | 'yearly' | 'custom'; customRecurrence?: CustomRecurrence }
 const dayMs = 86_400_000;
 const iso = (stamp: number) => new Date(stamp).toISOString().slice(0, 10) as LocalDate;
 const stamp = (date: LocalDate) => Date.parse(`${date}T00:00:00Z`);
@@ -30,14 +31,16 @@ function nextMonthDay(today: LocalDate, month: number, day: number) {
 }
 /** Recognized values prefill an editable draft; incompatible or invalid expressions remain untouched. */
 export function parseTitleDateTime(title: string, today: LocalDate, selectedDate: LocalDate, tokens?: (ranges: readonly (readonly [number, number])[]) => void): TitleDateTime | null {
-  const normalized = normalizeCalendarTitle(title), text = normalized.text;
+  const normalized = normalizeCalendarTitle(title);
+  // Keep the original UTF-16 offsets when masking quoted titles such as 『金曜ロードショー』.
+  const text = normalized.text.replace(/「[^」]*」|『[^』]*』/g, value => '＿'.repeat(value.length));
   if (/\uE000(?:年|月|日|時|分|週間)/.test(text)) return null;
   // An explicitly written but unsupported year cannot become a yearless date.
   if (/(?:令和|平成|昭和|大正|明治)\s*[^\s年]*年/.test(text)
     || [...text.matchAll(/([\d万億兆]+)\s*年(?=\s*\d{1,2}\s*[月/])/g)].some(match => !/^\d{4}$/.test(match[1]))) return null;
-  if (/毎日|隔週|(?:来月|再来月|来年|再来年)(?:の)?(?:初め|頭|上旬|中旬|下旬)/.test(text)) return null;
+  if (/毎日|(?:来月|再来月|来年|再来年)(?:の)?(?:初め|頭|上旬|中旬|下旬)/.test(text)) return null;
   const used: [number, number][] = [], dates: LocalDate[] = []; let invalid = false;
-  const uncertainTail = /^\s*(?:以外|ではな[いく]|じゃな[いく]|を除|は除|以降|以前|以内|以上|以下|より[前後]|候補|か(?!ら)|または|もしくは|あるいは|の(?:前日|翌日|翌々日|次の日))/;
+  const uncertainTail = /^\s*(?:までに|(?:の)?どこか|いずれか|以外|(?:では|じゃ)[な無][いく]|を除|は除|以降|以前|以内|以上|以下|より[前後]|候補|か(?!ら)|または|もしくは|あるいは|の(?:前日|翌日|翌々日|次の日))/;
   const personNameTail = /^\s*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{1,12}(?:さん|様|さま|くん|君|ちゃん|先生|氏)(?=$|\s|に|と|が|は|の|を|へ|で|から|も|、|,|。)/u;
   const unconsumedDateList = /^\s*(?:[、,・/&＆]|と|および|及び)\s*(?:\d{1,2}日(?!間|目)|\d{1,2}[\/月])/;
   const unhandledDateRange = /^\s*(?:から|[〜~～–-])\s*(?:(?:\d{4}[年/])?\d{1,2}[月/]\d{1,2}|(?:今週|来週|再来週)(?:の)?[月火水木金土日]曜日?|[月火水木金土日]曜日?|明後日|あさって|明日|あした|今日|昨日|\d{1,2}(?:日(?!間|目)|(?=[^\d日週時:]|$)))/;
@@ -62,26 +65,24 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
   const weekday = (char: string) => '月火水木金土日'.indexOf(char);
   const weekdaySuffix = '(?:曜日?|(?=\\s|\\d|に|から|$))';
   const separator = '(?:[、,・/&＆]|と|および|及び)';
-  const weekDayToken = `[月火水木金土日](?:曜日?|(?=\\s|\\d|に|から|$|${separator}))`;
-  const monthDayToken = `\\d{1,2}(?:日(?!間|以内|前(?!後)|後)|(?=\\s*${separator}))`;
-  const repeats = [...text.matchAll(new RegExp(`毎週\\s*(?:の\\s*)?(${weekDayToken}(?:\\s*${separator}\\s*(?:毎週\\s*(?:の\\s*)?)?${weekDayToken})*)|毎月\\s*(?:の\\s*)?(${monthDayToken}(?:\\s*${separator}\\s*(?:毎月\\s*(?:の\\s*)?)?${monthDayToken})*)|毎年\\s*(?:の\\s*)?(\\d{1,2}月\\d{1,2}日)`, 'g'))];
-  if (repeats.length > 1) return null;
-  const repeat = repeats[0];
-  const repeatUnit = repeat ? repeat[1] ? 'week' : repeat[2] ? 'month' : 'year' : undefined;
-  const repeatDays = repeat && repeatUnit !== 'year' ? [...new Set(repeat[1] ? [...repeat[1].matchAll(new RegExp(weekDayToken, 'g'))].map(match => (weekday(match[0][0]) + 1) % 7)
-    : [...repeat[2].matchAll(/\d+/g)].map(match => Number(match[0])))].sort((a, b) => a - b) : [];
-  let customRecurrence: CustomRecurrence | undefined = repeatDays.length > 1
-    ? repeatUnit === 'week' ? { unit: 'week', interval: 1, weekdays: repeatDays } : { unit: 'month', interval: 1, on: 'dates', days: repeatDays } : undefined;
-  const recurrence = repeat ? customRecurrence ? 'custom' : repeatUnit === 'week' ? 'weekly' : repeatUnit === 'month' ? 'monthly' : 'yearly' : undefined;
+  const parsedRepeat = titleRecurrence(text), repeat = parsedRepeat?.match;
+  const repeatUnit = parsedRepeat?.unit, repeatDays: readonly number[] = parsedRepeat?.days ?? [];
+  const recurrence = parsedRepeat?.recurrence;
+  let customRecurrence: CustomRecurrence | undefined = parsedRepeat?.rule;
   const maskUsed = () => text.split('').map((char, index) => overlaps(index, index + 1) ? ' ' : char).join('');
   if (repeat) {
     used.push([repeat.index!, repeat.index! + repeat[0].length]);
     const tail = text.slice(repeat.index! + repeat[0].length);
     if (uncertainTail.test(tail) || unconsumedDateList.test(tail) || unhandledDateRange.test(tail)
+      || /^\s*(?:曜|の(?:うち|どちらか|いずれか)|(?:[、,・/&＆]|と)?\s*(?:祝日|休日|平日|最終日|月末))/.test(tail)
       || new RegExp(`^\\s*${separator}\\s*$`).test(tail)) return null;
   }
-  if (/毎週|毎月|毎年/.test(maskUsed())) return null;
-  collect(new RegExp(`(今週|来週|再来週)(?:の)?([月火水木金土日])${weekdaySuffix}`, 'g'), m => add(monday, ({ 今週: 0, 来週: 7, 再来週: 14 }[m[1]] ?? 0) + weekday(m[2])));
+  collect(relativeMonthWeekday, m => {
+    const first = shiftMonths(today, m[1] === '今月' ? 0 : m[1] === '来月' ? 1 : 2, 1);
+    return first && ordinalDate(monthlyWeekday(m[2], m[3]), first);
+  });
+  if (/毎週|隔週|毎月|毎年|(?:今月|来月|再来月)\s*(?:の\s*)?(?:第|最後|最終)|(?:第\s*\d+|最後|最終)\s*(?:の\s*)?[日月火水木金土]曜/.test(maskUsed())) return null;
+  collect(new RegExp(`(今週|来週|再来週)\\s*(?:の\\s*)?([月火水木金土日])${weekdaySuffix}`, 'g'), m => add(monday, ({ 今週: 0, 来週: 7, 再来週: 14 }[m[1]] ?? 0) + weekday(m[2])));
   collect(new RegExp(`(\\d+)週間後(?:の)?([月火水木金土日])${weekdaySuffix}`, 'g'), m => Number(m[1]) <= 5200 ? add(monday, Number(m[1]) * 7 + weekday(m[2])) : null);
   collect(/(今年|来年|再来年)(?:の)?(?:年末|末)/g, m => civil(Number(today.slice(0, 4)) + ({ 今年: 0, 来年: 1, 再来年: 2 }[m[1]] ?? 0), 12, 31));
   collect(/(今年|来年|再来年)(?:の)?(\d{1,2})月(\d{1,2})日/g, m => civil(Number(today.slice(0, 4)) + ({ 今年: 0, 来年: 1, 再来年: 2 }[m[1]] ?? 0), Number(m[2]), Number(m[3])));
@@ -91,6 +92,7 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
   });
   collect(/(?<!\d)(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日/g, m => m[1] ? civil(Number(m[1]), Number(m[2]), Number(m[3])) : nextMonthDay(today, Number(m[2]), Number(m[3])));
   collect(/(?<![\d/.])(?:(\d{4})\s*(?:\/|年)\s*)?(\d{1,2})\s*\/\s*(\d{1,2})(?![\d/])/g, m => m[1] ? civil(Number(m[1]), Number(m[2]), Number(m[3])) : nextMonthDay(today, Number(m[2]), Number(m[3])));
+  collect(/今月\s*(?:の\s*)?(\d{1,2})\s*日(?!間|目|後|前(?!後))/g, m => shiftMonths(today, 0, Number(m[1])));
   collect(/(来月|再来月)(?:の)?(?:(\d{1,2})日)?/g, m => shiftMonths(today, m[1] === '来月' ? 1 : 2, m[2] === undefined ? undefined : Number(m[2])));
   collect(/来年|再来年/g, m => shiftMonths(today, m[0] === '来年' ? 12 : 24));
   collect(/(?<!\d)(\d+)(日|週間|週|か月|ヶ月|ケ月|月|年)後/g, m => {
@@ -104,11 +106,16 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
     const delta = (weekday(m[2]) - ((new Date(stamp(today)).getUTCDay() + 6) % 7) + 7) % 7;
     return add(today, delta || (m[1] ? 7 : 0));
   });
-  if (invalid || new Set(dates).size > 1 || /(?:\d+時(?:半|\d+分)?)(?:間|台|前(?!後)|以降|より前)/.test(text)) return null;
+  if (invalid || new Set(dates).size > 1 || /(?:\d+時(?:半|\d+分)?)(?:台|前(?!後)|以降|より前)/.test(text)) return null;
+  const needsBiweeklyTime = !dates.length && (recurrence === 'biweekly' || customRecurrence?.unit === 'week' && customRecurrence.interval === 2);
   if (repeat) {
     if (repeatUnit === 'month' && (repeatDays.some(day => day < 1 || day > 31) || /\d+日/.test(maskUsed()))) return null;
-    if (repeatUnit === 'year') {
-      const [month, day] = repeat[3].match(/\d+/g)!.map(Number);
+    if (customRecurrence?.unit === 'month' && customRecurrence.on === 'weekday') {
+      const first = ordinalDate(customRecurrence, dates[0] ?? today, dates.length ? 0 : 6);
+      if (!first || dates.length && dates[0] !== first) return null;
+      if (!dates.length) dates.push(first);
+    } else if (repeatUnit === 'year') {
+      const month = Number(repeat[1]), day = Number(repeat[2]);
       if (dates.length) { if (Number(dates[0].slice(5, 7)) !== month || Number(dates[0].slice(-2)) !== day) return null; }
       else {
         const first = nextMonthDay(today, month, day);
@@ -134,10 +141,11 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
     }
   }
   const clocks: { minute: number; nextDay: boolean; from: number; through: number; qualifier?: string; rawHour: number }[] = [];
-  const pattern = /(?<!\d)(?:(午前|午後|朝|昼|夕方|夜|深夜)\s*)?(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分|(\d{2})(?!分)|半)?)(?!\d|間|台)/g;
+  const pattern = /正午|(?<!\d)(?:(午前|午後|朝|昼|夕方|夜|深夜)\s*)?(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分|(\d{2})(?!分)|半)?)(?!\d|間|台)/g;
   for (const m of text.matchAll(pattern)) {
     const minutes = m[3] !== undefined ? Number(m[3]) : m[4] !== undefined ? Number(m[4]) : m[5] !== undefined ? Number(m[5]) : m[0].endsWith('半') ? 30 : 0;
-    let hour = Number(m[2]);
+    const rawHour = m[0] === '正午' ? 12 : Number(m[2]);
+    let hour = rawHour;
     if (minutes > 59 || hour > 24 || hour === 24 && (minutes !== 0 || m[1])) return null;
     if (m[1]) {
       if (hour > 12) return null;
@@ -147,35 +155,69 @@ export function parseTitleDateTime(title: string, today: LocalDate, selectedDate
       else if (m[1] === '朝' && hour === 12) return null;
     }
     const from = approximationStart(m.index!), through = approximationEnd(m.index! + m[0].length);
-    if (/^\s*(?:以外|以降|以前|以内|以上|以下|より前|より後)/.test(text.slice(through))) invalid = true;
-    clocks.push({ minute: hour % 24 * 60 + minutes, nextDay: hour === 24, from, through, qualifier: m[1], rawHour: Number(m[2]) });
+    if (uncertainTail.test(text.slice(through)) || /^\s*(?:前(?!後)|後|台|までに)/.test(text.slice(through))) invalid = true;
+    clocks.push({ minute: hour % 24 * 60 + minutes, nextDay: hour === 24, from, through, qualifier: m[0] === '正午' ? '昼' : m[1], rawHour });
   }
-  if (invalid) return null;
-  if (clocks.length === 2 && !clocks[1].qualifier && clocks[0].qualifier) {
+  if (invalid || clocks.length > 2) return null;
+  if (clocks.length === 2) {
+    const [first, second] = clocks;
+    const join = /^(?:から|[〜~～–-])\s*(翌日?の?)?$/.exec(text.slice(first.through, second.from).trim());
+    if (!join || join[1] && (first.nextDay || second.nextDay)) return null;
+    if (join[1]) second.nextDay = true;
+    const suffix = /^\s*まで/.exec(text.slice(second.through));
+    if (suffix) {
+      second.through += suffix[0].length;
+      if (uncertainTail.test(text.slice(second.through))) return null;
+    }
+  }
+  if (clocks.length === 2 && !clocks[1].nextDay && !clocks[1].qualifier && clocks[0].qualifier) {
     const first = clocks[0], second = clocks[1], qualifier = clocks[0].qualifier!;
     const afternoon = ['午後', '夕方', '夜'].includes(qualifier) || qualifier === '昼' && first.minute >= 12 * 60;
-    if (afternoon) {
+    if (afternoon && second.rawHour > 0 && second.rawHour <= 12) {
       const minute = (second.rawHour % 12 + 12) * 60 + second.minute % 60;
       if (minute > first.minute) second.minute = minute;
       else { second.minute = second.rawHour % 12 * 60 + second.minute % 60; second.nextDay = true; }
     } else if (qualifier === '午前' && second.rawHour === 12) second.minute = 12 * 60 + second.minute % 60;
   }
   if (clocks.length === 1 && /\d+\s*(?:から|[〜~～–-])\s*$/.test(text.slice(0, clocks[0].from))) return null;
-  if (clocks.length > 2 || clocks.length === 2 && !/^(?:から|[〜~～–-])$/.test(text.slice(clocks[0].through, clocks[1].from).trim())) return null;
+  // A duration needs a start clock. Keep it relative to that clock even after a manual edit.
+  let durationMinutes: number | undefined;
+  if (clocks.length === 1) {
+    const clock = clocks[0], tail = text.slice(clock.through);
+    if (/^\s*(?:まで|(?:から|[〜~～–-])\s*翌)/.test(tail)) return null;
+    const span = /^\s*から\s*(?:約|およそ|だいたい|概ね)?\s*(?:(\d+)\s*時間(?:\s*(半)|\s*(\d{1,2})\s*分間?)?|(\d+)\s*分間?)/.exec(tail);
+    if (span) {
+      const minutes = span[2] ? 30 : Number(span[3] ?? 0);
+      durationMinutes = Number(span[1] ?? 0) * 60 + minutes + Number(span[4] ?? 0);
+      clock.through = approximationEnd(clock.through + span[0].length);
+      const rest = text.slice(clock.through);
+      if (minutes > 59 || durationMinutes < 1 || durationMinutes > 366 * 1440
+        || uncertainTail.test(rest) || /^\s*(?:前|後|半|間|まで|過ぎ|ごと|毎|おき|置き|ずつ|[〜~～–-])/.test(rest)) return null;
+    }
+  }
+  // Reject incomplete clocks or conflicting durations instead of applying just the first time.
+  for (const unit of text.matchAll(/\d+\s*(?:時|分|:\d+)/g)) {
+    if (!clocks.some(clock => clock.from <= unit.index! && unit.index! + unit[0].length <= clock.through)) return null;
+  }
   const allDay = /終日/.test(text); if (allDay && clocks.length) return null;
   const durations = [...text.matchAll(/(?<![\d.])(\d+)(日間|週間)(?!後|前(?!後)|以内|以上|以下|半)/g)];
   const mentionedDurations = [...text.matchAll(/(?<![\d.])[-+]?\d+(?:\.\d+)?(?:日間|週間)(?!後|前(?!後))/g)];
   if (durations.length > 1 || mentionedDurations.length !== durations.length || /\d+\.\d+(?:日間|週間)/.test(text)) return null;
   const duration = durations[0], durationDays = duration ? Number(duration[1]) * (duration[2] === '週間' ? 7 : 1) : undefined;
-  if (duration && (!dates.length || durationDays! < 1 || durationDays! > 366 || clocks.length > 1
+  if (duration && (durationMinutes !== undefined || !dates.length || durationDays! < 1 || durationDays! > 366 || clocks.length > 1
     || /[-+]\s*$/.test(text.slice(0, duration.index!))
-    || /^\s*(?:以内|以上|以下|半|か(?!ら)|または|もしくは)/.test(text.slice(duration.index! + duration[0].length))
+    || uncertainTail.test(text.slice(approximationEnd(duration.index! + duration[0].length)))
+    || /^\s*(?:半|ごと|毎|おき|置き|ずつ)/.test(text.slice(duration.index! + duration[0].length))
     || !used.some(([from, through]) => through <= duration.index! && /から/.test(text.slice(through, duration.index!))))) return null;
+  if (needsBiweeklyTime && !clocks.length && !allDay) return null;
+  // A Saturday shifted into Sunday would change the phase of a multi-day fortnight.
+  if (customRecurrence?.unit === 'week' && customRecurrence.interval === 2 && clocks[0]?.nextDay && customRecurrence.weekdays.includes(6)) return null;
   // Month/year 24:00 anchors can change a short-month or leap-year skip rule.
   if ((repeatUnit === 'month' || repeatUnit === 'year') && clocks[0]?.nextDay) return null;
   if (customRecurrence?.unit === 'week' && clocks[0]?.nextDay) customRecurrence = { ...customRecurrence, weekdays: customRecurrence.weekdays.map(day => (day + 1) % 7).sort((a, b) => a - b) };
   if (!dates.length && !clocks.length && !allDay) return null;
   const result: TitleDateTime = { ...(dates.length ? { date: dates[0] } : {}), ...(allDay ? { allDay: true } : {}), ...(recurrence ? { recurrence } : {}), ...(customRecurrence ? { customRecurrence } : {}) };
+  if (durationMinutes !== undefined) result.durationMinutes = durationMinutes;
   if (durationDays !== undefined) {
     result.durationDays = durationDays;
     result.allDay = clocks.length === 0;
@@ -230,7 +272,7 @@ export function createTitleDateTimeInput(initial: EventDraft, today: LocalDate |
       applied = Boolean(parsed);
       const startDate = locked.has('startDate') ? current.startDate : parsed?.date ?? initial.startDate;
       const startMinute = locked.has('startMinute') ? current.startMinute : parsed?.minute ?? initial.startMinute;
-      const end = stamp(startDate) + startMinute * 60000 + duration * 60000;
+      const end = stamp(startDate) + startMinute * 60000 + (parsed?.durationMinutes ?? duration) * 60000;
       const allDay = locked.has('allDay') ? current.allDay : parsed?.allDay ?? initial.allDay;
       const next = { ...current, title, startDate, startMinute,
         endDate: locked.has('endDate') ? current.endDate : parsed?.durationDays !== undefined ? add(startDate, parsed.durationDays - (allDay ? 1 : 0)) : parsed?.endMinute !== undefined ? add(startDate, parsed.endDayOffset ?? 0) : iso(end),

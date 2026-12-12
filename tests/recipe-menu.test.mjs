@@ -2,11 +2,14 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { screenHarness } from './helpers/screen-harness.mjs';
-import { recipes } from '../src/features/recipes/catalog.ts';
+import * as catalogData from '../src/features/recipes/catalog.ts';
 import { combineRecipeCompositions, recipeComposition, recipeMealRoles, rolesForAmounts } from '../src/features/recipes/meal-composition.ts';
 import { mealMenuReplacements, selectMealMenus, suggestMealSide, suggestMenus } from '../src/features/recipes/meal-menus.ts';
 import { mealPlan, toggleCooked } from '../src/features/recipes/recommendations.ts';
 
+const { recipes } = catalogData;
+// Use a fixed selection for exact replacement paths and nutrition values.
+const swapCatalog = recipes.filter(r => r.menuOnly || ['oyakodon', 'komatsuna-namul'].includes(r.id));
 const timeZone = 'Asia/Tokyo';
 const at = time => Date.parse(`2026-12-07T${time}:00+09:00`);
 const busy = (start, end) => ({ start: at(start), end: at(end) });
@@ -28,18 +31,18 @@ test('meal roles use measured ingredients and known composition instead of catal
 test('a side requires a known uninterrupted slot for both dishes and cleanup', () => {
   const main = byId('oyakodon');
   const exact = mealPlan(at('18:00'), timeZone, [busy('18:45', '23:30')]);
-  const pair = suggestMealSide(recipes, main, exact, profile, 'dinner', 2);
+  const pair = suggestMealSide(swapCatalog, main, exact, profile, 'dinner', 2);
   assert.equal(pair.item.roles[0], 'side');
   assert.deepEqual({ start: pair.start, minutes: pair.minutes }, { start: at('18:00'), minutes: 35 });
   const split = mealPlan(at('18:00'), timeZone, [busy('18:35', '19:00'), busy('19:35', '23:30')]);
-  assert.equal(suggestMealSide(recipes, main, split, profile, 'dinner', 2), undefined);
-  assert.equal(suggestMealSide(recipes, main, exact, profile, 'dinner', 4), undefined);
-  assert.equal(suggestMealSide(recipes, main, mealPlan(at('18:00'), timeZone), profile, 'dinner', 2), undefined);
+  assert.equal(suggestMealSide(swapCatalog, main, split, profile, 'dinner', 2), undefined);
+  assert.equal(suggestMealSide(swapCatalog, main, exact, profile, 'dinner', 4), undefined);
+  assert.equal(suggestMealSide(swapCatalog, main, mealPlan(at('18:00'), timeZone), profile, 'dinner', 2), undefined);
   const delayed = mealPlan(at('18:00'), timeZone, [busy('18:35', '21:00')]);
-  const laterPair = suggestMealSide(recipes, main, { ...delayed, tomorrowBusy: true }, profile, 'dinner', 2);
+  const laterPair = suggestMealSide(swapCatalog, main, { ...delayed, tomorrowBusy: true }, profile, 'dinner', 2);
   assert.equal(laterPair.start, at('21:00'));
   assert.equal(laterPair.minutes, 35);
-  assert.equal(suggestMealSide(recipes, main, delayed, profile, 'lunch', 2), undefined);
+  assert.equal(suggestMealSide(swapCatalog, main, delayed, profile, 'lunch', 2), undefined);
 });
 
 test('menus cover all three food groups for each selected meal and every portion fits the same slot', () => {
@@ -72,14 +75,14 @@ test('menus cover all three food groups for each selected meal and every portion
 
 test('finishing the first recipe does not replace the displayed menu', () => {
   const plan = mealPlan(at('12:00'), timeZone, []);
-  const menus = suggestMenus(recipes, plan, profile, 'lunch', 2);
+  const menus = suggestMenus(swapCatalog, plan, profile, 'lunch', 2);
   const multiDish = menus.find(menu => menu.items.length > 1);
   assert.ok(multiDish);
-  const late = suggestMenus(recipes, mealPlan(at('18:00'), timeZone, [busy('18:35', '21:00')]), profile, 'dinner', 2);
+  const late = suggestMenus(swapCatalog, mealPlan(at('18:00'), timeZone, [busy('18:35', '21:00')]), profile, 'dinner', 2);
   assert.ok(late.length > 0);
   assert.ok(late[0].start <= late.at(-1).start);
   const recorded = toggleCooked(profile, multiDish.items[0].recipe.id, plan.date, 'lunch');
-  assert.deepEqual(suggestMenus(recipes, plan, recorded, 'lunch', 2), menus);
+  assert.deepEqual(suggestMenus(swapCatalog, plan, recorded, 'lunch', 2), menus);
 });
 
 test('menus respect selected meal and leave unknown or blocked availability empty', () => {
@@ -96,7 +99,7 @@ test('menus respect selected meal and leave unknown or blocked availability empt
 
 test('weekday four-serving menus and one-dish replacements fit a twenty-minute window', () => {
   const plan = mealPlan(at('18:00'), timeZone, [busy('18:30', '23:30')]);
-  const { candidates, suggestions } = selectMealMenus(recipes, plan, profile, 4, 'dinner');
+  const { candidates, suggestions } = selectMealMenus(swapCatalog, plan, profile, 4, 'dinner');
   assert.ok(suggestions.length >= 2);
   const [meal] = suggestions;
   assert.equal(meal.start, at('18:00'));
@@ -117,12 +120,12 @@ test('weekday four-serving menus and one-dish replacements fit a twenty-minute w
   assert.equal(otherSide.menu.minutes, 20);
   assert.equal(otherSide.retained, 1);
   const split = mealPlan(at('18:00'), timeZone, [busy('18:30', '21:00')]);
-  const later = selectMealMenus(recipes, split, profile, 4, 'dinner');
+  const later = selectMealMenus(swapCatalog, split, profile, 4, 'dinner');
   assert.ok(later.candidates.some(candidate => candidate.start === at('21:00')));
   assert.ok(mealMenuReplacements(later.candidates, replacement, 'quick-tuna-shiso-rice')
     .every(choice => choice.menu.start === at('18:00')));
   const shortened = mealPlan(at('18:01'), timeZone, [busy('18:30', '23:30')]);
-  assert.deepEqual(suggestMenus(recipes, shortened, profile, 'dinner', 4), []);
+  assert.deepEqual(suggestMenus(swapCatalog, shortened, profile, 'dinner', 4), []);
 });
 
 test('nutrition includes seasoning, adds quantities across dishes and marks unknown ingredients', () => {
@@ -149,7 +152,7 @@ for (const platform of ['ios', 'android']) {
     const getScreen = (exportName, params = {}, plan = noon) => {
       const screen = screenHarness('src/features/recipes/recipe-screens.tsx', { exportName, platform, params,
         navigate: (action, route) => routes.push([action, route]),
-        mocks: { './demo-store': { useRecipeDemo: () => ({ profile, loaded: true }) }, './use-meal-plan': { useMealPlan: () => plan } },
+        mocks: { './catalog': { ...catalogData, recipes: swapCatalog }, './demo-store': { useRecipeDemo: () => ({ profile, loaded: true }) }, './use-meal-plan': { useMealPlan: () => plan } },
       });
       t.after(() => screen.unmount());
       return screen;
@@ -186,5 +189,60 @@ for (const platform of ['ios', 'android']) {
     assert.match(catalog.text(), /今日の朝食の時間帯は過ぎました/);
     await catalog.press('すべて');
     assert.equal(catalog.nodes().find(n => n.type === 'TextInput' && n.props.accessibilityLabel === '料理名・食材で検索').props.value, 'さば');
+  });
+}
+
+test('expanded recipes keep distinct identities, usable portions and complete food composition', () => {
+  assert.equal(new Set(recipes.map(r => r.id)).size, recipes.length);
+  assert.equal(new Set(recipes.map(r => r.title)).size, recipes.length);
+  for (const recipe of recipes) {
+    assert.equal(new Set(recipe.ingredients.map(i => i[0])).size, recipe.ingredients.length, recipe.id);
+    if (!recipe.portionMinutes) continue;
+    assert.equal(recipe.portionMinutes[1], recipe.minutes);
+    assert.deepEqual(recipe.portionMinutes, [...recipe.portionMinutes].sort((a, b) => a - b), recipe.id);
+    assert.ok(recipe.portionMinutes.every(n => Number.isInteger(n) && n > 0), recipe.id);
+    assert.ok(recipeComposition(recipe).nutrition, recipe.id);
+    assert.ok(recipe.steps.length >= 2 && recipe.ingredients.every(([, amount]) => amount > 0), recipe.id);
+  }
+});
+
+test('twenty minute menus offer different ingredients and flavors and keep swaps inside the same slot', () => {
+  for (const [meal, now, next, end] of [['lunch', '12:00', '12:30', '15:00'], ['dinner', '18:00', '18:30', '23:30']]) {
+    const plan = mealPlan(at(now), timeZone, [busy(next, end)]);
+    const { candidates, suggestions } = selectMealMenus(recipes, plan, profile, 4, meal);
+    const anchors = suggestions.map(menu => menu.items[0].recipe);
+    assert.equal(new Set(anchors.map(r => r.mainIngredient)).size, 3);
+    assert.equal(new Set(anchors.map(r => r.flavor)).size, 3);
+    assert.ok(anchors.some(r => !['さば', 'ツナ', 'しらす'].includes(r.mainIngredient)));
+    assert.ok(suggestions.every(m => mealMenuReplacements(candidates, m, m.items[0].recipe.id).length));
+    for (const menu of candidates) {
+      assert.equal(menu.start, at(now));
+      assert.ok(menu.minutes <= 20);
+      assert.ok(menu.items.every(i => i.recipe.maxServings >= 4));
+      assert.ok(menu.nutrition.salt <= 2.5 && menu.nutrition.protein >= 15 && menu.nutrition.fiber >= 4);
+    }
+    const recorded = toggleCooked(profile, anchors[0].id, plan.date, meal);
+    assert.deepEqual(suggestMenus(recipes, plan, recorded, meal, 4), suggestions);
+  }
+});
+
+for (const platform of ['ios', 'android']) {
+  test(platform + ' current catalog supports a real four serving menu swap through the screen', async t => {
+    const plan = mealPlan(at('18:00'), timeZone, [busy('18:30', '23:30')]);
+    const { candidates, suggestions } = selectMealMenus(recipes, plan, profile, 4, 'dinner');
+    const screen = screenHarness('src/features/recipes/recipe-screens.tsx', { exportName: 'RecipeCatalogScreen', platform,
+      mocks: { './demo-store': { useRecipeDemo: () => ({ profile: { ...profile, servings: 4 }, loaded: true }) },
+        './use-meal-plan': { useMealPlan: () => plan } },
+    });
+    t.after(() => screen.unmount());
+    await screen.press('献立');
+    for (const menu of suggestions) assert.ok(screen.text().includes(menu.items[0].recipe.title));
+    const first = suggestions[0].items[0].recipe;
+    await screen.press(first.title + 'を入れ替え');
+    const choice = mealMenuReplacements(candidates, suggestions[0], first.id)[0];
+    const suffix = choice.menu.items.slice(1).map(i => i.recipe.title).join('・');
+    await screen.press(choice.recipe.title + 'に変更' + (suffix ? '（' + suffix + '付き）' : ''));
+    assert.ok(!screen.text().includes(first.title));
+    assert.ok(screen.text().includes(choice.recipe.title));
   });
 }
