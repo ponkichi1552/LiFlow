@@ -17,33 +17,61 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
     startDate: value.personalSchedule?.startDate ?? null, once: Boolean(value.personalSchedule?.once), monthly: value.personalSchedule?.monthlyDay !== undefined,
     monthlyDay: value.personalSchedule?.monthlyDay?.toString() ?? '' });
   let raw = format(chore); let persisted = raw; let errors: Record<string, string> = {};
+  let saving: typeof raw | undefined;
   const listeners = new Set<() => void>(); let publish = () => {};
-  const queue = createAutosaveQueue<PersonalChoreSettingsPatch>({ save: async patch => {
-    const accepted = applyPersonalChoreSettingsPatch(base, patch); await save(patch); base = accepted;
-    // Preserve partial/invalid text being entered in another field during this save.
-    const formatted = format(base);
-    const keys = Object.keys(patch).flatMap(key => {
-      if (key === 'personalScheduleStartDate') return ['startDate'];
-      if (key === 'personalScheduleCadence') return ['startDate', 'once', 'monthly', 'monthlyDay'];
-      return key === 'procedureSections' ? ['sections'] : [key];
-    }) as (keyof typeof raw)[];
-    for (const key of keys) persisted = { ...persisted, [key]: formatted[key] };
+  const draftKeys = (key: string): (keyof typeof raw)[] => {
+    if (key === 'personalScheduleStartDate') return ['startDate'];
+    if (key === 'personalScheduleCadence') return ['once', 'monthly', 'monthlyDay'];
+    return key === 'procedureSections' ? ['sections'] : [key as keyof typeof raw];
+  };
+  const queue = createAutosaveQueue<PersonalChoreSettingsPatch>({ save: async pending => {
+    const patch = { ...pending };
+    // Switching back to days before the monthly edit reached the writer
+    // cancels that edit. Other queued fields still belong to this save.
+    if (patch.personalScheduleCadence?.mode === 'interval' && !base.personalSchedule?.once && base.personalSchedule?.monthlyDay === undefined) {
+      delete patch.personalScheduleCadence;
+      if (!Object.keys(patch).length) return;
+    }
+    const accepted = applyPersonalChoreSettingsPatch(base, patch);
+    saving = format(accepted);
+    // Only the accepted patch advances the baseline. Partial text in raw stays
+    // independent while this write is in progress.
+    try { await save(patch); base = accepted; persisted = saving; }
+    finally { saving = undefined; }
   } });
-  const dirty = () => JSON.stringify(raw) !== JSON.stringify(persisted);
+  const dirty = () => (Object.keys(raw) as (keyof typeof raw)[]).some(key =>
+    raw[key] !== persisted[key] && (key !== 'sections' || JSON.stringify(raw.sections) !== JSON.stringify(persisted.sections)));
   const discard = () => {
     queue.discard();
     raw = { ...persisted, sections: persisted.sections.map(section => ({ ...section })) };
     errors = {};
     publish();
   };
-  const navigation = createDraftNavigation({ flush: () => queue.flush(), discard, invalid: () => Object.keys(errors).length > 0,
+  const discardInvalid = () => {
+    // Invalid text may have replaced a valid value already sent to the writer.
+    // Returning before that save finishes must show the same value being saved.
+    const fallback = saving ?? persisted;
+    for (const key of Object.keys(errors).flatMap(draftKeys)) raw = { ...raw, [key]: fallback[key] };
+    errors = {};
+  };
+  const navigation = createDraftNavigation({ flush: () => queue.flush(), discard, discardInvalid, invalid: () => Object.keys(errors).length > 0,
     failed: () => queue.getSnapshot().phase === 'error', publish: () => publish() });
   let snapshot = { raw, errors, status: queue.getSnapshot(), hasDraft: dirty(), ...navigation.state() };
   publish = () => {
     snapshot = { raw, errors, status: queue.getSnapshot(), hasDraft: dirty(), ...navigation.state() };
     for (const listener of listeners) listener();
   };
-  queue.subscribe(publish);
+  queue.subscribe(() => {
+    if (queue.getSnapshot().phase === 'saved') {
+      // A transient monthly selection supplies a preview date. A later interval
+      // choice can supersede that selection while the automatic reset is pending.
+      if (navigation.state().leaving) raw = persisted;
+      else if (!errors.personalScheduleStartDate && !errors.personalScheduleCadence && raw.startDate !== persisted.startDate) {
+        raw = { ...raw, startDate: persisted.startDate };
+      }
+    }
+    publish();
+  });
   const validate = (field: keyof PersonalChoreSettingsPatch, patch: PersonalChoreSettingsPatch, immediate = false) => {
     try {
       // A switch away from a monthly rule may still be saving. The writer validates the reset against that result.

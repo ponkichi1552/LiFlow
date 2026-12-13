@@ -13,7 +13,7 @@ import { sharedLocalDate } from '@/features/sharing/group-clock';
 import { WasteSettingsContent } from '@/features/waste/waste-settings-content';
 
 export default function WasteScreen() {
-  const { snapshot: planner, error: plannerError, refresh: refreshPlanner, database } = usePlannerData();
+  const { snapshot: planner, error: plannerError, refresh: refreshPlanner, readError, database } = usePlannerData();
   const userId = useContext(WorkspaceContext)?.userId;
   const focused = useIsFocused();
   const [retryCount, setRetryCount] = useState(0);
@@ -68,7 +68,12 @@ export default function WasteScreen() {
   const local = localRead?.database === database && localRead.userId === userId ? localRead : undefined;
   const snapshot = (needsLocalRead ? local?.value : undefined) ?? planner;
   const refresh = async () => {
-    if (!needsLocalRead) { await refreshPlanner(); return; }
+    if (!needsLocalRead) {
+      await refreshPlanner();
+      // The controller retains its last snapshot on failure and resolves the refresh.
+      if (readError()) throw new Error('収集日を読み込めませんでした。');
+      return;
+    }
     if (await readLocal() === false) throw new Error('収集日を読み込めませんでした。');
     void refreshPlanner().catch(() => {});
   };

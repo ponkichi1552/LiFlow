@@ -47,3 +47,10 @@ test('appliance kinds lead while reviewed product identity and custom names rema
   assert.equal(appliancePrimaryName({ productName: '不明', analysis: { tasks: [{ name: '本体の清掃' }] } }, '保存した製品名'), '保存した製品名');
   assert.equal(appliancePrimaryName({ category: 'washing_machine', analysis: product.analysis }, '洗濯機の元の名前'), '洗濯機');
 });
+
+test('legacy appliance names favor the longest clear category and retain ambiguous names', () => {
+  assert.equal(appliancePrimaryName({ productName: '衣類乾燥機・洗濯機' }, '洗面所'), '衣類乾燥機');
+  assert.equal(appliancePrimaryName({ productName: '加湿器と扇風機' }, '居間'), '居間');
+  assert.equal(appliancePrimaryName({ productName: 'ﾛﾎﾞｯﾄ-ｿｳｼﾞｷ' }, '玄関'), '掃除機');
+  assert.equal(appliancePrimaryName({ productName: '加湿器と扇風機', analysis: { tasks: [{ name: 'クリアビンの清掃' }] } }, '居間'), '掃除機');
+});

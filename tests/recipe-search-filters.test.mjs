@@ -265,6 +265,35 @@ for (const platform of ['ios', 'android']) {
 }
 
 for (const platform of ['ios', 'android']) {
+  test(platform + ' a selected prep-ahead filter stays removable when the calendar changes', async t => {
+    const now = Date.parse('2026-12-07T18:00:00+09:00');
+    let plan = mealPlan(now, 'Asia/Tokyo', [{
+      start: Date.parse('2026-12-08T17:00:00+09:00'), end: Date.parse('2026-12-08T23:00:00+09:00'),
+    }]);
+    const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
+      exportName: 'RecipeCatalogScreen', platform,
+      mocks: {
+        './demo-store': { useRecipeDemo: () => ({ profile: preferenceProfile }) },
+        './use-meal-plan': { useMealPlan: () => plan },
+      },
+    });
+    t.after(() => ui.unmount());
+    const results = () => ui.nodes().find(node => node.type === 'FlatList').props.data;
+    await ui.change(searchLabel, '鶏肉');
+    await ui.press('難易度・味');
+    await ui.press('かんたん');
+    const ids = new Set(results().map(recipe => recipe.id));
+    await ui.press('明日が忙しい日の作り置き');
+    assert.ok(results().length < ids.size);
+    plan = mealPlan(now, 'Asia/Tokyo', []);
+    await ui.flush();
+    assert.ok(ui.button('作り置き').props.accessibilityState.selected);
+    assert.ok(results().every(recipe => recipe.prepAhead));
+    await ui.press('作り置き');
+    assert.deepEqual(new Set(results().map(recipe => recipe.id)), ids);
+    assert.throws(() => ui.button('作り置き'), /missing button/);
+  });
+
   test(platform + ' cuisine and type filter together, clear and reopen independently', async t => {
     const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
       exportName: 'RecipeCatalogScreen', platform,

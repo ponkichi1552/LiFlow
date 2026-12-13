@@ -13,6 +13,7 @@ type ManualAnalysisControlsProps = {
   filename?: string; documentKey?: object | string; getDocumentKey?(): object | string | undefined; reviewScope?: string;
   picking?: boolean; onPickingChange?(picking: boolean): boolean | void;
   invalidManual?: string;
+  onRetryStatus?(): void;
   onManual(manual: UploadedManualInput | undefined, filename?: string): void;
   onAnalyze(): void;
 };
@@ -27,7 +28,7 @@ export function ManualAnalysisForm({ usage, onReady, ...props }: ManualAnalysisC
 
 export function ManualAnalysisControls({ retained, hasManual, filename, disabled, inputDisabled = false, phase, reviewing = false, picking, canAnalyze,
   reanalysis = false, shared = false, invalidManual, documentKey, getDocumentKey, reviewScope,
-  onManual, onPickingChange, onAnalyze, renderAccount, unavailable = false }: ManualAnalysisControlsProps & {
+  onManual, onPickingChange, onAnalyze, onRetryStatus, renderAccount, unavailable = false }: ManualAnalysisControlsProps & {
   unavailable?: boolean;
   renderAccount?(visible: boolean): ReactNode;
 }) {
@@ -52,13 +53,18 @@ export function ManualAnalysisControls({ retained, hasManual, filename, disabled
   };
   const picker = phase ? <View style={{ gap: 8 }}>
     {filename ? <Text numberOfLines={2} style={[typography.body, { color: palette.ink }]}>{filename}</Text> : null}
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <ActivityIndicator accessible={false} color={palette.accent} />
-      <Text accessibilityLiveRegion="polite" style={[typography.control, { color: palette.ink, flex: 1 }]}>
-        {phase === 'preparing' ? 'PDFを準備中…' : '解析中'}
-      </Text>
-    </View>
-    {phase === 'analyzing' ? <Text style={[typography.caption, { color: palette.muted }]}>家電一覧で状況を確認できます。</Text> : null}
+    {phase === 'analyzing' && onRetryStatus ? <>
+      <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>解析状況を更新できませんでした。</Text>
+      <SettingsAction title="解析状況を確認" placement="page" onPress={onRetryStatus} />
+    </> : <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <ActivityIndicator accessible={false} color={palette.accent} />
+        <Text accessibilityLiveRegion="polite" style={[typography.control, { color: palette.ink, flex: 1 }]}>
+          {phase === 'preparing' ? 'PDFを準備中…' : '解析中'}
+        </Text>
+      </View>
+      {phase === 'analyzing' ? <Text style={[typography.caption, { color: palette.muted }]}>家電一覧で状況を確認できます。</Text> : null}
+    </>}
   </View> : unavailable ? <View style={{ gap: 8 }}>
     {filename || reviewing ? <Text style={[typography.body, { color: palette.ink }]}>{filename ?? '保存済みの取扱説明書'}</Text> : null}
     {invalidManual ? <Text accessibilityRole="alert" style={[typography.caption, { color: palette.warning }]}>{invalidManual}</Text> : null}

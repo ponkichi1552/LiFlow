@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
 
 import { BackButton, Card, Page, ScreenHeading, palette, typography } from '@/components/planner-ui';
@@ -16,9 +16,17 @@ export function PlannerLoadState({ title, message, error, retry, retryTitle = 'ã
   startupReady?: boolean;
 }) {
   const [retrying, setRetrying] = useState(false);
+  const inFlight = useRef(false);
   const retryLoad = async () => {
+    if (!retry || inFlight.current) return;
+    inFlight.current = true;
     setRetrying(true);
-    try { await retry?.(); } finally { setRetrying(false); }
+    try { await retry(); }
+    catch { /* Keep the existing error and allow another attempt. */ }
+    finally {
+      inFlight.current = false;
+      setRetrying(false);
+    }
   };
   return (
     <Page startupReady={startupReady} onEdgeBack={onEdgeBack} header={header ?? (onBack ? <BackButton onPress={onBack} /> : undefined)}>

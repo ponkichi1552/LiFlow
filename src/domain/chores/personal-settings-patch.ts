@@ -20,9 +20,11 @@ export function applyPersonalChoreSettingsPatch(chore: ChoreDefinition, input: P
   const before = patch.resetSchedule ? resetChoreSchedule(chore) : chore;
   let schedule = patch.personalSchedule === undefined ? before.personalSchedule
     : patch.personalSchedule === null ? undefined : checkedPersonalSchedule(patch.personalSchedule);
-  // When a reset and a new monthly rule share one autosave, only the new rule needs an anchor.
-  const startDate = personalScheduleStartDate === null ? cadence?.startDateWhenMissing
-    : personalScheduleStartDate ?? schedule?.startDate ?? cadence?.startDateWhenMissing;
+  // Monthly and one-time rules need a date. An interval must not reintroduce
+  // a date the user cleared while an older cadence edit was pending.
+  const requiredDate = cadence?.mode === 'interval' ? undefined : cadence?.startDateWhenMissing;
+  const startDate = personalScheduleStartDate === null ? requiredDate
+    : personalScheduleStartDate ?? schedule?.startDate ?? requiredDate;
   if (personalScheduleStartDate === null && (!cadence || cadence.mode === 'interval')) {
     // Check the latest definition so a stale editor cannot erase a calendar rule.
     if (schedule?.calendarTiming || (!cadence && (schedule?.once || schedule?.monthlyDay !== undefined))) {

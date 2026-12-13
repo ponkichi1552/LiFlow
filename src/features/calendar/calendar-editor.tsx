@@ -57,7 +57,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const reminderSettings = useCalendarReminders(local.database);
   const reminderWorkspace = useContext(WorkspaceContext);
   const [draft, setDraft] = useState(initial); const latest = useRef(draft);
-  const editedScopeFields = useRef(new Set<keyof EventDraft>());
+  const editedScopeFields = useRef<Partial<EventDraft>>({});
   const [titleDateTime] = useState(() => createTitleDateTimeInput(initial.value, timeZone => pinnedClockAt(new Date(), timeZone).date));
   useLayoutEffect(() => { latest.current = draft; }, [draft]);
   const [ownBusy, setBusy] = useState(false);
@@ -115,7 +115,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   };
   const readOnly = Boolean(initial.eventId && local.canEditEvent?.(initial.eventId, draft.scope === 'one' ? draft.anchorDate : null) === false);
   const reminderScope = draft.audience === 'group' ? local.shared?.notificationScope ?? (reminderWorkspace?.userId ? calendarReminderScope(reminderWorkspace.userId, draft.groupId) : '') : 'personal';
-  const reminderMinutes = draft.reminderMinutes !== undefined ? draft.reminderMinutes : calendarReminderMinutes(reminderSettings.settings, reminderScope, draft.eventId, draft.scope === 'one' ? draft.anchorDate : null);
+  const reminderAnchor = draft.scope === 'one' ? draft.anchorDate : null;
+  const reminderMinutes = useMemo(() => draft.reminderMinutes !== undefined ? draft.reminderMinutes
+    : calendarReminderMinutes(reminderSettings.settings, reminderScope, draft.eventId, reminderAnchor),
+    [draft.reminderMinutes, reminderSettings.settings, reminderScope, draft.eventId, reminderAnchor]);
   const reminderUnavailable = reminderSettings.loading || Boolean(reminderSettings.error) || !reminderScope;
   const repeated = original && original.recurrence !== 'none'; const value = withBirthdaySchedule(draft).value;
   const change = (fn: (before: CalendarEditorDraft) => CalendarEditorDraft) => {
@@ -209,9 +212,11 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   });
   const saveReminderOnly = () => void work(async () => {
     if (!local.database || !initial.eventId || reminderUnavailable) return;
-    local.assertDraftAccess?.(latest.current);
-    await saveCalendarReminder(local.database, { scope: reminderScope, eventId: initial.eventId, anchorDate: draft.scope === 'one' ? draft.anchorDate : null, minutes: reminderMinutes });
-    notifyAppointmentSaved(draft);
+    const submitted = latest.current;
+    local.assertDraftAccess?.(submitted);
+    const minutes = submitted.reminderMinutes === undefined ? reminderMinutes : submitted.reminderMinutes;
+    await saveCalendarReminder(local.database, { scope: reminderScope, eventId: initial.eventId, anchorDate: reminderAnchor, minutes });
+    notifyAppointmentSaved(submitted);
   });
   const saveReviewed = () => {
     save();
@@ -262,7 +267,8 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const selectedCategory = categoryOptions.find(row => row.id === value.categoryId);
   const audienceCategory = (categoryId: string, audience: 'personal' | 'group') =>
     categoriesFor(audience).some(category => category.id === categoryId) ? categoryId : uncategorized.id;
-  const matches = value.title.trim() ? chores.filter(chore => chore.name.includes(value.title.trim()) || value.title.trim().includes(chore.name)).slice(0, 4) : [];
+  const query = !initial.eventId && !choreForm && !value.birthday ? value.title.trim() : '';
+  const matches = useChoreSuggestions(chores, query);
   const textKey = `${draft.scope}:${initial.eventId ?? 'new'}:${initial.anchorDate ?? ''}:${inputRevision}`;
   const openCustomRecurrence = () => {
     Keyboard.dismiss();
@@ -275,7 +281,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     setRegisteringChore(true);
   };
   const clocks = choreForm?.entry?.clocks;
-  const timeError = readOnly || choreForm ? null : calendarInputTimeError(value);
+  const timeError = useCalendarInputTimeError(value, readOnly || Boolean(choreForm));
   const reminderField = reminderSettings.error ? <View style={styles.reminderFailure}>
     <Text accessibilityRole="alert" style={styles.error}>通知設定を読み込めませんでした。</Text>
     <SettingsAction title="再読み込み" accessibilityLabel="通知設定を再読み込み" placement="page" disabled={busy} onPress={() => {
@@ -357,7 +363,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
           {choreForm && !choreForm.entry?.titleEditable ? <Pressable accessibilityRole="button" accessibilityLabel="追加する家事を選び直す" accessibilityValue={{ text: value.title }} disabled={busy} onPress={onChooseChore} style={styles.choreName}>
             <SymbolView name={{ ios: 'text.alignleft', android: 'title' }} size={18} tintColor={palette.muted} /><Text style={[styles.value, styles.titleInput, styles.nameLabel, { flex: 1 }]}>{value.title}</Text><Chevron />
           </Pressable> : <CalendarTextInput icon={{ ios: 'text.alignleft', android: 'title' }} key={`${textKey}:title`} accessibilityLabel={choreForm ? '家事名' : '予定名'} defaultValue={value.title} placeholder={choreForm ? '家事名' : value.birthday ? '名前・誕生日' : '予定名'} style={[styles.textInput, styles.titleInput]} maxLength={160} editable={!busy && !readOnly && !review} onChangeText={title => change(before => ({ ...before, value: titleDateTime.change(before.value, title, !initial.eventId && !initial.value.title.trim() && !readOnly && !choreForm && !before.value.birthday) }))} />}
-          {matches.length && !choreForm && !value.birthday && !initial.eventId ? <View style={styles.existing}><Text style={styles.label}>登録済みの家事</Text>{matches.map(chore => <Pressable key={chore.id} accessibilityRole="button" accessibilityLabel={`${chore.name}の説明を見る`} disabled={busy || readOnly} onPress={() => {
+          {matches.length ? <View style={styles.existing}><Text style={styles.label}>登録済みの家事</Text>{matches.map(chore => <Pressable key={chore.id} accessibilityRole="button" accessibilityLabel={`${chore.name}の説明を見る`} disabled={busy || readOnly} onPress={() => {
             if (lock.current) return;
             if (onPreviewChore) onPreviewChore(chore.onOpen);
             else { onClose(); chore.onOpen(); }
@@ -486,13 +492,30 @@ function withBirthdaySchedule(draft: CalendarEditorDraft): CalendarEditorDraft {
     recurrence: 'yearly', untilDate: null, customRecurrence: undefined } };
 }
 
-function calendarInputTimeError(value: EventDraft) {
-  try {
-    validateEventDraft({ ...value, title: '予定', location: '', notes: '' });
-    return null;
-  } catch (cause) {
-    return cause instanceof Error ? cause.message : '日時を確認してください。';
-  }
+function useChoreSuggestions(chores: readonly ExistingCalendarChore[], query: string) {
+  return useMemo(() => {
+    const results: ExistingCalendarChore[] = [];
+    if (!query) return results;
+    for (const chore of chores) {
+      if (chore.name.includes(query) || query.includes(chore.name)) results.push(chore);
+      if (results.length === 4) break;
+    }
+    return results;
+  }, [chores, query]);
+}
+
+function useCalendarInputTimeError(value: EventDraft, skip: boolean) {
+  const { startDate, endDate, startMinute, endMinute, timeZone, allDay, birthday, categoryId, recurrence, customRecurrence, untilDate } = value;
+  return useMemo(() => {
+    if (skip) return null;
+    try {
+      validateEventDraft({ title: '予定', location: '', notes: '', startDate, endDate, startMinute, endMinute,
+        timeZone, allDay, birthday, categoryId, recurrence, customRecurrence, untilDate });
+      return null;
+    } catch (cause) {
+      return cause instanceof Error ? cause.message : '日時を確認してください。';
+    }
+  }, [skip, startDate, endDate, startMinute, endMinute, timeZone, allDay, birthday, categoryId, recurrence, customRecurrence, untilDate]);
 }
 
 function calendarReviewText(label: ReturnType<typeof rebaseCalendarEventInput>['overlaps'][number], value: EventDraft, categories: LocalCalendarBinding['snapshot']['categories']) {

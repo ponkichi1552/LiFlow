@@ -96,16 +96,26 @@ export function rebaseCalendarEventInput(current: EventDraft, latest: EventDraft
 }
 
 /** Compare with the saved series or occurrence so edits persist even after reopening a draft. */
-export function changeCalendarDraftScope(draft: CalendarEditorDraft, scope: CalendarEditorDraft['scope'], series: CalendarEvent, override: EventDraft | null | undefined, editedFields: Set<keyof EventDraft>): CalendarEditorDraft {
+export function changeCalendarDraftScope(draft: CalendarEditorDraft, scope: CalendarEditorDraft['scope'], series: CalendarEvent, override: EventDraft | null | undefined, edits: Partial<EventDraft>): CalendarEditorDraft {
   const anchor = draft.anchorDate;
   if (!anchor || draft.scope === scope) return draft;
   const previous = calendarDraftScopeValue(draft.scope, series, anchor, override);
   const next = calendarDraftScopeValue(scope, series, anchor, override), current = calendarEventValue(draft.value);
-  for (const key of Object.keys({ ...previous, ...current }) as (keyof EventDraft)[]) {
-    if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) editedFields.add(key);
+  const dateOffset = daysBetween(previous.startDate, next.startDate);
+  for (const key of Object.keys({ ...previous, ...current, ...edits }) as (keyof EventDraft)[]) {
+    // A single occurrence neither accepts nor clears a pending series rule.
+    const rule = key === 'recurrence' || key === 'untilDate' || key === 'customRecurrence';
+    if (!(rule && draft.scope === 'one') && (Object.hasOwn(edits, key) || JSON.stringify(current[key]) !== JSON.stringify(previous[key]))) {
+      Object.assign(edits, { [key]: current[key] });
+    }
+    if (Object.hasOwn(edits, key) && !(rule && scope === 'one')) Object.assign(next, { [key]: edits[key] });
   }
-  // An explicit edit can match another scope's baseline and still belongs to the draft.
-  for (const key of editedFields) Object.assign(next, { [key]: current[key] });
+  // The selected occurrence and the series start on different dates. Carry
+  // the edited span together, including an end moved across midnight.
+  if (edits.startDate || edits.endDate) {
+    next.startDate = addDays(current.startDate, dateOffset);
+    next.endDate = addDays(current.endDate, dateOffset);
+  }
   return { ...draft, scope, value: next };
 }
 

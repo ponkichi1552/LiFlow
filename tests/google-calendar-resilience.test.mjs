@@ -33,6 +33,20 @@ for (const label of ['time-zone changed', 'next local day has uncovered horizon'
   });
 }
 
+test('forced and due Calendar updates skip the coverage scan while a fresh automatic check still reads it', async () => {
+  const h = harness();
+  let scans = 0;
+  h.port.hasFreshCoverage = async () => { scans++; return true; };
+  const tomorrow = new Date(now.getTime() + 24 * 3600_000);
+  assert.equal((await h.refresh({ force: true })).kind, 'success');
+  assert.equal((await h.refresh({ now: tomorrow })).kind, 'success');
+  assert.equal(scans, 0);
+  assert.equal((await h.refresh({ now: tomorrow })).kind, 'skipped');
+  assert.equal(scans, 1);
+  assert.equal(h.calls(), 2);
+  assert.equal(h.commits(), 2);
+});
+
 for (const status of ['syncing', 'retryPending', 'permissionRequired', 'error']) {
   test(`missing Calendar coverage respects ${status} instead of bypassing its gate`, async () => {
     const h = harness({ status, freshCoverage: false });

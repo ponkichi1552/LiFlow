@@ -8,7 +8,7 @@ import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { selectCalendarView } from './helpers/calendar-ui.mjs';
 import { newEventDraft, projectCalendarEvents } from '../src/domain/calendar/events.ts';
-import { calendarOccurrenceDraft } from '../src/features/calendar/direct-actions.ts';
+import { calendarOccurrenceDraft, changeCalendarDraftScope } from '../src/features/calendar/direct-actions.ts';
 import { calendarFutureBase, splitCalendarFuture } from '../src/domain/calendar/future-series.ts';
 import { fixture, seeds, receiptsFor, groupId, now } from './helpers/sharing-v2-repository-fixture.mjs';
 import { createV2CalendarActions } from '../src/features/sharing/v2/calendar-actions.ts';
@@ -39,6 +39,24 @@ test('future recurrence bases use original slots and preserve monthly yearly cus
     assert.ok(split.past === null || split.past.untilDate < anchor);
   }
   assert.throws(() => calendarFutureBase({ ...value(), id: 'event', revision: 1 }, '2026-11-16'), /選び直して/u);
+});
+
+test('scope changes carry a moved all-day range relative to the selected date and keep custom rules off a single event', () => {
+  const series = { ...value({ allDay: true, endDate: '2026-11-03' }), id: 'trip', revision: 1 };
+  const anchor = '2026-11-15', edits = {};
+  const [event] = projectCalendarEvents([series], [], anchor, anchor);
+  const draft = calendarOccurrenceDraft(event, true);
+  const switchTo = (input, scope) => changeCalendarDraftScope(input, scope, series, null, edits);
+  draft.value = { ...draft.value, startDate: '2026-11-16', endDate: '2026-11-19' };
+  const whole = switchTo(draft, 'series');
+  assert.deepEqual([whole.value.startDate, whole.value.endDate], ['2026-11-02', '2026-11-05']);
+  const customRecurrence = { unit: 'week', interval: 2, weekdays: [1, 3] };
+  whole.value = { ...whole.value, recurrence: 'custom', customRecurrence, untilDate: '2027-01-01' };
+  const one = switchTo(whole, 'one');
+  assert.deepEqual(one.value, draft.value);
+  const future = switchTo(one, 'future');
+  assert.deepEqual(future.value, { ...whole.value, startDate: '2026-11-16', endDate: '2026-11-19' });
+  assert.deepEqual(switchTo(future, 'series'), whole);
 });
 
 test('future series can repair a recurring occurrence in a DST gap and validates the saved replacement', () => {
@@ -229,7 +247,12 @@ test('forked shared reminder preferences stay in personal storage are idempotent
 
 test('an empty private reminder split stays complete after restart and never adopts a later source reminder', async t => {
   const folder = mkdtempSync(join(tmpdir(), 'liflow-calendar-reminders-')), path = join(folder, 'private.sqlite');
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  // Windows refuses to remove a directory while SQLite still holds its file.
+  let h;
+  t.after(() => {
+    h?.connection.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
   const scope = reminders.calendarReminderScope('viewer', 'group');
   const input = { scope, sourceId: 'shared.source', branchId: 'shared.branch', source: { ...value(), id: 'shared.source', revision: 1 },
     anchor: '2026-11-15', next: value({ startDate: '2026-11-16', endDate: '2026-11-16' }) };
@@ -238,13 +261,75 @@ test('an empty private reminder split stays complete after restart and never ado
     await repository.initializeLocalDatabase(first.database);
     await reminders.forkCalendarReminders(first.database, input);
   } finally { first.connection.close(); }
-  const h = createDatabase(path); t.after(() => h.connection.close());
+  h = createDatabase(path);
   await reminders.saveCalendarReminder(h.database, { scope, eventId: input.sourceId, anchorDate: null, minutes: 1440 });
   const before = await reminders.readCalendarReminders(h.database); const writes = h.writes.length;
   await reminders.forkCalendarReminders(h.database, input);
   assert.deepEqual(await reminders.readCalendarReminders(h.database), before);
   assert.equal(h.writes.length, writes);
 });
+
+for (const platform of ['ios', 'android']) {
+  test(`${platform} switching an overnight edit to the whole series keeps one hour per week in SQLite`, async t => {
+    const f = await localFixture(); t.after(() => f.h.connection.close());
+    const selected = project(f.snapshot).find(row => row.anchorDate === '2026-11-15');
+    const beforeRules = await reminders.readCalendarReminders(f.h.database);
+    const saved = []; let nativePicker;
+    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform,
+      datePicker: picker => { nativePicker = picker; },
+      props: { initial: calendarOccurrenceDraft(selected, true),
+        local: { database: f.h.database, snapshot: f.snapshot, refresh: async () => {} },
+        onClose() {}, onSaved(date) { saved.push(date); } },
+    }); t.after(() => ui.unmount());
+    await ui.press('開始を選択');
+    const picker = platform === 'ios' ? ui.nodes().find(row => row.type === 'DateTimePicker').props : nativePicker;
+    picker.onValueChange({}, new Date('2026-11-15T23:30:00Z'));
+    if (platform === 'ios') await ui.press('開始の選択を完了');
+    else await ui.flush();
+    for (const scope of ['繰り返し全体', '今後の予定すべて', 'この予定だけ', '繰り返し全体']) {
+      await ui.press('変更する範囲を選択'); await ui.press(scope);
+      assert.equal(ui.button('終了日を選択').props.accessibilityValue.text, scope === '繰り返し全体' ? '2026/11/02' : '2026/11/16');
+    }
+    const save = ui.button('予定を保存').props.onPress;
+    save(); save();
+    for (let i = 0; i < 20 && !saved.length; i++) await ui.flush();
+    assert.deepEqual(saved, ['2026-11-15']);
+    const after = await storage.readLocalCalendar(f.h.database);
+    assert.deepEqual(after.events, [{ ...f.series, revision: f.series.revision + 1, endDate: '2026-11-02', startMinute: 1410, endMinute: 30 }]);
+    assert.deepEqual(after.exceptions, f.snapshot.exceptions);
+    assert.deepEqual(await reminders.readCalendarReminders(f.h.database), beforeRules);
+    assert.equal(projectCalendarEvents(after.events, after.exceptions, '2026-11-16', '2026-11-16').length, 1);
+  });
+
+  test(`${platform} a single occurrence excludes the hidden repeat rule and restores it when switching back`, async t => {
+    const f = await localFixture(); t.after(() => f.h.connection.close());
+    const selected = project(f.snapshot).find(row => row.anchorDate === '2026-11-15');
+    let saved = false;
+    const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform,
+      props: { initial: calendarOccurrenceDraft(selected, true),
+        local: { database: f.h.database, snapshot: f.snapshot, refresh: async () => {} },
+        onClose() {}, onSaved() { saved = true; } },
+    }); t.after(() => ui.unmount());
+    const changeScope = async scope => { await ui.press('変更する範囲を選択'); await ui.press(scope); };
+    await changeScope('今後の予定すべて');
+    await ui.press('繰り返しを選択');
+    if (platform === 'ios') {
+      ui.nodes().find(row => row.type === 'NativePicker').props.onValueChange('daily');
+      await ui.press('繰り返しの選択を完了');
+    } else await ui.press('毎日');
+    await changeScope('この予定だけ'); await changeScope('繰り返し全体');
+    assert.equal(ui.button('繰り返しを選択').props.accessibilityValue.text, '毎日');
+    await changeScope('この予定だけ');
+    await ui.change('予定のメモ', '今回のみ');
+    await ui.press('予定を保存');
+    for (let i = 0; i < 20 && !saved; i++) await ui.flush();
+    assert.ok(saved);
+    const after = await storage.readLocalCalendar(f.h.database);
+    assert.deepEqual(after.events, f.snapshot.events);
+    assert.deepEqual(after.exceptions.find(row => row.anchorDate === selected.anchorDate).override,
+      value({ startDate: selected.startDate, endDate: selected.endDate, recurrence: 'none', untilDate: null, notes: '今回のみ' }));
+  });
+}
 
 for (const [platform, ...testNames] of [
   ['ios', 'ios repeating editor exposes exactly three scopes and switching them preserves unsaved input', 'ios dragging a repeating appointment asks all three scopes and future drag keeps its undo receipt'],

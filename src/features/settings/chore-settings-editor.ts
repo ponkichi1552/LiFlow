@@ -59,7 +59,7 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
       }
       resetDraft = undefined;
     }
-    persistedRevision = writingRevision;
+    persistedRevision = Math.max(persistedRevision, writingRevision);
   } });
   let state = { draft, status: queue.getSnapshot() };
   const listeners = new Set<() => void>();
@@ -90,15 +90,25 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
     queue.discard(); draft = { ...persistedDraft }; emptyCyclePending = false; enabledTouched = false;
     resetDraft = undefined; draftRevisions.clear(); revision = persistedRevision; emit();
   };
-  const navigation = createDraftNavigation({ flush, discard,
-    invalid: () => Boolean(draft.cycleText.trim() && parseSettingInteger(draft.cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined)
-      || parseSettingInteger(draft.radiusText, 0, 14) === undefined || !minutesValid(),
+  const invalidCycle = () => Boolean(draft.cycleText.trim() && parseSettingInteger(draft.cycleText, 1, Number.MAX_SAFE_INTEGER) === undefined);
+  const invalidRadius = () => parseSettingInteger(draft.radiusText, 0, 14) === undefined;
+  const invalid = () => invalidCycle() || invalidRadius() || !minutesValid();
+  const discardInvalid = () => {
+    const restore = (field: keyof typeof draft) => {
+      draftRevisions.delete(field);
+      draft = { ...draft, [field]: persistedDraft[field] };
+    };
+    if (invalidCycle()) { restore('cycleText'); restore('cycleMode'); }
+    if (invalidRadius()) restore('radiusText');
+    if (!minutesValid()) restore('minutesText');
+    // Remaining edits are guarded by the queue or emptyCyclePending until committed.
+    persistedRevision = revision;
+  };
+  const navigation = createDraftNavigation({ flush, discard, invalid, discardInvalid,
     failed: () => queue.getSnapshot().phase === 'error', publish: emit });
   return {
     getSnapshot: () => state,
-    canReload: () => revision === persistedRevision && !emptyCyclePending && ['idle', 'saved'].includes(queue.getSnapshot().phase)
-      && (!draft.cycleText.trim() || parseSettingInteger(draft.cycleText, 1, Number.MAX_SAFE_INTEGER) !== undefined)
-      && parseSettingInteger(draft.radiusText, 0, 14) !== undefined && minutesValid(),
+    canReload: () => revision === persistedRevision && !emptyCyclePending && ['idle', 'saved'].includes(queue.getSnapshot().phase) && !invalid(),
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     flush, resetCycle, discard, canChangeCycleMode, navigateAfterSave: navigation.navigateAfterSave, resumeNavigation: navigation.resumeNavigation,
     changeCycleMode(value: CycleMode) {
@@ -131,9 +141,9 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
       else {
         queue.remove('cycleDays');
         if (!enabledTouched && displayedBase.requiresCycleSelection) {
-        queue.remove('enabled');
-        update({ enabled: false });
-      }
+          queue.remove('enabled');
+          update({ enabled: false });
+        }
       }
     },
     changeRadius(text: string) {
@@ -146,18 +156,22 @@ export function createChoreSettingsEditor(chore: ChoreDefinition, mode: Frequenc
     },
     changeEnabled(value: boolean) {
       enabledTouched = true;
+      if (value === draft.enabled && queue.getSnapshot().phase !== 'error') return;
       update({ enabled: value });
       queue.enqueue({ enabled: value }, true);
     },
     changeLoad(value: typeof draft.load) {
+      if (value === draft.load && queue.getSnapshot().phase !== 'error') return;
       update({ load: value });
       queue.enqueue({ load: value }, true);
     },
     changeHoliday(value: boolean) {
+      if (value === draft.holidayPriority && queue.getSnapshot().phase !== 'error') return;
       update({ holidayPriority: value });
       queue.enqueue({ holidayPriority: value }, true);
     },
     changeDrying(value: typeof draft.dryingPreference) {
+      if (value === draft.dryingPreference && queue.getSnapshot().phase !== 'error') return;
       update({ dryingPreference: value });
       queue.enqueue({ laundryDryingPreference: value }, true);
     },

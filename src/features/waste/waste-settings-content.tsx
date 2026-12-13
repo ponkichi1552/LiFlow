@@ -22,7 +22,8 @@ export function WasteSettingsContent({ snapshot, header, refresh, saveSchedule, 
   const wasteTypeColor = useWasteTypeColor();
   const [editing, setEditing] = useState<WasteScheduleInput | undefined>();
   const [message, setMessage] = useState<string | null>(null);
-  const [stale, setStale] = useState(false);
+  const [staleRules, setStaleRules] = useState<WasteSettingsSnapshot['wasteSchedules']>();
+  const stale = staleRules === snapshot.wasteSchedules;
   const [saving, setSaving] = useState(false);
   const [updatingOccurrence, setUpdatingOccurrence] = useState(false);
   const mutationInFlight = useRef(false);
@@ -35,8 +36,8 @@ export function WasteSettingsContent({ snapshot, header, refresh, saveSchedule, 
   }, [undo, busy]);
 
   const updateDisplay = async () => {
-    try { await refresh(); setStale(false); }
-    catch { setStale(true); }
+    try { await refresh(); setStaleRules(undefined); }
+    catch { setStaleRules(snapshot.wasteSchedules); }
   };
 
   const save = async (schedule: WasteScheduleInput) => {

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { createHash, randomUUID, sign, createPrivateKey, createPublicKey } from 'node:crypto';
 
 const WINDOW_MS = 24 * 60 * 60_000;
@@ -182,7 +183,8 @@ export function createSubscriptionService({ store, providers, signer, now = Date
           await providers.google.acknowledge(record);
           await store.finishAcknowledgement(claim, true, now());
         } catch (error) {
-          await store.finishAcknowledgement(claim, false, now());
+          // The retry worker schedules backoff for its own lease, including failures before acknowledgement.
+          if (claim !== claimedAcknowledgement) await store.finishAcknowledgement(claim, false, now());
           throw error;
         }
       } else if (record.store !== 'google' || record.acknowledgementPending !== false) await providers[record.store].acknowledge?.(record);
@@ -202,10 +204,13 @@ export function createSubscriptionService({ store, providers, signer, now = Date
     ready: () => store.ready?.(),
     async status(userId, force = false) {
       subscriptionUserId(userId);
-      const cached = await store.entitlement(userId);
+      if (force) return refresh(userId);
+      let cached = await store.entitlement(userId);
       const account = cached ? await store.account(userId) : null;
-      // Reading a recent authoritative record never extends its offline deadline or hides a newer stored revocation.
-      if (!force && cached && account && cached.userId === userId && cached.checkedAt <= now()
+      // A notification may commit a refund between reads. Recheck once before signing a matching revision.
+      if (account && account.revision !== cached.revision) cached = await store.entitlement(userId);
+      if (cached && account?.userId === userId && account.revision === cached.revision
+        && cached.userId === userId && cached.checkedAt <= now()
         && now() - cached.checkedAt < 5 * 60_000 && (!['active', 'grace'].includes(cached.status) || cached.validUntil > now())
         && environmentAllowed(cached, cached.appleEnvironment === 'Sandbox' && await store.canUseAppleSandbox(userId))) {
         return { entitlement: signEntitlement(cached), account: { appAccountToken: account.appAccountToken, obfuscatedAccountId: account.obfuscatedAccountId } };
@@ -236,16 +241,20 @@ export function createSubscriptionService({ store, providers, signer, now = Date
       const started = now(); const result = { completed: 0, deferred: 0, failed: 0, overdue: 0 };
       for (const key of await store.dueAcknowledgements(started, limit)) {
         if (now() - started >= budgetMs) break;
-        const claim = await store.claimAcknowledgement(key, now());
-        if (!claim) { result.deferred++; continue; }
-        // This is an observation deadline, not evidence of a purchase time or permission to grant access.
-        if (now() - claim.firstQueuedAt >= 48 * 60 * 60_000) result.overdue++;
+        let claim;
         try {
+          claim = await store.claimAcknowledgement(key, now());
+          if (!claim) { result.deferred++; continue; }
+          // This is an observation deadline, not evidence of a purchase time or permission to grant access.
+          if (now() - claim.firstQueuedAt >= 48 * 60 * 60_000) result.overdue++;
           await refresh(claim.userId, undefined, false, claim, claim.key);
           result.completed++;
         } catch {
-          await store.finishAcknowledgement(claim, false, now());
           result.failed++;
+          if (claim) {
+            try { await store.finishAcknowledgement(claim, false, now()); }
+            catch { /* The durable lease expires even if backoff could not be saved. */ }
+          }
         }
       }
       if (now() - started < budgetMs) await store.pruneNotifications?.(now());

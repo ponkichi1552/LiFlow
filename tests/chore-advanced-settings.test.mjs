@@ -120,6 +120,88 @@ test('an advanced private editor keeps unrelated queued fields and abandons inva
   assert.equal(departed, true); assert.equal(editor.getSnapshot().raw.name, chore.name); assert.ok(patches.every(patch => patch.name !== ' '));
 });
 
+test('leaving personal details drops only an invalid name and saves the pending description through the route', async t => {
+  const h = await fixture(t); const calls = [];
+  const data = { database: h.database, snapshot: await h.snapshot(), refresh: async () => { data.snapshot = await h.snapshot(); } };
+  const route = screenHarness('src/app/settings/chore-options.tsx', { params: { choreId: h.chore.id },
+    personalData: () => data, navigate: (...args) => calls.push(args) });
+  t.after(() => route.unmount());
+  await route.change('家事名', '');
+  await route.endEditing('家事名');
+  await route.change('説明', '更新した説明');
+  await route.press('前の画面に戻る');
+  assert.deepEqual(calls, [['back']]);
+  const saved = (await h.snapshot()).chores.find(row => row.id === h.chore.id);
+  assert.equal(saved.description, '更新した説明');
+  assert.equal(saved.name, h.chore.name);
+});
+
+test('an automatic start remains visible after a monthly choice is replaced by days in the same pending write', async () => {
+  let latest = createPersonalChoreDefinitions('local-household')[0];
+  const editor = createChoreAdvancedEditor(latest, '2026-02-01', async patch => {
+    await Promise.resolve(); latest = applyPersonalChoreSettingsPatch(latest, patch);
+  });
+  editor.changeSchedule({ startDate: '2026-02-14' });
+  editor.changeSchedule({ startDate: null });
+  editor.changeSchedule({ monthly: true });
+  editor.changeSchedule({ monthly: false });
+  assert.equal(await editor.flush(), true);
+  assert.equal(latest.personalSchedule, undefined);
+  assert.equal(editor.getSnapshot().raw.startDate, null);
+  assert.equal(editor.getSnapshot().hasDraft, false);
+});
+
+test('reversing a pending monthly selection during a details save does not pin today or overwrite another date', async () => {
+  for (const start of [undefined, '2026-02-14']) {
+    let latest = { ...createPersonalChoreDefinitions('local-household')[0], personalSchedule: start ? { startDate: start } : undefined };
+    const patches = [];
+    const editor = createChoreAdvancedEditor(latest, '2026-02-01', async patch => {
+      patches.push(patch); await Promise.resolve(); latest = applyPersonalChoreSettingsPatch(latest, patch);
+    });
+    editor.changeText('description', '保存中');
+    const saving = editor.flush();
+    editor.changeSchedule({ monthly: true });
+    editor.changeSchedule({ monthly: false });
+    assert.equal(await saving, true);
+    assert.equal(latest.personalSchedule?.startDate, start);
+    assert.equal(editor.getSnapshot().raw.startDate, start ?? null);
+    assert.equal(editor.getSnapshot().hasDraft, false);
+    assert.deepEqual(patches, [{ description: '保存中' }]);
+  }
+});
+
+test('an interval edit cannot reintroduce a start date cleared by another editor', () => {
+  const chore = createPersonalChoreDefinitions('local-household')[0];
+  const saved = applyPersonalChoreSettingsPatch(chore, { personalScheduleCadence: { mode: 'interval', startDateWhenMissing: '2026-02-14' } });
+  assert.equal(saved.personalSchedule, undefined);
+});
+
+test('returning to details before a save finishes follows the accepted monthly rule without replacing newer input', async () => {
+  for (const newer of [false, true]) {
+    let latest = createPersonalChoreDefinitions('local-household')[0];
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const editor = createChoreAdvancedEditor(latest, '2026-02-01', async patch => {
+      await held; latest = applyPersonalChoreSettingsPatch(latest, patch);
+    });
+    editor.changeSchedule({ monthly: true });
+    editor.changeSchedule({ monthlyDay: '' });
+    editor.changeText('description', '変更');
+    await editor.navigateAfterSave(() => {});
+    editor.resumeNavigation();
+    if (newer) {
+      editor.changeSchedule({ monthly: true });
+      editor.changeSchedule({ monthlyDay: '19' });
+    }
+    release(); assert.equal(await editor.flush(), true);
+    assert.deepEqual(latest.personalSchedule, { startDate: '2026-02-01', monthlyDay: newer ? 19 : 1 });
+    assert.equal(latest.description, '変更');
+    assert.equal(editor.getSnapshot().raw.monthly, true);
+    assert.equal(editor.getSnapshot().raw.monthlyDay, newer ? '19' : '1');
+    assert.equal(editor.getSnapshot().hasDraft, false);
+  }
+});
+
 for (const platform of ['ios', 'android']) test(`${platform} personal start date keeps automatic plans until an explicit choice and restores automatic after reopening`, async t => {
   const h = await fixture(t, '2026-01-25', 'liflow-catalog-6.002');
   const data = { database: h.database, snapshot: await h.snapshot(), loading: false, error: null,

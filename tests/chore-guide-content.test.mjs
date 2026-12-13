@@ -288,3 +288,49 @@ for (const platform of ['ios', 'android']) test(`${platform} window track search
   }
   assert.deepEqual(toggled, Array(3).fill('liflow-catalog-6.071'));
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} every individual chore name finds its grouped guide and refreshes after an edit`, async t => {
+  const chores = createPersonalChoreDefinitions('search');
+  let opened;
+  const props = { chores, onOpen: id => { opened = id; } };
+  const ui = screenHarness('src/features/chores/chore-library.tsx', { exportName: 'ChoreLibrary', platform, props });
+  t.after(() => ui.unmount());
+  const search = async name => {
+    await ui.change('家事、素材、困りごとを検索', name);
+    return ui.nodes().map(row => row.props.accessibilityLabel).filter(label => label?.endsWith('の説明を開く'));
+  };
+  for (const item of chores.filter(groupedGuideFor)) {
+    const first = (await search(item.name))[0];
+    assert.equal(first, guideDisplayName(item) + 'の説明を開く', item.name);
+    await ui.press(first);
+    assert.equal(opened, item.id, item.name);
+  }
+  const sheets = 'シーツの交換・洗濯';
+  await search('');
+  assert.deepEqual(await search(sheets), ['洗濯の説明を開く']);
+  props.chores = chores.map(item => item.name === sheets ? { ...item, instructions: ['専用ネットに入れる'] } : item);
+  ui.render();
+  assert.deepEqual(await search(sheets), [sheets + 'の説明を開く']);
+  assert.deepEqual(await search('専用ネットに入れる'), [sheets + 'の説明を開く']);
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} opening a grouped guide by an individual name targets that exact schedule`, async t => {
+  const chores = createPersonalChoreDefinitions('schedule-lookup');
+  const ui = screenHarness('src/app/(tabs)/guide.tsx', {
+    platform, params: {},
+    snapshot: () => ({ household: { id: 'schedule-lookup' }, chores, settings: { frequencyMode: 'balanced' } }),
+    mocks: { '@/components/workspace-tab': { WorkspaceTab: ({ children }) => children } },
+  });
+  t.after(() => ui.unmount());
+  for (const [query, name] of [
+    ['シーツの交換・洗濯', 'シーツの交換・洗濯'],
+    ['レースカーテン', 'レースカーテンの洗濯'],
+    ['窓のレール', 'サッシ・レールの清掃'],
+  ]) {
+    await ui.change('家事、素材、困りごとを検索', query);
+    const target = chores.find(item => item.name === name);
+    await ui.press(guideDisplayName(target) + 'の説明を開く');
+    assert.ok(ui.nodes().some(node => node.props.accessibilityLabel === name + 'を定期予定に入れる'), query);
+    await ui.press('戻る');
+  }
+});

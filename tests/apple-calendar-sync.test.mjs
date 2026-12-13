@@ -20,7 +20,7 @@ function draft(title, extra = {}) {
   return { ...newEventDraft(day, 'Asia/Tokyo'), title, ...extra };
 }
 async function setup(t) {
-  const { database, connection } = createDatabase();
+  const { database, connection, writes: databaseWrites } = createDatabase();
   t.after(() => connection.close());
   await initializeLocalDatabase(database);
   const events = new Map();
@@ -98,6 +98,7 @@ async function setup(t) {
   return {
     database,
     connection,
+    databaseWrites,
     events,
     calls,
     put,
@@ -261,7 +262,7 @@ test('a weekly series and one moved occurrence synchronize through the selected 
   const changed = [];
   h.gateway.writeOccurrence = async (source, cal, item, external, original, expected, version, body) => {
     changed.push(original);
-    Object.assign(occurrence, { body: JSON.parse(body), version: 'detached-2' });
+    Object.assign(occurrence, { item: 'one', external: 'one-id', body: JSON.parse(body), version: 'detached-2' });
     return occurrence;
   };
   await saveCalendarEvent(h.database, {
@@ -276,6 +277,139 @@ test('a weekly series and one moved occurrence synchronize through the selected 
   assert.deepEqual(changed, [anchor]);
   assert.equal(occurrence.body.start.date, '2026-12-15');
   assert.equal(h.events.get('series').body.recurrence[0], 'RRULE:FREQ=WEEKLY;INTERVAL=1');
+  occurrence.body.summary = 'Appleで再編集';
+  occurrence.version = 'detached-3';
+  h.gateway.readPage = async () => ({
+    events: [h.events.get('series'), { ...occurrence, parent: 'series', anchor }], next: -1,
+  });
+  h.sync.requestRecent();
+  await h.sync.sync();
+  assert.equal((await readLocalCalendar(h.database)).exceptions[0].override.title, 'Appleで再編集');
+  assert.deepEqual(changed, [anchor]);
+});
+
+async function competingOccurrence(t, { remove = false, moved = false } = {}) {
+  const h = await setup(t);
+  const master = h.put('series', draft('毎週', { recurrence: 'weekly', allDay: true }));
+  await h.sync.configure([icloud], icloud.id);
+  await h.sync.sync();
+  const local = (await h.visible())[0];
+  const anchor = '2026-12-14';
+  const change = (title) => draft(title, { startDate: anchor, endDate: anchor, allDay: true });
+  const input = { id: local.id, expectedRevision: local.revision, anchorDate: anchor };
+  const edit = (title, expectedExceptionRevision) => saveCalendarEvent(h.database, {
+    ...input, scope: 'one', expectedExceptionRevision, value: change(title),
+  });
+  if (remove) await deleteCalendarEvent(h.database, input);
+  else await edit('端末の変更', 0);
+  const movedDate = moved ? '2026-12-28' : anchor;
+  const remote = {
+    ...master, parent: master.item, item: 'detached', external: 'detached-external', anchor, version: 'other-1',
+    body: googleEventBody({ ...change('Appleの変更'), startDate: movedDate, endDate: movedDate }, true),
+  };
+  const writes = [], lookups = [];
+  h.gateway.readPage = async () => ({ events: [master, remote], next: -1 });
+  h.gateway.resolveOccurrence = async (source, calendar, item, external, original, expected) => {
+    assert.deepEqual([source, calendar, item, external, original], [master.source, master.calendar, master.item, master.external, anchor]);
+    lookups.push(expected);
+    if (moved && remote.version === 'other-1' && expected !== Date.parse(movedDate + 'T12:00:00Z')) return null;
+    return remote;
+  };
+  h.gateway.writeOccurrence = async (source, calendar, item, external, original, expected, version, body) => {
+    assert.deepEqual([item, original, version], [master.item, anchor, remote.version]);
+    if (moved) assert.equal(expected, Date.parse(movedDate + 'T12:00:00Z'));
+    writes.push(body);
+    if (!body) return { removed: true };
+    Object.assign(remote, { body: JSON.parse(body), version: 'saved' });
+    return remote;
+  };
+  h.sync.requestRecent();
+  await h.sync.sync();
+  const exception = async () => (await readLocalCalendar(h.database)).exceptions.find((row) => row.anchorDate === anchor);
+  return { ...h, remote, local, anchor, writes, lookups, edit, exception };
+}
+
+test('first simultaneous edits of one Apple occurrence survive sync and can be resolved in either direction from Settings', async (t) => {
+  const { screenHarness } = await import('./helpers/screen-harness.mjs');
+  for (const chooseLocal of [false, true]) {
+    const h = await competingOccurrence(t, { moved: true });
+    assert.equal((await h.exception()).override.title, '端末の変更');
+    assert.equal(h.remote.body.summary, 'Appleの変更');
+    assert.equal(h.writes.length, 0);
+    const runtime = h.runtime();
+    h.databaseWrites.length = 0;
+    await runtime.sync();
+    assert.equal(h.databaseWrites.filter(({ sql }) => /UPDATE calendar_apple_links/.test(sql)).length, 0);
+    assert.equal(h.lookups.length, 0);
+    assert.deepEqual((await runtime.conflicts()).map((row) => row.anchor), [h.anchor]);
+    const screen = screenHarness('src/features/calendar/apple-calendar-settings.tsx', {
+      platform: 'ios',
+      exportName: 'AppleCalendarSettings',
+      props: { database: h.database },
+      effect: (fn) => fn(),
+      effectDependencies: true,
+      mocks: { '../../platform/apple-calendar/runtime': { appleCalendarRuntime: () => runtime } },
+    });
+    t.after(() => screen.unmount());
+    const flush = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      await screen.flush();
+    };
+    await flush();
+    assert.match(screen.text(), /2026-12-14/);
+    await screen.press(chooseLocal ? 'LiFlow側の内容を使う' : 'Apple側の内容を使う');
+    await flush();
+    await runtime.sync();
+    await runtime.sync();
+    const title = chooseLocal ? '端末の変更' : 'Appleの変更';
+    assert.equal((await h.exception()).override.title, title);
+    assert.equal((await h.exception()).override.startDate, chooseLocal ? h.anchor : '2026-12-28');
+    assert.equal(h.remote.body.summary, title);
+    assert.equal(h.writes.length, Number(chooseLocal));
+    assert.deepEqual(await runtime.conflicts(), []);
+    assert.equal((await h.visible())[0].title, '毎週');
+    assert.equal(h.calls.length, 0);
+  }
+});
+
+test('a locally cancelled Apple occurrence stays cancelled until the competing Apple edit is explicitly accepted', async (t) => {
+  const h = await competingOccurrence(t, { remove: true });
+  assert.equal((await h.exception()).override, null);
+  assert.equal(h.writes.length, 0);
+  await h.sync.acceptApple(h.local.id, h.anchor);
+  assert.equal((await h.exception()).override.title, 'Appleの変更');
+  assert.deepEqual(await h.sync.conflicts(), []);
+});
+
+test('an edit made during Apple conflict resolution invalidates the pending decision', async (t) => {
+  const h = await competingOccurrence(t);
+  const resolve = h.gateway.resolveOccurrence;
+  h.gateway.resolveOccurrence = async (...args) => {
+    await h.edit('選択後の編集', 1);
+    return resolve(...args);
+  };
+  await assert.rejects(h.sync.acceptApple(h.local.id, h.anchor), /予定が変わりました/);
+  assert.equal((await h.exception()).override.title, '選択後の編集');
+  assert.equal(h.remote.body.summary, 'Appleの変更');
+  assert.equal((await h.sync.conflicts()).length, 1);
+});
+
+test('a series edit during the Apple occurrence lookup defers the stale write until the next pass', async (t) => {
+  const h = await competingOccurrence(t);
+  await h.sync.preferLocal(h.local.id, h.anchor);
+  const resolve = h.gateway.resolveOccurrence;
+  h.gateway.resolveOccurrence = async (...args) => {
+    h.gateway.resolveOccurrence = resolve;
+    await saveCalendarEvent(h.database, {
+      id: h.local.id, expectedRevision: h.local.revision, value: draft('新しい毎週', { recurrence: 'weekly', allDay: true }),
+    });
+    return resolve(...args);
+  };
+  await h.sync.sync();
+  assert.equal(h.writes.length, 0);
+  await h.sync.sync();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.remote.body.summary, '端末の変更');
 });
 
 test('shared opt-in exports a confirmed group item once and never imports its Apple edits into personal or shared storage', async (t) => {

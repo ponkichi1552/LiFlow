@@ -50,7 +50,8 @@ export function sharedAdaptiveLoad(plan: V2CommonPlan, ownerUserId: string, toda
   }
   for (const occurrence of plan.occurrences) {
     const chore = chores.get(occurrence.choreId);
-    if (!chore || !chore.enabled || chore.archived || occurrence.historical || !occurrence.activeInPeriod) continue;
+    // A departed assignee leaves an unresolved rotation, not an open slot for every member.
+    if (!chore || !chore.enabled || chore.archived || occurrence.historical || !occurrence.activeInPeriod || occurrence.needsAssignment) continue;
     for (const subject of occurrence.subjects) {
       if (!subject.required || subject.completed || subject.virtuallyConsumed || subject.cooldownSuppressed || spent.has(subject.id)) continue;
       const owns = subject.subjectUserId !== null ? subject.subjectUserId === ownerUserId

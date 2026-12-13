@@ -92,11 +92,10 @@ function portionLabel(amount: number | null, unit: string, servings: number) {
   return value + unit;
 }
 
-function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2, hasVariations = false, grouped = false }: { recipe: Recipe; hasVariations?: boolean; roles?: MealRole[]; onPress: () => void; inMenu?: boolean; servings?: RecipeServings; grouped?: boolean }) {
+function RecipeRow({ recipe, roles, onPress, inMenu = false, minutes = recipe.minutes, hasVariations = false, grouped = false }: { recipe: Recipe; hasVariations?: boolean; roles?: MealRole[]; onPress: () => void; inMenu?: boolean; minutes?: number; grouped?: boolean }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const pressedRecipe = useRef<string | null>(null);
   const description = roles ? roles.map(role => mealRoleLabels[role]).join('・') : `${recipe.difficulty} · ${recipe.flavor}`;
-  const minutes = recipeMinutesForServings(recipe, servings);
   const label = roles ? [recipe.title, description].filter(Boolean).join('、') : `${recipe.title}、約${durationText(minutes)}、${recipe.difficulty}、${recipe.flavor}`;
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityHint={hasVariations ? 'アレンジも選べます' : undefined}
@@ -140,7 +139,7 @@ const CatalogRow = memo(function CatalogRow({ recipe, preview, servings, first, 
       importantForAccessibility={pending ? 'no-hide-descendants' : 'auto'}
       style={[styles.catalogRow, !!groupSize && styles.browseCard, first && styles.firstRow, last && styles.lastRow]}>
       {!first ? <View style={styles.rule} /> : null}
-      <RecipeRow recipe={recipe} grouped={!!groupSize} servings={portions} hasVariations={!recipe.baseId && versionsFor(recipe).length > 1}
+      <RecipeRow recipe={recipe} grouped={!!groupSize} minutes={recipeMinutesForServings(recipe, portions)} hasVariations={!recipe.baseId && versionsFor(recipe).length > 1}
         onPress={() => openRecipe(router, recipe.id, preview, portions)} />
     </View>
   </>;
@@ -640,8 +639,10 @@ export function RecipeCatalogScreen() {
         </View> : null}
       </>}
     </View>
-    {plan.tomorrowBusy ? <View style={styles.chips}><ChoiceChip label="明日が忙しい日の作り置き" tone="quiet" selected={onlyPrepAhead}
-      onPress={() => setOnlyPrepAhead(value => !value)} /></View> : null}
+    {plan.tomorrowBusy || onlyPrepAhead ? <View style={styles.chips}>
+      <ChoiceChip label={plan.tomorrowBusy ? '明日が忙しい日の作り置き' : '作り置き'} tone="quiet" selected={onlyPrepAhead}
+        onPress={() => setOnlyPrepAhead(value => !value)} />
+    </View> : null}
     {!pending && (!showAllFilters || !results.length) && (hasFilters || (results.length > 0 && filters.query.trim())) ? <View style={styles.resultsBar}>
       <Text accessibilityLiveRegion="polite" style={[styles.meta, styles.resultsCount]}>{total}件{selectedConditions ? `　${selectedConditions}` : ''}</Text>
       {hasFilters ? <AppButton title="条件を解除" variant="quiet" compact onPress={clearFilters} /> : null}
@@ -747,7 +748,8 @@ export function RecipeDetailScreen() {
       <Text style={styles.meta}>{cookingTimeLabel(plan, side.start, side.minutes, '合わせて')}</Text>
       {side.usesCookedRice ? <Text style={styles.meta}>炊いたごはんを使う</Text> : null}
       <Card style={styles.menuCard}>
-        <RecipeRow recipe={side.item.recipe} servings={servings} onPress={() => openRecipe(router, side.item.recipe.id, preview, servings, meal, true)} />
+        <RecipeRow recipe={side.item.recipe} minutes={mealRecipeMinutes(side.item.recipe, servings)}
+          onPress={() => openRecipe(router, side.item.recipe.id, preview, servings, meal, true)} />
       </Card>
     </RecipeSection> : null}
   </Page>;

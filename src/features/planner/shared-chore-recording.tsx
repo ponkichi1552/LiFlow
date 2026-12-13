@@ -41,35 +41,56 @@ export function SharedChoreRecording({ source, visible }: { source: SharedChoreR
   useFocusEffect(useCallback(() => {
     if (!visible) return;
     let active = true;
-    let revision = 0;
-    const refresh = async () => {
-      const current = ++revision;
-      try {
-        const session = await loadSession();
-        if (!active) return;
-        if (session.groupId !== groupId || session.userId !== userId) throw new Error('所属グループを確認してください。');
-        const now = new Date();
-        const next = await session.controller.readModel(({ timeZone }) => {
-          const asOfDate = sharedLocalDate(now, timeZone);
-          const focus = requestedDay && requestedDay >= choreHistoryCutoff(asOfDate) && requestedDay <= asOfDate ? requestedDay : asOfDate;
-          return { from: addDays(focus, -14), through: addDays(focus, 14), asOfDate };
-        }, { historyOnlyDate: requestedDay ?? true });
-        if (next.plan.groupId !== groupId || next.viewerUserId !== userId) throw new Error('所属グループを確認してください。');
-        if (active && current === revision) {
-          setModel(next);
-          setReadError(false);
-        }
-      } catch (cause) {
-        if (active && current === revision) setReadError(true);
-        throw cause;
-      }
+    let requested = false;
+    let reading: Promise<void> | undefined;
+    const read = async () => {
+      const session = await loadSession();
+      if (!active || requested) return;
+      if (session.groupId !== groupId || session.userId !== userId) throw new Error('所属グループを確認してください。');
+      const now = new Date();
+      const next = await session.controller.readModel(({ timeZone }) => {
+        const asOfDate = sharedLocalDate(now, timeZone);
+        const focus = requestedDay && requestedDay >= choreHistoryCutoff(asOfDate) && requestedDay <= asOfDate ? requestedDay : asOfDate;
+        return { from: addDays(focus, -14), through: addDays(focus, 14), asOfDate };
+      }, { historyOnlyDate: requestedDay ?? true });
+      if (next.plan.groupId !== groupId || next.viewerUserId !== userId) throw new Error('所属グループを確認してください。');
+      return next;
+    };
+    // Every caller, including the completion queue, waits for the newest visible
+    // result. A discarded read must never acknowledge a saved check or Undo.
+    const refresh = () => {
+      requested = true;
+      reading ??= Promise.resolve().then(async () => {
+        try {
+          while (active && requested) {
+            requested = false;
+            try {
+              const next = await read();
+              if (active && !requested && next) {
+                setModel(next);
+                setReadError(false);
+              }
+            } catch (cause) {
+              if (!active || requested) continue;
+              setReadError(true);
+              throw cause;
+            }
+          }
+        } finally { reading = undefined; }
+      });
+      return reading;
     };
     visibleRead.current = refresh;
     const run = () => { void refresh().catch(() => {}); };
     const stopChanges = subscribeSharingChanges(change => {
       if (change?.userId === userId && change.groupId === groupId && !change.statusOnly) run();
     });
-    const stopDisplay = runtime.watchDisplay(refresh, () => active);
+    const stopDisplay = runtime.watchDisplay(async () => {
+      await refresh();
+      // A date switch installs a new reader. Leave acknowledgement to that
+      // reader instead of dropping the check against the old day's snapshot.
+      if (!active) throw new Error('表示を更新できませんでした。');
+    }, () => active);
     run();
     return () => { active = false; stopChanges(); stopDisplay(); };
   }, [groupId, loadSession, requestedDay, runtime, userId, visible]));

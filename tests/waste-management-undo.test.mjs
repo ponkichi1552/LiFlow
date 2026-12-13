@@ -46,15 +46,19 @@ test('waste Undo can retry a failed durable restore without duplicating successf
   } finally { screen?.unmount(); h.connection.close(); }
 });
 
-test('waste display retry after a committed deletion never repeats the deletion', async t => {
+for (const failure of ['throw', 'controller']) test(`waste display retry after a committed deletion never repeats the deletion (${failure})`, async t => {
   const h = createDatabase(); t.after(() => h.connection.close());
   await repository.initializeLocalDatabase(h.database);
   await repository.saveWeeklyWasteSchedule(h.database, { id: 'retry-display', label: '古紙', collectionWeekdays: [1] });
   let snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01');
   let deletes = 0, reads = 0;
   const screen = screenHarness('src/app/waste.tsx', { database: h.database, snapshot: () => snapshot,
+    readError: () => reads === 1 && failure === 'controller' ? 'synthetic display failure' : null,
     refresh: async () => {
-      if (++reads === 1) throw new Error('synthetic display failure');
+      if (++reads === 1) {
+        if (failure === 'controller') return;
+        throw new Error('synthetic display failure');
+      }
       snapshot = await repository.loadPlannerSnapshot(h.database, '2026-11-01');
     },
     mocks: { '@/platform/storage/repository': { ...repository, deleteWeeklyWasteSchedule: (...args) => {

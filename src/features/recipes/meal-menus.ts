@@ -5,7 +5,6 @@ import { combineRecipeCompositions, mealRoles, recipeComposition, recipeMealRole
 import { cookingSlot, prepAndCleanupMinutes, rankRecipes, recipeMinutesForServings, type MealPlan, type MealSpan, type RecipeProfile, type RecipeServings } from './recommendations.ts';
 
 type MenuItem = { recipe: Recipe; roles: MealRole[] };
-type Candidate = MenuItem & { composition: RecipeComposition };
 type CookingPlan = { start: number; minutes: number; usesCookedRice: boolean };
 export type MenuSuggestion = CookingPlan & { items: MenuItem[]; nutrition: MealNutrition };
 type Pairing = CookingPlan & { item: MenuItem };
@@ -37,38 +36,36 @@ function fitsMeal(recipe: Recipe, meal: Meal, servings: RecipeServings) {
   return recipe.category !== 'おやつ' && recipe.maxServings >= servings && (!recipe.meals.length || recipe.meals.includes(meal));
 }
 
-function menuItems(catalog: readonly Recipe[], plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): Candidate[] {
-  const ordered = new Set(rankRecipes(catalog, plan, profile, meal));
-  for (const recipe of catalog) if (!recipe.meals.length) ordered.add(recipe);
-  return [...ordered]
-    .filter(recipe => fitsMeal(recipe, meal, servings))
-    .map(recipe => {
-      const composition = recipeComposition(recipe);
-      return { recipe, composition, roles: rolesForAmounts(composition.amounts) };
-    });
-}
-
 export function suggestMealSide(catalog: readonly Recipe[], recipe: Recipe, plan: MealPlan, profile: RecipeProfile, meal: Meal, servings: RecipeServings): Pairing | undefined {
   const slots = plan.windows.find(window => window.meal === meal)?.slots;
-  if (!slots?.length || recipe.category === 'おやつ') return;
+  if (!slots?.length || recipe.category === 'おやつ' || recipe.maxServings < servings) return;
   const roles = recipeMealRoles(recipe);
   if (!roles.length || roles.length === mealRoles.length) return;
+  const ranked = rankRecipes(catalog, plan, profile, meal);
+  // Keep previously cooked companions available at the end, as in the full list.
+  const ordered = ranked.length === catalog.length ? ranked : new Set([...ranked, ...catalog.filter(other => !other.meals.length)]);
   const orderedRoles: MealRole[] = ['side', 'main', 'staple'];
-  const candidates = menuItems(catalog, plan, profile, meal, servings).flatMap(({ recipe: other, roles: otherRoles }) => {
-    if (other.menuOnly || other.id === recipe.id || !otherRoles.length || otherRoles.some(role => roles.includes(role))) return [];
-    if (recipe.meals.length && other.meals.length) return [];
+  let best: Pairing | undefined;
+  let bestPriority = Infinity;
+  for (const other of ordered) {
+    if (other.menuOnly || other.id === recipe.id || (recipe.meals.length && other.meals.length) || !fitsMeal(other, meal, servings)) continue;
+    const otherRoles = recipeMealRoles(other);
+    if (!otherRoles.length || otherRoles.some(role => roles.includes(role))) continue;
     const fit = fitDishes([recipe, other], slots, servings);
-    return fit ? [{ item: { recipe: other, roles: otherRoles }, ...fit }] : [];
-  });
-  const rolePriority = ({ item }: Pairing) => orderedRoles.findIndex(role => item.roles.includes(role));
-  return candidates.sort((first, second) => first.start - second.start
-    || rolePriority(first) - rolePriority(second) || first.minutes - second.minutes)[0];
+    if (!fit || (best && fit.start > best.start)) continue;
+    const priority = orderedRoles.findIndex(role => otherRoles.includes(role));
+    // Keep the first ranked dish on an exact tie.
+    if (best && fit.start === best.start && (priority > bestPriority || (priority === bestPriority && fit.minutes >= best.minutes))) continue;
+    best = { item: { recipe: other, roles: otherRoles }, ...fit };
+    bestPriority = priority;
+  }
+  return best;
 }
 
 const breakfastTargets = { minKcal: 300, maxKcal: 750, protein: 12, fiber: 3, salt: 2 };
 const otherTargets = { minKcal: 400, maxKcal: 850, protein: 15, fiber: 4, salt: 2.5 };
 
-function balancedNutrition(items: readonly Pick<Candidate, 'composition'>[], meal: Meal): MealNutrition | undefined {
+function balancedNutrition(items: readonly { composition: RecipeComposition }[], meal: Meal): MealNutrition | undefined {
   return balancedComposition(items.length === 1 ? items[0].composition : combineRecipeCompositions(items.map(item => item.composition)), meal);
 }
 

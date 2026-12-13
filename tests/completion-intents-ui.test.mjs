@@ -1,8 +1,6 @@
-import { beforeEach } from 'node:test';
-import { pinPrivateFixtureTime } from './helpers/sharing-v2-private-fixture.mjs';
-beforeEach(pinPrivateFixtureTime);
+import test, { beforeEach } from 'node:test';
+import { pinPrivateFixtureTime, privateFixture, privateToday } from './helpers/sharing-v2-private-fixture.mjs';
 import './helpers/typescript-loader.mjs';
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createCompletionIntents } from '../src/features/planner/completion-intents.ts';
@@ -11,13 +9,13 @@ import { captureCompletionTarget, completionIntentDigest, prepareCompletionReque
 import { screenHarness } from './helpers/screen-harness.mjs';
 import { CALENDAR_HELP_SEEN_KEY } from '../src/features/calendar/help-store.ts';
 import { openCalendarDay } from './helpers/calendar-ui.mjs';
-import { localDateFromDate } from '../src/domain/scheduling/local-date.ts';
-import { privateFixture, privateToday } from './helpers/sharing-v2-private-fixture.mjs';
+import { addDays, localDateFromDate } from '../src/domain/scheduling/local-date.ts';
 import { fixture as sharedFixture, seeds, now, draft, groupId, receiptsFor } from './helpers/sharing-v2-repository-fixture.mjs';
 import { createV2GroupController } from '../src/features/sharing/v2/controller.ts';
 import { createV2ScreenSession } from '../src/features/sharing/v2-ui/screen-session.ts';
 import { applyReceivedSharedFacts, loadSharedFacts, readSharingCheckpoint } from '../src/platform/storage/sharing-ledger.ts';
 import { createWorkspaceDisplayStore } from '../src/features/sharing/v2-ui/workspace-display-store.ts';
+beforeEach(pinPrivateFixtureTime);
 const repository = await import('../src/platform/storage/repository.ts');
 
 function runtimeFixture({ apply, refresh, at, initialSaved = [] }) {
@@ -245,6 +243,69 @@ for (const platform of ['ios', 'android']) {
     } finally { runtime?.release(); await runtime?.queue.settled(); screen?.unmount(); d.connection.close(); }
   });
 }
+
+for (const interruption of ['sharing changes', 'date changes']) test(`shared recording keeps the saved check and accepts Undo when ${interruption} supersede the display read`, async t => {
+  const clock = () => new Date();
+  const f = await sharedFixture({ clock }); const d = await f.device();
+  const initial = seeds();
+  initial[1].payload.anchorDate = initial[3].payload.configuration.anchorDate = privateToday;
+  await d.repository.commit(initial);
+  let sequence = 0;
+  const controller = createV2GroupController(d.repository, { now: clock, makeId: () => `recording-${++sequence}`, sync: async () => {} });
+  const writes = [];
+  const runtime = runtimeFixture({ at: clock, apply: async intent => {
+    writes.push(intent.completed);
+    await controller.actions.setCompletedIntent({ id: intent.id, digest: completionIntentDigest('recording', intent) },
+      intent.target.ref, intent.completed, { ...intent.target, createdAt: intent.createdAt });
+  } });
+  await runtime.queue.activate();
+  const saved = Promise.withResolvers(), latest = Promise.withResolvers();
+  const scope = { userId: 'owner', groupId };
+  let reads = 0, notify, changeDay;
+  const session = { ...scope, controller: { readModel: async (...args) => {
+    const number = ++reads;
+    const model = await controller.readModel(...args);
+    if (number === 2) await saved.promise;
+    if (number > 2) await latest.promise;
+    return model;
+  } } };
+  const display = { peek: () => undefined, loadSession: async () => session, sharedCompletion: runtime };
+  const screen = screenHarness('src/app/record-chore.tsx', {
+    effectDependencies: true, focusDependencies: true, effect: callback => callback(), mocks: {
+      '@/hooks/use-workspace': { useWorkspace: () => ({ ready: true, userId: scope.userId, active: { ...scope, protocol: 2 } }) },
+      '@/features/sharing/v2-ui/workspace-data': { useWorkspaceDisplay: () => display },
+      '@/features/calendar/calendar-field': { CalendarField: props => { if (props.mode === 'date') changeDay = props.onDate; return null; } },
+      '@/platform/sharing/workspaces': { subscribeSharingChanges: listener => { notify = listener; return () => {}; } },
+    },
+  });
+  t.after(async () => {
+    saved.resolve(); latest.resolve(); runtime.release();
+    await runtime.queue.settled(); screen.unmount(); d.connection.close();
+  });
+  screen.nodes().find(node => node.props.accessibilityLabel === '共有に記録').props.onPress();
+  screen.render(); await screen.flush();
+  await screen.change('家事名を検索', '床');
+  assert.equal(checkbox(screen).props.accessibilityState.checked, false);
+  checkbox(screen).props.onPress(); runtime.release(); await screen.flush();
+  assert.equal(reads, 2);
+  assert.deepEqual(writes, [true]);
+  if (interruption === 'sharing changes') {
+    for (let i = 0; i < 5; ++i) notify(scope);
+  } else {
+    changeDay(addDays(privateToday, -1)); screen.render(); await screen.flush();
+    changeDay(privateToday); screen.render(); await screen.flush();
+  }
+  saved.resolve(); await screen.flush();
+  assert.equal(checkbox(screen).props.accessibilityState.checked, true, 'discarding a superseded read must not uncheck a saved chore');
+  if (interruption === 'sharing changes') assert.equal(reads, 3, 'the burst needs just one fresh projection');
+  checkbox(screen).props.onPress(); screen.render();
+  assert.equal(checkbox(screen).props.accessibilityState.checked, false);
+  latest.resolve(); await runtime.queue.settled(); await screen.flush();
+  assert.deepEqual(writes, [true, false]);
+  assert.equal(checkbox(screen).props.accessibilityState.checked, false);
+  const { plan } = await controller.readModel({ from: privateToday, through: privateToday, asOfDate: privateToday });
+  assert.deepEqual(plan.history.map(record => [record.choreId, record.active]), [['floor', false]]);
+});
 
 test('iOS home omits another members overdue chore while authorized substitution preserves the original assignment', async () => {
   const fixture = await sharedFixture();

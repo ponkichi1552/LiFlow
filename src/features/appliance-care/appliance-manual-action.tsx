@@ -6,6 +6,7 @@ import { SettingsAction } from '../../components/settings-controls';
 import { AppButton, typography } from '../../components/planner-ui';
 import { plannerColorsForScheme } from '../../components/planner-theme';
 import { hasScopedApplianceManual } from '../../platform/storage/appliance-manuals';
+import { readWithDisplayRetry } from '../../platform/storage/planner-read-retry';
 import type { ManualReadScope } from '../../platform/storage/appliance-access';
 import { isCurrentManualViewer } from '../../platform/appliance-care/manual-viewer-access';
 import { prepareManualPage, showManualPdf, type ManualPagePreviewFile } from '../../platform/appliance-care/manual-viewer';
@@ -37,16 +38,18 @@ export function useLocalManualPages(manual: ApplianceManualAccess | undefined) {
   const isFocused = useIsFocused();
   useEffect(() => {
     if (!isFocused || !database || !digest || !accessKey || !scope) return;
-    let generation = 0;
+    let cancel: (() => void) | undefined;
     const refresh = () => {
-      const request = ++generation;
-      void hasScopedApplianceManual(database, digest, scope).then(present => {
-        if (request === generation) setAvailable(present && isCurrentManualViewer(scope.owner) ? { database, digest, accessKey, readScope: scope } : null);
-      }).catch(() => { /* A failed read leaves the last known availability for this scope intact. */ });
+      cancel?.();
+      cancel = readWithDisplayRetry(
+        () => hasScopedApplianceManual(database, digest, scope),
+        present => setAvailable(present && isCurrentManualViewer(scope.owner) ? { database, digest, accessKey, readScope: scope } : null),
+        () => { /* Keep the last known availability for this scope. Opening always rechecks access. */ },
+      );
     };
     refresh();
     const unsubscribe = subscribeApplianceLibraryChanges(refresh);
-    return () => { generation++; unsubscribe(); };
+    return () => { cancel?.(); unsubscribe(); };
   }, [accessKey, database, digest, isFocused, scope]);
   return available?.database === database && available?.digest === digest && available?.accessKey === accessKey && available?.readScope === scope ? manual : undefined;
 }
@@ -83,6 +86,8 @@ export function ApplianceManualAction({ database, digest, label, accessKey, read
   const open = async (wholePdf = false) => {
     const capture = current.current;
     if (!capture || !scope || !allowed.current || !focused.current || pending.current || image.current) return;
+    if (capture.database !== database || capture.digest !== digest || capture.accessKey !== accessKey
+      || capture.readScope !== scope || capture.page !== page) return;
     const token = Symbol();
     pending.current = token;
     setStatus({ ...capture, busy: true, error: null });

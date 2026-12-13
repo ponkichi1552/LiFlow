@@ -65,17 +65,17 @@ export function ApplianceLibrary({ items, joined = false, personalReady = true, 
   const searchable = items.length > 1;
   const activeSource = hasBothSources ? source : 'all';
   const searchText = searchable ? normalizeSearch(query) : '';
+  const searching = searchText.length > 0;
+  const sourceItems = useMemo(() => activeSource === 'all' ? items : items.filter(item => item.source === activeSource),
+    [activeSource, items]);
+  const searchIndex = useMemo(() => searching ? sourceItems.map(item => normalizeSearch([
+    item.displayName, appliancePrimaryName(item, item.displayName), item.productName, item.manufacturer, item.modelNumber,
+  ].filter(Boolean).join(' '))) : undefined, [searching, sourceItems]);
   const visibleItems = useMemo(() => {
-    if (!searchText && activeSource === 'all') return items;
-    const terms = searchText ? searchText.split(/\s+/u) : [];
-    return items.filter(item => {
-      if (activeSource !== 'all' && item.source !== activeSource) return false;
-      if (!terms.length) return true;
-      const text = normalizeSearch([item.displayName, appliancePrimaryName(item, item.displayName),
-        item.productName, item.manufacturer, item.modelNumber].filter(Boolean).join(' '));
-      return terms.every(term => text.includes(term));
-    });
-  }, [items, searchText, activeSource]);
+    if (!searchIndex) return sourceItems;
+    const terms = searchText.split(/\s+/u);
+    return sourceItems.filter((_, index) => terms.every(term => searchIndex[index].includes(term)));
+  }, [searchIndex, searchText, sourceItems]);
   const continuing = useRef(false);
   const navigation = useNavigation();
   useEffect(() => navigation.addListener('focus', () => { continuing.current = false; }), [navigation]);

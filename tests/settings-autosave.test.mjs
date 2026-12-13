@@ -208,6 +208,41 @@ test('individual settings keep invalid drafts out of the DB while saving indepen
   } finally { h.connection.close(); }
 });
 
+test('leaving personal settings saves a valid cycle even with an invalid window and no final blur', async t => {
+  const h = await context(); t.after(() => h.connection.close());
+  const calls = [];
+  const screen = screenHarness('src/app/chores/[id].tsx', { ...h.options, navigate: (...args) => calls.push(args) });
+  t.after(() => screen.unmount());
+  await screen.change('実施期間の日数幅', '999');
+  await screen.endEditing('実施期間の日数幅');
+  await screen.change('家事周期の日数', '19');
+  await screen.press('前の画面に戻る');
+  assert.deepEqual(calls, [['back']]);
+  await h.refresh();
+  const saved = h.snapshot().chores.find(row => row.id === h.chore.id);
+  assert.equal(saved.recommendedCycleDays, 19);
+  assert.equal(saved.windowRadiusDays, h.chore.windowRadiusDays);
+});
+
+test('repeated taps on a selected chore setting do not launch redundant writes during a save', async t => {
+  const h = await context(); t.after(() => h.connection.close());
+  const writes = []; let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const screen = screenHarness('src/app/chores/[id].tsx', { ...h.options,
+    mocks: { '@/platform/storage/repository': { ...repository, updateChoreSettings: async (...args) => {
+      writes.push(args[2]); await held; return repository.updateChoreSettings(...args);
+    } } } });
+  t.after(() => screen.unmount());
+  const target = h.chore.load === 'heavy' ? 'light' : 'heavy';
+  const label = target === 'heavy' ? '重い' : '軽い';
+  const press = screen.button(label).props.onPress;
+  press(); press(); press();
+  release(); await screen.flush();
+  await screen.press(label);
+  assert.deepEqual(writes, [{ load: target }]);
+  assert.equal(h.snapshot().chores.find(row => row.id === h.chore.id).load, target);
+});
+
 for (const event of ['back', 'blur', 'background']) {
   test(`autosave flushes pending numeric input on ${event}`, async () => {
     const h = await context();

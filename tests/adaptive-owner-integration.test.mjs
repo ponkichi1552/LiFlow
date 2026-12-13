@@ -2,6 +2,9 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
+import { rotationFixture } from './helpers/sharing-v2-rotation-fixture.mjs';
+import { removeSharedMembers } from '../src/features/sharing/roster.ts';
+import { v2OwnedPendingSchedule } from '../src/features/sharing/v2/owner-schedule.ts';
 const { bindAdaptiveOwnerReader, withAdaptiveOwnerInputScope, readAdaptiveOwnerInputs, inheritAdaptiveOwnerInputScope, AdaptiveOwnerInputsChangedError } = await import('../src/platform/storage/adaptive-owner-inputs.ts');
 const { sharedAdaptiveLoad } = await import('../src/features/planner/shared-adaptive-load.ts');
 const { readPersonalAdaptiveContextInside } = await import('../src/platform/storage/repository-adaptive.ts');
@@ -164,6 +167,26 @@ test('actual repository shared load is independent of the displayed range and do
   assert.deepEqual(JSON.parse(h.connection.prepare('SELECT definition_json FROM chore_definitions WHERE id=?').get(h.chore.id).definition_json), saved);
   assert.equal((await readAdaptivePersonalInside(h.database, h.chore.id)).plan.id, entry.id);
   assert.equal(h.connection.prepare('SELECT count(*) n FROM chore_completions').get().n, 0);
+});
+
+test('a departed member’s rotation does not reserve another person’s private capacity before reassignment', async t => {
+  const today = '2026-11-03';
+  const h = await personal(t, today + 'T01:00:00Z');
+  const shared = await rotationFixture(t, { basis: 'occurrence' });
+  await shared.deliver(shared.owner, await shared.load(shared.owner));
+  shared.f.archive.push(removeSharedMembers(shared.f.archive.at(-1), shared.f.owner, ['member']));
+  shared.setDay(today);
+  const common = await shared.plan();
+  const orphan = common.occurrences.find(round => round.anchorDate === today);
+  assert.equal(orphan.needsAssignment, true);
+  const reserved = v2OwnedPendingSchedule({ viewerUserId: 'owner', plan: common }, 'owner', undefined, 'load');
+  assert.equal(reserved.some(row => row.date === today), false);
+  assert.ok(reserved.some(row => row.date === '2026-11-10'));
+  t.after(bindAdaptiveOwnerReader(h.database, async () => ({ ownerUserId: 'owner', preferences: preferences('Asia/Tokyo'), common, assertCurrent() {} })));
+  const context = await readPersonalAdaptiveContextInside(h.database, { householdId: repository.LOCAL_HOUSEHOLD_ID,
+    memberId: repository.LOCAL_MEMBER_ID, now: new Date(), timeZone: 'Asia/Tokyo' });
+  const dates = context.fixedLoads.filter(row => row.roundId.startsWith('shared:')).map(row => row.date);
+  assert.deepEqual(dates.sort(), reserved.map(row => row.date).sort());
 });
 
 test('real signed shared one-person and per-member completion policies determine reservation release without rewriting common authority', async () => {

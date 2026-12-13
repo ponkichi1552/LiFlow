@@ -46,7 +46,11 @@ export function homeForecastAt(cache: RegionalWeatherCache, now: number) {
   }
   const day = homeWeatherDate(now);
   const official = officialWeatherAt(cache, day, now);
-  const rain = jmaRainForDay(cache, day, now).find(period => period.start <= now && now < period.end);
+  const periods = jmaRainForDay(cache, day, now);
+  const rain = periods.find(period => period.start <= now && now < period.end);
+  // A short-range forecast can supersede a daily fallback before the daily period ends.
+  next = Math.min(next, startOfForecastDay(addDays(day, 1)));
+  for (const period of periods) if (period.start > now) next = Math.min(next, period.start);
   const condition = official ? jmaCondition(official.icon) ?? current?.condition ?? null : current?.condition ?? null;
   let localCondition: string | undefined;
   for (const period of sources.short?.periods ?? []) {
@@ -64,7 +68,7 @@ export function homeForecastAt(cache: RegionalWeatherCache, now: number) {
     ? 'rain'
     : clear ? current?.night ? 'clear-night' : 'clear' : backdropCondition ? 'overcast' : null;
   if (official || rain) return { forecast: { condition, probability: rain?.probability ?? null, night: current?.night === true },
-    backdrop, next: Math.min(next, startOfForecastDay(addDays(day, 1)), current?.end ?? Infinity, rain?.end ?? Infinity) };
+    backdrop, next: Math.min(next, current?.end ?? Infinity, rain?.end ?? Infinity) };
   return { forecast: current ? { condition: current.condition, probability: current.probability, night: current.night } : null,
     backdrop, next: Math.min(next, current?.end ?? next) };
 }

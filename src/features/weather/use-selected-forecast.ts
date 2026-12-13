@@ -2,8 +2,8 @@ import { useFocusEffect } from 'expo-router';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { publishRegionalWeatherCache, readRegionalWeatherForDisplay, readRegionalWeatherInside, saveRegionalWeatherInside } from '../../platform/storage/regional-weather';
-import { MetServerForecastProvider, weatherDisplaySources, supabaseWeatherUrl, type RegionalWeatherCache } from './met-server-provider';
+import { peekRegionalWeather, publishRegionalWeatherCache, readRegionalWeatherForDisplay, readRegionalWeatherInside, saveRegionalWeatherInside } from '../../platform/storage/regional-weather';
+import { mergeRegionalWeather, MetServerForecastProvider, weatherDisplaySources, supabaseWeatherUrl, type RegionalWeatherCache } from './met-server-provider';
 import { municipalityById, municipalityWeatherLocation, type WeatherRegionCandidate } from './municipality-search';
 import { japanWeatherDayStart } from '../../../server/appliance-care-api/src/weather/forecast-details.mjs';
 
@@ -22,19 +22,20 @@ export function useSelectedForecast(database: SQLiteDatabase | undefined, select
     const location = municipalityWeatherLocation(candidate, name);
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let midnight: ReturnType<typeof setTimeout> | undefined;
+    let boundary: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let attempts = 0;
     const supabase = supabaseWeatherUrl();
-    const scheduleMidnight = () => {
-      clearTimeout(midnight);
+    const scheduleBoundary = (expires = Infinity) => {
+      clearTimeout(boundary);
       const now = Date.now();
-      midnight = setTimeout(() => {
+      const next = Math.min(expires, japanWeatherDayStart(now) + 86_400_000);
+      boundary = setTimeout(() => {
         if (!active) return;
         setResult(value => value?.regionId === id ? { ...value, now: Date.now() } : value);
-        scheduleMidnight();
+        scheduleBoundary();
         void refresh();
-      }, japanWeatherDayStart(now) + 86_400_000 - now);
+      }, Math.max(1, next - now));
     };
     const refresh = async () => {
       clearTimeout(timer);
@@ -45,8 +46,9 @@ export function useSelectedForecast(database: SQLiteDatabase | undefined, select
           ? await readRegionalWeatherForDisplay(database, id).catch(() => preview.current.get(id) ?? null)
           : preview.current.get(id) ?? (database ? await readRegionalWeatherInside(database, id).catch(() => null) : null);
         if (!active) return;
-        const canDisplay = cached && Number.isFinite(weatherDisplaySources(cached, Date.now()).expires);
-        if (canDisplay) {
+        const expires = cached ? weatherDisplaySources(cached, Date.now()).expires : Infinity;
+        if (Number.isFinite(expires)) {
+          scheduleBoundary(expires);
           setResult({ regionId: id, cache: cached, loading: false, now: Date.now() });
           if (!supabase) return;
         } else {
@@ -54,32 +56,39 @@ export function useSelectedForecast(database: SQLiteDatabase | undefined, select
         }
         const remote = await provider.refresh(location, cached, true).catch(() => null);
         if (!active) return;
-        const usable = remote && Number.isFinite(weatherDisplaySources(remote, Date.now()).expires) ? remote : null;
+        const receivedAt = Date.now();
+        const latest = persist && database && supabase ? peekRegionalWeather(database, id) ?? cached : cached;
+        const candidateCache = latest && latest !== cached && remote
+          ? mergeRegionalWeather(remote, latest, receivedAt) : remote ?? latest;
+        const sources = candidateCache && weatherDisplaySources(candidateCache, receivedAt);
+        const usable = sources && Number.isFinite(sources.expires) ? candidateCache : null;
+        scheduleBoundary(sources?.expires);
         if (usable) {
           preview.current.delete(id);
           preview.current.set(id, usable);
           if (preview.current.size > 8) preview.current.delete(preview.current.keys().next().value!);
         }
-        if (usable && usable !== cached && persist && database && weatherDisplaySources(usable, Date.now()).openMeteoDetails) {
+        if (usable && usable.revision !== latest?.revision && persist && database && sources?.openMeteoDetails) {
           void saveRegionalWeatherInside(database, usable).then(saved => {
             if (saved) publishRegionalWeatherCache(database, usable);
           }).catch(() => {});
         }
-        const sourceMissing = usable && supabase && !weatherDisplaySources(usable, Date.now()).openMeteoDetails;
+        const sourceMissing = usable && supabase && !sources?.openMeteoDetails;
         const shouldRetry = !usable || sourceMissing;
+        if (!shouldRetry) attempts = 0;
         const configured = supabase || process.env.EXPO_PUBLIC_WEATHER_SELF_HOST_URL?.trim();
         const delay = configured && shouldRetry ? pendingRetryDelays[attempts++] : undefined;
-        setResult({ regionId: id, cache: usable, loading: !usable && delay !== undefined, now: Date.now() });
+        setResult({ regionId: id, cache: usable, loading: !usable && delay !== undefined, now: receivedAt });
         if (delay !== undefined) timer = setTimeout(() => void refresh(), delay);
       } finally { running = false; }
     };
+    scheduleBoundary();
     void refresh();
-    scheduleMidnight();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
     return () => {
       active = false;
       clearTimeout(timer);
-      clearTimeout(midnight);
+      clearTimeout(boundary);
       subscription.remove();
     };
   }, [database, selectedId, persist]));

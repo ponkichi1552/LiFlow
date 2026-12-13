@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { generateKeyPairSync } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
@@ -121,6 +122,49 @@ test('Apple StoreKit routes confirmed Sandbox purchases only for explicitly allo
   await assert.rejects(worker.assertActive(reviewUser), error => error.code === 'SUBSCRIPTION_REQUIRED');
   assert.equal((await restarted.status(reviewUser)).entitlement.body.status, 'none');
   assert.deepEqual(h.lookups, ['Sandbox', 'Sandbox']);
+});
+
+async function readSubscriptionStatus(h, query = '') {
+  const http = createSubscriptionHttp({ service: h.service, providers: h.providers,
+    verifyIdToken: async () => ({ uid: standardUser, firebase: { sign_in_provider: 'apple.com' } }) });
+  const request = { method: 'GET', headers: { authorization: 'Bearer synthetic' } };
+  let body;
+  await http.handle(request, { writeHead: code => assert.equal(code, 200), end: value => { body = JSON.parse(value); } },
+    new URL('http://localhost/api/subscriptions/status' + query));
+  return body.entitlement.body;
+}
+
+test('a refund committed between subscription status reads replaces the earlier cached grant', async () => {
+  const h = fixture();
+  h.accountTokens.Production = (await h.service.status(standardUser)).account.appAccountToken;
+  const grant = await h.service.verify(standardUser, { store: 'apple', proof: 'Production-client' });
+  const account = h.store.account;
+  h.store.account = async userId => {
+    h.statuses.Production = 5;
+    await h.service.reconcile('apple', purchaseId, subscriptionHash('synthetic-refund'));
+    return account(userId);
+  };
+  const current = await readSubscriptionStatus(h);
+  assert.equal(current.status, 'revoked');
+  assert.equal(current.revision, grant.entitlement.body.revision + 1);
+  assert.deepEqual(h.lookups, ['Production', 'Production']);
+});
+
+test('manual subscription refresh skips cache reads and still checks account retirement', async () => {
+  const h = fixture();
+  h.accountTokens.Production = (await h.service.status(standardUser)).account.appAccountToken;
+  await h.service.verify(standardUser, { store: 'apple', proof: 'Production-client' });
+  let reads = 0;
+  for (const name of ['entitlement', 'account']) {
+    const read = h.store[name];
+    h.store[name] = async userId => { reads++; return read(userId); };
+  }
+  h.statuses.Production = 5;
+  assert.equal((await readSubscriptionStatus(h, '?refresh=true')).status, 'revoked');
+  assert.equal(reads, 0);
+  h.records.set('accountRetirements/' + standardUser, { stage: 'pending' });
+  await assert.rejects(readSubscriptionStatus(h, '?refresh=true'), { code: 'ACCOUNT_RETIRING' });
+  assert.deepEqual(h.lookups, ['Production', 'Production']);
 });
 
 test('Apple Sandbox notices require the signed review account token and reconcile only their environment', async () => {

@@ -10,7 +10,7 @@ import { groupChores } from '../../domain/chores/chore-groups';
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { finishStartupDisplay } from '../../platform/diagnostics/startup-splash';
 import { hasChoreGuide } from './guide-content';
-import { groupGuideEntries, guideDisplayName } from './grouped-guides';
+import { collectGuideEntries } from './grouped-guides';
 import { choreSearchName, guideSearchText, laundryLookupForSearch, normalizeGuideSearch, type LaundryLookup } from './guide-search';
 import { usePlannerBorderStyles } from '../../components/use-planner-border-styles';
 import { NavigationSwipeExclusion, NavigationSwipeSurface } from '../../components/navigation-swipe-surface';
@@ -21,6 +21,23 @@ import { openRecipes } from '../recipes/recipe-navigation';
 export const normalizeChoreName = normalizeSearchText;
 type Row = { kind: 'category'; id: string; name: string; count: number; expanded: boolean } | { kind: 'chore'; id: string; name: string; chore: ChoreDefinition; featured?: true }
   | { kind: 'section'; id: 'overdue' | 'frequent' };
+// Build the full text only on first input. Clearing the query keeps the index
+// for this catalog; an edit or a change of recording scope replaces it.
+function choreLibraryData(chores: readonly ChoreDefinition[], canRecord: boolean) {
+  const visible = chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)));
+  const guides = canRecord ? undefined : collectGuideEntries(visible);
+  const groups = groupChores(guides?.entries ?? visible).map(([category, items]) => ({
+    category, items: items.map(chore => ({ chore, name: guides?.labels.get(chore)?.title ?? chore.name })),
+  }));
+  const build = () => groups.flatMap(group => group.items).map(({ chore, name }, index) => {
+    const members = guides?.labels.get(chore)?.members.map(member => ({ chore: member, text: choreSearchName(member.name) }));
+    return { chore, index, name, members, normalizedName: choreSearchName(name),
+      guide: canRecord ? '' : guideSearchText(chore) };
+  });
+  let index: ReturnType<typeof build> | undefined;
+  return { groups, getIndex: () => index ??= build() };
+}
+
 export function useChoreLibraryState(initialQuery = '', openedId?: string) {
   const [query, setQuery] = useState(initialQuery);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -92,18 +109,9 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     }
     return ids;
   }, [recording, touched]);
-  const groups = useMemo(() => {
-    const visible = chores.filter(chore => !chore.archived && (canRecord || hasChoreGuide(chore)));
-    return groupChores(canRecord ? visible : groupGuideEntries(visible)).map(([category, items]) => ({
-      category, items: items.map(chore => ({ chore, name: canRecord ? chore.name : guideDisplayName(chore) })),
-    }));
-  }, [chores, canRecord]);
+  const { groups, getIndex } = useMemo(() => choreLibraryData(chores, canRecord), [chores, canRecord]);
   const canSearch = groups.length > 0;
   const search = canSearch ? normalizeGuideSearch(query.trim()) : '';
-  const searching = search.length > 0;
-  const index = useMemo(() => searching ? groups.flatMap(group => group.items).map(({ chore, name }, index) => ({
-    chore, index, name, normalizedName: choreSearchName(name), guide: canRecord ? '' : guideSearchText(chore),
-  })) : [], [searching, groups, canRecord]);
   const listRef = useRef<FlatList<Row>>(null);
   useLayoutEffect(() => {
     if (search) listRef.current?.scrollToOffset({ offset: 0, animated: false });
@@ -141,8 +149,17 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
     }
     const terms = searchTerms(search).flatMap(term => term.length > 2 && term.endsWith('清掃')
       ? [term.slice(0, -2), '清掃'] : [term]);
-    const matching = index.flatMap(row => {
-      if (row.normalizedName.split('\n', 1)[0] === search) return [{ ...row, rank: -1, position: 0 }];
+    const matching = getIndex().flatMap(row => {
+      // A shared article still has one schedule toggle per original chore.
+      const exact = row.members?.find(member => member.text.split('\n', 1)[0] === search);
+      if (exact || row.normalizedName.split('\n', 1)[0] === search) {
+        return [{ ...row, chore: exact?.chore ?? row.chore, rank: -1, position: 0 }];
+      }
+      const matches = row.members?.filter(member => terms.every(term => member.text.includes(term)));
+      if (matches?.length) {
+        const target = matches.length === 1 ? matches[0].chore : row.chore;
+        return [{ ...row, chore: target, rank: 0, position: matches[0].text.indexOf(terms[0]) }];
+      }
       const nameMatches = terms.every(term => row.normalizedName.includes(term));
       if (nameMatches) return [{ ...row, rank: 0, position: row.normalizedName.indexOf(terms[0]) }];
       if (terms.every(term => row.normalizedName.includes(term) || row.guide.includes(term))) {
@@ -151,7 +168,7 @@ export function ChoreLibrary({ chores, onOpen, header, footer, onTrivia, triviaC
       return [];
     }).sort((a, b) => Number(overdue.has(b.chore.id)) - Number(overdue.has(a.chore.id)) || a.rank - b.rank || a.position - b.position || a.index - b.index);
     return matching.map(({ chore, name }) => ({ kind: 'chore' as const, id: chore.id, chore, name }));
-  }, [expanded, frequentIds, groups, index, overdue, search]);
+  }, [expanded, frequentIds, groups, getIndex, overdue, search]);
   return <View style={styles.safe} onLayout={finishStartupDisplay}>
     <View style={styles.header}>{header}
       {canSearch || recording ? <View style={recording ? [styles.filters, oneLine && styles.horizontalFilters] : undefined}>

@@ -3,6 +3,8 @@ import { appleLongSpan } from './long-span.ts';
 import { exportAppleOccurrences } from './occurrences.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { validateEventDraft, type EventDraft } from '../../domain/calendar/events.ts';
+import type { LocalDate } from '../../domain/shared/types';
+import { calendarOccurrenceAt } from '../../features/calendar/google-instance.ts';
 import { googleEventBody } from '../../features/calendar/google-event-mapping.ts';
 import { googleImportedEvent } from '../../features/calendar/google-event-import.ts';
 import { googleReadOnlyInstance } from '../storage/personal-google-store.ts';
@@ -143,7 +145,7 @@ export function createAppleCalendarSync(
         remote.calendar,
         remote.parent ?? ''
       ));
-    if (remote.anchor && !parent) return false;
+    if (remote.anchor && (!parent || parent.origin === 'retained')) return false;
     const id =
       link?.event_id ??
       (parent ? parent.event_id : 'apple.' + sharedContentDigest([c.owner, remote.source, remote.calendar, remote.item]));
@@ -179,8 +181,6 @@ export function createAppleCalendarSync(
       }
     }
     if (expanded) remote = { ...remote, writable: false };
-    const revision = (remote.anchor ? ex?.revision : local?.revision) ?? 0;
-    const next = owned(draft, Boolean(remote.anchor));
     if (
       link &&
       !preferRemote &&
@@ -189,7 +189,7 @@ export function createAppleCalendarSync(
       !remote.cancelled &&
       !link.pending
     ) {
-      if (link.item !== remote.item || link.writable !== Number(remote.writable))
+      if (link.item !== (remote.parent ?? remote.item) || link.writable !== Number(remote.writable))
         await tx.runAsync(
           'UPDATE calendar_apple_links SET item=?,external=?,writable=? WHERE event_id=? AND anchor=?',
           remote.parent ?? remote.item,
@@ -200,16 +200,32 @@ export function createAppleCalendarSync(
         );
       return link.writable !== Number(remote.writable);
     }
+    const revision = (remote.anchor ? ex?.revision : local?.revision) ?? 0;
+    const next = owned(draft, Boolean(remote.anchor));
+    const localValue = owned(current, Boolean(remote.anchor));
+    // A first local edit (including cancellation) has no occurrence link yet.
+    // Compare with the inherited slot before treating the incoming change as a new event.
+    let firstConflictBase: string | undefined;
+    if (!preferRemote && !link && ex && remote.anchor && localValue !== next) {
+      if (!local || local.deleted || expanded) return false;
+      const series = validateEventDraft(JSON.parse(local.definition_json));
+      const inherited = calendarOccurrenceAt(series, id, remote.anchor as LocalDate);
+      firstConflictBase = owned(inherited, true);
+      if (next === firstConflictBase) return false; // Only LiFlow changed. The normal outbound pass owns this slot.
+    }
+    const movedSpan = remote.anchor && draft && draft.startDate !== remote.anchor
+      ? JSON.stringify({ startDate: draft.startDate }) : null;
     if (
       !preferRemote &&
       link &&
-      owned(current, Boolean(remote.anchor)) !== link.base &&
-      owned(current, Boolean(remote.anchor)) !== next &&
+      localValue !== link.base &&
+      localValue !== next &&
       (!link.pending || link.pending !== next)
     ) {
       if (next !== link.base)
         await tx.runAsync(
-          "UPDATE calendar_apple_links SET issue='両方で変更されました。' WHERE event_id=? AND anchor=?",
+          "UPDATE calendar_apple_links SET issue='両方で変更されました。',span=CASE WHEN anchor='' THEN span ELSE ? END WHERE event_id=? AND anchor=?",
+          movedSpan,
           id,
           remote.anchor ?? ''
         );
@@ -219,7 +235,7 @@ export function createAppleCalendarSync(
       !preferRemote &&
       link &&
       !remote.anchor &&
-      (remote.cancelled || (current?.recurrence !== 'none' && owned(current) !== next)) &&
+      (remote.cancelled || (current?.recurrence !== 'none' && localValue !== next)) &&
       (await tx.getFirstAsync(
         `SELECT 1 FROM calendar_event_exceptions x LEFT JOIN calendar_apple_links a ON a.event_id=x.event_id AND a.anchor=x.anchor_date
         WHERE x.event_id=? AND (a.event_id IS NULL OR a.revision<>x.revision OR a.pending<>'' OR a.issue<>'') LIMIT 1`,
@@ -232,9 +248,7 @@ export function createAppleCalendarSync(
       );
       return false;
     }
-    const preservePendingEdit = Boolean(
-      link?.pending && link.pending === next && owned(current, Boolean(remote.anchor)) !== next
-    );
+    const preservePendingEdit = Boolean(link?.pending && link.pending === next && localValue !== next);
     if (link?.expanded && !expanded && !remote.anchor) {
       await tx.runAsync(
         "DELETE FROM calendar_event_exceptions WHERE event_id=? AND anchor_date IN (SELECT anchor FROM calendar_apple_links WHERE event_id=? AND anchor<>'' AND expanded=1)",
@@ -243,7 +257,7 @@ export function createAppleCalendarSync(
       );
       await tx.runAsync("DELETE FROM calendar_apple_links WHERE event_id=? AND anchor<>'' AND expanded=1", id);
     }
-    const modified = !preservePendingEdit && (owned(current, Boolean(remote.anchor)) !== next || !local);
+    const modified = firstConflictBase === undefined && !preservePendingEdit && (localValue !== next || !local);
     if (modified) {
       if (remote.anchor)
         await tx.runAsync(
@@ -263,9 +277,9 @@ export function createAppleCalendarSync(
       else await tx.runAsync('UPDATE calendar_events SET deleted=1,revision=revision+1 WHERE id=? AND deleted=0', id);
     }
     await tx.runAsync(
-      `INSERT INTO calendar_apple_links(event_id,anchor,owner,source,calendar,item,external,origin,revision,version,base,writable,expanded,span)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id,anchor) DO UPDATE SET item=excluded.item,external=excluded.external,
-      revision=excluded.revision,version=excluded.version,base=excluded.base,writable=excluded.writable,expanded=excluded.expanded,span=excluded.span,issue='',pending=''`,
+      `INSERT INTO calendar_apple_links(event_id,anchor,owner,source,calendar,item,external,origin,revision,version,base,writable,expanded,span,issue)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id,anchor) DO UPDATE SET item=excluded.item,external=excluded.external,
+      revision=excluded.revision,version=excluded.version,base=excluded.base,writable=excluded.writable,expanded=excluded.expanded,span=excluded.span,issue=excluded.issue,pending=''`,
       id,
       remote.anchor ?? '',
       c.owner,
@@ -276,10 +290,11 @@ export function createAppleCalendarSync(
       link?.origin ?? 'apple',
       preservePendingEdit ? -1 : revision + Number(modified),
       remote.version,
-      next,
+      firstConflictBase ?? next,
       Number(remote.writable),
       Number(expanded),
-      expanded ? JSON.stringify(appleLongSpan(remote)) : null
+      expanded ? JSON.stringify(appleLongSpan(remote)) : movedSpan,
+      firstConflictBase === undefined ? '' : '今回の予定が両方で変更されました。'
     );
     return (
       modified ||
@@ -438,10 +453,11 @@ export function createAppleCalendarSync(
               link.item
             );
           }
-          await tx.runAsync(
-            "UPDATE calendar_apple_links SET issue='' WHERE event_id=? AND anchor='' AND issue='Apple側で見つかりません。'",
-            link.event_id
-          );
+          if (link.issue === 'Apple側で見つかりません。')
+            await tx.runAsync(
+              "UPDATE calendar_apple_links SET issue='' WHERE event_id=? AND anchor='' AND issue='Apple側で見つかりません。'",
+              link.event_id
+            );
           const modified = await receive(tx, c, actual);
           if (modified) await changePlanningInputRevisionInside(tx);
           return modified;
@@ -600,12 +616,22 @@ export function createAppleCalendarSync(
     };
   }
   async function conflictRemote(c: AppleControl, id: string, anchor: string) {
-    const link = await db.getFirstAsync<AppleLink>(
-      "SELECT * FROM calendar_apple_links WHERE owner=? AND event_id=? AND anchor=? AND issue<>''",
-      c.owner,
-      id,
-      anchor
-    );
+    const read = (tx: SQLiteDatabase) =>
+      tx.getFirstAsync<AppleLink & {
+        seriesExternal: string; seriesRevision: number; occurrenceRevision: number | null; movedDate: string | null;
+      }>(
+        `SELECT l.*, p.external AS seriesExternal, e.revision AS seriesRevision,
+          x.revision AS occurrenceRevision, json_extract(l.span,'$.startDate') AS movedDate
+        FROM calendar_apple_links l JOIN calendar_events e ON e.id=l.event_id
+        JOIN calendar_apple_links p ON p.event_id=l.event_id AND p.anchor='' AND p.owner=l.owner AND p.origin<>'retained'
+          AND p.source=l.source AND p.calendar=l.calendar AND p.item=l.item
+        LEFT JOIN calendar_event_exceptions x ON x.event_id=l.event_id AND x.anchor_date=l.anchor
+        WHERE l.owner=? AND l.event_id=? AND l.anchor=? AND l.issue<>''`,
+        c.owner,
+        id,
+        anchor
+      );
+    const link = await read(db);
     if (!link || !link.item || !c.selected.some((s) => s.id === link.calendar && s.source === link.source))
       throw Error('予定を確認してください。');
     const remote = anchor
@@ -613,13 +639,34 @@ export function createAppleCalendarSync(
           link.source,
           link.calendar,
           link.item,
-          link.external,
+          link.seriesExternal,
           anchor,
-          Date.parse(anchor + 'T12:00:00Z')
+          Date.parse((link.movedDate ?? anchor) + 'T12:00:00Z')
         )
       : await gateway.resolve(link.source, link.calendar, link.item, link.external);
-    if (!remote || (!anchor && remote.item !== link.item)) throw Error('Apple側で予定を特定できません。');
-    return anchor ? { ...remote, item: link.item, parent: link.item, anchor, external: link.external } : remote;
+    if (!remote || remote.source !== link.source || remote.calendar !== link.calendar || (!anchor && remote.item !== link.item))
+      throw Error('Apple側で予定を特定できません。');
+    return {
+      remote: anchor ? { ...remote, item: link.item, parent: link.item, anchor, external: link.external } : remote,
+      // EventKit resolves outside SQLite. A single occurrence can change without bumping the series revision.
+      async verify(tx: SQLiteDatabase) {
+        const current = await read(tx);
+        if (
+          !current ||
+          current.seriesRevision !== link.seriesRevision ||
+          current.occurrenceRevision !== link.occurrenceRevision ||
+          current.source !== link.source ||
+          current.calendar !== link.calendar ||
+          current.item !== link.item ||
+          current.external !== link.external ||
+          current.seriesExternal !== link.seriesExternal ||
+          current.version !== link.version ||
+          current.movedDate !== link.movedDate ||
+          current.issue !== link.issue
+        )
+          throw Error('予定が変わりました。');
+      },
+    };
   }
   return {
     readControl: control,
@@ -733,11 +780,12 @@ export function createAppleCalendarSync(
     async preferLocal(id: string, anchor = '') {
       const c = await control(),
         ticket = generation;
-      const remote = await conflictRemote(c, id, anchor);
+      const { remote, verify } = await conflictRemote(c, id, anchor);
       if (!remote.writable || remote.cancelled) throw Error('この予定はAppleカレンダーで確認してください。');
       const base = owned(project(remote), Boolean(anchor));
       await appleTransaction(db, async (tx) => {
         await assertCurrent(tx, c, ticket);
+        await verify(tx);
         await tx.runAsync(
           "UPDATE calendar_apple_links SET revision=?,base=?,version=?,writable=1,issue='',pending='' WHERE event_id=? AND anchor=? AND issue<>''",
           Number.MIN_SAFE_INTEGER,
@@ -752,9 +800,10 @@ export function createAppleCalendarSync(
     async acceptApple(id: string, anchor = '') {
       const c = await control(),
         ticket = generation;
-      const remote = await conflictRemote(c, id, anchor);
+      const { remote, verify } = await conflictRemote(c, id, anchor);
       await appleTransaction(db, async (tx) => {
         await assertCurrent(tx, c, ticket);
+        await verify(tx);
         await receive(tx, c, remote, true);
         await changePlanningInputRevisionInside(tx);
       });

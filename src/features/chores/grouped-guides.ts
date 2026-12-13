@@ -144,11 +144,26 @@ export function guideDisplayName(chore: ChoreDefinition) {
 
 /** A scheduled entry keeps its own ID when it opens the common guide directly. */
 export function groupGuideEntries(chores: readonly ChoreDefinition[], selectedId?: string) {
-  const representatives = new Map<GroupedGuide, ChoreDefinition>();
-  const entries = chores.map(chore => {
+  return collectGuideEntries(chores, selectedId).entries;
+}
+
+/** Keep the original names searchable only while their unedited guides are combined. */
+export function collectGuideEntries(chores: readonly ChoreDefinition[], selectedId?: string) {
+  const groups = new Map<GroupedGuide, { representative: ChoreDefinition; members: ChoreDefinition[] }>();
+  const rows = chores.map(chore => {
     const group = groupedGuideFor(chore);
-    if (group && (!representatives.has(group) || chore.id === selectedId)) representatives.set(group, chore);
+    if (!group) return { chore };
+    const existing = groups.get(group);
+    if (!existing) {
+      groups.set(group, { representative: chore, members: [chore] });
+    } else {
+      existing.members.push(chore);
+      if (chore.id === selectedId) existing.representative = chore;
+    }
     return { chore, group };
   });
-  return entries.filter(({ chore, group }) => !group || representatives.get(group) === chore).map(({ chore }) => chore);
+  const labels = new Map<ChoreDefinition, { title: string; members: ChoreDefinition[] }>();
+  for (const [group, { representative, members }] of groups) labels.set(representative, { title: group.title, members });
+  const entries = rows.filter(({ chore, group }) => !group || groups.get(group)?.representative === chore).map(({ chore }) => chore);
+  return { entries, labels };
 }

@@ -18441,5 +18441,243 @@
         "name": "current catalog supports a real four serving menu swap through the screen"
       }
     ]
+  },
+  {
+    "feature": "calendar-editor-scope-and-immediate-reminder-save",
+    "tests": [
+      {
+        "file": "tests/calendar-editor-inflight.test.mjs",
+        "name": "editing notes skips unrelated clock, reminder and suggestion work while later changes still refresh the editor"
+      },
+      {
+        "file": "tests/calendar-editor-inflight.test.mjs",
+        "name": "${platform} immediate read-only reminder save keeps the last choice on that occurrence only"
+      },
+      {
+        "file": "tests/calendar-future-scopes.test.mjs",
+        "name": "scope changes carry a moved all-day range relative to the selected date and keep custom rules off a single event"
+      },
+      {
+        "file": "tests/calendar-future-scopes.test.mjs",
+        "name": "${platform} switching an overnight edit to the whole series keeps one hour per week in SQLite"
+      },
+      {
+        "file": "tests/calendar-future-scopes.test.mjs",
+        "name": "${platform} a single occurrence excludes the hidden repeat rule and restores it when switching back"
+      }
+    ]
+  },
+  {
+    "feature": "personal-chore-valid-fields-save-across-navigation",
+    "tests": [
+      {
+        "file": "tests/settings-autosave.test.mjs",
+        "name": "leaving personal settings saves a valid cycle even with an invalid window and no final blur"
+      },
+      {
+        "file": "tests/settings-autosave.test.mjs",
+        "name": "repeated taps on a selected chore setting do not launch redundant writes during a save"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "leaving personal details drops only an invalid name and saves the pending description through the route"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "an automatic start remains visible after a monthly choice is replaced by days in the same pending write"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "reversing a pending monthly selection during a details save does not pin today or overwrite another date"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "an interval edit cannot reintroduce a start date cleared by another editor"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "returning to details before a save finishes follows the accepted monthly rule without replacing newer input"
+      }
+    ]
+  },
+  {
+    "feature": "merged-guide-lookup-by-original-name",
+    "tests": [
+      {
+        "file": "tests/chore-guide-content.test.mjs",
+        "name": "${platform} every individual chore name finds its grouped guide and refreshes after an edit"
+      },
+      {
+        "file": "tests/chore-guide-content.test.mjs",
+        "name": "${platform} opening a grouped guide by an individual name targets that exact schedule"
+      }
+    ]
+  },
+  {
+    "feature": "shared-recording-latest-day-and-reassigned-capacity",
+    "tests": [
+      {
+        "file": "tests/completion-intents-ui.test.mjs",
+        "name": "shared recording keeps the saved check and accepts Undo when ${interruption} supersede the display read"
+      },
+      {
+        "file": "tests/adaptive-owner-integration.test.mjs",
+        "name": "a departed member’s rotation does not reserve another person’s private capacity before reassignment"
+      }
+    ]
+  },
+  {
+    "feature": "apple-occurrence-conflicts-and-google-refresh-coverage",
+    "tests": [
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "first simultaneous edits of one Apple occurrence survive sync and can be resolved in either direction from Settings"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a locally cancelled Apple occurrence stays cancelled until the competing Apple edit is explicitly accepted"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "an edit made during Apple conflict resolution invalidates the pending decision"
+      },
+      {
+        "file": "tests/apple-calendar-sync.test.mjs",
+        "name": "a series edit during the Apple occurrence lookup defers the stale write until the next pass"
+      },
+      {
+        "file": "tests/google-calendar-resilience.test.mjs",
+        "name": "forced and due Calendar updates skip the coverage scan while a fresh automatic check still reads it"
+      }
+    ]
+  },
+  {
+    "feature": "weather-source-freshness-and-independent-deadlines",
+    "tests": [
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "Supabase fills only missing weather feeds without reverting newer saved MET, rain or temperature"
+      },
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "joining and reusing a Supabase request keeps newer supplemental measurements despite identical MET timestamps"
+      },
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "a stalled MET read cannot block independent detail requests or discard completed forecasts at the deadline"
+      },
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "fresh MET does not throttle an hourly supplement past its own expiry"
+      },
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "home weather detail does not display or save a late response over a newer committed forecast"
+      },
+      {
+        "file": "tests/weather-provider-reliability.test.mjs",
+        "name": "the active city preview drops expired readings before its refresh completes and retains the remaining forecast"
+      },
+      {
+        "file": "tests/met-adaptive-weather.test.mjs",
+        "name": "home wakes at the next short rain period and at Japanese midnight with only official forecasts"
+      }
+    ]
+  },
+  {
+    "feature": "appliance-review-recovery-and-manual-page-identity",
+    "tests": [
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "${shared ? 'shared' : 'personal'} pending appliance analysis survives a failed refresh and retries only the original receipt read"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "retrying the initial review read preserves custom cycles and saves the same analysis without a second upload"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "a failed local receipt cleanup does not report the committed appliance as unsaved"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "a newer appliance revision cannot be overwritten by retrying a failed review read"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "retrying a failed analysis write preserves a newer cycle while applying edits to a different task"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "the review cycle input refuses exponential notation and accepts full-width decimal digits"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "a transient local PDF check restores page links without another library mutation or opening the PDF"
+      },
+      {
+        "file": "tests/appliance-analysis-recovery.test.mjs",
+        "name": "a delayed manual-page press never opens the new page after the visible reference changes"
+      },
+      {
+        "file": "tests/appliance-display-name.test.mjs",
+        "name": "legacy appliance names favor the longest clear category and retain ambiguous names"
+      }
+    ]
+  },
+  {
+    "feature": "meal-pairing-time-and-prep-filter-recovery",
+    "tests": [
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "side suggestions skip other main dishes and keep preference order on a tie"
+      },
+      {
+        "file": "tests/recipe-menu.test.mjs",
+        "name": "${platform} a side shows the same time before and after opening it for the selected portions"
+      },
+      {
+        "file": "tests/recipe-search-filters.test.mjs",
+        "name": "a selected prep-ahead filter stays removable when the calendar changes"
+      }
+    ]
+  },
+  {
+    "feature": "subscription-revision-and-acknowledgement-recovery",
+    "tests": [
+      {
+        "file": "tests/subscription-apple-environments.test.mjs",
+        "name": "a refund committed between subscription status reads replaces the earlier cached grant"
+      },
+      {
+        "file": "tests/subscription-apple-environments.test.mjs",
+        "name": "manual subscription refresh skips cache reads and still checks account retirement"
+      },
+      {
+        "file": "tests/subscription-acknowledgement-worker.test.mjs",
+        "name": "one unavailable purchase claim does not block the next acknowledgement in the batch"
+      },
+      {
+        "file": "tests/subscription-acknowledgement-worker.test.mjs",
+        "name": "failed acknowledgement retries schedule backoff once per lease"
+      },
+      {
+        "file": "tests/subscription-acknowledgement-worker.test.mjs",
+        "name": "a failed backoff write leaves the lease recoverable without delaying unrelated purchases"
+      }
+    ]
+  },
+  {
+    "feature": "planner-read-retry-and-committed-waste-mutations",
+    "tests": [
+      {
+        "file": "tests/mobile-navigation.test.mjs",
+        "name": "${platform} load retry ignores a second tap before render and recovers from rejection"
+      },
+      {
+        "file": "tests/waste-management-undo.test.mjs",
+        "name": "waste display retry after a committed deletion never repeats the deletion (${failure})"
+      }
+    ]
   }
 ]

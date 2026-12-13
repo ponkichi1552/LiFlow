@@ -256,3 +256,21 @@ for (const platform of ['ios', 'android']) test(`${platform} changing the review
     assert.equal(page.text(), '確認用の画面');
   } finally { page.unmount(); }
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} load retry ignores a second tap before render and recovers from rejection`, async t => {
+  let calls = 0;
+  const first = Promise.withResolvers();
+  const props = { message: '読み込み中', error: '読み込めませんでした',
+    retry: async () => { if (++calls === 1) await first.promise; } };
+  const screen = screenHarness('src/components/planner-load-state.tsx', { platform, exportName: 'PlannerLoadState', props });
+  t.after(() => screen.unmount());
+  const retry = screen.button('もう一度読み込む').props.onPress;
+  retry(); retry();
+  await screen.flush();
+  assert.equal(calls, 1);
+  assert.match(screen.text(), /再読み込み中/);
+  first.reject(new Error('synthetic error'));
+  await screen.flush();
+  await screen.press('もう一度読み込む');
+  assert.equal(calls, 2);
+});

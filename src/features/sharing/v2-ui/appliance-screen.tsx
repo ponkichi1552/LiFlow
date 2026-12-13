@@ -232,6 +232,7 @@ export function V2ApplianceScreen({ model, mode, applianceId, workId, returnsToL
         {!saved ? <ManualAnalysisForm retained={Boolean(retainedDigest)} hasManual={Boolean(manual)} filename={analysisWork?.state === 'pending' ? analysisWork.filename : manual?.filename ?? currentWork?.filename}
           documentKey={manual ?? retainedDigest} getDocumentKey={() => manualRef.current ?? retainedDigest} reviewScope={`${viewer}:${groupId}`}
           shared reanalysis={Boolean(applianceId)} reviewing={Boolean(response)} phase={currentWork?.state === 'pending' ? 'analyzing' : startingWork ? 'preparing' : undefined}
+          onRetryStatus={workReadFailed ? retryWorkRead : undefined}
           picking={picking} invalidManual={invalidManual ? failure.message : undefined}
           canAnalyze={canAnalyze} onReady={setCanAnalyze} usage={response?.usage} onPickingChange={value => {
             if (value && (working.current || savedRef.current)) return false;

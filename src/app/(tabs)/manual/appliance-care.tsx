@@ -1,17 +1,18 @@
 import { readWithDisplayRetry, retryPlannerDisplayRead } from '@/platform/storage/planner-read-retry';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionLabel, AppButton, Card, Page, SectionHeading, palette, typography } from '@/components/planner-ui';
 import { NumberInputField } from '@/components/number-input-field';
+import { parseSettingInteger } from '@/domain/chores/settings-patch';
 import type { UploadedManualInput, ApplianceCareApiResponse, ProductVerifiedResponse } from '@/features/appliance-care/api-contracts';
 import { ManualAnalysisForm } from '@/features/appliance-care/manual-analysis-form';
 import { MaintenanceTaskCard } from '@/features/appliance-care/appliance-detail-content';
 import { useLocalManualPages, type ApplianceManualAccess } from '@/features/appliance-care/appliance-manual-action';
 import { SettingsHeader } from '@/components/settings-header';
 import { useTargetAnalysisWork } from '@/features/appliance-care/use-analysis-work';
-import { applianceReanalysisOptions } from '@/features/appliance-care/analysis-work';
+import { applianceReanalysisOptions, type AnalysisWork } from '@/features/appliance-care/analysis-work';
 import { useAnalysisListOnTabReturn } from '@/features/appliance-care/use-analysis-list-on-tab-return';
 import { useWorkspace } from '@/hooks/use-workspace';
 import type { ApplianceCareTaskDraft } from '@/features/appliance-care/contracts';
@@ -26,6 +27,8 @@ import { isCurrentManualViewer } from '@/platform/appliance-care/manual-viewer-a
 import type { ManualReadScope } from '@/platform/storage/appliance-access';
 import { readScopedApplianceManual } from '@/platform/storage/appliance-manuals';
 import { deviceAnalysisWork } from '@/platform/storage/analysis-work';
+
+type PreparedReview = { updatedAt: string | null; cycles: Record<number, string> };
 
 export default function ApplianceCareScreen() {
   const params = useLocalSearchParams<{ applianceId?: string; returnTo?: string; workId?: string }>();
@@ -56,7 +59,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
   const [analysisSaved, setAnalysisSaved] = useState(false);
   const savingRef = useRef(false);
   const appliedWork = useRef<string | null>(null);
-  const expectedAnalysisUpdate = useRef<string | null>(null);
+  const [preparedReview, setPreparedReview] = useState<PreparedReview>();
   const [cycleValues, setCycleValues] = useState<Record<number, string>>({});
   const [working, setWorking] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -98,7 +101,8 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
     database, digest: verified.analysis.manualSource.sha256, label: primaryName, accessKey: JSON.stringify([owner, savedId]),
     readScope: { kind: 'appliance', id: savedId, owner },
   } : undefined);
-  const cycleBaseline = verified && savedContext ? defaultApplianceCycles(verified.analysis, savedContext.chores) : null;
+  const cycleBaseline = useMemo(() => verified && savedContext ? defaultApplianceCycles(verified.analysis, savedContext.chores) : null,
+    [verified, savedContext]);
   const cyclesChanged = Boolean(cycleBaseline && verified?.analysis.tasks.some((_, index) => (cycleValues[index] ?? '').normalize('NFKC').trim() !== cycleBaseline[index]));
 
   const analyze = async () => {
@@ -169,8 +173,10 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
     try { setDisplayError(!await refreshSavedAppliance(verified)); }
     finally { savingRef.current = false; setWorking(false); }
   };
-  const persistAnalysis = useCallback(async (verifiedResult: ProductVerifiedResponse, values?: Record<number, string>) => {
-    const approvedTasks = values ? automaticApplianceTasks(verifiedResult.analysis, values) : verifiedResult.analysis.tasks.map(task => ({ task }));
+  const persistAnalysis = useCallback(async (verifiedResult: ProductVerifiedResponse, review: PreparedReview, values?: Record<number, string>) => {
+    const approvedTasks = values ? automaticApplianceTasks(verifiedResult.analysis, values).map((approved, index) =>
+      (values[index] ?? '').normalize('NFKC').trim() === review.cycles[index] ? { task: approved.task } : approved)
+      : verifiedResult.analysis.tasks.map(task => ({ task }));
     const modelPages = verifiedResult.analysis.manualSource && manualModelPages(verifiedResult.product.modelNumber, verifiedResult.product.modelPages);
     if (!owner || !isCurrentManualViewer(owner)) throw new Error('解析結果を保存するアカウントを確認してください。');
     const saved = await saveReviewedApplianceCare(database, {
@@ -181,12 +187,38 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       category: verifiedResult.product.category ?? category,
       officialProductUrl: verifiedResult.officialSources.productUrl,
       manualUrl: verifiedResult.officialSources.manualUrl,
-    }, { ...verifiedResult.analysis, ...(modelPages ? { modelPages } : {}) }, approvedTasks, undefined, expectedAnalysisUpdate.current, owner);
+    }, { ...verifiedResult.analysis, ...(modelPages ? { modelPages } : {}) }, approvedTasks, undefined, review.updatedAt, owner);
     savedApplianceId.current = saved.applianceId;
     setAnalysisSaved(true);
     setSavedNotice(`解析結果を保存しました${saved.scheduledTaskCount ? `・定期予定${saved.scheduledTaskCount}件` : ''}${saved.duplicateTaskCount ? `・同名の登録済み${saved.duplicateTaskCount}件` : ''}`);
     await recoverSavedDisplay(verifiedResult);
   }, [database, category, owner, recoverSavedDisplay]);
+
+  const applyVerifiedAnalysis = useCallback(async (work: AnalysisWork, output: ProductVerifiedResponse) => {
+    const id = applianceId ?? `appliance.analysis.${work.id}`;
+    savedApplianceId.current = id;
+    const context = await loadApplianceCareReviewContext(database, id, owner);
+    if (applianceId && !context) throw new Error('登録した家電を読み込めませんでした。');
+    if (context?.appliance.analysis?.analyzedAt === output.analysis.analyzedAt
+      && context.appliance.analysis?.manualSource?.sha256 === work.manualDigest) {
+      setAnalysisSaved(true);
+      await recoverSavedDisplay(output);
+      return;
+    }
+    if (applianceId && context && !work.basis?.personalUpdatedAt && Date.parse(context.appliance.updatedAt) > work.createdAt) {
+      throw new Error('解析の開始後に家電が更新されました。最新の家電を開いてください。');
+    }
+    const review = { updatedAt: work.basis?.personalUpdatedAt ?? context?.appliance.updatedAt ?? null,
+      cycles: defaultApplianceCycles(output.analysis, context?.chores) };
+    setPreparedReview(review);
+    setCycleValues(review.cycles);
+    await persistAnalysis(output, review);
+  }, [applianceId, database, owner, persistAnalysis, recoverSavedDisplay]);
+
+  const removeSavedWork = useCallback(async (viewer: string, id: string) => {
+    // The appliance is committed. Reopening a retained receipt checks its digest and analysis date before saving.
+    await deviceAnalysisWork(database).remove(viewer, id).catch(() => setMessage('保存済みの解析が一覧に残っています。'));
+  }, [database]);
 
   useEffect(() => {
     if (!focused || !owner || !applianceAvailable || !analysis?.result || appliedWork.current === analysis.id || savingRef.current || working) return;
@@ -200,31 +232,18 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
       setAnalysisSaved(false);
       setMessage(null);
       setSavedNotice(null);
-      savedApplianceId.current = applianceId ?? `appliance.analysis.${analysis.id}`;
-      const context = await loadApplianceCareReviewContext(database, savedApplianceId.current!, owner);
-      if (applianceId && !context) throw new Error('登録した家電を読み込めませんでした。');
-      const values = defaultApplianceCycles(output.analysis, context?.chores);
-      setCycleValues(values);
-      expectedAnalysisUpdate.current = analysis.basis?.personalUpdatedAt ?? context?.appliance.updatedAt ?? null;
-      if (context?.appliance.analysis?.analyzedAt === output.analysis.analyzedAt
-        && context.appliance.analysis?.manualSource?.sha256 === analysis.manualDigest) {
-        setAnalysisSaved(true);
-        await recoverSavedDisplay(output);
-      } else {
-        if (applianceId && context && !analysis.basis?.personalUpdatedAt && Date.parse(context.appliance.updatedAt) > analysis.createdAt) {
-          expectedAnalysisUpdate.current = null;
-          throw new Error('解析の開始後に家電が更新されました。最新の家電を開いてください。');
-        }
-        await persistAnalysis(output);
-      }
-      await deviceAnalysisWork(database).remove(owner, analysis.id);
+      setPreparedReview(undefined);
+      setCycleValues({});
+      await applyVerifiedAnalysis(analysis, output);
+      await removeSavedWork(owner, analysis.id);
     }).catch(() => {
       setMessage('解析結果を保存できませんでした。');
     }).finally(() => { savingRef.current = false; setWorking(false); });
-  }, [analysis, applianceAvailable, applianceId, database, focused, owner, persistAnalysis, recoverSavedDisplay, working]);
+  }, [analysis, applianceAvailable, applyVerifiedAnalysis, focused, owner, removeSavedWork, working]);
 
   const saveChanges = async () => {
     if (!verified || displayError || displayRetry || savingRef.current || pickingRef.current) return;
+    if (!owner || !isCurrentManualViewer(owner)) { setMessage('アカウントを確認して家電を開き直してください。'); return; }
     savingRef.current = true;
     setWorking(true);
     setMessage(null);
@@ -240,10 +259,17 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
         await saveReviewedApplianceCycles(database, savedContext.appliance.id, savedContext.appliance.updatedAt, edits, owner);
         await recoverSavedDisplay(verified);
         setSavedNotice('周期の変更を保存しました');
-      } else await persistAnalysis(verified, cycleValues);
-      if (owner && analysis?.id === appliedWork.current) await deviceAnalysisWork(database).remove(owner, analysis.id);
+      } else {
+        if (!analysis || analysis.id !== appliedWork.current) throw new Error('解析を開き直してください。');
+        if (preparedReview) await persistAnalysis(verified, preparedReview, cycleValues);
+        else await applyVerifiedAnalysis(analysis, verified);
+        await removeSavedWork(owner, analysis.id);
+      }
     }
-    catch { setMessage(analysisSaved ? '周期を保存できませんでした。' : '解析結果を保存できませんでした。'); }
+    catch (cause) {
+      setMessage(cause instanceof RangeError ? '周期は1〜3650日の整数で入力してください。'
+        : analysisSaved ? '周期を保存できませんでした。' : '解析結果を保存できませんでした。');
+    }
     finally { savingRef.current = false; setWorking(false); }
   };
 
@@ -256,6 +282,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
     documentKey={manual ?? retainedDigest} getDocumentKey={() => manualRef.current ?? retainedDigest} reviewScope={owner ?? undefined}
     filename={analyzing ? analysis?.filename : filename ?? analysis?.filename} phase={analyzing ? 'analyzing' : preparing ? 'preparing' : undefined}
     picking={picking} canAnalyze={canAnalyze} reanalysis={Boolean(applianceId)} reviewing={Boolean(verified)}
+    onRetryStatus={workReadFailed ? retryWorkRead : undefined}
     invalidManual={invalidManual ? result.message : undefined}
     usage={result?.usage} onReady={setCanAnalyze} onPickingChange={value => {
       if (value && (savingRef.current || analyzing)) return false;
@@ -331,7 +358,7 @@ function PrivateApplianceEditor({ applianceId: initialApplianceId, workId, retur
               key={`${index}-${task.name}`}
               task={task}
               manual={manualAccess}
-              working={working || displayError || displayRetry}
+              working={working || displayError || displayRetry || (!analysisSaved && !preparedReview)}
               cycleValue={cycleValues[index] ?? ''}
               onChangeCycle={(value) => setCycleValues((current) => ({ ...current, [index]: value }))}
             />
@@ -351,6 +378,7 @@ function TaskReviewCard({ task, manual, working, cycleValue, onChangeCycle }: {
   cycleValue: string;
   onChangeCycle: (value: string) => void;
 }) {
+  const invalid = cycleValue.trim() !== '' && parseSettingInteger(cycleValue, 1, 3650) === undefined;
   return <MaintenanceTaskCard task={task} manual={manual} schedule={<View>
       <View style={styles.cycleRow}>
         <View style={styles.flexCopy}>
@@ -358,7 +386,8 @@ function TaskReviewCard({ task, manual, working, cycleValue, onChangeCycle }: {
         </View>
         <NumberInputField value={cycleValue} editable={!working} onChangeText={onChangeCycle} accessibilityLabel={`${task.name}の周期`} placeholder="任意" />
       </View>
-      <Text style={styles.note}>{task.recommendedIntervalDays === undefined ? '空欄なら定期予定なし' : `空欄なら推奨の${task.recommendedIntervalDays}日`}</Text>
+      {invalid ? <Text accessibilityRole="alert" style={styles.message}>1〜3650日の整数で入力してください。</Text>
+        : <Text style={styles.note}>{task.recommendedIntervalDays === undefined ? '空欄なら定期予定なし' : `空欄なら推奨の${task.recommendedIntervalDays}日`}</Text>}
     </View>} />;
 }
 

@@ -34,9 +34,10 @@ export async function refreshCalendarWithDependencies(
   if (!state?.enabled) return { kind: 'disabled', plannerChanged: false };
   let kind = 'skipped';
   let days: CalendarAvailabilityDay[] | undefined;
-  const missingCoverage = state.status === 'idle' && port.hasFreshCoverage
+  const refreshDue = shouldRefreshCalendar(state, options.now, options.force);
+  const missingCoverage = !refreshDue && state.status === 'idle' && port.hasFreshCoverage
     ? !(await port.hasFreshCoverage(options.range, options.now)) : false;
-  if (shouldRefreshCalendar(state, options.now, options.force) || missingCoverage) {
+  if (refreshDue || missingCoverage) {
     const timestamp = options.now.toISOString();
     state = { ...state, status: 'syncing', lastAttemptAt: timestamp, nextRetryAt: undefined, updatedAt: timestamp };
     await port.saveState(state);

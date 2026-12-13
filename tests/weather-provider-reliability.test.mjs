@@ -1,11 +1,14 @@
 import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { screenHarness } from './helpers/screen-harness.mjs';
 import { readFileSync } from 'node:fs';
+import { env } from 'node:process';
 import { parseMetForecast } from '../server/appliance-care-api/src/weather/forecast.mjs';
 import { weatherCacheRevision } from '../server/appliance-care-api/src/weather/regional-store.mjs';
 const data = JSON.parse(readFileSync(new URL('../server/appliance-care-api/src/weather/municipalities-data.json', import.meta.url), 'utf8'));
-const { MetServerForecastProvider } = await import('../src/features/weather/met-server-provider.ts');
+const providerApi = await import('../src/features/weather/met-server-provider.ts');
+const { MetServerForecastProvider } = providerApi;
 const { searchJapaneseMunicipalities, municipalityWeatherLocation, municipalityById } = await import('../src/features/weather/municipality-search.ts');
 const start = Date.parse('2026-11-05T00:00:00Z');
 const location = municipalityWeatherLocation(searchJapaneseMunicipalities('横浜市')[0], '横浜市');
@@ -19,13 +22,14 @@ test('weather only uses an explicit self-hosted HTTPS URL and refuses Google end
   const weatherUrl = 'EXPO_PUBLIC_WEATHER_SELF_HOST_URL';
   const legacyUrl = 'EXPO_PUBLIC_WEATHER_API_URL';
   const applianceUrl = 'EXPO_PUBLIC_APPLIANCE_CARE_API_URL';
-  for (const name of [weatherUrl, legacyUrl, applianceUrl]) {
-    const value = process.env[name];
-    t.after(() => { if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  for (const name of [weatherUrl, legacyUrl, applianceUrl, 'EXPO_PUBLIC_WEATHER_SUPABASE_URL']) {
+    const value = env[name];
+    t.after(() => { if (value === undefined) delete env[name]; else env[name] = value; });
   }
-  delete process.env[weatherUrl];
-  process.env[legacyUrl] = 'https://weather-test.run.app';
-  process.env[applianceUrl] = 'https://appliance-test.example';
+  delete env.EXPO_PUBLIC_WEATHER_SUPABASE_URL;
+  delete env[weatherUrl];
+  env[legacyUrl] = 'https://weather-test.run.app';
+  env[applianceUrl] = 'https://appliance-test.example';
   const old = cache(location.municipalityId, start - 60_000);
   const fresh = cache(location.municipalityId, start);
   const calls = [];
@@ -39,7 +43,7 @@ test('weather only uses an explicit self-hosted HTTPS URL and refuses Google end
   }
   assert.equal(calls.length, 0);
 
-  process.env[weatherUrl] = 'https://weather.liflow.invalid';
+  env[weatherUrl] = 'https://weather.liflow.invalid';
   assert.deepEqual(await new MetServerForecastProvider({ fetcher }).refresh(location, old), fresh);
   assert.deepEqual(calls, [{ url: `https://weather.liflow.invalid/v1/weather/regions/${location.municipalityId}`, redirect: 'error' }]);
   const redirected = new Response(JSON.stringify(fresh));
@@ -71,6 +75,155 @@ test('forecast throttling and joined reads retain a newer durable forecast inste
   assert.deepEqual(await joined,newer,'a parallel lifecycle already saved a newer valid forecast');
   stamp++;assert.deepEqual(await provider.refresh(location,newer),newer);assert.equal(calls,1);
 });
+const supabaseUrl = 'https://abcdefghijklmnopqrst.supabase.co';
+const hour = 3_600_000;
+const regionId = location.municipalityId;
+const readings = (issued, temperature) => ({ issued, checked: issued, from: start, length: 1, series: { air_temperature: [temperature] } });
+const supplement = (issued, values, details) => ({ regionId, issued, checked: issued, from: start, values, details });
+
+test('Supabase fills only missing weather feeds without reverting newer saved MET, rain or temperature', async () => {
+  const saved = cache(regionId, start);
+  const older = cache(regionId, start - hour);
+  older.forecast.generatedAt = older.checkedAt;
+  const reply = supplement(start - hour, [80], readings(start - hour, 11));
+  for (const [local, rain, temperature] of [
+    [supplement(start, [0]), 0, 11],
+    [supplement(start, [], readings(start, 24)), 80, 24],
+  ]) {
+    const provider = new MetServerForecastProvider({ supabaseUrl, now: () => start,
+      fetcher: async url => url.includes('/met/') ? Response.json(older)
+        : url.includes('/open-meteo/') ? Response.json(reply) : new Response(null, { status: 404 }) });
+    const result = await provider.refresh(location, { ...saved, openMeteo: local }, true);
+    assert.equal(result.checkedAt, saved.checkedAt);
+    assert.deepEqual(result.openMeteo.values, [rain]);
+    assert.deepEqual(result.openMeteo.details.series.air_temperature, [temperature]);
+  }
+});
+
+test('joining and reusing a Supabase request keeps newer supplemental measurements despite identical MET timestamps', async () => {
+  const met = cache(regionId, start);
+  const remote = supplement(start - hour, [80], readings(start - hour, 11));
+  const local = { ...met, openMeteo: supplement(start, [], readings(start, 24)) };
+  let calls = 0;
+  const provider = new MetServerForecastProvider({ supabaseUrl, now: () => start, fetcher: async url => {
+    calls++;
+    if (url.includes('/met/')) return Response.json(met);
+    if (url.includes('/open-meteo/')) return Response.json(remote);
+    return new Response(null, { status: 404 });
+  } });
+  const first = provider.refresh(location, null, true);
+  const joined = provider.refresh(location, local, true);
+  assert.deepEqual((await first).openMeteo, remote);
+  const count = calls;
+  for (const result of [await joined, await provider.refresh(location, local, true)]) {
+    assert.deepEqual(result.openMeteo.values, [80]);
+    assert.deepEqual(result.openMeteo.details.series.air_temperature, [24]);
+    assert.notEqual(result.revision, (await first).revision);
+  }
+  assert.equal(calls, count);
+});
+
+test('a stalled MET read cannot block independent detail requests or discard completed forecasts at the deadline', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start });
+  const remote = supplement(start, [0], readings(start, 0));
+  const called = [];
+  const provider = new MetServerForecastProvider({ supabaseUrl, fetcher: async url => {
+    called.push(new URL(url).pathname);
+    if (url.includes('/met/')) return new Promise(() => {});
+    if (url.includes('/open-meteo/')) return Response.json(remote);
+    return new Response(null, { status: 404 });
+  } });
+  const request = provider.refresh(location, null, true);
+  await new Promise(setImmediate);
+  const started = called.some(path => path.includes('/open-meteo/'));
+  t.mock.timers.tick(15_000);
+  const result = await request;
+  assert.ok(started, 'the required details start without waiting for MET');
+  assert.deepEqual(result.openMeteo, remote);
+  assert.equal(result.metAvailable, false);
+  assert.equal(called.some(path => path.includes('/functions/')), false);
+});
+
+test('fresh MET does not throttle an hourly supplement past its own expiry', async () => {
+  let now = start;
+  let calls = 0;
+  const provider = new MetServerForecastProvider({ supabaseUrl, now: () => now, fetcher: async url => {
+    if (url.includes('/met/')) return Response.json(cache(regionId, start));
+    if (url.includes('/open-meteo/')) {
+      calls++;
+      return Response.json(supplement(start, [0], calls === 1 ? readings(start - 6 * hour + 1000, 0) : readings(start, 8)));
+    }
+    return new Response(null, { status: 404 });
+  } });
+  const first = await provider.refresh(location, null, true);
+  now += 999;
+  await provider.refresh(location, first, true);
+  assert.equal(calls, 1);
+  now++;
+  const second = await provider.refresh(location, first, true);
+  assert.equal(calls, 2);
+  assert.deepEqual(second.openMeteo.details.series.air_temperature, [8]);
+});
+
+function forecastPreview(t, refresh, storage) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start });
+  const ui = screenHarness('src/features/weather/use-selected-forecast.ts', {
+    props: { city: municipalityById(regionId), database: storage ? {} : undefined },
+    effectDependencies: true, focusDependencies: true, effect: callback => callback(),
+    transformSource: (path, source) => path.endsWith('use-selected-forecast.ts') ? source + `
+      import { createElement } from 'react';
+      import { WeatherForecastScreen } from './weather-forecast-screen';
+      export default function Preview({ city, database }) {
+        const forecast = useSelectedForecast(database, city, !!database);
+        return createElement(WeatherForecastScreen, { ...forecast, region: city.label, onBack() {} });
+      }
+    ` : source,
+    mocks: { './met-server-provider': { ...providerApi, supabaseWeatherUrl: () => supabaseUrl,
+      MetServerForecastProvider: class { refresh = refresh; } },
+      '../../platform/storage/regional-weather': storage },
+  });
+  t.after(() => ui.unmount());
+  return ui;
+}
+
+test('home weather detail does not display or save a late response over a newer committed forecast', async t => {
+  let latest = null;
+  let finish;
+  const saved = [];
+  const ui = forecastPreview(t, () => new Promise(resolve => { finish = resolve; }), {
+    readRegionalWeatherForDisplay: async () => latest,
+    peekRegionalWeather: () => latest,
+    saveRegionalWeatherInside: async (_db, value) => { saved.push(value); return false; },
+  });
+  await ui.flush();
+  latest = { ...cache(regionId, start), revision: 'a'.repeat(64), openMeteo: supplement(start, [0], readings(start, 24)) };
+  finish({ ...cache(regionId, start), openMeteo: supplement(start - hour, [80], readings(start - hour, 11)) });
+  await ui.flush();
+  ui.button('09:00、晴れ、24度');
+  assert.ok(saved.every(value => value.openMeteo.details.series.air_temperature[0] === 24));
+});
+
+test('the active city preview drops expired readings before its refresh completes and retains the remaining forecast', async t => {
+  const weather = temperature => ({ ...cache(regionId, start),
+    openMeteo: supplement(start, [0], readings(temperature === 0 ? start - 6 * hour + 1000 : start, temperature)) });
+  let finish;
+  let calls = 0;
+  const ui = forecastPreview(t, async () => ++calls === 1 ? weather(0) : new Promise(resolve => { finish = resolve; }));
+  await ui.flush();
+  await ui.press('09:00、晴れ、0度');
+  t.mock.timers.tick(999);
+  await ui.flush();
+  ui.button('09:00、晴れ、0度');
+  assert.equal(calls, 1);
+  t.mock.timers.tick(1);
+  await ui.flush();
+  ui.button('09:00、晴れ');
+  assert.equal(calls, 2);
+  finish(weather(8));
+  await ui.flush();
+  ui.button('09:00、晴れ、8度');
+});
+
 test('a stalled Supabase weather read returns the saved forecast on deadline and the next refresh recovers', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start });
   for (const phase of ['headers', 'body']) {

@@ -841,6 +841,29 @@ test('official short-range weather and probability take priority without modifyi
   assert.equal(cached.forecast.intervals[0].precipitationProbability, 99);
 });
 
+test('home wakes at the next short rain period and at Japanese midnight with only official forecasts', () => {
+  const noon = start + 3 * HOUR;
+  const midnight = start + 15 * HOUR;
+  const cached = { ...cache(), metAvailable: false };
+  const area = { code: '140010', name: '東部' };
+  cached.jma = { office: '140000',
+    short: { issued: start, temperature: [], weather: [{ ...area, date: '2026-11-06', text: '雨', icon: '300' }],
+      rain: [{ ...area, start: noon, end: noon + 6 * HOUR, probability: 0 }] },
+    weekly: { issued: start, temperature: [], weather: [],
+      rain: [{ ...area, start: midnight - 24 * HOUR, end: midnight, probability: 80 }] } };
+  const before = homeForecastAt(cached, noon - 1);
+  assert.equal(before.forecast.probability, 80);
+  assert.equal(before.next, noon);
+  const during = homeForecastAt(cached, before.next);
+  assert.equal(during.forecast.probability, 0);
+  assert.equal(during.next, noon + 6 * HOUR);
+  cached.jma.weekly = null;
+  const evening = homeForecastAt(cached, during.next);
+  assert.equal(evening.forecast, null);
+  assert.equal(evening.next, midnight);
+  assert.equal(homeForecastAt(cached, evening.next).forecast.condition, '雨');
+});
+
 test('temperature axes use readable steps and do not exaggerate constant or tiny changes', () => {
   assert.deepEqual(temperatureAxis(6.9, 19.3).ticks, [20, 15, 10, 5]);
   assert.deepEqual(temperatureAxis(-5.1, 2.2).ticks, [5, 0, -5, -10]);

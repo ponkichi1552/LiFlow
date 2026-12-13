@@ -54,6 +54,20 @@ test('a side requires a known uninterrupted slot for both dishes and cleanup', (
   assert.equal(suggestMealSide(swapCatalog, main, delayed, profile, 'lunch', 2), undefined);
 });
 
+test('side suggestions skip other main dishes and keep preference order on a tie', () => {
+  const main = byId('oyakodon');
+  const otherMain = byId('ginger-pork');
+  const side = byId('komatsuna-namul');
+  const favorite = { ...side, id: 'favorite-side' };
+  let reads = 0;
+  const catalog = [main, { ...otherMain, get ingredients() { reads++; return otherMain.ingredients; } }, side, favorite];
+  const plan = mealPlan(at('18:00'), timeZone, []);
+  const preferred = { ...profile, preferences: { ...profile.preferences, dishes: [favorite.id] } };
+  assert.equal(suggestMealSide(catalog, main, plan, profile, 'dinner', 2).item.recipe.id, side.id);
+  assert.equal(suggestMealSide(catalog, main, plan, preferred, 'dinner', 2).item.recipe.id, favorite.id);
+  assert.equal(reads, 0);
+});
+
 test('menus cover all three food groups for each selected meal and every portion fits the same slot', () => {
   for (const [meal, time, appointments] of [
     ['breakfast', '06:00', [busy('06:15', '07:00')]],
@@ -155,6 +169,34 @@ test('nutrition includes seasoning, adds quantities across dishes and marks unkn
 });
 
 for (const platform of ['ios', 'android']) {
+  test(`${platform} a side shows the same time before and after opening it for the selected portions`, async t => {
+    const plan = mealPlan(at('18:00'), timeZone, []);
+    const routes = [];
+    const open = (exportName, params = {}) => {
+      const screen = screenHarness('src/features/recipes/recipe-screens.tsx', {
+        platform, exportName, params, navigate: (_, route) => routes.push(route),
+        mocks: {
+          './catalog': { ...catalogData, recipes: [byId('mackerel-tomato'), byId('heated-rice')] },
+          './demo-store': { useRecipeDemo: () => ({ profile, loaded: true }) },
+          './use-meal-plan': { useMealPlan: () => plan },
+        },
+      });
+      t.after(() => screen.unmount());
+      return screen;
+    };
+    const catalog = open('RecipeCatalogScreen');
+    await catalog.change('料理名・食材で検索', 'さば缶のトマト煮');
+    await catalog.press('さば缶のトマト煮、約20分、かんたん、トマト');
+    const main = open('RecipeDetailScreen', routes.at(-1).params);
+    assert.match(main.text(), /合わせて約33分.*パックごはん約8分/s);
+    await main.press('分量、2人分');
+    await main.press('4人分');
+    assert.match(main.text(), /合わせて約45分.*パックごはん約14分/s);
+    await main.press('パックごはん、約14分、かんたん、プレーン');
+    const side = open('RecipeDetailScreen', routes.at(-1).params);
+    assert.match(side.text(), /パックごはん約14分.*材料4人分.*600g/s);
+  });
+
   test(`${platform} menu mode and meal sides carry the meal and portions to individual recipes`, async t => {
     const routes = [];
     const noon = mealPlan(at('12:00'), timeZone, [busy('12:30', '14:30')]);
