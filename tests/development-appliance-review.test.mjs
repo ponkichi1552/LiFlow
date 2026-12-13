@@ -218,3 +218,30 @@ for (const platform of ['ios', 'android']) {
     assert.match(matches()[0].props.accessibilityLabel, /廊下の空気清浄機.*グループ/u);
   });
 }
+
+for (const platform of ['ios', 'android']) test(`${platform} appliance cycle explains a cleared entry without saving it`, async t => {
+  const saved = [];
+  let closed = 0;
+  const open = initialDays => {
+    const ui = screenHarness('src/features/appliance-care/appliance-cycle-editor.tsx', {
+      exportName: 'ApplianceCycleEditor', platform, props: { taskName: 'テスト', initialDays,
+        onClose: () => closed++, onSave: async days => { saved.push(days); } },
+    });
+    t.after(() => ui.unmount());
+    return ui;
+  };
+  const fresh = open(undefined);
+  assert.doesNotMatch(fresh.text(), /1〜3650/);
+  const ui = open(4);
+  await ui.change('実施周期', '');
+  assert.match(ui.text(), /1〜3650/);
+  assert.ok(ui.button('周期を保存').props.disabled);
+  await ui.press('周期の編集を閉じる');
+  assert.deepEqual(saved, []);
+  const reopened = open(4);
+  await reopened.change('実施周期', '5');
+  assert.doesNotMatch(reopened.text(), /1〜3650/);
+  await reopened.press('周期を保存');
+  assert.deepEqual(saved, [5]);
+  assert.equal(closed, 2);
+});

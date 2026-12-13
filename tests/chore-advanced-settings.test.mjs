@@ -13,10 +13,11 @@ import { createChoreAdvancedEditor } from '../src/features/settings/chore-advanc
 import { initialConfigurationDraft } from '../src/features/sharing/v2-ui/initial-configuration-draft.ts';
 const repository = await import('../src/platform/storage/repository.ts');
 
-async function fixture(t, day = '2026-01-25') {
+async function fixture(t, day = '2026-01-25', choreId) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${day}T01:00:00Z`) });
   const h = createDatabase(); t.after(() => h.connection.close()); await repository.initializeLocalDatabase(h.database);
-  const chore = createPersonalChoreDefinitions(repository.LOCAL_HOUSEHOLD_ID)[0];
+  const chores = createPersonalChoreDefinitions(repository.LOCAL_HOUSEHOLD_ID);
+  const chore = choreId ? chores.find(row => row.id === choreId) : chores[0];
   await repository.completeFirstSetup(h.database, { frequencyMode: 'balanced', restDays: [1, 2, 3, 4, 5, 6, 7], enabledChoreIds: [chore.id], previousDates: {}, weatherLocation: null });
   const patch = value => repository.updateChoreSettings(h.database, chore.id, value);
   return { ...h, chore, patch, snapshot: () => repository.loadPlannerSnapshot(h.database), clock: date => t.mock.timers.setTime(Date.parse(`${date}T01:00:00Z`)) };
@@ -117,6 +118,133 @@ test('an advanced private editor keeps unrelated queued fields and abandons inva
   assert.deepEqual(chore.personalSchedule, { startDate: '2026-12-01', monthlyDay: 21 });
   editor.changeText('name', ' '); let departed = false; await editor.navigateAfterSave(() => { departed = true; });
   assert.equal(departed, true); assert.equal(editor.getSnapshot().raw.name, chore.name); assert.ok(patches.every(patch => patch.name !== ' '));
+});
+
+for (const platform of ['ios', 'android']) test(`${platform} personal start date keeps automatic plans until an explicit choice and restores automatic after reopening`, async t => {
+  const h = await fixture(t, '2026-01-25', 'liflow-catalog-6.002');
+  const data = { database: h.database, snapshot: await h.snapshot(), loading: false, error: null,
+    refresh: async () => { data.snapshot = await h.snapshot(); } };
+  const field = '個人家事の開始日を選択';
+  const done = '個人家事の開始日の選択を完了';
+  let picker;
+  const open = () => screenHarness('src/app/settings/chore-options.tsx', { platform, params: { choreId: h.chore.id },
+    personalData: () => data, datePicker: params => { picker = params; } });
+  let ui = open();
+  t.after(() => ui.unmount());
+  const reopen = async () => { ui.unmount(); await data.refresh(); ui = open(); };
+  const display = () => ui.button(field).props.accessibilityValue.text;
+  const schedule = () => data.snapshot.chores.find(row => row.id === h.chore.id).personalSchedule;
+  const confirm = async date => {
+    if (platform === 'ios') {
+      if (date) ui.nodes().find(row => row.type === 'DateTimePicker').props.onValueChange({}, date);
+      await ui.press(done);
+    } else {
+      picker.onValueChange({}, date ?? picker.value);
+      await ui.flush();
+    }
+  };
+  const before = data.snapshot.scheduleEntries;
+  assert.equal(before[0].suggestedDate, '2026-01-26');
+  const writes = h.writes.length;
+  await ui.press(field);
+  await confirm();
+  assert.deepEqual((await h.snapshot()).scheduleEntries, before);
+  assert.equal(display(), '自動');
+  await ui.press(field);
+  const picked = new Date('2026-02-01T12:00:00Z');
+  if (platform === 'ios') {
+    ui.nodes().find(row => row.type === 'DateTimePicker').props.onValueChange({}, picked);
+    await ui.press('日時選択を閉じる');
+  } else picker.onDismiss?.();
+  await ui.press('日数');
+  assert.equal(h.writes.length, writes);
+  assert.equal(schedule(), undefined);
+  await ui.press(field);
+  if (platform === 'ios') {
+    assert.equal(ui.button('個人家事の開始日を自動にする').props.accessibilityState.selected, true);
+    await ui.press('日付を指定');
+    await ui.press(done);
+  } else {
+    assert.equal(picker.neutralButton.label, '今日');
+    picker.onNeutralButtonPress();
+    await ui.flush();
+  }
+  await reopen();
+  assert.deepEqual(schedule(), { startDate: '2026-01-25' });
+  assert.equal(display(), '2026/01/25');
+  assert.equal(data.snapshot.scheduleEntries[0].suggestedDate, '2026-01-25');
+  await ui.press(field);
+  await confirm(picked);
+  await reopen();
+  assert.deepEqual(schedule(), { startDate: '2026-02-01' });
+  assert.equal(display(), '2026/02/01');
+  await ui.press(field);
+  if (platform === 'ios') { await ui.press('個人家事の開始日を自動にする'); await ui.press(done); }
+  else {
+    assert.equal(picker.neutralButton.label, '自動');
+    picker.onNeutralButtonPress();
+    await ui.flush();
+  }
+  await reopen();
+  assert.equal(schedule(), undefined);
+  assert.equal(display(), '自動');
+  assert.deepEqual(data.snapshot.scheduleEntries, before);
+  await ui.press(field);
+  await confirm(picked);
+  assert.deepEqual(schedule(), { startDate: '2026-02-01' });
+});
+
+test('restoring an automatic start date respects recorded completions and a manually moved occurrence', async t => {
+  const h = await fixture(t);
+  const choreId = h.chore.id;
+  await h.patch({ cycleDays: 7, windowRadiusDays: 0, holidayPriority: false, personalScheduleStartDate: '2026-01-25' });
+  await repository.completeChoreWithReceipt(h.database, (await h.snapshot()).scheduleEntries[0]);
+  const history = h.connection.prepare('SELECT * FROM chore_completions').all();
+  await h.patch({ personalScheduleStartDate: '2026-02-08' });
+  await h.patch({ personalScheduleStartDate: null });
+  const next = (await h.snapshot()).scheduleEntries[0];
+  assert.equal(next.cycleBaseDate, '2026-02-01');
+  await h.patch({ personalScheduleStartDate: '2026-02-08' });
+  const target = await repository.readPersonalChoreDate(h.database, choreId, next.id);
+  await repository.movePersonalChoreDate(h.database, { operationId: 'calendar-intent.auto-start', choreId,
+    roundId: target.roundId, planRevision: target.planRevision, definition: target.signature,
+    date: '2026-02-05', recordedAt: new Date().toISOString() });
+  const moved = await readAdaptivePersonalInside(h.database, choreId);
+  assert.equal(moved.plan.manualDate, '2026-02-05');
+  await h.patch({ personalScheduleStartDate: null });
+  assert.deepEqual((await readAdaptivePersonalInside(h.database, choreId)).plan, moved.plan);
+  assert.deepEqual(h.connection.prepare('SELECT * FROM chore_completions').all(), history);
+});
+
+test('a stale automatic start date choice never clears a newer monthly, one-time or timed rule', () => {
+  const chore = createPersonalChoreDefinitions('local-household')[0];
+  for (const rule of [{ monthlyDay: 17 }, { once: true }, { calendarTiming: { allDay: false, endDayOffset: 0, startMinute: 60, endMinute: 90, timeZone: 'Asia/Tokyo' } }]) {
+    const current = { ...chore, personalSchedule: { startDate: '2026-01-26', ...rule } };
+    assert.throws(() => applyPersonalChoreSettingsPatch(current, { personalScheduleStartDate: null }));
+  }
+});
+
+test('rapid cadence changes respect a queued automatic start and a newer date from another editor', async () => {
+  const chore = createPersonalChoreDefinitions('local-household')[0];
+  let latest = { ...chore, personalSchedule: { startDate: '2026-02-02', monthlyDay: 11 } };
+  const save = async patch => { await Promise.resolve(); latest = applyPersonalChoreSettingsPatch(latest, patch); };
+  const editor = createChoreAdvancedEditor(latest, '2026-02-01', save);
+  editor.changeSchedule({ monthly: false });
+  editor.changeSchedule({ startDate: null });
+  assert.equal(await editor.flush(), true);
+  assert.equal(latest.personalSchedule, undefined);
+  assert.equal(editor.getSnapshot().hasDraft, false);
+  editor.changeSchedule({ startDate: '2026-02-08' });
+  editor.changeSchedule({ startDate: null });
+  editor.changeSchedule({ monthly: true });
+  assert.equal(await editor.flush(), true);
+  assert.deepEqual(latest.personalSchedule, { startDate: '2026-02-01', monthlyDay: 1 });
+  assert.equal(editor.getSnapshot().hasDraft, false);
+  const stale = createChoreAdvancedEditor(chore, '2026-02-01', save);
+  latest = { ...chore, personalSchedule: { startDate: '2026-03-12' } };
+  stale.changeSchedule({ monthly: true });
+  assert.equal(await stale.flush(), true);
+  assert.deepEqual(latest.personalSchedule, { startDate: '2026-03-12', monthlyDay: 1 });
 });
 
 test('editing an individual chore start date keeps a one-time rule and the latest saved clocks', async t => {

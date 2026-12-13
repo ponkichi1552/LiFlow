@@ -151,3 +151,29 @@ for (const platform of ['ios', 'android']) test(`${platform} personal waste edit
     assert.equal(snapshot.wasteSchedules[0].monthlyDay, 17); assert.equal(snapshot.wasteSchedules.length, 1);
   } finally { h.connection.close(); }
 });
+
+test('personal waste settings can retry in place after all automatic reads fail', async t => {
+  const h = createDatabase();
+  t.after(() => h.connection.close());
+  await repository.initializeLocalDatabase(h.database);
+  await repository.saveWeeklyWasteSchedule(h.database, { id: 'recover', label: '古紙', collectionWeekdays: [3] });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  const screen = screenHarness('src/app/waste.tsx', { database: h.database, effectDependencies: true,
+    effect: callback => callback(), mocks: {
+      '@/hooks/use-planner-data': { usePlannerData: () => ({ snapshot: null, database: h.database, error: '取得失敗',
+        refresh: async () => assert.fail('only the local schedule should be retried') }) },
+      '@/platform/storage/repository': { ...repository, async readWasteScheduleSettings(...args) {
+        if (++reads <= 4) throw new Error('SQLITE_BUSY');
+        return repository.readWasteScheduleSettings(...args);
+      } },
+    } });
+  t.after(() => screen.unmount());
+  await screen.flush();
+  for (const delay of [400, 1200, 3000]) { t.mock.timers.tick(delay); await screen.flush(); }
+  assert.match(screen.text(), /収集日を読み込めません/);
+  await screen.press('もう一度読み込む');
+  await screen.flush();
+  assert.match(screen.text(), /古紙/);
+  assert.equal(reads, 5);
+});

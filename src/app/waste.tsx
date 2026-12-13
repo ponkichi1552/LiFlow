@@ -16,6 +16,7 @@ export default function WasteScreen() {
   const { snapshot: planner, error: plannerError, refresh: refreshPlanner, database } = usePlannerData();
   const userId = useContext(WorkspaceContext)?.userId;
   const focused = useIsFocused();
+  const [retryCount, setRetryCount] = useState(0);
   const readSequence = useRef(0);
   const [localRead, setLocalRead] = useState<{ database: typeof database; userId: typeof userId; value?: Awaited<ReturnType<typeof readWasteScheduleSettings>>; failed?: boolean }>();
   const referenceDate = planner?.today;
@@ -63,7 +64,7 @@ export default function WasteScreen() {
     if (AppState.currentState !== 'inactive' && AppState.currentState !== 'background') start();
     const appState = AppState.addEventListener('change', state => { if (state === 'active') start(); else stop(); });
     return () => { appState.remove(); stop(); };
-  }, [needsLocalRead, focused, readLocal, database, userId]);
+  }, [needsLocalRead, focused, readLocal, database, userId, retryCount]);
   const local = localRead?.database === database && localRead.userId === userId ? localRead : undefined;
   const snapshot = (needsLocalRead ? local?.value : undefined) ?? planner;
   const refresh = async () => {
@@ -74,7 +75,7 @@ export default function WasteScreen() {
   const header = <SettingsHeader title="ゴミ収集日" onBack={() => router.back()} />;
   if (!snapshot) return <PlannerLoadState header={header} message="曜日設定を読み込んでいます。"
     error={localDatabase ? local?.failed ? '収集日を読み込めませんでした。' : null : plannerError}
-    retry={localDatabase ? undefined : refreshPlanner} />;
+    retry={localDatabase ? async () => setRetryCount(count => count + 1) : refreshPlanner} />;
 
   return <WasteSettingsContent snapshot={snapshot} header={header} refresh={refresh}
     saveSchedule={(schedule, editing) => saveWeeklyWasteSchedule(database, schedule, editing)}

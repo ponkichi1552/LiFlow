@@ -17,6 +17,7 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
   onReload?(): void;
 }) {
   const [text, setText] = useState(initialDays?.toString() ?? '');
+  const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
@@ -35,7 +36,7 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
       setError(cause instanceof ApplianceTaskCycleConflict ? '周期が更新されています。' : '周期を保存できませんでした。');
     } finally { lock.current = false; setBusy(false); }
   };
-  const validation = text.trim() && days === undefined ? '1〜3650日で入力してください。' : null;
+  const validation = (edited || initialDays !== undefined) && days === undefined ? '1〜3650日で入力してください。' : null;
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
     <NavigationSwipeSurface onPrevious={close} enabled={!busy}>
     <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -46,8 +47,8 @@ export function ApplianceCycleEditor({ taskName, initialDays, onClose, onSave, o
           <Text accessibilityRole="header" style={styles.title}>{taskName}</Text>
           <SettingsPanel><View style={styles.row}>
             <Text style={styles.label}>実施周期</Text>
-            <NumberInputField accessibilityLabel="実施周期" value={text} placeholder="未設定" editable={!busy && !conflict}
-              onChangeText={value => { setText(value); setError(undefined); }} suffix="日" />
+            <NumberInputField accessibilityLabel="実施周期" value={text} placeholder={validation ? '' : '未設定'} editable={!busy && !conflict}
+              onChangeText={value => { setEdited(true); setText(value); setError(undefined); }} suffix="日" />
           </View></SettingsPanel>
           {error || validation ? <Text accessibilityRole="alert" style={styles.error}>{error ?? validation}</Text> : null}
           {conflict && onReload ? <SettingsAction title="家電の情報を読み直す" placement="page" onPress={() => {

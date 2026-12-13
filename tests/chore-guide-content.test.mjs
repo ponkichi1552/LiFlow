@@ -268,3 +268,23 @@ for (const platform of ['ios', 'android']) test(`${platform} everyday searches s
   assert.deepEqual(await search('排水溝'), await search('排水口'));
   assert.match((await search('キッチン 換気扇'))[0], /^レンジフード/);
 });
+
+for (const platform of ['ios', 'android']) test(`${platform} window track searches open the grouped guide but record the individual chore`, async t => {
+  const chores = createPersonalChoreDefinitions('search');
+  const file = 'src/features/chores/chore-library.tsx';
+  const guide = screenHarness(file, { exportName: 'ChoreLibrary', platform, props: { chores } });
+  t.after(() => guide.unmount());
+  await guide.change('家事、素材、困りごとを検索', '窓のレール');
+  assert.ok(guide.button('窓まわりの清掃の説明を開く'));
+  const toggled = [];
+  const recording = { checked: () => false, locked: () => false, toggle: item => toggled.push(item.personalRecipeId) };
+  const record = screenHarness(file, { exportName: 'ChoreLibrary', platform, props: { chores, recording } });
+  t.after(() => record.unmount());
+  for (const term of ['窓のレール', '窓レールの掃除', 'サッシ・レールの清掃']) {
+    await record.change('家事名を検索', term);
+    const matches = record.nodes().filter(n => n.props.accessibilityRole === 'checkbox');
+    assert.deepEqual(matches.map(n => n.props.accessibilityLabel), ['サッシ・レールの清掃']);
+    matches[0].props.onPress();
+  }
+  assert.deepEqual(toggled, Array(3).fill('liflow-catalog-6.071'));
+});

@@ -14,7 +14,7 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
   const format = (value: ChoreDefinition) => ({ name: value.name, description: value.description,
     instructions: value.instructions.join('\n'), tools: value.tools.join('\n'), cautions: value.cautions.join('\n'),
     sections: (value.procedureSections ?? []).map(section => ({ title: section.title, text: section.steps.join('\n') })),
-    startDate: value.personalSchedule?.startDate ?? today, once: Boolean(value.personalSchedule?.once), monthly: value.personalSchedule?.monthlyDay !== undefined,
+    startDate: value.personalSchedule?.startDate ?? null, once: Boolean(value.personalSchedule?.once), monthly: value.personalSchedule?.monthlyDay !== undefined,
     monthlyDay: value.personalSchedule?.monthlyDay?.toString() ?? '' });
   let raw = format(chore); let persisted = raw; let errors: Record<string, string> = {};
   const listeners = new Set<() => void>(); let publish = () => {};
@@ -24,7 +24,7 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
     const formatted = format(base);
     const keys = Object.keys(patch).flatMap(key => {
       if (key === 'personalScheduleStartDate') return ['startDate'];
-      if (key === 'personalScheduleCadence') return ['once', 'monthly', 'monthlyDay'];
+      if (key === 'personalScheduleCadence') return ['startDate', 'once', 'monthly', 'monthlyDay'];
       return key === 'procedureSections' ? ['sections'] : [key];
     }) as (keyof typeof raw)[];
     for (const key of keys) persisted = { ...persisted, [key]: formatted[key] };
@@ -46,7 +46,8 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
   queue.subscribe(publish);
   const validate = (field: keyof PersonalChoreSettingsPatch, patch: PersonalChoreSettingsPatch, immediate = false) => {
     try {
-      applyPersonalChoreSettingsPatch(base, patch);
+      // A switch away from a monthly rule may still be saving. The writer validates the reset against that result.
+      if (patch.personalScheduleStartDate !== null || queue.getSnapshot().phase !== 'saving') applyPersonalChoreSettingsPatch(base, patch);
       const { [field]: _, ...remaining } = errors;
       errors = remaining;
       queue.enqueue(patch, immediate);
@@ -58,12 +59,15 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
     publish();
   };
   const changeSchedule = (patch: Partial<Pick<typeof raw, 'startDate' | 'once' | 'monthly' | 'monthlyDay'>>) => {
-    const changedCadence = patch.once !== undefined || patch.monthly !== undefined || patch.monthlyDay !== undefined;
     const monthly = patch.monthly ?? (patch.once ? false : raw.monthly);
-    const startDate = patch.startDate ?? raw.startDate;
-    const monthlyDay = patch.monthlyDay ?? (monthly ? raw.monthly ? raw.monthlyDay : String(Number(startDate.slice(8))) : '');
-    raw = { ...raw, startDate, monthly, monthlyDay, once: patch.once ?? (patch.monthly === undefined && raw.once) };
-    if (patch.startDate !== undefined) validate('personalScheduleStartDate', { personalScheduleStartDate: startDate }, true);
+    const once = patch.once ?? (patch.monthly === undefined && raw.once);
+    const changedCadence = monthly !== raw.monthly || once !== raw.once || patch.monthlyDay !== undefined;
+    const startDate = patch.startDate === undefined ? raw.startDate : patch.startDate;
+    const changedDate = startDate !== raw.startDate;
+    if (!changedDate && !changedCadence) return;
+    const monthlyDay = patch.monthlyDay ?? (monthly ? raw.monthly ? raw.monthlyDay : String(Number((startDate ?? today).slice(8))) : '');
+    raw = { ...raw, startDate, monthly, monthlyDay, once };
+    if (changedDate) validate('personalScheduleStartDate', { personalScheduleStartDate: startDate }, true);
     if (!changedCadence) return;
     const day = parseSettingInteger(raw.monthlyDay, 1, 31);
     if (raw.monthly && day === undefined) {
@@ -73,7 +77,8 @@ export function createChoreAdvancedEditor(chore: ChoreDefinition, today: LocalDa
       return;
     }
     const cadence = raw.monthly && day !== undefined ? { mode: 'monthly' as const, day } : { mode: raw.once ? 'once' as const : 'interval' as const };
-    validate('personalScheduleCadence', { personalScheduleCadence: { startDateWhenMissing: startDate, ...cadence } }, patch.once !== undefined || patch.monthly !== undefined);
+    if (startDate === null && (once || monthly)) raw = { ...raw, startDate: today };
+    validate('personalScheduleCadence', { personalScheduleCadence: { startDateWhenMissing: startDate ?? today, ...cadence } }, patch.once !== undefined || patch.monthly !== undefined);
   };
   return {
     getSnapshot: () => snapshot, subscribe(listener: () => void) {

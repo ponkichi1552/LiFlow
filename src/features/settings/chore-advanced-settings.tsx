@@ -25,7 +25,10 @@ export function ChoreAdvancedSettings({ chore, today, save, onBack }: { chore: C
       <Text style={[typography.label, { color: colors.ink }]}>日付</Text>
       <SettingsPanel>
         <View style={row}><Text style={[typography.body, { color: colors.ink }]}>開始日</Text>
-          <CalendarField borderless hideLabel commitOnDone label="個人家事の開始日" mode="date" minute={0} date={raw.startDate} onDate={startDate => editor.changeSchedule({ startDate })} />
+          <CalendarField borderless hideLabel commitOnDone label="個人家事の開始日" mode="date" minute={0} date={raw.startDate ?? today}
+            automaticDate={!raw.once && !raw.monthly && !chore.personalSchedule?.calendarTiming
+              ? { active: raw.startDate === null, onSelect: () => editor.changeSchedule({ startDate: null }) } : undefined}
+            onDate={startDate => editor.changeSchedule({ startDate })} />
         </View>
         <View style={row}><Text style={[typography.body, { color: colors.ink }]}>周期</Text>
           <View style={{ minWidth: 146, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>

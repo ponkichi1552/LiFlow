@@ -32,7 +32,7 @@ export const choreReviewScenarios = [
 const definitions = createPersonalChoreDefinitions('ui-review-chores');
 const trivia = definitions.flatMap(chore => viewedGuideTriviaEntries(chore).map(item => ({ id: `${chore.id}:${item.id}`, chore, trivia: item })));
 const reviewRecordToday: LocalDate = '2026-12-30';
-const reviewRecordChores = definitions.filter(chore => ['005', '007', '010', '031'].some(id => chore.personalRecipeId === `liflow-catalog-6.${id}`));
+const reviewRecordChores = definitions.filter(chore => ['005', '007', '010', '031', '071'].some(id => chore.personalRecipeId === `liflow-catalog-6.${id}`));
 const reviewRecordOverdue = reviewRecordChores.filter(chore => chore.personalRecipeId?.endsWith('.031') || chore.personalRecipeId?.endsWith('.005'));
 
 export function ChoreReview({ scenario, onExit }: { scenario: string; onExit(): void }) {

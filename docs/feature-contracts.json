@@ -1860,6 +1860,10 @@
     "tests": [
       {
         "file": "tests/chore-guide-content.test.mjs",
+        "name": "${platform} window track searches open the grouped guide but record the individual chore"
+      },
+      {
+        "file": "tests/chore-guide-content.test.mjs",
         "name": "${platform} laundry search opens its matching reference and returns to the same results"
       },
       {
@@ -2198,6 +2202,10 @@
     "feature": "waste-search-and-settings",
     "tests": [
       {
+        "file": "tests/waste-search-and-storage.test.mjs",
+        "name": "personal waste settings can retry in place after all automatic reads fail"
+      },
+      {
         "file": "tests/feature-screen-contracts.test.mjs",
         "name": "feature screen contract: waste settings keep live kana suggestions, recurrence controls and always visible upcoming list"
       },
@@ -2263,6 +2271,10 @@
       {
         "file": "tests/appliance-care-repository.test.mjs",
         "name": "setting and changing a single saved appliance cycle preserves the analysis and other chore settings"
+      },
+      {
+        "file": "tests/development-appliance-review.test.mjs",
+        "name": "${platform} appliance cycle explains a cleared entry without saving it"
       },
       {
         "file": "tests/appliance-care-repository.test.mjs",
@@ -16824,6 +16836,30 @@
         "name": "calendar birthday classification registers another persons named annual event without changing the settings date"
       },
       {
+        "file": "tests/own-birthday-settings.test.mjs",
+        "name": "${platform} correcting a birthday category saves the original timed one-off appointment"
+      },
+      {
+        "file": "tests/own-birthday-settings.test.mjs",
+        "name": "birthday correction keeps manual weekly rules, overnight duration and edits made in birthday mode"
+      },
+      {
+        "file": "tests/own-birthday-settings.test.mjs",
+        "name": "correcting birthday never resets a user-selected yearly all-day schedule or its end date"
+      },
+      {
+        "file": "tests/own-birthday-settings.test.mjs",
+        "name": "adding a new category while correcting a birthday restores the custom rule and original duration"
+      },
+      {
+        "file": "tests/own-birthday-settings.test.mjs",
+        "name": "a failed birthday save leaves the original schedule editable and a retry uses the latest choices"
+      },
+      {
+        "file": "tests/own-birthday-settings.test.mjs",
+        "name": "birthday is only a category for an ordinary ${kind} appointment"
+      },
+      {
         "file": "tests/settings-general.test.mjs",
         "name": "${platform} general settings expose all controls in one page and preserve saves and drafts across appearance changes"
       },
@@ -17095,6 +17131,22 @@
   {
     "feature": "personal-and-shared-chore-advanced-settings",
     "tests": [
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "${platform} personal start date keeps automatic plans until an explicit choice and restores automatic after reopening"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "restoring an automatic start date respects recorded completions and a manually moved occurrence"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "a stale automatic start date choice never clears a newer monthly, one-time or timed rule"
+      },
+      {
+        "file": "tests/chore-advanced-settings.test.mjs",
+        "name": "rapid cadence changes respect a queued automatic start and a newer date from another editor"
+      },
       {
         "file": "tests/chore-advanced-settings.test.mjs",
         "name": "editing an individual chore start date keeps a one-time rule and the latest saved clocks"

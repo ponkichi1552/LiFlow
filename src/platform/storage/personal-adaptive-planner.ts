@@ -137,6 +137,12 @@ function planning(input: PersonalAdaptiveContext, geometry: Geometry | (() => Ge
       if (prepared?.has(roundId)) return prepared.get(roundId)!;
       const chore = input.chores.find(chore => chore.id === state.policy.choreId);
       if (!chore) throw new Error('対象の個人家事が見つかりません。');
+      const prior = trigger === 'settings' && !state.policy.schedule ? views.get(chore.id)?.state.policy.schedule : undefined;
+      if (prior && !prior.once && prior.monthlyDay === undefined && !prior.calendarTiming) {
+        // Clearing a start date must not undo a calendar move or recycle the cleared date as the initial seed.
+        if (previous?.manualDate) return previous;
+        if (!state.lastPlanCompletion && !state.policy.planningAnchorDate) previous = null;
+      }
       const configured = typeof geometry === 'function' ? await geometry() : geometry;
       const request = { chore, roundId, state, previous, trigger, globalModeChange };
       const suggestion = allocate(input, configured, views, [request]).get(roundId)!;

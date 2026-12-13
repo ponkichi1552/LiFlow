@@ -1,7 +1,7 @@
 import type { ChoreDefinition } from '../../domain/chores/types';
 import { normalizeSearchText, searchTerms } from '../../domain/search/normalized-search';
 import { laundryMaterials, laundrySymbols } from './laundry-care-reference-data';
-import { groupedGuideFor } from './grouped-guides';
+import { groupedGuideFor, windowTrackTerms } from './grouped-guides';
 import { practicalGuideForChore } from './practical-guide-content';
 import { viewedGuideLine, viewedGuideLines, viewedGuideProcedure, viewedGuideTriviaEntries } from './practical-guide-copy';
 
@@ -28,6 +28,7 @@ export function choreSearchName(name: string) {
   const label = normalizeGuideSearch(name);
   if (label.startsWith('れんじふーど')) return label + '\n換気扇 きっちん 台所';
   if (label.startsWith('浴室換気設備')) return label + '\n換気扇';
+  if (name === 'サッシ・レールの清掃') return label + '\n' + normalizeGuideSearch(windowTrackTerms.join(' '));
   return label;
 }
 

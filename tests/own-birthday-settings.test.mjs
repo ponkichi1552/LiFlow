@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase } from './helpers/sqlite.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
+import { newEventDraft, projectCalendarEvents } from '../src/features/calendar/events.ts';
+import { calendarSlotDraft } from '../src/features/calendar/direct-actions.ts';
+import { registerSharedRepositoryAdapter } from '../src/platform/storage/shared-repository-adapter.ts';
 const { initializeLocalDatabase } = await import('../src/platform/storage/repository.ts');
 const { OWN_BIRTHDAY_EVENT_ID, deleteCalendarEvent, readLocalCalendar, saveCalendarEvent, saveOwnBirthday } = await import('../src/platform/storage/calendar-events.ts');
-import { newEventDraft, projectCalendarEvents } from '../src/features/calendar/events.ts';
-import { registerSharedRepositoryAdapter } from '../src/platform/storage/shared-repository-adapter.ts';
 
 async function fixture(t) { const h = createDatabase(); t.after(() => h.connection.close()); await initializeLocalDatabase(h.database); return h; }
 const flush = async ui => { for (let i = 0; i < 15; i++) await ui.flush(); };
@@ -70,4 +71,104 @@ test('calendar birthday classification registers another persons named annual ev
   assert.equal(rows.length, 2); const other = rows.find(row => row.id !== OWN_BIRTHDAY_EVENT_ID);
   assert.equal(other.title, '友人の誕生日'); assert.equal(other.birthday, true); assert.equal(other.allDay, true); assert.equal(other.recurrence, 'yearly');
   assert.equal(rows.find(row => row.id === OWN_BIRTHDAY_EVENT_ID).startDate, '2000-02-29');
+});
+
+async function appointmentEditor(t, platform, initial, binding = {}) {
+  const { database } = await fixture(t);
+  const local = { database, snapshot: await readLocalCalendar(database), ...binding,
+    refresh: async () => { local.snapshot = await readLocalCalendar(database); } };
+  const ui = screenHarness('src/features/calendar/calendar-editor.tsx', { exportName: 'CalendarEditor', platform,
+    props: { initial, local, onClose() {}, onSaved() {} } });
+  t.after(() => ui.unmount());
+  const choose = async name => { await ui.press('分類を選択'); await ui.press(`${name}の分類を選択`); };
+  const toggle = async label => {
+    const box = ui.nodes().find(row => row.props.accessibilityRole === 'checkbox' && row.props.accessibilityLabel === label);
+    assert.ok(box && !box.props.disabled, label);
+    box.props.onPress(); await ui.flush();
+  };
+  const save = async () => {
+    assert.equal((await readLocalCalendar(database)).events.length, 0);
+    await ui.press('予定を保存'); await flush(ui);
+    const { events } = await readLocalCalendar(database);
+    assert.equal(events.length, 1);
+    const { id, revision, ...value } = events[0];
+    assert.ok(id); assert.equal(revision, 1);
+    return value;
+  };
+  return { ui, choose, toggle, save, database };
+}
+
+for (const platform of ['ios', 'android']) test(`${platform} correcting a birthday category saves the original timed one-off appointment`, async t => {
+  const initial = calendarSlotDraft('2026-04-02', 815, 'Asia/Tokyo');
+  const { ui, choose, save } = await appointmentEditor(t, platform, initial);
+  await ui.change('予定名', '通院'); await choose('誕生日'); await choose('私用');
+  assert.deepEqual(await save(), { ...initial.value, title: '通院', categoryId: 'personal' });
+  assert.equal(ui.button('開始を選択').props.accessibilityValue.text, '13:35');
+  assert.equal(ui.button('繰り返しを選択').props.accessibilityValue.text, '繰り返さない');
+});
+
+test('birthday correction keeps manual weekly rules, overnight duration and edits made in birthday mode', async t => {
+  const initial = calendarSlotDraft('2026-04-02', 815, 'Asia/Tokyo');
+  const { ui, choose, toggle, save } = await appointmentEditor(t, 'ios', initial);
+  const pick = async (label, date) => {
+    await ui.press(`${label}を選択`);
+    ui.nodes().find(row => row.type === 'DateTimePicker').props.onValueChange({}, new Date(date));
+    await ui.press(`${label}の選択を完了`);
+  };
+  await pick('開始', '2026-04-02T23:30:00Z');
+  await ui.press('繰り返しを選択');
+  ui.nodes().find(row => row.type === 'NativePicker').props.onValueChange('weekly');
+  await ui.press('繰り返しの選択を完了'); await toggle('繰り返しに終了日を設定');
+  await choose('誕生日'); await choose('誕生日');
+  await pick('誕生日', '2026-04-09T12:00:00Z');
+  await ui.change('予定名', '移動'); await ui.change('予定のメモ', '乗り換えあり');
+  await choose('仕事');
+  assert.deepEqual(await save(), { ...initial.value, title: '移動', notes: '乗り換えあり', categoryId: 'work',
+    startDate: '2026-04-09', endDate: '2026-04-10', startMinute: 1410, endMinute: 30, recurrence: 'weekly', untilDate: '2027-04-02' });
+});
+
+test('correcting birthday never resets a user-selected yearly all-day schedule or its end date', async t => {
+  const initial = calendarSlotDraft('2026-04-02', 815, 'Asia/Tokyo');
+  const { ui, choose, toggle, save } = await appointmentEditor(t, 'android', initial);
+  await ui.change('予定名', '休暇'); await toggle('終日');
+  await ui.press('繰り返しを選択'); await ui.press('毎年'); await toggle('繰り返しに終了日を設定');
+  await choose('誕生日'); await choose('私用');
+  assert.deepEqual(await save(), { ...initial.value, title: '休暇', categoryId: 'personal', allDay: true, recurrence: 'yearly', untilDate: '2027-04-02' });
+});
+
+test('adding a new category while correcting a birthday restores the custom rule and original duration', async t => {
+  const initial = calendarSlotDraft('2026-04-02', 1410, 'Asia/Tokyo');
+  initial.value = { ...initial.value, title: '移動', recurrence: 'custom', customRecurrence: { unit: 'week', interval: 2, weekdays: [1, 4] } };
+  const { ui, choose, save, database } = await appointmentEditor(t, 'android', initial);
+  await choose('誕生日'); await ui.press('分類を選択'); await ui.press('分類を追加');
+  await ui.change('分類名', '出張'); await ui.press('分類を保存'); await flush(ui);
+  const category = (await readLocalCalendar(database)).categories.find(row => row.name === '出張');
+  assert.deepEqual(await save(), { ...initial.value, categoryId: category.id });
+});
+
+test('a failed birthday save leaves the original schedule editable and a retry uses the latest choices', async t => {
+  const submitted = [], initial = calendarSlotDraft('2026-04-02', 1410, 'Asia/Tokyo');
+  initial.value = { ...initial.value, title: '移動', recurrence: 'weekly', untilDate: '2026-06-02' };
+  const { ui, choose } = await appointmentEditor(t, 'android', initial, { saveEvent: async draft => {
+    submitted.push(draft.value);
+    if (submitted.length === 1) throw new Error('test save failed');
+  } });
+  await choose('誕生日'); await ui.press('予定を保存'); await flush(ui);
+  assert.deepEqual(submitted[0], { ...initial.value, categoryId: 'birthday', birthday: true, allDay: true,
+    endDate: initial.value.startDate, recurrence: 'yearly', untilDate: null, customRecurrence: undefined });
+  await choose('私用');
+  assert.equal(ui.button('繰り返しを選択').props.accessibilityValue.text, '毎週');
+  await ui.press('繰り返しを選択'); await ui.press('隔週');
+  await ui.press('予定を保存'); await flush(ui);
+  assert.deepEqual(submitted[1], { ...initial.value, categoryId: 'personal', recurrence: 'biweekly', customRecurrence: undefined });
+});
+
+for (const kind of ['existing', 'group']) test(`birthday is only a category for an ordinary ${kind} appointment`, async t => {
+  const submitted = [], initial = calendarSlotDraft('2026-04-02', 1410, 'Asia/Tokyo');
+  initial.value = { ...initial.value, title: '会食', recurrence: 'weekly' };
+  if (kind === 'existing') Object.assign(initial, { eventId: 'stored', revision: 1 });
+  else Object.assign(initial, { audience: 'group', groupId: 'test-group' });
+  const { ui, choose } = await appointmentEditor(t, 'android', initial, { saveEvent: async draft => submitted.push(draft) });
+  await choose('誕生日'); await ui.press('予定を保存'); await flush(ui);
+  assert.deepEqual(submitted.map(row => row.value), [{ ...initial.value, categoryId: 'birthday' }]);
 });

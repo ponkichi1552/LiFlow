@@ -25,11 +25,13 @@ const schedules: WeeklyWasteSchedule[] = [
 const noRefresh = async () => {};
 
 export function WasteReview({ scenario, onExit }: { scenario: string; onExit(): void }) {
+  const [recovered, setRecovered] = useState(false);
   const [rows, setRows] = useState(scenario === 'waste-empty' ? [] : schedules);
   const [hidden, setHidden] = useState(() => new Set(scenario === 'waste-hidden' ? [`biweekly:${hiddenDate}`] : []));
   const [newId, setNewId] = useState(1);
   const header = <SettingsHeader title="ゴミ収集日" onBack={onExit} backAccessibilityLabel="UI確認用データ一覧へ戻る" />;
-  if (scenario === 'waste-read-error') return <PlannerLoadState header={header} message="収集日を読み込んでいます。" error="収集日を読み込めませんでした。" />;
+  if (scenario === 'waste-read-error' && !recovered) return <PlannerLoadState header={header} message="収集日を読み込んでいます。" error="収集日を読み込めませんでした。"
+    retry={async () => setRecovered(true)} />;
   const occurrences = rows.flatMap(schedule => generateWasteCollectionDates(schedule, today, through));
   return <WasteSettingsContent snapshot={{ today, wasteSchedules: rows,
     upcomingWasteDates: occurrences.filter(row => !hidden.has(`${row.scheduleId}:${row.date}`)),

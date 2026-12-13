@@ -87,8 +87,11 @@ const sinkGuide: GroupedGuide = {
   ],
 };
 
+export const windowTrackTerms = ['窓のレール', '窓レール', '窓のサッシ', '窓サッシ'] as const;
+
 const windowGuide: GroupedGuide = {
   title: '窓まわりの清掃',
+  searchTerms: windowTrackTerms,
   sections: [
     { title: '窓ガラス', lines: [
       '砂ぼこりを湿らせた布で先に取り除く。フィルムやコーティングがある面は、研磨剤や金属ベラでこすらない。',

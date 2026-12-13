@@ -117,7 +117,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
   const reminderScope = draft.audience === 'group' ? local.shared?.notificationScope ?? (reminderWorkspace?.userId ? calendarReminderScope(reminderWorkspace.userId, draft.groupId) : '') : 'personal';
   const reminderMinutes = draft.reminderMinutes !== undefined ? draft.reminderMinutes : calendarReminderMinutes(reminderSettings.settings, reminderScope, draft.eventId, draft.scope === 'one' ? draft.anchorDate : null);
   const reminderUnavailable = reminderSettings.loading || Boolean(reminderSettings.error) || !reminderScope;
-  const repeated = original && original.recurrence !== 'none'; const value = draft.value;
+  const repeated = original && original.recurrence !== 'none'; const value = withBirthdaySchedule(draft).value;
   const change = (fn: (before: CalendarEditorDraft) => CalendarEditorDraft) => {
     const next = fn(latest.current);
     latest.current = next;
@@ -125,6 +125,10 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
     choreForm?.entry?.onChange(next.value);
   };
   const patch = (patch: Partial<EventDraft>) => change(before => ({ ...before, value: { ...before.value, ...patch } }));
+  const selectCategory = (categoryId: string) => {
+    const { eventId, audience } = latest.current;
+    patch(!eventId && audience !== 'group' ? { categoryId, birthday: categoryId === 'birthday' } : { categoryId });
+  };
   const work = async (task: () => Promise<void>, failure = '予定を保存できませんでした。') => {
     if (lock.current) return false; lock.current = true; setBusy(true); setError(null);
     try { await task(); return true; } catch (cause) {
@@ -191,6 +195,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
         latest.current = d; setDraft(d);
       }
     }
+    d = withBirthdaySchedule(d);
     if (local.saveEvent) {
       await local.saveEvent(d, resetExceptions);
       notifyAppointmentSaved(d);
@@ -412,9 +417,7 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
             {categoryOpen ? <View style={styles.categoryMenu}><ScrollView nestedScrollEnabled style={styles.categoryOptions} keyboardShouldPersistTaps="handled">
               {categoryOptions.map(category => <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={category.id === uncategorized.id ? '未分類を選択' : `${category.name}の分類を選択`} accessibilityState={{ selected: category.id === value.categoryId }} accessibilityHint={!initial.eventId && draft.audience !== 'group' && category.id === 'birthday' ? '毎年・終日の予定を作成' : undefined} disabled={busy || readOnly}
                 style={[styles.categoryOption, category.id === value.categoryId && { backgroundColor: palette.accentSoft }]} onPress={() => {
-                  const birthday = !initial.eventId && draft.audience !== 'group' && category.id === 'birthday';
-                  patch({ categoryId: category.id, ...(!initial.eventId && draft.audience !== 'group' ? { birthday } : {}),
-                    ...(birthday ? { allDay: true, recurrence: 'yearly', untilDate: null, endDate: value.startDate, customRecurrence: undefined } : {}) });
+                  selectCategory(category.id);
                   setCategoryOpen(false);
                 }}>
                 <View style={[styles.swatchSmall, { backgroundColor: category.color }]} /><Text style={[styles.value, { flex: 1 }]}>{category.name}{!initial.eventId && draft.audience !== 'group' && category.id === 'birthday' ? <Text style={styles.caption}> · 毎年・終日</Text> : null}</Text>{category.id === value.categoryId ? <Text style={styles.action}>✓</Text> : null}</Pressable>)}
@@ -434,7 +437,9 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
               if (!local.database) throw new Error('保存先を確認してください。');
               const body = { id: category.id, expectedRevision: category.revision, name: category.name, color: category.color };
               const id = await (local.saveCategory ? local.saveCategory(body, draft.audience) : saveCalendarCategory(local.database, body));
-              await local.refresh(); patch({ categoryId: id }); setCategoryEdit(null);
+              await local.refresh();
+              if (id !== latest.current.value.categoryId) selectCategory(id);
+              setCategoryEdit(null);
             })} /> : null}
           {choreForm ? choreForm.content : <View style={[styles.inputGroup, styles.notesGroup]}><CalendarTextInput icon={{ ios: 'note.text', android: 'notes' }} key={`${textKey}:notes`} accessibilityLabel="予定のメモ" multiline defaultValue={value.notes} style={[styles.textInput, styles.notesInput]} maxLength={4000} placeholder="メモ（任意）" editable={!busy && !readOnly && !review} onChangeText={notes => patch({ notes })} /></View>}
           {!readOnly && initial.eventId && !value.birthday && onDuplicate ? <SettingsAction title="予定を複製" placement="page" disabled={busy} onPress={() => {
@@ -472,6 +477,15 @@ export function CalendarEditor({ initial, local, chores = [], onClose, onSaved, 
         ...(recurrence === 'none' ? { untilDate: null } : {}) }); } }} /> : null}
   </CalendarEditorSurface>;
 }
+// Keep the editable schedule intact. Only display, validate and save the birthday
+// schedule while that category is selected on a new personal appointment.
+function withBirthdaySchedule(draft: CalendarEditorDraft): CalendarEditorDraft {
+  const { value } = draft;
+  if (draft.eventId || draft.audience === 'group' || !value.birthday) return draft;
+  return { ...draft, value: { ...value, allDay: true, endDate: value.startDate,
+    recurrence: 'yearly', untilDate: null, customRecurrence: undefined } };
+}
+
 function calendarInputTimeError(value: EventDraft) {
   try {
     validateEventDraft({ ...value, title: '予定', location: '', notes: '' });
