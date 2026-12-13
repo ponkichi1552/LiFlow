@@ -64,7 +64,7 @@ export function everydayVariations(recipes: readonly Recipe[]): readonly Recipe[
     vary(egg, {
       id: 'rolled-egg-nori-cheese', variation: 'のりチーズ', flavor: 'チーズ', minutes: 12,
       searchAliases: ['海苔チーズ', 'のりチーズ卵焼き'],
-      changeNote: 'のりとチーズを巻き込み、中心はとろりと。',
+      changeNote: '焼きのりとモッツァレラを卵で巻きます。',
       add: [['焼きのり', 2, 'g'], ['ピザ用モッツァレラ', 16, 'g']],
       steps: [
         egg.steps[0],

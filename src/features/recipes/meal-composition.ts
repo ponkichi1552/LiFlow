@@ -60,6 +60,23 @@ const edibleShare: Readonly<Record<string, number | undefined>> = {
   '豚スペアリブ（骨付き）': 0.70, '骨付き鶏もも肉（皮付き・脚全体）': 0.73,
 };
 
+// 表示上の用途・切り方だけが違う材料に限定する。乾燥・加熱後重量などの区別は残す。
+const foodAliases: Readonly<Record<string, string | undefined>> = {
+  'フランクフルトソーセージ（加熱済み）': 'フランクフルトソーセージ',
+  '牛フランク肉（巻けるように開いたもの）': '牛薄切りかたまり肉（フランク）',
+  'するめ（そのまま食べられるもの）': 'するめ',
+  'ほたて（加熱用・むき身の重量）': 'ほたて（加熱用）',
+  '長ねぎ（煮込み用）': '長ねぎ', '長ねぎ（薬味用）': '長ねぎ',
+  '酒（みそ用）': '酒', '酒（煮魚用）': '酒',
+  '片栗粉（下味用）': '片栗粉', '片栗粉（衣用）': '片栗粉',
+  '砂糖（しいたけ用）': '砂糖', '砂糖（卵用）': '砂糖',
+  '砂糖（酢飯用）': '砂糖', '砂糖（れんこん用）': '砂糖',
+  '砂糖（下煮用）': '砂糖', '砂糖（たれ用）': '砂糖',
+  'しょうゆ（しいたけ用）': 'しょうゆ', 'しょうゆ（卵用）': 'しょうゆ',
+  'バター（具用）': 'バター', 'バター（ソース用）': 'バター',
+  'ごま油（肉だね用）': 'ごま油', 'ごま油（仕上げ用）': 'ごま油',
+};
+
 // Ingredients are immutable two-serving quantities. Portion and date changes only affect scheduling.
 const compositionByRecipe = new WeakMap<Recipe, RecipeComposition>();
 
@@ -84,12 +101,13 @@ function calculateComposition(recipe: Recipe, intake?: Recipe['estimatedIntake']
   let complete = !recipe.nutritionUnavailable || !!intake;
   for (const [name, amount, unit] of recipe.ingredients) {
     if (name === '水' || /^水（[^（）]+用）$/u.test(name)) continue;
-    const supplied = amount === null ? undefined : ingredientGrams(name, amount, unit);
+    const foodName = foodAliases[name] ?? name;
+    const supplied = amount === null ? undefined : ingredientGrams(foodName, amount, unit);
     const fraction = recipe.consumedFraction?.[name] ?? 1;
     if (!(fraction > 0 && fraction <= 1)) return { amounts };
     const grams = intake?.[name] ?? (supplied === undefined ? undefined : supplied * fraction);
     if (intake && (supplied === undefined || grams === undefined || grams > supplied)) return { amounts };
-    const food = mealFoods[name] ?? (intake ? approximateFoods[name] : undefined);
+    const food = mealFoods[foodName] ?? (intake ? approximateFoods[foodName] : undefined);
     if (!food || grams === undefined || !Number.isFinite(grams) || grams <= 0) {
       complete = false;
       continue;
@@ -97,7 +115,7 @@ function calculateComposition(recipe: Recipe, intake?: Recipe['estimatedIntake']
     const cooked = recipe.drainedNoodles ? drainedByDryCode[food[0]] : undefined;
     const [, kcal, protein, fat, carbohydrate, fiber, salt, calcium, group] = cooked?.[1] ?? food;
     // レシピは2人分。人数を変えても1食当たりの分量は等倍になる。
-    const edibleGrams = grams * (edibleShare[name] ?? 1);
+    const edibleGrams = grams * (edibleShare[foodName] ?? 1);
     const factor = edibleGrams * (cooked?.[0] ?? 1) / 200;
     nutrition.kcal += kcal * factor;
     nutrition.protein += protein * factor;

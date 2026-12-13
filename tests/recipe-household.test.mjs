@@ -16,6 +16,12 @@ test('researched dishes keep scalable portions and source records out of the mob
     assert.equal(dish.portionMinutes.length, 4);
     assert.equal(dish.meals.length === 0, ['スープ・副菜', 'おやつ'].includes(dish.category), dish.title);
     assert.equal(dish.maxServings, 4);
+    if (dish.fryingOil || dish.absorbedOil) {
+      assert.notEqual(dish.fryingOil, dish.absorbedOil, dish.title);
+      for (const oil of [dish.fryingOil, dish.absorbedOil].filter(Boolean)) {
+        assert.equal(dish.ingredients.filter(([name]) => name === oil).length, 1, dish.title);
+      }
+    }
     assert.ok(new Set(dish.steps).size === dish.steps.length, dish.title);
     assert.ok(dish.ingredients.every(([name, quantity]) => name.trim() && Number.isFinite(quantity) && quantity > 0));
   }
@@ -31,6 +37,19 @@ test('unmeasured foods and discarded cooking oil never silently produce menu nut
   assert.equal(recipeComposition({ ...known, nutritionUnavailable: true }).nutrition, undefined);
   assert.ok(recipeComposition(known).nutrition);
   assert.equal(recipeComposition(householdRecipes.find(dish => dish.title === '鶏の唐揚げ')).nutrition, undefined);
+});
+
+test('portion labels for the same ingredient preserve totals without guessing unfamiliar foods', () => {
+  const nutrients = ingredients => recipeComposition({ ingredients }).nutrition;
+  assert.deepEqual(nutrients([['バター（具用）', 7, 'g'], ['バター（ソース用）', 15, 'g']]),
+    nutrients([['バター', 7, 'g'], ['バター', 15, 'g']]));
+  assert.deepEqual(nutrients([['フランクフルトソーセージ（加熱済み）', 220, 'g']]),
+    nutrients([['フランクフルトソーセージ', 220, 'g']]));
+  assert.equal(nutrients([['バター（未登録の代替品）', 7, 'g']]), undefined);
+  const pudding = recipes.find(dish => dish.id === 'dish-08e2de93844f75');
+  const egg = pudding.ingredients.find(([name]) => name === '卵');
+  assert.deepEqual(egg, ['卵', 1, '個']);
+  assert.deepEqual(nutrients([egg]), nutrients([['卵', 50, 'g']]));
 });
 
 test('incremental kana, conversion, replacement, filters and backspace keep the full result order', () => {

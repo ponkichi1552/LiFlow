@@ -179,6 +179,51 @@ for (const platform of ['ios', 'android']) {
 }
 
 for (const platform of ['ios', 'android']) {
+  test(platform + ' detail scales cooking water and meat, but never multiplies the fryer fill level', async t => {
+    const open = id => {
+      const detail = screenHarness(file, {
+        exportName: 'RecipeDetailScreen', platform, params: { id, servings: '2', meal: 'dinner' },
+        mocks: {
+          './demo-store': { useRecipeDemo: () => ({ profile: empty, loaded: true }) },
+          './use-meal-plan': { useMealPlan: () => plan },
+        },
+      });
+      t.after(() => detail.unmount());
+      return detail;
+    };
+    const fried = open(catalog.recipes.find(dish => dish.title === '鶏の唐揚げ').id);
+    const oysters = open(catalog.recipes.find(dish => dish.title === 'かきフライ').id);
+    const steamed = open('garlic-steamed-cabbage');
+    const samosa = open('dish-e87ba0f7bc5ca9');
+    const pepperBun = open('dish-802479124c2968');
+    const bakedWithHoney = open('dish-074fc0b5c6058f');
+    assert.equal(bakedWithHoney.text().split('1歳未満').length, 2);
+    assert.doesNotMatch(steamed.text(), /1歳未満/);
+    const pudding = open('dish-08e2de93844f75');
+    assert.match(pudding.text(), /卵\s*1個/);
+    const puddingCalories = pudding.button('1人分の栄養の目安').props.accessibilityValue.text;
+    for (const [before, after] of [[2, 4], [4, 1], [1, 3]]) {
+      for (const detail of [fried, steamed, oysters, pudding, samosa, pepperBun]) {
+        await detail.press('分量、' + before + '人分');
+        await detail.press(after + '人分');
+      }
+      assert.match(fried.text(), /鍋・機器の指定量/);
+      assert.match(samosa.text(), /揚げ油\s*鍋・機器の指定量/);
+      assert.match(samosa.text(), new RegExp('炒め油\\s*' + after + 'g'));
+      assert.match(pepperBun.text(), new RegExp('水（肉あん用）\\s*' + 7 * after + 'ml'));
+      assert.match(pepperBun.text(), new RegExp('水（生地用）\\s*' + 33 * after + 'ml'));
+      assert.match(oysters.text(), /油（吸油量の目安）/);
+      assert.ok(oysters.text().includes(15 * after + 'g'));
+      assert.ok(fried.text().includes(160 * after + 'g'));
+      assert.ok(steamed.text().includes(20 * after + 'ml'));
+      assert.doesNotMatch(steamed.text(), /水40ml/);
+      assert.ok(steamed.text().includes('小さじ' + after));
+      assert.ok(pudding.text().includes(after / 2 + '個'));
+      assert.ok(pudding.text().includes(after * 65 + 'g'));
+      assert.equal(pudding.button('1人分の栄養の目安').props.accessibilityValue.text, puddingCalories);
+    }
+  });
+
   test(platform + ' recipe nutrition stays per person as the ingredient amounts change', async t => {
     const detail = screenHarness(file, {
       exportName: 'RecipeDetailScreen', platform, params: { id: 'hamburg-steak', servings: '2', meal: 'dinner' },

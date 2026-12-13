@@ -2,6 +2,7 @@ import './helpers/typescript-loader.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as catalog from '../src/features/recipes/catalog.ts';
+import { typeOfDish } from '../src/features/recipes/catalog-classification.ts';
 import * as recommendations from '../src/features/recipes/recommendations.ts';
 import { loadNativeModule } from './helpers/native-module.mjs';
 import { screenHarness } from './helpers/screen-harness.mjs';
@@ -68,9 +69,9 @@ for (const platform of ['ios', 'android']) {
     let saved = { ...profile, preferences: { ...profile.preferences, dishes: recipes.map(id) } };
     const routes = [];
     let defer = false;
-    const open = exportName => {
+    const open = (exportName, params = {}) => {
       const ui = screenHarness('src/features/recipes/recipe-screens.tsx', {
-        platform, exportName, flatListItemHeight: 60, navigate: (_, route) => routes.push(route),
+        platform, exportName, params, flatListItemHeight: 60, navigate: (_, route) => routes.push(route),
         deferredValue: value => defer ? '' : value,
         mocks: { './catalog': fixture, './use-meal-plan': { useMealPlan: () => plan },
           './demo-store': { useRecipeDemo: () => ({ profile: saved, loaded: true, update: fn => { saved = fn(saved); } }) } },
@@ -79,6 +80,29 @@ for (const platform of ['ios', 'android']) {
       return ui;
     };
     const ui = open('RecipeCatalogScreen');
+    const overview = list(ui).data;
+    const groups = Object.groupBy(recipes, typeOfDish);
+    assert.deepEqual(new Set(overview.map(typeOfDish)), new Set(Object.keys(groups)));
+    for (const [type, group] of Object.entries(groups)) {
+      const shown = overview.filter(recipe => typeOfDish(recipe) === type);
+      assert.ok(shown.length > 0 && shown.length < group.length, type);
+      await scrollTo(ui, overview.indexOf(shown[0]));
+      const action = ui.nodes().find(node => node.props.accessibilityLabel?.endsWith('をすべて見る、' + group.length + '品'));
+      assert.ok(action, type);
+      await ui.press(action.props.accessibilityLabel);
+      const route = routes.at(-1);
+      assert.equal(route.params.section, type);
+      const category = open('RecipeCatalogScreen', route.params);
+      const scoped = list(category).data;
+      assert.deepEqual(scoped.slice(0, shown.length).map(id), shown.map(id));
+      assert.deepEqual(new Set(scoped.map(id)), new Set(group.map(id)));
+      await scrollTo(category, scoped.length - 1);
+      await category.press(visibleRows(category)[0].props.accessibilityLabel);
+      assert.equal(routes.at(-1).params.id, scoped.at(-1).id);
+    }
+    await scrollTo(ui, 0);
+    // A global query matching every title still exposes the full catalog.
+    await ui.change(label, '試作');
     for (const mode of ['すべて', 'お気に入り']) {
       if (mode === 'お気に入り') await ui.press(mode);
       const entries = list(ui).data;

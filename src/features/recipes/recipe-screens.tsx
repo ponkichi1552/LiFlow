@@ -78,6 +78,12 @@ function durationText(minutes: number) {
   return `${Math.floor(minutes / 60)}時間` + (rest ? `${rest}分` : '');
 }
 
+function ingredientLabel(name: string, recipe: Recipe) {
+  if (name === recipe.absorbedOil) return name + '（吸油量の目安）';
+  if (name === 'はちみつ') return 'はちみつ（加熱後も1歳未満には与えない）';
+  return name;
+}
+
 function portionLabel(amount: number | null, unit: string, servings: number) {
   if (amount === null) return unit;
   const value = Number((amount * servings / 2).toFixed(3));
@@ -86,7 +92,7 @@ function portionLabel(amount: number | null, unit: string, servings: number) {
   return value + unit;
 }
 
-function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2, hasVariations = false }: { recipe: Recipe; hasVariations?: boolean; roles?: MealRole[]; onPress: () => void; inMenu?: boolean; servings?: RecipeServings }) {
+function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2, hasVariations = false, grouped = false }: { recipe: Recipe; hasVariations?: boolean; roles?: MealRole[]; onPress: () => void; inMenu?: boolean; servings?: RecipeServings; grouped?: boolean }) {
   const colors = plannerColorsForScheme(useColorScheme());
   const pressedRecipe = useRef<string | null>(null);
   const description = roles ? roles.map(role => mealRoleLabels[role]).join('・') : `${recipe.difficulty} · ${recipe.flavor}`;
@@ -100,7 +106,7 @@ function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2, hasVa
       // Accessibility clicks can arrive without a corresponding touch.
       if (event?.nativeEvent?.changedTouches?.length && pressedRecipe.current !== recipe.id) return;
       onPress();
-    }} style={({ pressed }) => [styles.row, inMenu && styles.menuRowRecipe, { backgroundColor: pressed ? colors.accentSoft : colors.surface }]}>
+    }} style={({ pressed }) => [styles.row, inMenu && styles.menuRowRecipe, { backgroundColor: pressed ? colors.accentSoft : grouped ? colors.elevated : colors.surface }]}>
     <View style={styles.rowText}>
       <Text style={styles.rowTitle}>{recipe.title}</Text>
       {!roles ? <View style={styles.rowFacts}>
@@ -112,19 +118,29 @@ function RecipeRow({ recipe, roles, onPress, inMenu = false, servings = 2, hasVa
   </Pressable>;
 }
 
-const CatalogRow = memo(function CatalogRow({ recipe, preview, servings, first, last, showCategory, pending }: {
+const CatalogRow = memo(function CatalogRow({ recipe, preview, servings, first, last, showCategory, pending, groupSize }: {
   recipe: Recipe; preview: boolean; servings: RecipeServings; first: boolean; last: boolean; showCategory: boolean; pending: boolean;
+  groupSize?: number;
 }) {
   const portions = servings <= recipe.maxServings ? servings : recipe.maxServings;
+  const type = typeOfDish(recipe);
+  const title = dishLabel(type);
   return <>
-    {showCategory ? <View style={styles.category}>
-      <SectionHeading title={typeOfDish(recipe)} level="subsection" />
+    {showCategory ? <View style={groupSize ? styles.browseHeading : styles.category}>
+      <SectionHeading title={title} level="subsection" trailing={groupSize && groupSize > previewSize ?
+        <Pressable accessibilityRole="button" accessibilityLabel={`${title}をすべて見る、${groupSize}品`}
+          disabled={pending} style={({ pressed }) => [styles.seeAll, pressed && styles.pressed]}
+          onPress={() => router.push({ pathname: '/recipes', params: {
+            section: type, servings: String(servings), demo: preview ? 'preview' : undefined,
+          } })}>
+          <Text style={styles.actionText}>すべて見る</Text><Chevron />
+        </Pressable> : null} />
     </View> : null}
     <View pointerEvents={pending ? 'none' : 'auto'} accessibilityElementsHidden={pending}
       importantForAccessibility={pending ? 'no-hide-descendants' : 'auto'}
-      style={[styles.catalogRow, first && styles.firstRow, last && styles.lastRow]}>
+      style={[styles.catalogRow, !!groupSize && styles.browseCard, first && styles.firstRow, last && styles.lastRow]}>
       {!first ? <View style={styles.rule} /> : null}
-      <RecipeRow recipe={recipe} servings={portions} hasVariations={!recipe.baseId && versionsFor(recipe).length > 1}
+      <RecipeRow recipe={recipe} grouped={!!groupSize} servings={portions} hasVariations={!recipe.baseId && versionsFor(recipe).length > 1}
         onPress={() => openRecipe(router, recipe.id, preview, portions)} />
     </View>
   </>;
@@ -180,7 +196,9 @@ function useRecipeSearch(catalog: readonly Recipe[], includeMenus = false) {
   return useMemo(() => createRecipeSearch(catalog, true), [catalog]);
 }
 
-function groupRecipes(results: Recipe[], dishType?: string) {
+const previewSize = 2;
+
+function groupRecipes(results: Recipe[], summarize: boolean, dishType?: string) {
   const groups = new Map<string, Recipe[]>();
   if (dishType === 'おやつ' || dishType === 'デザート') groups.set('お菓子', []);
   for (const recipe of results) {
@@ -189,9 +207,17 @@ function groupRecipes(results: Recipe[], dishType?: string) {
     if (group) group.push(recipe);
     else groups.set(type, [recipe]);
   }
-  const ordered: Recipe[] = [];
-  for (const group of groups.values()) for (const recipe of group) ordered.push(recipe);
-  return ordered;
+  const sizes = new Map<string, number>();
+  const entries: Recipe[] = [];
+  for (const [type, group] of groups) {
+    if (summarize && groups.size > 1) {
+      sizes.set(type, group.length);
+      entries.push(...group.slice(0, previewSize));
+    } else {
+      for (const recipe of group) entries.push(recipe);
+    }
+  }
+  return { entries, sizes, total: results.length };
 }
 
 function RecipeFavoriteButton({ selected, disabled, onPress }: { selected: boolean; disabled: boolean; onPress: () => void }) {
@@ -401,6 +427,9 @@ function CatalogTabs({ mode, select, position }: {
 
 export function RecipeCatalogScreen() {
   const preview = usePreviewRecipe();
+  const params = useLocalSearchParams<{ section?: string; servings?: string }>();
+  const section = useMemo(() => params.section && recipes.some(recipe => typeOfDish(recipe) === params.section)
+    ? params.section : undefined, [params.section]);
   const { profile, loaded, error, retry } = useRecipeDemo(preview);
   const plan = useMealPlan(preview);
   const colors = plannerColorsForScheme(useColorScheme());
@@ -412,7 +441,7 @@ export function RecipeCatalogScreen() {
   const favoritesOnly = mode === 'favorites';
   const menusOnly = mode === 'menu';
   const [searchFilters, setFilters] = useState<SearchOptions>(defaultFilters);
-  const preferredServings = savedRecipeServings(profile.servings);
+  const preferredServings = section && params.servings ? savedRecipeServings(Number(params.servings)) : savedRecipeServings(profile.servings);
   const filters = useMemo(() => ({ ...searchFilters, query: appliedQuery, servings: searchFilters.servings ?? preferredServings }),
     [searchFilters, appliedQuery, preferredServings]);
   const [panel, setPanel] = useState<FilterPanel | 'all'>();
@@ -422,24 +451,28 @@ export function RecipeCatalogScreen() {
   const [onlyPrepAhead, setOnlyPrepAhead] = useState(false);
   const ordered = useMemo(() => {
     const suggested = recommendMeals(recipes, plan, { ...profile, servings: filters.servings })?.choices.map(choice => choice.recipe) ?? [];
-    return [...new Set([...suggested, ...rankRecipes(recipes, plan, { ...profile, servings: filters.servings }), ...recipes])];
-  }, [filters.servings, plan, profile]);
+    const ranked = [...new Set([...suggested, ...rankRecipes(recipes, plan, { ...profile, servings: filters.servings }), ...recipes])];
+    return section ? ranked.filter(recipe => typeOfDish(recipe) === section) : ranked;
+  }, [filters.servings, plan, profile, section]);
   const search = useRecipeSearch(ordered, true);
   const searchVariations = useRecipeSearch(recipeVariations);
-  const results = useMemo(() => {
+  const { entries: results, sizes, total } = useMemo(() => {
     const matches = search(filters);
     const results = onlyPrepAhead ? matches.filter(recipe => recipe.prepAhead) : matches;
     if (filters.query.trim() || filters.flavor || filters.cuisine || filters.dishType || filters.ingredients.length) {
       const shown = new Set(results.map(recipe => recipe.id));
       for (const variant of searchVariations(filters)) {
+        if (section && typeOfDish(variant) !== section) continue;
         if (variant.baseId && !shown.has(variant.baseId) && (!onlyPrepAhead || variant.prepAhead)) {
           results.push(variant);
           shown.add(variant.baseId);
         }
       }
     }
-    return groupRecipes(results, filters.dishType);
-  }, [filters, onlyPrepAhead, search, searchVariations]);
+    const summarize = !section && !onlyPrepAhead && !filters.query.trim() && !filters.ingredients.length
+      && !filters.cuisine && !filters.dishType && !filters.minutes && !filters.flavor && !filters.difficulty;
+    return groupRecipes(results, summarize, filters.dishType);
+  }, [filters, onlyPrepAhead, search, searchVariations, section]);
   const favorites = useMemo(() => {
     const ids = new Set(profile.preferences.dishes);
     return ids.size ? allRecipeVersions.filter(recipe => ids.has(recipe.id)) : [];
@@ -457,7 +490,7 @@ export function RecipeCatalogScreen() {
     ingredients: filters.ingredients.length ? `食材 ${filters.ingredients.length}種` : '食材',
     servings: `${filters.servings}人分`,
     minutes: filters.minutes ? `${filters.minutes}分以内` : '時間',
-    classification: panelNames.classification,
+    classification: section ? 'ジャンル' : panelNames.classification,
     flavor: panelNames.flavor,
   };
   const showResults = () => {
@@ -491,11 +524,12 @@ export function RecipeCatalogScreen() {
     change('dishType', filters.dishType === type ? undefined : type);
     if (type !== 'おやつ') setAllTypes(false);
   };
-  const classification = <>
-    <RecipeFilterRow title="ジャンル">
+  const cuisines = <RecipeFilterRow title="ジャンル">
       <Choices values={cuisineOptions} label={value => value} inline
         selected={value => filters.cuisine === value} onPress={value => change('cuisine', filters.cuisine === value ? undefined : value)} />
-    </RecipeFilterRow>
+    </RecipeFilterRow>;
+  const classification = section ? cuisines : <>
+    {cuisines}
     <View style={styles.filterDivider} />
     {allTypes ? recipeFilterGroups.map(([title, values]) =>
       <View key={title} style={styles.categoryGroup}>
@@ -549,10 +583,10 @@ export function RecipeCatalogScreen() {
     </>}
   </>;
   const header = <View style={styles.catalogHeader}>
-    <SettingsHeader title="料理を探す" wrapTitle onBack={() => backFromRecipes(router, preview, true)}
+    <SettingsHeader title={section ? dishLabel(section) : '料理を探す'} wrapTitle onBack={() => backFromRecipes(router, preview, !section)}
       action={{ title: '好み', accessibilityLabel: '料理の好みを設定', onPress: () => openRecipePreferences(router, preview) }} />
-    <CatalogTabs mode={mode} select={selectMode} position={tabPosition} />
-    {menusOnly ? null : <SearchField placeholder="料理名・食材で検索" accessibilityLabel="料理名・食材で検索" value={favoritesOnly ? favoriteQuery : query}
+    {section ? null : <CatalogTabs mode={mode} select={selectMode} position={tabPosition} />}
+    {menusOnly ? null : <SearchField placeholder={section ? `${dishLabel(section)}から検索` : '料理名・食材で検索'} accessibilityLabel="料理名・食材で検索" value={favoritesOnly ? favoriteQuery : query}
       onChangeText={query => {
         if (favoritesOnly) setFavoriteQuery(query);
         else {
@@ -595,7 +629,7 @@ export function RecipeCatalogScreen() {
               Keyboard.dismiss();
               setPanel(old => old === key ? undefined : key);
             }}>
-            <Text style={[styles.shortcutText, active && styles.chosenMeal]}>{key === 'servings' ? filterLabels[key] : panelNames[key]}</Text>
+            <Text style={[styles.shortcutText, active && styles.chosenMeal]}>{key === 'servings' || key === 'classification' ? filterLabels[key] : panelNames[key]}</Text>
             <View style={styles.shortcutArrow}>
               <Chevron direction={panel === key ? 'up' : 'down'} color={active ? colors.accentControl : colors.muted} />
             </View>
@@ -609,7 +643,7 @@ export function RecipeCatalogScreen() {
     {plan.tomorrowBusy ? <View style={styles.chips}><ChoiceChip label="明日が忙しい日の作り置き" tone="quiet" selected={onlyPrepAhead}
       onPress={() => setOnlyPrepAhead(value => !value)} /></View> : null}
     {!pending && (!showAllFilters || !results.length) && (hasFilters || (results.length > 0 && filters.query.trim())) ? <View style={styles.resultsBar}>
-      <Text accessibilityLiveRegion="polite" style={[styles.meta, styles.resultsCount]}>{results.length}件{selectedConditions ? `　${selectedConditions}` : ''}</Text>
+      <Text accessibilityLiveRegion="polite" style={[styles.meta, styles.resultsCount]}>{total}件{selectedConditions ? `　${selectedConditions}` : ''}</Text>
       {hasFilters ? <AppButton title="条件を解除" variant="quiet" compact onPress={clearFilters} /> : null}
     </View> : null}
   </View>;
@@ -626,7 +660,8 @@ export function RecipeCatalogScreen() {
       const first = index === 0 || (!favoritesOnly && typeOfDish(entries[index - 1]) !== typeOfDish(item));
       const last = index === entries.length - 1 || (!favoritesOnly && typeOfDish(entries[index + 1]) !== typeOfDish(item));
       return <CatalogRow recipe={item} preview={preview} servings={favoritesOnly ? preferredServings : filters.servings}
-        first={first} last={last} showCategory={first && !favoritesOnly} pending={pending} />;
+        first={first} last={last} showCategory={first && !favoritesOnly && !section} pending={pending}
+        groupSize={favoritesOnly ? undefined : sizes.get(typeOfDish(item))} />;
     }} />;
 }
 
@@ -694,8 +729,10 @@ export function RecipeDetailScreen() {
         onChange={value => { setServings(value); setOpenControl(undefined); }} /> : null}
       <View style={styles.ingredientList}>{recipe.ingredients.map(([name, amount, unit], index) => <View key={name}
         style={[styles.ingredient, index > 0 && styles.ingredientDivider]}>
-        <Text style={styles.ingredientName}>{name}</Text>
-        <Text style={styles.quantity}>{portionLabel(amount, unit, servings)}</Text>
+        <Text style={styles.ingredientName}>{ingredientLabel(name, recipe)}</Text>
+        <Text style={styles.quantity}>{name === recipe.fryingOil
+          ? (recipe.extraCookingOil ? '調理分＋鍋の指定量' : '鍋・機器の指定量')
+          : portionLabel(amount, unit, servings)}</Text>
       </View>)}</View>
     </RecipeSection>
     {nutrition ? <View style={styles.detailNutrition}><NutritionDetails nutrition={nutrition} estimate={!!recipe.estimatedIntake} /></View> : null}
@@ -857,6 +894,9 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.background },
   listContent: { width: '100%', maxWidth: 820, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 36 },
   category: { marginTop: 16, marginBottom: 7 },
+  browseHeading: { marginTop: 6, minHeight: 44, justifyContent: 'center' },
+  browseCard: { backgroundColor: palette.elevated },
+  seeAll: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 3, paddingLeft: 8, borderRadius: 10 },
   catalogRow: { overflow: 'hidden' },
   firstRow: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   lastRow: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
@@ -923,7 +963,7 @@ const styles = StyleSheet.create({
   ingredient: { minHeight: 34, paddingVertical: 5, flexDirection: 'row', gap: 8, justifyContent: 'space-between', alignItems: 'center' },
   ingredientDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
   ingredientName: { ...typography.body, color: palette.ink, flex: 1 },
-  quantity: { ...typography.body, fontWeight: '600', color: palette.ink },
+  quantity: { ...typography.body, fontWeight: '600', color: palette.ink, maxWidth: '60%', textAlign: 'right' },
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 7 },
   stepMarker: { minWidth: 26, minHeight: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.accentSoft },
   stepNumber: { ...typography.label, color: palette.accent, fontWeight: '700' },
